@@ -26,9 +26,10 @@ normative; each stage's plan sits next to this file.
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
    go to the owner before the plan; the owner approves the plan.
 1. Execute it inline with `superpowers:executing-plans` and test-driven development. The
-   skill's bash scripts don't run on this Windows machine, so the ledger
-   (`.superpowers/sdd/<plan>/progress.md`, git-ignored) is kept by hand, with every deviation
-   as a `Ruling:` line.
+   skill's scripts run in Git Bash and keep the ledger (`.superpowers/sdd/<plan>/progress.md`,
+   git-ignored); every deviation goes in it as a `Ruling:` line. `task-done` records a task from
+   its test run alone, so confirm the commit landed first: the hooks often reject a first
+   commit (ruff format, pylint's limits).
 1. Open one pull request (never a draft), then dispatch one fresh reviewer on the most capable
    model.
 1. Regrade the findings by what a user would get. Fix the Critical and Important ones in one
