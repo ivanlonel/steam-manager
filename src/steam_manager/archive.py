@@ -1,10 +1,11 @@
 """The raw archive: the latest answer per source, kind, key and country, in one SQLite file."""
 
 import compression.zstd
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, NamedTuple, Self
 
-from sqlalchemy import URL, Integer, LargeBinary, Text, create_engine, event, select, text
+from sqlalchemy import URL, Integer, LargeBinary, Text, create_engine, event, select, text, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -25,11 +26,12 @@ __all__ = [
     "Archive",
     "ArchiveVersionError",
     "CorruptAnswerError",
+    "Marker",
     "Stamp",
 ]
 
-ARCHIVE_VERSION: Final = 1
-"""The layout of the archive file this release reads and writes."""
+ARCHIVE_VERSION: Final = 2
+"""The layout of the archive file this release reads and writes: 2 added the marker."""
 STREAM_ROWS: Final = 500
 """Rows read from SQLite at a time while :meth:Archive.answers streams."""
 
@@ -74,8 +76,17 @@ class Stamp(NamedTuple):
     """When it arrived, in UTC."""
 
 
+class Marker(NamedTuple):
+    """What tells one state of an archive file from another, read without touching an answer."""
+
+    archive_id: str
+    """The file's random id, drawn when it was created: another archive never shares it."""
+    writes: int
+    """How many batches of answers the file has stored."""
+
+
 class _Base(DeclarativeBase):
-    """The declarative base of the archive's one table."""
+    """The declarative base of the archive's tables: its answers and its marker."""
 
 
 class _ArchivedAnswer(_Base):
@@ -96,6 +107,18 @@ class _ArchivedAnswer(_Base):
     """When it arrived, in microseconds since the Unix epoch."""
     body: Mapped[bytes] = mapped_column(LargeBinary)
     """Its JSON text, encoded as UTF-8 and compressed with zstd."""
+
+
+class _ArchiveMarker(_Base):
+    """The archive's one marker row: what a loaded database compares to skip a load."""
+
+    __tablename__ = "archive_marker"
+    __table_args__ = {"sqlite_strict": True, "sqlite_with_rowid": False}  # noqa: RUF012  # SQLAlchemy reads this mapping once, at class creation
+
+    archive_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    """The file's random id."""
+    writes: Mapped[int] = mapped_column(Integer)
+    """How many batches of answers the file has stored."""
 
 
 def _micros(moment: datetime) -> int:
@@ -209,7 +232,12 @@ class Archive:
         with self._engine.begin() as connection:
             version = connection.execute(text("PRAGMA user_version")).scalar_one()
             if version < ARCHIVE_VERSION:
+                # A file of version 1 has its answers and gains the marker: create_all adds
+                # only the tables missing.
                 _Base.metadata.create_all(connection)
+                connection.execute(
+                    insert(_ArchiveMarker).values(archive_id=uuid.uuid4().hex, writes=0)
+                )
                 connection.execute(text(f"PRAGMA user_version = {ARCHIVE_VERSION}"))
         if version > ARCHIVE_VERSION:
             self._engine.dispose()
@@ -246,6 +274,8 @@ class Archive:
         """
         Store answers, keeping for each key the one fetched last, in one transaction.
 
+        A batch that holds an answer counts as one write in the marker, in the same transaction.
+
         :param answers: The answers; all of them are written, or none.
         :raise ValueError: When an answer's time has no zone.
         """
@@ -271,6 +301,19 @@ class Archive:
             )
             with self._engine.begin() as connection:
                 connection.execute(upsert, rows)
+                connection.execute(update(_ArchiveMarker).values(writes=_ArchiveMarker.writes + 1))
+
+    def marker(self) -> Marker:
+        """
+        Read the archive's marker: a database that loaded this marker has every answer here.
+
+        :return: The file's id and the writes it has counted.
+        """
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                select(_ArchiveMarker.archive_id, _ArchiveMarker.writes)
+            ).one()
+        return Marker(row.archive_id, row.writes)
 
     def get(self, source: str, kind: Kind, key: str, country: str = "") -> Answer | None:
         """
