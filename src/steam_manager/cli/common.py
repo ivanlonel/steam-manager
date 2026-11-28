@@ -1,0 +1,76 @@
+"""What every command shares: the environment it runs in, and choosing the profile it works on."""
+
+import sys
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from steam_manager.profiles import list_profiles
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from contextlib import AbstractAsyncContextManager
+    from datetime import datetime
+    from pathlib import Path
+
+    from steam_manager.transport import Transport
+
+__all__ = ["PROFILE_ENV", "Connect", "Context", "ProfileChoiceError", "fail"]
+
+type Connect = Callable[[], AbstractAsyncContextManager[Transport]]
+"""Open the transport a command talks to Steam through, closed when its block ends."""
+
+PROFILE_ENV: Final = "STEAM_MANAGER_PROFILE"
+"""The environment variable that chooses a profile when ``--profile`` doesn't."""
+
+
+class ProfileChoiceError(ValueError):
+    """No profile can be chosen: there is none, or several and no choice, or an unknown one."""
+
+
+@dataclass(frozen=True, slots=True)
+class Context:
+    """What the commands run with, passed in so that tests choose it and nothing is global."""
+
+    home: Path
+    """The data folder that holds every profile."""
+    environ: Mapping[str, str]
+    """The environment."""
+    connect: Connect
+    """Opens the transport to Steam."""
+    now: Callable[[], datetime]
+    """Tells the time, in UTC."""
+
+    def profile(self, name: str | None) -> Path:
+        """
+        Choose the profile a command works on.
+
+        :param name: The SteamID given with ``--profile``, or ``None``.
+        :return: The profile's folder.
+        :raise ProfileChoiceError: When there is no profile, when there are several and none
+            was chosen, or when the one chosen doesn't exist. The message lists the profiles.
+        """
+        found = [str(settings.steamid) for settings in list_profiles(self.home)]
+        chosen = name or self.environ.get(PROFILE_ENV)
+        if chosen:
+            if chosen in found:
+                return self.home / chosen
+            message = f"no profile {chosen}; the profiles are: {', '.join(found) or 'none'}"
+            raise ProfileChoiceError(message)
+        if len(found) == 1:
+            return self.home / found[0]
+        if not found:
+            message = "no profile yet: add one with `steam-manager profile add`"
+            raise ProfileChoiceError(message)
+        message = f"choose a profile with --profile or {PROFILE_ENV}: {', '.join(found)}"
+        raise ProfileChoiceError(message)
+
+
+def fail(message: str) -> int:
+    """
+    Report an error on standard error.
+
+    :param message: What went wrong.
+    :return: The exit code of a command that failed, 1.
+    """
+    print(f"error: {message}", file=sys.stderr)
+    return 1

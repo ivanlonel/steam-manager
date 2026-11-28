@@ -1,0 +1,150 @@
+"""Tests for the profile commands: adding, listing, showing and removing profiles."""
+
+import io
+import json
+from typing import TYPE_CHECKING
+
+from tests.steam_manager.cli.conftest import GABEN, OTHER, Terminal, add_profile
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
+
+    from tests.steam_manager.cli.conftest import Run
+
+
+def test_profile_add_takes_a_profile_url(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A profile URL is read for its SteamID, and the settings are written normalized."""
+    url = f"https://steamcommunity.com/profiles/{GABEN}"
+
+    code = run("profile", "add", url, "--country", "br", "--fallback", "us", "--fallback", "GB")
+
+    assert code == 0
+    folder = home / str(GABEN)
+    settings = json.loads((folder / "settings.json").read_text(encoding="utf-8"))
+    assert (settings["home_country"], settings["fallback_countries"]) == ("BR", ["US", "GB"])
+    assert str(folder) in capsys.readouterr().out
+
+
+def test_profile_add_refuses_a_bad_country(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A country that isn't two letters names the setting and creates nothing."""
+    code = run("profile", "add", str(GABEN), "--country", "BRA")
+
+    assert code == 1
+    error = capsys.readouterr().err
+    assert "home_country" in error
+    assert "two letters" in error
+    assert not home.exists()
+
+
+def test_profile_add_refuses_an_account_with_a_profile(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Adding an account twice keeps the first profile and says where it is."""
+    folder = add_profile(home)
+
+    assert run("profile", "add", str(GABEN), "--country", "US") == 1
+    assert str(folder) in capsys.readouterr().err
+
+
+def test_profile_add_refuses_what_isnt_a_profile(
+    run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Text that is neither a SteamID nor a profile URL is an error, not a guess."""
+    assert run("profile", "add", "not a profile", "--country", "BR") == 1
+    assert "not a profile" in capsys.readouterr().err
+
+
+def test_profile_list_shows_each_profile(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each profile shows its SteamID, its countries and its language."""
+    add_profile(home)
+    add_profile(home, OTHER)
+
+    assert run("profile", "list") == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == [f"{GABEN}  BR  fallback US  english", f"{OTHER}  BR  fallback US  english"]
+
+
+def test_profile_list_without_profiles_says_how_to_add_one(
+    run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An empty list says what to do next."""
+    assert run("profile", "list") == 0
+    assert "profile add" in capsys.readouterr().out
+
+
+def test_profile_show_names_the_folder(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Show prints where the profile's files are, then its settings."""
+    folder = add_profile(home)
+
+    assert run("profile", "show") == 0
+
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == str(folder)
+    assert '"home_country": "BR"' in out
+
+
+def test_a_command_without_a_profile_to_choose_exits_1(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A profile that can't be chosen is an error naming the choices."""
+    add_profile(home)
+    add_profile(home, OTHER)
+
+    assert run("profile", "show") == 1
+    assert str(OTHER) in capsys.readouterr().err
+
+
+def test_profile_remove_asks_first(run: Run, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """On a terminal, only a yes removes the profile."""
+    folder = add_profile(home)
+    monkeypatch.setattr("sys.stdin", Terminal("n\n"))
+
+    assert run("profile", "remove") == 0
+    assert folder.exists()
+
+    monkeypatch.setattr("sys.stdin", Terminal("y\n"))
+
+    assert run("profile", "remove") == 0
+    assert not folder.exists()
+
+
+def test_profile_remove_yes_skips_the_question(run: Run, home: Path) -> None:
+    """--yes removes the profile without asking."""
+    folder = add_profile(home)
+
+    assert run("profile", "remove", "--yes", "--profile", str(GABEN)) == 0
+    assert not folder.exists()
+
+
+def test_profile_remove_refuses_without_a_terminal(
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Piped input can't confirm: a script must say --yes."""
+    folder = add_profile(home)
+    monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+
+    assert run("profile", "remove") == 1
+    assert folder.exists()
+    assert "--yes" in capsys.readouterr().err
+
+
+def test_profile_remove_without_a_profile_removes_nothing(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unknown SteamID is an error, and the profiles stay."""
+    folder = add_profile(home)
+
+    assert run("profile", "remove", "--yes", "--profile", str(OTHER)) == 1
+    assert folder.exists()
+    assert str(GABEN) in capsys.readouterr().err
