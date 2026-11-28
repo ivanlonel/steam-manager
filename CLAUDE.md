@@ -22,7 +22,7 @@ Runtime is Python 3.15+. Dependencies via **uv** (`pyproject.toml`, `uv.lock`); 
 ## Rules (MUST)
 
 1. **Test first.** No production code without a test that was seen failing first. Use the `superpowers:test-driven-development` skill.
-1. **Secrets never leak.** No token, key, cookie or URL query string in a log line, an exception message, an export or the repository. Raise errors that name the endpoint, never the full URL.
+1. **Secrets never leak.** No token, key or cookie, and no query string of a URL this application requests, in a log line, an exception message, an export or the repository. Raise errors that name the endpoint, never the full URL. A URL Steam sends as data, such as a store link, is data: it is stored as sent.
 1. **Private data stays private.** Profile data lives outside the repository. Test fixtures recorded from Steam are sanitized of account data before they are committed.
 1. **Report, don't drop.** A field a source sends that no model declares is counted and reported, never silently discarded.
 1. **Typing.** Annotate everything, tests and scripts included, except obviously-typed locals. Parameters take abstract types (`Iterable`, `Mapping`, `Sequence`); return types are specific. Use `@override`, `Final`, `ClassVar`, `Protocol` and `TypedDict` where they fit, and `if TYPE_CHECKING:` for checker-only imports.
@@ -77,3 +77,4 @@ prek only checks tracked files: `git add` new files before running it.
   - In a module without `__all__`, imported names (Pydantic's `Field`, SQLAlchemy's `select`) are documented too, and their annotations don't resolve. Give every new module an `__all__` of its own names, as `src/steam_manager/archive.py` does.
   - A public type alias holding a Pydantic `AfterValidator` renders as a link to the validator, a private function. Validate in a `field_validator` instead, as `Settings` in `src/steam_manager/profiles.py` does.
 - The ruff hook's autofix removes a `# noqa` it finds unused (RUF100) and leaves the reason after it in place. Delete that reason too.
+- `SteamModel` keeps undeclared fields (`extra="allow"`) and exposes them as attributes, so `Model.model_validate({"x": 1}).x == 1` passes before `x` is declared. A test for a new model field also asserts `unknown_fields(model) == []`, as `tests/steam_manager/steam/models/test_details.py` does.
