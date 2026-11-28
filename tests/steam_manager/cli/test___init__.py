@@ -1,9 +1,21 @@
 """Tests for building the command line and the transport it talks to Steam through."""
 
 import asyncio
+import sqlite3
+from contextlib import closing
+from typing import TYPE_CHECKING
 
-from steam_manager.cli import connect_to_steam
+import pytest
+
+from steam_manager.archive import ARCHIVE_VERSION, Archive
+from steam_manager.cli import connect_to_steam, main
+from steam_manager.cli.common import PROFILE_ENV
+from steam_manager.profiles import ARCHIVE_FILE
 from steam_manager.transport import Transport
+from tests.steam_manager.cli.conftest import add_profile
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_connect_opens_the_applications_transport() -> None:
@@ -14,3 +26,51 @@ def test_connect_opens_the_applications_transport() -> None:
             return isinstance(transport, Transport)
 
     assert asyncio.run(opened())
+
+
+def run_main(monkeypatch: pytest.MonkeyPatch, home: Path, *tokens: str) -> int | str | None:
+    r"""
+    Run :func:`main` as the installed script runs it, in the data folder *home*.
+
+    :param monkeypatch: Sets the process's arguments and environment.
+    :param home: The data folder.
+    :param \*tokens: The command line, without the program's name.
+    :return: The code it exits with.
+    """
+    monkeypatch.setenv("STEAM_MANAGER_HOME", str(home))
+    monkeypatch.delenv(PROFILE_ENV, raising=False)
+    monkeypatch.setattr("sys.argv", ["steam-manager", *tokens])
+    with pytest.raises(SystemExit) as caught:
+        main()
+    return caught.value.code
+
+
+def test_main_reports_a_profile_it_cant_choose(
+    monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A first run is told how to add a profile, in one line and code 1, not a traceback."""
+    assert run_main(monkeypatch, home, "profile", "show") == 1
+    assert capsys.readouterr().err.startswith("error: no profile yet")
+
+
+def test_main_reports_an_archive_from_a_newer_release(
+    monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An archive this release can't read says what to do, in one line and code 1."""
+    folder = add_profile(home)
+    Archive(folder / ARCHIVE_FILE).close()
+    with closing(sqlite3.connect(folder / ARCHIVE_FILE)) as connection:
+        connection.execute(f"PRAGMA user_version = {ARCHIVE_VERSION + 1}")
+
+    assert run_main(monkeypatch, home, "status") == 1
+    assert "Upgrade steam-manager" in capsys.readouterr().err
+
+
+def test_main_exits_with_the_commands_code(
+    monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A command that succeeds exits 0."""
+    add_profile(home)
+
+    assert run_main(monkeypatch, home, "profile", "list") == 0
+    assert capsys.readouterr().err == ""

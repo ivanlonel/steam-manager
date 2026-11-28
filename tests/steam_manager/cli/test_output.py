@@ -1,0 +1,29 @@
+"""Tests for the lines that tell the user what a load did and found."""
+
+from collections import Counter
+
+from steam_manager.cli.output import HEALTHY, load_summary
+from steam_manager.loader import LoadReport, Malformed
+
+
+def test_a_healthy_load_says_so() -> None:
+    """Rows loaded, then the one line that says nothing needs a look."""
+    report = LoadReport(loaded=Counter({"app": 2, "app_tag": 10}), mismatches=Counter({"x": 0}))
+
+    assert load_summary(report) == ["Loaded 12 rows into 2 tables.", HEALTHY]
+
+
+def test_load_summary_lists_unknown_fields_and_mismatches() -> None:
+    """Each unknown field, each mismatch that happened and each skipped answer has its line."""
+    report = LoadReport(
+        unknown=Counter({"extra_details.new_field": 3}),
+        mismatches=Counter({"offer.visible": 2, "offer.item_type": 0}),
+        malformed=[Malformed("steam", "store_item", "620", "BR", "damaged")],
+    )
+
+    assert load_summary(report) == [
+        "Loaded 0 rows into 0 tables.",
+        "Unknown field extra_details.new_field: 3",
+        "Mismatch offer.visible: 2",
+        "Skipped store_item 620 BR: damaged",
+    ]
