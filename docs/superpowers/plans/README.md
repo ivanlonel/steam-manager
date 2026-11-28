@@ -73,6 +73,9 @@ records the loader's decisions, where every new field went, and Kaggle dating by
 - The live runs of 2026-11-28 reached games, demos, DLC, soundtracks, software, hardware, mods
   and a video, but no tool or playtest (SteamVR and Steam Audio come back as games): the first
   sync to reach one may meet fields nothing stores.
+- `review_event`'s periods look like Steam's off-topic review activity (The Witcher 3 and
+  Cyberpunk 2077 in March 2022, Paradox games from 2025-02-14): verify it before a report uses
+  them, then say so in the spec.
 
 **Kaggle import**
 
@@ -255,6 +258,13 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - `default_home` raises a bare `KeyError` when `LOCALAPPDATA` is unset on Windows.
 - No test passes `sync`'s `now`; its wiring is tested only through `stale()`.
 - `sync()` and `FakeSteam.__init__` keep a reason comment whose `noqa` ruff removed as unused.
+
+**Part 9, the fields the sync found**
+
+- `included_offer`'s comment says the app's own offer rows hold a short record's group; for 2 of
+  the 37 seen the page doesn't list the package, so the group is checked, then dropped.
+- That check passes a membership flag as `same()`'s `stored`, documented as "what Steam sent".
+- `histogram()`'s summary says "periods" for both the history and the events.
 
 ## The owner's to-dos
 
