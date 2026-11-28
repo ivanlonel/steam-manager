@@ -55,6 +55,7 @@ STEAM_TABLES: Final = frozenset(
         "review_event",
         # The loader's progress, dropped with the tables it describes.
         "loaded_answer",
+        "loaded_archive",
         "loaded_country",
     }
 )

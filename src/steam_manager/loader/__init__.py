@@ -36,7 +36,7 @@ from steam_manager.db.schema import SteamBase
 from steam_manager.db.schema.account import FollowedApp, WishlistItem
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.lookups import StoreCategory
-from steam_manager.db.schema.progress import LoadedAnswer, LoadedCountry
+from steam_manager.db.schema.progress import LoadedAnswer, LoadedArchive, LoadedCountry
 from steam_manager.db.schema.reviews import (
     AppReviewHistogram,
     AppReviewSummary,
@@ -117,6 +117,7 @@ _STORE_KINDS: Final = (str(Kind.STORE_ITEM), str(Kind.STORE_ITEM_LIGHT))
 _NESTED: Final = "included_items.included_apps[]"
 _IDENTITY: Final = ("source", "kind", "key", "country")
 _LOADED: Final = cast("Table", LoadedAnswer.__table__)
+_RANKED: Final = select(LoadedCountry.country).order_by(LoadedCountry.position)
 _STAMP: Final = Table(
     "stamp",
     MetaData(),
@@ -182,9 +183,11 @@ def load(archive: Archive, engine: Engine, *, countries: Sequence[str]) -> LoadR
     """
     Make the Steam tables reflect the archive, loading only what changed since the last load.
 
-    A load that stops before it commits leaves the tables as they were, and the next one does
-    its work too. A load that finds other countries than the tables were ranked for rebuilds
-    them, in the same transaction.
+    When the archive's marker is the one the tables were loaded from, and the countries are the
+    same, nothing changed and the load returns at once, without reading a stamp. A load that
+    stops before it commits leaves the tables as they were, and the next one does its work too.
+    A load that finds other countries than the tables were ranked for rebuilds them, in the
+    same transaction.
 
     :param archive: The profile's raw archive.
     :param engine: The profile database, its Steam tables current.
@@ -233,12 +236,21 @@ def _load(
         message = "a load needs the home country"
         raise ValueError(message)
     report = LoadReport()
+    # Read before the stamps: an answer archived while they are copied changes the marker
+    # again, so the next load runs and finds it.
+    marker = archive.marker()
     with engine.connect() as connection:
         try:
             with connection.begin():
+                # Reads begin no SQLite transaction, so foreign keys can still go off after them;
+                # returning before they do leaves the connection as it came.
+                ranked = list(connection.scalars(_RANKED))
+                loaded = connection.execute(
+                    select(LoadedArchive.archive_id, LoadedArchive.writes)
+                ).one_or_none()
+                if not fresh and ranked == list(countries) and loaded == marker:
+                    return report
                 _foreign_keys_off(connection)
-                order = select(LoadedCountry.country).order_by(LoadedCountry.position)
-                ranked = list(connection.scalars(order))
                 if fresh or (ranked and ranked != list(countries)):
                     for table in reversed(SteamBase.metadata.sorted_tables):
                         connection.execute(delete(table))
@@ -248,6 +260,8 @@ def _load(
                     insert(LoadedCountry),
                     [{"position": place, "country": name} for place, name in enumerate(countries)],
                 )
+                connection.execute(delete(LoadedArchive))
+                connection.execute(insert(LoadedArchive), [marker._asdict()])
         except BaseException:
             # The failure may have left a cursor on the temporary table: the connection goes,
             # and its temporary table and pragma with it.
@@ -267,7 +281,7 @@ def _foreign_keys_off(connection: Connection) -> None:
     """
     Turn foreign keys off for a load, so its rows can load in any order.
 
-    It must be the first statement of the transaction: SQLite ignores the pragma once a write
+    It must come before the transaction's first write: SQLite ignores the pragma once a write
     began one.
 
     :param connection: The load's connection.
