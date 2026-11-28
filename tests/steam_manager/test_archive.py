@@ -2,6 +2,7 @@
 
 import asyncio
 import itertools
+import re
 import sqlite3
 import time
 from collections.abc import Generator, Mapping
@@ -137,12 +138,58 @@ def test_a_newer_archive_is_refused(path: Path) -> None:
     """A file written by a newer release is never read by this one."""
     Archive(path).close()
     with closing(sqlite3.connect(path)) as connection:
-        connection.execute("PRAGMA user_version = 2")
+        connection.execute(f"PRAGMA user_version = {ARCHIVE_VERSION + 1}")
 
     with pytest.raises(ArchiveVersionError) as caught:
         Archive(path)
 
-    assert (caught.value.found, caught.value.supported) == (2, 1)
+    assert (caught.value.found, caught.value.supported) == (ARCHIVE_VERSION + 1, ARCHIVE_VERSION)
+
+
+def test_a_new_archive_has_a_marker_with_no_writes(archive: Archive) -> None:
+    """A new file gets a random id of its own, and has counted no writes."""
+    marker = archive.marker()
+
+    assert marker.writes == 0
+    assert re.fullmatch(r"[0-9a-f]{32}", marker.archive_id)
+
+
+def test_each_put_counts_one_write(archive: Archive) -> None:
+    """Each batch that writes counts once, whatever its size; an empty one doesn't count."""
+    archive.put([answer("620"), answer("570")])
+    archive.put([answer("10")])
+    archive.put([])
+
+    assert archive.marker().writes == 2
+
+
+def test_two_archives_have_different_ids(tmp_path: Path) -> None:
+    """A database loaded from one archive can tell another apart, even at the same count."""
+    with Archive(tmp_path / "a.sqlite") as one, Archive(tmp_path / "b.sqlite") as other:
+        assert one.marker().archive_id != other.marker().archive_id
+
+
+def test_the_marker_survives_reopening(archive: Archive, path: Path) -> None:
+    """The id and the count are the file's, not the open archive's."""
+    archive.put([answer()])
+
+    with Archive(path) as reopened:
+        assert reopened.marker() == archive.marker()
+
+
+def test_a_version_1_archive_upgrades_in_place(path: Path) -> None:
+    """A file from before the marker keeps its answers and gains a marker."""
+    with Archive(path) as archive:
+        archive.put([answer()])
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("DROP TABLE archive_marker")
+        connection.execute("PRAGMA user_version = 1")
+
+    with Archive(path) as archive:
+        assert archive.get("steam", Kind.STORE_ITEM, "620", "BR") == answer()
+        assert archive.marker().writes == 0
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
 
 
 def test_putting_nothing_writes_nothing(archive: Archive) -> None:
