@@ -4,12 +4,13 @@ import io
 import json
 from typing import TYPE_CHECKING
 
+import pytest
+
+from steam_manager.cli.common import ProfileChoiceError
 from tests.steam_manager.cli.conftest import GABEN, OTHER, Terminal, add_profile
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
     from tests.steam_manager.cli.conftest import Run
 
@@ -94,17 +95,6 @@ def test_profile_show_names_the_folder(
     assert '"home_country": "BR"' in out
 
 
-def test_a_command_without_a_profile_to_choose_exits_1(
-    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A profile that can't be chosen is an error naming the choices."""
-    add_profile(home)
-    add_profile(home, OTHER)
-
-    assert run("profile", "show") == 1
-    assert str(OTHER) in capsys.readouterr().err
-
-
 def test_profile_remove_asks_first(run: Run, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """On a terminal, only a yes removes the profile."""
     folder = add_profile(home)
@@ -139,12 +129,11 @@ def test_profile_remove_refuses_without_a_terminal(
     assert "--yes" in capsys.readouterr().err
 
 
-def test_profile_remove_without_a_profile_removes_nothing(
-    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_profile_remove_without_a_profile_removes_nothing(run: Run, home: Path) -> None:
     """An unknown SteamID is an error, and the profiles stay."""
     folder = add_profile(home)
 
-    assert run("profile", "remove", "--yes", "--profile", str(OTHER)) == 1
+    with pytest.raises(ProfileChoiceError, match=str(GABEN)):
+        run("profile", "remove", "--yes", "--profile", str(OTHER))
+
     assert folder.exists()
-    assert str(GABEN) in capsys.readouterr().err

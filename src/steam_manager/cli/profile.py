@@ -8,7 +8,7 @@ lazy from collections.abc import Sequence  # cyclopts reads the annotations of a
 from cyclopts import App
 from pydantic import ValidationError
 
-from steam_manager.cli.common import ProfileChoiceError, fail
+from steam_manager.cli.common import fail
 from steam_manager.profiles import Settings, create_profile, list_profiles, read_settings
 from steam_manager.steam.community import ProfileNotFoundError, resolve_steamid
 
@@ -104,10 +104,7 @@ class _Profiles:
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code.
         """
-        try:
-            folder = self._context.profile(profile)
-        except ProfileChoiceError as error:
-            return fail(str(error))
+        folder = self._context.profile(profile)
         print(folder)
         print(read_settings(folder).model_dump_json(indent=2))
         return 0
@@ -120,10 +117,7 @@ class _Profiles:
         :param yes: Remove it without asking.
         :return: The exit code.
         """
-        try:
-            folder = self._context.profile(profile)
-        except ProfileChoiceError as error:
-            return fail(str(error))
+        folder = self._context.profile(profile)
         if not yes:
             if not sys.stdin.isatty():
                 return fail(

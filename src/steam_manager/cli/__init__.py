@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING
 from cyclopts import App
 
 from steam_manager import __version__
-from steam_manager.cli import profile
-from steam_manager.cli.common import Context
+from steam_manager.archive import ArchiveVersionError
+from steam_manager.cli import database, profile
+from steam_manager.cli.common import Context, ProfileChoiceError, fail
 from steam_manager.profiles import default_home
 from steam_manager.transport import Transport, make_client
 
@@ -21,7 +22,15 @@ if TYPE_CHECKING:
     from steam_manager.cli.common import Connect
 
 # The submodules are listed so the docs give each a page.
-__all__ = ["common", "connect_to_steam", "main", "make_app", "profile"]
+__all__ = [
+    "common",
+    "connect_to_steam",
+    "database",
+    "main",
+    "make_app",
+    "output",
+    "profile",
+]
 
 
 def make_app(*, environ: Mapping[str, str], connect: Connect, now: Callable[[], datetime]) -> App:
@@ -40,6 +49,7 @@ def make_app(*, environ: Mapping[str, str], connect: Connect, now: Callable[[], 
         version=__version__,
     )
     app.command(profile.commands(context))
+    app.command(database.commands(context), name="*")
     return app
 
 
@@ -55,7 +65,14 @@ async def connect_to_steam() -> AsyncGenerator[Transport]:
 
 
 def main() -> None:
-    """Run the command line on the process's arguments and environment, and exit."""
-    make_app(environ=os.environ, connect=connect_to_steam, now=partial(datetime.now, UTC))(
-        sys.argv[1:]
-    )
+    """
+    Run the command line on the process's arguments and environment, and exit with its code.
+
+    An error any command can meet, such as a profile it can't choose, ends it with a line on
+    standard error and code 1 instead of a traceback.
+    """
+    app = make_app(environ=os.environ, connect=connect_to_steam, now=partial(datetime.now, UTC))
+    try:
+        app(sys.argv[1:])
+    except (ProfileChoiceError, ArchiveVersionError) as error:
+        sys.exit(fail(str(error)))
