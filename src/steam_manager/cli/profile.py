@@ -1,0 +1,155 @@
+"""The ``profile`` commands: add, list, show and remove the profiles in the data folder."""
+
+import shutil
+import sys
+from typing import TYPE_CHECKING
+lazy from collections.abc import Sequence  # cyclopts reads the annotations of a command
+
+from cyclopts import App
+from pydantic import ValidationError
+
+from steam_manager.cli.common import ProfileChoiceError, fail
+from steam_manager.profiles import Settings, create_profile, list_profiles, read_settings
+from steam_manager.steam.community import ProfileNotFoundError, resolve_steamid
+
+if TYPE_CHECKING:
+    from steam_manager.cli.common import Context
+
+__all__ = ["commands"]
+
+
+def _invalid(error: ValidationError) -> str:
+    """
+    Say which settings are wrong and why, never echoing what was typed back as data.
+
+    :param error: The validation error.
+    :return: Each failure's setting and message, such as ``home_country: Value error, …``.
+    """
+    return "; ".join(
+        f"{'.'.join(map(str, failure['loc']))}: {failure['msg']}"
+        for failure in error.errors(include_url=False, include_context=False, include_input=False)
+    )
+
+
+class _Profiles:
+    """The ``profile`` commands, as methods that share the context they run with."""
+
+    def __init__(self, context: Context) -> None:
+        """
+        Hold the context.
+
+        :param context: What the commands run with.
+        """
+        self._context = context
+
+    async def add(
+        self,
+        account: str,
+        *,
+        country: str,
+        fallback: Sequence[str] = ("US",),
+        language: str = "english",
+    ) -> int:
+        """
+        Add a profile for a Steam account, whose profile must be public.
+
+        :param account: The account's SteamID64, or its profile URL.
+        :param country: The store country whose prices the reports show, such as BR.
+        :param fallback: A country asked for the apps the earlier ones don't sell; repeat it for
+            more, in order.
+        :param language: Steam's API code for the language of the answers, such as brazilian.
+        :return: The exit code.
+        """
+        home = self._context.home
+        try:
+            async with self._context.connect() as transport:
+                steamid = await resolve_steamid(transport, account)
+            settings = Settings(
+                steamid=steamid,
+                home_country=country,
+                fallback_countries=tuple(fallback),
+                language=language,
+            )
+            folder = create_profile(home, settings)
+        except ProfileNotFoundError as error:
+            return fail(str(error))
+        except ValidationError as error:
+            return fail(_invalid(error))
+        except FileExistsError as error:
+            return fail(f"the account has a profile already: {error.filename}")
+        print(folder)
+        return 0
+
+    def list_(self) -> int:
+        """
+        List the profiles: SteamID, home country, fallback countries and language.
+
+        :return: The exit code.
+        """
+        found = list_profiles(self._context.home)
+        if not found:
+            print("No profiles yet: add one with `steam-manager profile add`.")
+        for settings in found:
+            fallbacks = ",".join(settings.fallback_countries) or "-"
+            print(
+                f"{settings.steamid}  {settings.home_country}  fallback {fallbacks}  "
+                f"{settings.language}"
+            )
+        return 0
+
+    def show(self, *, profile: str | None = None) -> int:
+        """
+        Show where a profile's files are, and its settings.
+
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code.
+        """
+        try:
+            folder = self._context.profile(profile)
+        except ProfileChoiceError as error:
+            return fail(str(error))
+        print(folder)
+        print(read_settings(folder).model_dump_json(indent=2))
+        return 0
+
+    def remove(self, *, profile: str | None = None, yes: bool = False) -> int:
+        """
+        Remove a profile, its archive and its database.
+
+        :param profile: The profile's SteamID; the only one when there is one.
+        :param yes: Remove it without asking.
+        :return: The exit code.
+        """
+        try:
+            folder = self._context.profile(profile)
+        except ProfileChoiceError as error:
+            return fail(str(error))
+        if not yes:
+            if not sys.stdin.isatty():
+                return fail(
+                    f"removing {folder} deletes its archive, which takes hours to fetch again; "
+                    "confirm with --yes"
+                )
+            answer = input(f"Remove {folder}, its archive and its database? [y/N] ")
+            if answer.strip().lower() not in {"y", "yes"}:
+                print(f"Kept {folder}.")
+                return 0
+        shutil.rmtree(folder)
+        print(f"Removed {folder}.")
+        return 0
+
+
+def commands(context: Context) -> App:
+    """
+    Build the ``profile`` commands.
+
+    :param context: What they run with.
+    :return: The ``profile`` app, to mount on the command line.
+    """
+    profiles = _Profiles(context)
+    app = App(name="profile", help="Add, list, show and remove profiles.")
+    app.command(profiles.add)
+    app.command(profiles.list_, name="list")
+    app.command(profiles.show)
+    app.command(profiles.remove)
+    return app

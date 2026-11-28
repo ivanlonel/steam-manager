@@ -24,11 +24,13 @@ classifiers = [
 ]
 # A runtime dependency is declared by the change that first imports it (deptry enforces this).
 dependencies = [
+  "cyclopts~=5.5.3",
   "httpx~=0.28.1",
   "pydantic~=2.14.3",
   "sqlalchemy~=2.1.8",
 ]
 urls.Repository = "https://github.com/ivanlonel/steam-manager"
+scripts.steam-manager = "steam_manager.cli:main"
 
 [dependency-groups]
 dev = [
@@ -107,6 +109,9 @@ lint.per-file-ignores."docs/conf.py" = [
 lint.per-file-ignores."scripts/*.py" = [
   "INP001", # Scripts are run by path, not imported
   "T201",   # A script run by hand reports what it did by printing
+]
+lint.per-file-ignores."src/steam_manager/cli/*.py" = [
+  "T201", # The command line reports to its user by printing
 ]
 lint.per-file-ignores."tests/**/*.py" = [
   "PLR2004", # Magic values are OK in tests
