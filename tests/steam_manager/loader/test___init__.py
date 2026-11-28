@@ -3,14 +3,14 @@
 import json
 from collections import Counter
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 import pytest
 from sqlalchemy import event, func, select
 
 from steam_manager import loader
 from steam_manager.answers import Kind
-from steam_manager.archive import Archive
+from steam_manager.archive import Archive, Stamp
 from steam_manager.db.reports import create_views
 from steam_manager.db.schema.account import FollowedApp, WishlistItem
 from steam_manager.db.schema.apps import App
@@ -29,7 +29,7 @@ from steam_manager.loader import write as writing
 from tests.steam_manager.loader._archive import AT, changed, damage, put, recorded
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Generator, Mapping, Sequence
     from pathlib import Path
 
     from sqlalchemy import Engine
@@ -118,6 +118,101 @@ def test_a_second_load_parses_nothing(
     load(archive, engine, countries=COUNTRIES)
 
     assert not calls
+
+
+class _WriteDuringLoad(Archive):
+    """An archive another process writes to while a load reads its stamps."""
+
+    def __init__(self, path: Path) -> None:
+        """
+        Open the archive.
+
+        :param path: The archive file.
+        """
+        super().__init__(path)
+        self.writing: bool = False
+        """Whether the next read of the stamps is followed by a write, once."""
+
+    @override
+    def stamps(self, *, kinds: Collection[Kind] | None = None) -> Generator[Stamp]:
+        """
+        List the stamps, then archive a new answer when :attr:`writing` is set.
+
+        :param kinds: Only answers of these kinds.
+        :yield: The stamps, as they were before the write.
+        """
+        yield from super().stamps(kinds=kinds)
+        if self.writing:
+            self.writing = False
+            put(self, Kind.STORE_ITEM, "570", "BR", recorded("store_item/570-BR.json"))
+
+
+def test_a_load_with_nothing_new_reads_no_stamp(
+    archive: Archive, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the archive's marker is the one the tables were loaded from, a load returns at once."""
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    load(archive, engine, countries=COUNTRIES)
+
+    def unread(**_kwargs: object) -> Generator[Stamp]:
+        pytest.fail("a load with nothing new read the stamps")
+
+    monkeypatch.setattr(archive, "stamps", unread)
+
+    assert load(archive, engine, countries=COUNTRIES) == loader.LoadReport()
+
+
+def test_a_write_after_a_load_is_loaded(archive: Archive, engine: Engine) -> None:
+    """Any answer archived since the last load changes the marker, so the next load runs."""
+    load(archive, engine, countries=COUNTRIES)
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert 620 in named(engine)
+
+
+def test_another_archive_is_loaded_in_full(
+    archive: Archive, engine: Engine, tmp_path: Path
+) -> None:
+    """An archive with the same count of writes is still another archive."""
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    load(archive, engine, countries=COUNTRIES)
+
+    with Archive(tmp_path / "other.sqlite") as other:
+        put(other, Kind.STORE_ITEM, "570", "BR", recorded("store_item/570-BR.json"))
+        assert other.marker().writes == archive.marker().writes
+        load(other, engine, countries=COUNTRIES)
+
+    assert 570 in named(engine)
+
+
+def test_a_failed_load_records_no_marker(
+    archive: Archive, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A load that rolls back leaves the next one to do its work."""
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    with monkeypatch.context() as patched:
+        patched.setattr(writing, "FILLED_PARENTS", writing.FILLED_PARENTS - {"tag"})
+        with pytest.raises(ForeignKeyViolationError):
+            load(archive, engine, countries=COUNTRIES)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert 620 in named(engine)
+
+
+def test_a_write_during_a_load_is_loaded_next(tmp_path: Path, engine: Engine) -> None:
+    """An answer archived after a load read the stamps is loaded by the next load, not skipped."""
+    with _WriteDuringLoad(tmp_path / "busy.sqlite") as archive:
+        put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+        archive.writing = True
+        load(archive, engine, countries=COUNTRIES)
+        assert 570 not in named(engine)
+
+        load(archive, engine, countries=COUNTRIES)
+
+    assert 570 in named(engine)
 
 
 def test_full_beats_light_and_home_beats_fallback(archive: Archive, engine: Engine) -> None:

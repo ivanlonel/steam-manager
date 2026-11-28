@@ -28,6 +28,18 @@ class LoadedAnswer(SteamBase):
     """When it was fetched, as ISO 8601 text to the microsecond: an answer fetched since is new."""
 
 
+class LoadedArchive(SteamBase):
+    """The marker of the archive the Steam tables reflect: while it holds, a load has no work."""
+
+    __tablename__ = "loaded_archive"
+    __table_args__ = STRICT_WITHOUT_ROWID
+
+    archive_id: Mapped[str] = mapped_column(primary_key=True)
+    """The archive file's random id."""
+    writes: Mapped[int]
+    """How many writes the archive had counted when the load read its stamps."""
+
+
 class LoadedCountry(SteamBase):
     """A country the Steam tables were ranked for, in the profile's order: home first."""
 
