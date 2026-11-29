@@ -16,7 +16,7 @@ normative; each stage's plan sits next to this file.
 |    7 | Reports (`v_*` views)                                                                          | #13          |
 |    8 | Loader (three pull requests: the new fields, store items into rows, then choosing and writing) | #17–#19      |
 |    9 | Profiles and the sync, then the fields its live runs found                                     | #20–#21      |
-|   10 | **CLI and exports** (in progress: three pull requests, the open and profiles, sync, export)    | #22–         |
+|   10 | CLI and exports (three pull requests: the open and profiles, sync, export)                     | #22–#24      |
 |   11 | Kaggle import                                                                                  |              |
 |   12 | HowLongToBeat (spike first: if the list can't be paged or lacks the appid, stop and ask)       |              |
 |   13 | Usage docs                                                                                     |              |
@@ -42,12 +42,6 @@ normative; each stage's plan sits next to this file.
 
 Decisions and checks a review or a ruling left to the stage that owns them. The spec already
 records the loader's decisions, where every new field went, and Kaggle dating by file time.
-
-**CLI and exports**
-
-- `export <table or report>`; a report exports like a table.
-- A loader error on open is a bug, and locks the user out of `sync` and `export`; `rebuild`
-  rebuilds instead of loading, and the other commands never open the profile.
 
 **Open, for whoever next touches the transport, the archive or the loads**
 
@@ -262,8 +256,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 **Part 10, CLI (pull request A)**
 
 - An unknown command lists only `profile` as the choices, with no suggestion: `make_app`
-  flattens `rebuild`, `status` and `db` in with `name="*"`. Register them on the root before
-  `sync` and `export` join the same way.
+  flattens `rebuild`, `status`, `db`, `sync` and `export` in with `name="*"`. Register them on
+  the root instead.
 - `profile add`: a `FetchError` while resolving a vanity URL ends in a traceback, and the
   settings are checked only after that request, so `--country BRA` still asks Steam.
 - `db check` on a file that isn't SQLite ends in a SQLAlchemy traceback, not a failed check.
