@@ -488,3 +488,139 @@ def test_a_failed_review_request_skips_only_its_app(tmp_path: Path) -> None:
     assert len(report.failed) == 1
     assert "GetAppReviews" in report.failed[0]
     assert "?" not in report.failed[0]
+
+
+class Recorder:
+    """Keep what a sync tells its progress: the events in order, and each part's sums."""
+
+    def __init__(self) -> None:
+        """Start with no event."""
+        self.events: list[str] = []
+        """Each event: ``begin <part>: <total>``, ``resize <n>``, ``advance <n>`` or ``end``."""
+        self.totals: dict[str, int | None] = {}
+        """Each part's last total."""
+        self.done: Counter[str] = Counter()
+        """Each part's advances, added up."""
+        self._part = ""
+
+    def begin(self, part: str, total: int | None) -> None:
+        """
+        Record a part beginning.
+
+        :param part: Its name.
+        :param total: Its total, or ``None``.
+        """
+        self.events.append(f"begin {part}: {total}")
+        self._part = part
+        self.totals[part] = total
+
+    def resize(self, total: int) -> None:
+        """
+        Record the part's total, learned late.
+
+        :param total: The total.
+        """
+        self.events.append(f"resize {total}")
+        self.totals[self._part] = total
+
+    def advance(self, done: int) -> None:
+        """
+        Record the part's progress.
+
+        :param done: How much more is done.
+        """
+        self.events.append(f"advance {done}")
+        self.done[self._part] += done
+
+    def end(self) -> None:
+        """Record the part ending."""
+        self.events.append("end")
+
+
+def test_each_part_reports_its_total_then_reaches_it(profile: OpenProfile) -> None:
+    """A whole sync shows each part once, one after another, each reaching its total."""
+    progress = Recorder()
+
+    run(profile, FakeSteam(listings={"BR": [620, 400], "US": [620, 70]}), progress=progress)
+
+    assert {
+        "lookups", "wishlist", "followed", "catalog BR", "catalog US", "full entries BR",
+        "referenced apps BR", "full entries US", "players", "genres", "review totals",
+        "histograms", "loading",
+    } <= set(progress.totals)  # fmt: skip
+    for part, total in progress.totals.items():
+        assert (part, progress.done[part]) == (part, total or 0)
+    begun = [event.startswith("begin") for event in progress.events if event[0] in "be"]
+    assert begun == [True, False] * (len(begun) // 2)
+
+
+def test_a_part_with_nothing_stale_still_shows(profile: OpenProfile) -> None:
+    """A part with nothing to fetch begins with a total of 0, and ends."""
+    run(profile, FakeSteam(), steps={Step.WISHLIST})
+    progress = Recorder()
+
+    run(profile, FakeSteam(), steps={Step.WISHLIST}, progress=progress)
+
+    assert progress.events == ["begin wishlist: 0", "end"]
+
+
+def test_a_listing_learns_its_total_from_its_first_page(profile: OpenProfile) -> None:
+    """A country's listing begins without a total, and learns it before its first app."""
+    progress = Recorder()
+
+    run(profile, FakeSteam(listings={"BR": [620, 400]}), steps={Step.CATALOG}, progress=progress)
+
+    start = progress.events.index("begin catalog BR: None")
+    assert progress.events[start + 1 : start + 4] == ["resize 2", "advance 1", "advance 1"]
+
+
+def test_fallback_passes_count_only_the_apps_home_doesnt_sell(tmp_path: Path) -> None:
+    """Each fallback's part counts the apps it asks, not the account's."""
+    items = {(620, "BR"): sold(620), (12170, "US"): sold(12170)}
+    steam = FakeSteam(wishlist=[620, 12170, 99], followed=[], items=items)
+    progress = Recorder()
+    with opened(tmp_path, ["BR", "US", "JP"]) as profile:
+        run(profile, steam, steps={Step.WISHLIST, Step.APPS}, progress=progress)
+
+    assert [progress.totals[f"full entries {country}"] for country in ("BR", "US", "JP")] == [
+        3,
+        2,
+        1,
+    ]
+
+
+def test_a_failed_batch_still_advances(tmp_path: Path) -> None:
+    """The apps of a batch that failed count as done: the part still reaches its total."""
+    steam = FakeSteam(
+        wishlist=range(1, 151), followed=[], fail=lambda r: 400 if first_asked(r) == 1 else None
+    )
+    progress = Recorder()
+    with opened(tmp_path, ["BR"]) as profile:
+        run(profile, steam, steps={Step.WISHLIST, Step.APPS}, progress=progress)
+
+    assert (progress.totals["full entries BR"], progress.done["full entries BR"]) == (150, 150)
+
+
+def test_loads_show_as_a_part_without_a_total(profile: OpenProfile) -> None:
+    """Each load is a part of its own, with no total and no advance."""
+    progress = Recorder()
+
+    run(profile, FakeSteam(), steps={Step.WISHLIST}, progress=progress)
+
+    assert progress.events == [
+        "begin wishlist: 1",
+        "advance 1",
+        "end",
+        "begin loading: None",
+        "end",
+    ]
+
+
+def test_the_full_catalog_reports_its_progress(profile: OpenProfile) -> None:
+    """The full catalog shows its full entries a country at a time."""
+    run(profile, FakeSteam(listings={"BR": [620, 400]}), steps={Step.CATALOG})
+    progress = Recorder()
+
+    asyncio.run(fetch_full_catalog(profile, fake_transport(FakeSteam()), progress=progress))
+
+    assert (progress.totals["full entries BR"], progress.done["full entries BR"]) == (2, 2)

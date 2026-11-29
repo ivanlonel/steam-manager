@@ -116,6 +116,24 @@ def test_list_apps_pages_until_the_total() -> None:
     assert len(found) == 2501
 
 
+def test_list_apps_reports_the_total_once() -> None:
+    """The total Steam reports reaches the caller once, before the first page's apps."""
+    handler, _ = query_pages([range(1000), range(1000, 1500)], total=1500)
+    totals: list[int] = []
+
+    async def first_then_rest() -> list[int]:
+        listed = list_apps(
+            transport_for(handler, FakeClock()), country="BR", on_total=totals.append
+        )
+        await anext(listed)
+        before = list(totals)
+        _ = [answer async for answer in listed]
+        return before
+
+    assert asyncio.run(first_then_rest()) == [1500]
+    assert totals == [1500]
+
+
 def test_list_apps_yields_a_light_entry_per_app() -> None:
     """Each listed app becomes a light entry of its country, keyed by its id."""
     handler, _ = query_pages([[620]], total=1)

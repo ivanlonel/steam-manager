@@ -186,7 +186,11 @@ def _store_items(response: httpx.Response) -> list[dict[str, JsonValue]]:
 
 
 async def list_apps(
-    transport: Transport, *, country: str, language: str = "english"
+    transport: Transport,
+    *,
+    country: str,
+    language: str = "english",
+    on_total: Callable[[int], None] | None = None,
 ) -> AsyncGenerator[Answer]:
     """
     List every game, mod and software a store sells, as light entries and then the listing.
@@ -194,6 +198,7 @@ async def list_apps(
     :param transport: Sends the requests.
     :param country: The store country, such as ``BR``.
     :param language: Steam's name for the language of the answers, such as ``english``.
+    :param on_total: Told the total Steam reports, once, before the first page's apps.
     :yield: A light entry per app as the pages arrive, then the ``listing`` answer.
     :raise ListingMismatchError: After the last page, when the apps listed stray more than
         :data:`LISTING_TOLERANCE` from the total Steam reported.
@@ -229,6 +234,8 @@ async def list_apps(
         page = response.json()["response"]
         _report_unknown("Query", page, QUERY_FIELDS, reported)
         total = _INT.validate_python(page["metadata"]["total_matching_records"])
+        if on_total is not None and start == 0:
+            on_total(total)
         for item in _store_items(response):
             appid = _INT.validate_python(item["id"])
             if appid not in seen:

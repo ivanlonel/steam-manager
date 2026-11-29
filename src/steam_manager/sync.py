@@ -10,11 +10,12 @@ import asyncio
 import itertools
 import json
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol, override
 
 from sqlalchemy import select, union
 
@@ -46,7 +47,7 @@ from steam_manager.steam.webapi import STEAM
 from steam_manager.transport import FailureStreakError, RequestFailedError
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Collection, Iterable
+    from collections.abc import Awaitable, Callable, Collection, Generator, Iterable, Sequence
     from collections.abc import Set as AbstractSet
     from datetime import timedelta
 
@@ -58,7 +59,16 @@ if TYPE_CHECKING:
     from steam_manager.transport import Transport
 
 # The docs list only these; the names imported from SQLAlchemy stay out of them.
-__all__ = ["ARCHIVE_CHUNK", "Step", "SyncReport", "fetch_full_catalog", "stale", "sync"]
+__all__ = [
+    "ARCHIVE_CHUNK",
+    "QUIET",
+    "Progress",
+    "Step",
+    "SyncReport",
+    "fetch_full_catalog",
+    "stale",
+    "sync",
+]
 
 ARCHIVE_CHUNK: Final = 100
 """Answers asked one app at a time that are archived together, so a stop loses few."""
@@ -90,6 +100,63 @@ class Step(StrEnum):
     """Full entries for the account apps and the apps they reference, and their figures."""
     REVIEWS = "reviews"
     """Exact review totals and review histograms."""
+
+
+class Progress(Protocol):
+    """
+    What a sync tells of its progress, a part at a time, for the command line to show.
+
+    Parts follow one another and never overlap: each begins, may advance, and ends.
+    """
+
+    def begin(self, part: str, total: int | None) -> None:
+        """
+        Begin a part.
+
+        :param part: Its name, such as ``catalog BR``.
+        :param total: How much it has to do; ``None`` until a listing knows, and for a load.
+        """
+
+    def resize(self, total: int) -> None:
+        """
+        Set the part's total once it is known, as a listing learns it from its first page.
+
+        :param total: The total.
+        """
+
+    def advance(self, done: int) -> None:
+        """
+        Advance the part.
+
+        :param done: How much more is done.
+        """
+
+    def end(self) -> None:
+        """End the part."""
+
+
+class _Quiet(Progress):
+    """A progress that shows nothing."""
+
+    @override
+    def begin(self, part: str, total: int | None) -> None:
+        """Show nothing."""
+
+    @override
+    def resize(self, total: int) -> None:
+        """Show nothing."""
+
+    @override
+    def advance(self, done: int) -> None:
+        """Show nothing."""
+
+    @override
+    def end(self) -> None:
+        """Show nothing."""
+
+
+QUIET: Final[Progress] = _Quiet()
+"""The progress a sync shows by default: none."""
 
 
 @dataclass
@@ -153,7 +220,7 @@ def _merge(into: LoadReport, found: LoadReport) -> None:
     into.blank_parents.update(found.blank_parents)
 
 
-class _Sync:
+class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options, state and report
     """One run of the sync: what it archived since its last load, and its report."""
 
     def __init__(
@@ -163,6 +230,7 @@ class _Sync:
         *,
         force: bool,
         now: Callable[[], datetime],
+        progress: Progress,
     ) -> None:
         """
         Prepare a run.
@@ -171,11 +239,13 @@ class _Sync:
         :param transport: Sends the requests.
         :param force: Whether to fetch fresh answers too.
         :param now: Tells the time staleness is measured from.
+        :param progress: Shows each part of the run.
         """
         self._profile = profile
         self._transport = transport
         self._force = force
         self._now = now
+        self._progress = progress
         self._pending: list[Answer] = []
         self._unloaded = False
         self.report: SyncReport = SyncReport()
@@ -198,6 +268,21 @@ class _Sync:
         finally:
             self._flush()
         return self.report
+
+    @contextmanager
+    def _part(self, name: str, total: int | None) -> Generator[None]:
+        """
+        Show a part of the run while the block runs.
+
+        :param name: The part's name.
+        :param total: How much it has to do, or ``None``.
+        :yield: Nothing; the part ends with the block, however the block ends.
+        """
+        self._progress.begin(name, total)
+        try:
+            yield
+        finally:
+            self._progress.end()
 
     def _stale(self, kind: Kind, keys: Iterable[str], country: str = "") -> list[str]:
         """
@@ -252,12 +337,13 @@ class _Sync:
         if not self._unloaded:
             return
         self._unloaded = False
-        found = await asyncio.to_thread(
-            load,
-            self._profile.archive,
-            self._profile.engine,
-            countries=self._profile.settings.countries,
-        )
+        with self._part("loading", None):
+            found = await asyncio.to_thread(
+                load,
+                self._profile.archive,
+                self._profile.engine,
+                countries=self._profile.settings.countries,
+            )
         _merge(self.report.load, found)
 
     async def _one(self, request: Awaitable[Answer]) -> None:
@@ -271,33 +357,52 @@ class _Sync:
         except RequestFailedError as error:
             self._failed(error)
 
+    async def _ask_each(
+        self, part: str, requests: Sequence[Callable[[], Awaitable[Answer]]]
+    ) -> None:
+        """
+        Ask requests one at a time as one part, archiving each answer or reporting its failure.
+
+        :param part: The part's name.
+        :param requests: Each request, made when its turn comes.
+        """
+        with self._part(part, len(requests)):
+            for request in requests:
+                await self._one(request())
+                self._progress.advance(1)
+
     async def lookups(self) -> None:
         """Fetch the names of the store categories and of the tags, in the profile's language."""
         language = self._profile.settings.language
         elanguage = API_LANGUAGES[language]
+        requests: list[Callable[[], Awaitable[Answer]]] = []
         if self._stale(Kind.STORE_CATEGORIES, [str(elanguage)]):
-            await self._one(store_categories(self._transport, elanguage=elanguage))
+            requests.append(partial(store_categories, self._transport, elanguage=elanguage))
         if self._stale(Kind.TAGS, [language]):
-            await self._one(tag_list(self._transport, language=language))
+            requests.append(partial(tag_list, self._transport, language=language))
+        await self._ask_each("lookups", requests)
 
     async def wishlist(self) -> None:
         """Fetch the account's wishlist."""
-        steamid = self._profile.settings.steamid
-        if self._stale(Kind.WISHLIST, [str(steamid)]):
-            await self._one(wishlist(self._transport, steamid))
+        keys = self._stale(Kind.WISHLIST, [str(self._profile.settings.steamid)])
+        requests = [partial(wishlist, self._transport, int(key)) for key in keys]
+        await self._ask_each("wishlist", requests)
 
     async def followed(self) -> None:
         """Fetch the apps the account follows."""
-        steamid = self._profile.settings.steamid
-        if self._stale(Kind.FOLLOWED_APPS, [str(steamid)]):
-            await self._one(followed_apps(self._transport, steamid))
+        keys = self._stale(Kind.FOLLOWED_APPS, [str(self._profile.settings.steamid)])
+        requests = [partial(followed_apps, self._transport, int(key)) for key in keys]
+        await self._ask_each("followed", requests)
 
     async def catalog(self) -> None:
         """List each country whose listing is stale, the home country first."""
         settings = self._profile.settings
         for place, country in enumerate(settings.countries):
-            if self._stale(Kind.LISTING, [""], country):
-                await self._list(country, self._listed(settings.countries[:place]))
+            due = bool(self._stale(Kind.LISTING, [""], country))
+            # A listing learns its total from its first page.
+            with self._part(f"catalog {country}", None if due else 0):
+                if due:
+                    await self._list(country, self._listed(settings.countries[:place]))
 
     def _listed(self, countries: Iterable[str]) -> set[int]:
         """
@@ -322,7 +427,11 @@ class _Sync:
         """
         language = self._profile.settings.language
         try:
-            async for answer in list_apps(self._transport, country=country, language=language):
+            async for answer in list_apps(
+                self._transport, country=country, language=language, on_total=self._progress.resize
+            ):
+                if answer.kind is not Kind.LISTING:
+                    self._progress.advance(1)
                 if answer.kind is Kind.LISTING or int(answer.key) not in earlier:
                     self._add([answer], chunk=PAGE_SIZE)
         except (RequestFailedError, ListingMismatchError) as error:
@@ -342,13 +451,14 @@ class _Sync:
     async def apps(self) -> None:
         """Fetch full entries for the account apps and what they point at, and their figures."""
         account = self._appids(_ACCOUNT)
-        await self._entries(account)
-        await self._entries(self._appids(_REFERENCES) - account)
-        for key in self._stale(Kind.CURRENT_PLAYERS, map(str, sorted(account))):
-            await self._one(current_players(self._transport, int(key)))
+        await self._entries(account, "full entries")
+        await self._entries(self._appids(_REFERENCES) - account, "referenced apps")
+        keys = self._stale(Kind.CURRENT_PLAYERS, map(str, sorted(account)))
+        requests = [partial(current_players, self._transport, int(key)) for key in keys]
+        await self._ask_each("players", requests)
         await self._genres()
 
-    async def _entries(self, appids: AbstractSet[int]) -> None:
+    async def _entries(self, appids: AbstractSet[int], part: str) -> None:
         """
         Fetch the stale full entries of some apps, a country at a time, loading after each.
 
@@ -357,6 +467,7 @@ class _Sync:
         the loaded rows do.
 
         :param appids: The apps.
+        :param part: What the apps are, naming each country's part with the country.
         """
         settings = self._profile.settings
         # A row can say an app is sold while its own full entry from that country says it
@@ -372,22 +483,39 @@ class _Sync:
                 )
                 wanted = appids - ((self._appids(rows) - unsold_now) | sold_now)
             keys = self._stale(Kind.STORE_ITEM, map(str, sorted(wanted)), country)
-            for batch in itertools.batched(map(int, keys), BATCH_SIZE, strict=False):
-                try:
-                    answers = [
-                        answer
-                        async for answer in get_items(
-                            self._transport, batch, country=country, language=settings.language
-                        )
-                    ]
-                except RequestFailedError as error:
-                    self._failed(error)
-                    continue
+            with self._part(f"{part} {country}", len(keys)):
+                await self._pass(country, keys, sold_now, unsold_now)
+            await self._load()
+
+    async def _pass(
+        self, country: str, keys: Iterable[str], sold_now: set[int], unsold_now: set[int]
+    ) -> None:
+        """
+        Fetch some apps' full entries from one country, in batches, advancing after each.
+
+        :param country: The country.
+        :param keys: The apps' keys.
+        :param sold_now: Gains each app the country's answer says is sold.
+        :param unsold_now: Gains each app the country's answer says isn't.
+        """
+        language = self._profile.settings.language
+        for batch in itertools.batched(map(int, keys), BATCH_SIZE, strict=False):
+            try:
+                answers = [
+                    answer
+                    async for answer in get_items(
+                        self._transport, batch, country=country, language=language
+                    )
+                ]
+            except RequestFailedError as error:
+                self._failed(error)
+            else:
                 for answer in answers:
                     sells = json.loads(answer.body).get("success") == 1
                     (sold_now if sells else unsold_now).add(int(answer.key))
                 self._add(answers)
-            await self._load()
+            # A batch that failed is done too: the part still reaches its total.
+            self._progress.advance(len(batch))
 
     async def _genres(self) -> None:
         """Ask one app per genre without a name, skipping genres an app asked before has."""
@@ -404,11 +532,14 @@ class _Sync:
                 holders.setdefault(genreid, []).append(appid)
                 held.setdefault(appid, set()).add(genreid)
         covered: set[int] = set()
+        asked: list[int] = []
         for genreid, appids in holders.items():
             if genreid not in covered:
                 covered |= held[appids[0]]
-                language = self._profile.settings.language
-                await self._one(app_genres(self._transport, appids[0], language=language))
+                asked.append(appids[0])
+        language = self._profile.settings.language
+        requests = [partial(app_genres, self._transport, app, language=language) for app in asked]
+        await self._ask_each("genres", requests)
 
     async def reviews(self, *, catalog: bool) -> None:
         """
@@ -432,26 +563,33 @@ class _Sync:
             targets = {
                 f"{row.appid}:{1 if row.is_free else 0}": row for row in connection.execute(query)
             }
-        for key in self._stale(Kind.APP_REVIEWS, targets):
-            row = targets[key]
-            try:
-                self._add(
-                    await exact_review_answers(
-                        self._transport,
-                        row.appid,
-                        is_free=bool(row.is_free),
-                        review_count=row.review_count,
+        keys = self._stale(Kind.APP_REVIEWS, targets)
+        with self._part("review totals", len(keys)):
+            for key in keys:
+                row = targets[key]
+                try:
+                    self._add(
+                        await exact_review_answers(
+                            self._transport,
+                            row.appid,
+                            is_free=bool(row.is_free),
+                            review_count=row.review_count,
+                        )
                     )
-                )
-            except RequestFailedError as error:
-                self._failed(error)
+                except RequestFailedError as error:
+                    self._failed(error)
+                self._progress.advance(1)
         language = self._profile.settings.language
-        for key in self._stale(Kind.REVIEW_HISTOGRAM, map(str, sorted(self._appids(_ACCOUNT)))):
-            await self._one(review_histogram(self._transport, int(key), language=language))
+        keys = self._stale(Kind.REVIEW_HISTOGRAM, map(str, sorted(self._appids(_ACCOUNT))))
+        requests = [
+            partial(review_histogram, self._transport, int(key), language=language) for key in keys
+        ]
+        await self._ask_each("histograms", requests)
 
     async def full_catalog(self) -> None:
         """Fetch a full entry for every app a store of the profile lists."""
-        await self._entries(self._appids(select(App.appid).where(App.is_listed.is_(True))))
+        listed = self._appids(select(App.appid).where(App.is_listed.is_(True)))
+        await self._entries(listed, "full entries")
 
 
 async def sync(  # the command line's options, each a keyword
@@ -462,6 +600,7 @@ async def sync(  # the command line's options, each a keyword
     force: bool = False,
     catalog_reviews: bool = False,
     now: Callable[[], datetime] = _now,
+    progress: Progress = QUIET,
 ) -> SyncReport:
     """
     Fetch what is stale, archiving it as it arrives and loading it after each step.
@@ -473,9 +612,10 @@ async def sync(  # the command line's options, each a keyword
     :param catalog_reviews: Whether to fetch exact review totals for every app with enough
         reviews, not only for the account apps.
     :param now: Tells the time staleness is measured from.
+    :param progress: Shows each part of the sync as it runs.
     :return: What the sync fetched, what failed, what its loads found, and why it stopped.
     """
-    run = _Sync(profile, transport, force=force, now=now)
+    run = _Sync(profile, transport, force=force, now=now, progress=progress)
     actions: dict[Step, Callable[[], Awaitable[None]]] = {
         Step.LOOKUPS: run.lookups,
         Step.WISHLIST: run.wishlist,
@@ -493,6 +633,7 @@ async def fetch_full_catalog(
     *,
     force: bool = False,
     now: Callable[[], datetime] = _now,
+    progress: Progress = QUIET,
 ) -> SyncReport:
     """
     Fetch a full entry for every app a store of the profile lists, as the catalog last showed.
@@ -503,7 +644,8 @@ async def fetch_full_catalog(
     :param transport: Sends the requests.
     :param force: Whether to fetch fresh full entries too.
     :param now: Tells the time staleness is measured from.
+    :param progress: Shows each country's part as it runs.
     :return: What it fetched, what failed, what its loads found, and why it stopped.
     """
-    run = _Sync(profile, transport, force=force, now=now)
+    run = _Sync(profile, transport, force=force, now=now, progress=progress)
     return await run.run([run.full_catalog])
