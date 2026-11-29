@@ -16,7 +16,7 @@ normative; each stage's plan sits next to this file.
 |    7 | Reports (`v_*` views)                                                                          | #13          |
 |    8 | Loader (three pull requests: the new fields, store items into rows, then choosing and writing) | #17–#19      |
 |    9 | Profiles and the sync, then the fields its live runs found                                     | #20–#21      |
-|   10 | **CLI and exports** (next)                                                                     |              |
+|   10 | **CLI and exports** (in progress: three pull requests, the open and profiles, sync, export)    | #22–         |
 |   11 | Kaggle import                                                                                  |              |
 |   12 | HowLongToBeat (spike first: if the list can't be paged or lacks the appid, stop and ask)       |              |
 |   13 | Usage docs                                                                                     |              |
@@ -46,19 +46,14 @@ records the loader's decisions, where every new field went, and Kaggle dating by
 **CLI and exports**
 
 - `export <table or report>`; a report exports like a table.
-- `status` reuses `sync.stale`; `profile remove`.
-- Show the `LoadReport` and the `SyncReport`: fields nothing stores, mismatches and malformed
-  answers are empty on a healthy run; failed requests and why the sync stopped.
-- A profile is chosen with `--profile` or `STEAM_MANAGER_PROFILE`, implied when there is one.
-- `profile add` resolves a profile URL with `resolve_steamid`. Countries are only checked to be
-  two letters, so `UK` passes where Steam wants `GB`: warn when a first listing comes back
-  empty.
-- `open_profile` always loads, which copies every stamp and checks every foreign key even when
-  nothing changed: tens of seconds per command on a full catalog. Decide which commands open
-  with a load, or make a load with nothing new cheap. A loader error on open is a bug, and
-  locks the user out of every command that loads.
+- Show the `SyncReport`: failed requests and why the sync stopped, then its loads through
+  `cli.output.load_summary`, which `rebuild` already prints.
+- Countries are only checked to be two letters, so `UK` passes where Steam wants `GB`: warn
+  when a first listing comes back empty.
 - Ctrl-C during a load waits for its thread to finish the transaction; say so.
 - `SyncReport.failed` names endpoints only; a listing mismatch names its country.
+- A loader error on open is a bug, and locks the user out of every command that loads
+  (`rebuild`, `sync`, `export`); the others never open the database.
 
 **Open, for whoever next touches the transport, the archive or the loads**
 

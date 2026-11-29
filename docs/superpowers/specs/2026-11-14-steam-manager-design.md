@@ -119,6 +119,13 @@ The builder's calls (2026-11-28):
 - **Opening a profile** recreates the Steam tables when this release's differ, loads what the
   archive holds that the tables don't (a sync stopped between archiving and loading loses
   nothing), and writes the reports as views.
+- **A load with nothing new** returns before reading a stamp (the owner's decision,
+  2026-11-28). The Steam tables record the marker of the archive they were loaded from
+  (`loaded_archive`), and the load skips when the archive still shows it and the countries
+  are the same. The owner chose this over loading only where a command needs it, and over a
+  timestamp or a hash as the marker: a timestamp can repeat or go back, and a hash means
+  reading the whole archive. The marker is read before the stamps, so an answer archived
+  during a load is found by the next one.
 
 ### Sources
 
@@ -197,6 +204,36 @@ steam-manager db path | check               # where the database is; integrity a
 
 A profile is chosen with `--profile` or `STEAM_MANAGER_PROFILE`; with a single profile it is
 implied. `python -m steam_manager` is the same program.
+
+Decided with the owner (2026-11-28):
+
+- **Library:** cyclopts. Each command's help comes from its Sphinx docstring.
+- **Exit codes:** 0 when a command finishes, a sync whose requests partly failed included (it
+  lists them); 1 when it stopped early or its input was wrong.
+- **`profile remove`** asks first, since the archive it deletes takes hours to fetch again;
+  `--yes` skips the question.
+
+The builder's calls:
+
+- **Choosing a profile:** `--profile` takes the SteamID, the profile folder's name. It wins
+  over `STEAM_MANAGER_PROFILE`. No profile, several and no choice, or an unknown one ends the
+  command with a line naming the profiles there are, and code 1.
+- **`profile add`** reads a SteamID64 or a profile URL; `--fallback` repeats for more
+  countries, in order. A settings error names the setting.
+- **`profile remove`** refuses without `--yes` when standard input isn't a terminal: a script
+  can't answer the question, and a guess would delete. Answering no keeps the profile and
+  exits 0.
+- **Commands that never read the tables** (`profile`, `status`, `db path`, `db check`) don't
+  open the database, and don't load.
+- **`status`** reads only the archive: for each kind and country, the answers archived, the
+  newest one's time in UTC, and how many a sync would fetch again (`-` for a kind fetched only
+  with another, such as light entries).
+- **`rebuild`** prints what the load found: the rows written, then each unknown field, each
+  mismatch that happened and each skipped answer, or `Nothing unknown, no mismatches.`
+- **`db check`** runs SQLite's `integrity_check` and `foreign_key_check` on the database as it
+  is, prints both results and exits 1 when either fails. A profile without a database has
+  nothing to check, and none is created.
+- **An archive from a newer release** ends any command with the error's line and code 1.
 
 ### Steam endpoints
 
@@ -300,7 +337,7 @@ The builder's calls, where the owner set no value:
 
 The builder's calls:
 
-- **Layout:** one `STRICT`, `WITHOUT ROWID` table, `answer`, keyed by source, kind, key and
+- **Layout:** a `STRICT`, `WITHOUT ROWID` table, `answer`, keyed by source, kind, key and
   country. The time is in microseconds since the Unix epoch, UTC. The body is UTF-8 JSON
   compressed with zstd. Lone surrogates, from half an emoji escaped in Steam's JSON, are kept.
 - **Latest:** an answer replaces another only if it was fetched later, so a Kaggle import dated
@@ -308,7 +345,12 @@ The builder's calls:
   at all.
 - **WAL mode:** the web interface reads while a sync writes.
 - **Version:** `PRAGMA user_version` holds the layout's version. A file from a newer release is
-  refused; it can be deleted, and the next sync fetches it again.
+  refused; it can be deleted, and the next sync fetches it again. An older one is upgraded in
+  place when opened.
+- **Marker (layout version 2):** a one-row table, `archive_marker`, holds the file's random id,
+  drawn when it was created, and a count of the batches put, raised in the batch's own
+  transaction. A database compares it to the marker it loaded (see *Opening a profile*). A
+  version-1 file gains the table, with a count of 0, when opened.
 - **Damage:** a row that won't decompress is reported with its key, never as a bare zstd
   error.
 
@@ -437,6 +479,8 @@ The builder's calls (2026-11-28):
   app whose own answers changed, and the figures, lists and lookups whose answers changed. One
   transaction holds the whole load, and `rebuild` empties the Steam tables first in it. A load
   that finds other countries than the tables were ranked for (`loaded_country`) rebuilds them.
+  A load whose archive still shows the marker the tables record (`loaded_archive`), for the
+  same countries, has nothing to compare and returns at once.
 - **Shared rows:** an app's own rows are replaced. An offer takes the newer value Steam sent for
   each column, but for `success`, `unavailable_for_country_restriction` and the best offer,
   which depend on the country, a fallback country only fills what the home country left blank.
