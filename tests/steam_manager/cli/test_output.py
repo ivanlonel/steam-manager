@@ -1,9 +1,10 @@
-"""Tests for the lines that tell the user what a load did and found."""
+"""Tests for the lines that tell the user what a load or a sync did and found."""
 
 from collections import Counter
 
-from steam_manager.cli.output import HEALTHY, load_summary
+from steam_manager.cli.output import HEALTHY, load_summary, sync_summary
 from steam_manager.loader import LoadReport, Malformed
+from steam_manager.sync import SyncReport
 
 
 def test_a_healthy_load_says_so() -> None:
@@ -26,4 +27,21 @@ def test_load_summary_lists_unknown_fields_and_mismatches() -> None:
         "Unknown field extra_details.new_field: 3",
         "Mismatch offer.visible: 2",
         "Skipped store_item 620 BR: damaged",
+    ]
+
+
+def test_sync_summary_lists_what_failed_and_why_it_stopped() -> None:
+    """What was fetched, each failure, the reason it stopped, then what the loads found."""
+    report = SyncReport(
+        fetched=Counter({"wishlist": 1, "store_item": 2}),
+        failed=["GetItems on api.steampowered.com: 400"],
+        stopped="api.steampowered.com failed 10 requests in a row",
+    )
+
+    assert sync_summary(report) == [
+        "Fetched 3 answers: store_item 2, wishlist 1.",
+        "Failed: GetItems on api.steampowered.com: 400",
+        "Stopped: api.steampowered.com failed 10 requests in a row",
+        "Loaded 0 rows into 0 tables.",
+        HEALTHY,
     ]

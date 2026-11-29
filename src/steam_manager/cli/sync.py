@@ -1,0 +1,293 @@
+"""The commands that talk to Steam, ``sync`` and ``catalog fetch``, with a bar per part."""
+
+import sys
+from typing import IO, TYPE_CHECKING, Final, override
+
+# cyclopts reads the annotations of a command.
+lazy from collections.abc import Sequence
+
+from cyclopts import App
+from rich.console import Console
+from rich.progress import (
+    BarColumn,
+    MofNCompleteColumn,
+    SpinnerColumn,
+    TaskID,
+    TextColumn,
+    TimeRemainingColumn,
+)
+from rich.progress import Progress as Bars
+
+from steam_manager.answers import Kind
+from steam_manager.cli.common import fail
+from steam_manager.cli.output import sync_summary
+from steam_manager.profiles import open_profile
+from steam_manager.steam.models.listing import ListingAnswer
+from steam_manager.steam.webapi import STEAM
+from steam_manager.sync import Progress, Step, fetch_full_catalog
+from steam_manager.sync import sync as sync_profile
+
+if TYPE_CHECKING:
+    from steam_manager.cli.common import Context
+    from steam_manager.profiles import OpenProfile
+    from steam_manager.sync import SyncReport
+
+__all__ = ["PlainProgress", "RichProgress", "commands", "progress_for"]
+
+_LOADING: Final = "loading (Ctrl-C waits for the load to finish)"
+
+
+def _described(part: str) -> str:
+    """
+    Describe a part: a load can't stop halfway, so its description says so.
+
+    :param part: The part's name.
+    :return: Its description.
+    """
+    return _LOADING if part == "loading" else part
+
+
+class RichProgress(Progress):
+    """Draw each part as a bar with its count and time left, left on screen when it ends."""
+
+    def __init__(self, console: Console) -> None:
+        """
+        Prepare the bars.
+
+        :param console: The terminal to draw on.
+        """
+        self._bars = Bars(
+            SpinnerColumn(),
+            TextColumn("{task.description}"),
+            BarColumn(),
+            MofNCompleteColumn(),
+            TimeRemainingColumn(),
+            console=console,
+        )
+        self._task = TaskID(0)
+
+    @override
+    def begin(self, part: str, total: int | None) -> None:
+        """
+        Draw the part's bar.
+
+        :param part: Its name.
+        :param total: How much it has to do, or ``None``.
+        """
+        self._task = self._bars.add_task(_described(part), total=total)
+        self._bars.start()
+
+    @override
+    def resize(self, total: int) -> None:
+        """
+        Set the bar's total.
+
+        :param total: The total.
+        """
+        self._bars.update(self._task, total=total)
+
+    @override
+    def advance(self, done: int) -> None:
+        """
+        Advance the bar.
+
+        :param done: How much more is done.
+        """
+        self._bars.advance(self._task, done)
+
+    @override
+    def end(self) -> None:
+        """Leave the bar as it ended, so the next part's bar draws below it."""
+        self._bars.stop()
+        self._bars.remove_task(self._task)
+
+
+class PlainProgress(Progress):
+    """Print a line per part when it ends, for a pipe or a log: no bar and no escape code."""
+
+    def __init__(self, stream: IO[str]) -> None:
+        """
+        Prepare the lines.
+
+        :param stream: Where they go.
+        """
+        self._stream = stream
+        self._part = ""
+        self._total: int | None = None
+        self._done = 0
+
+    @override
+    def begin(self, part: str, total: int | None) -> None:
+        """
+        Start counting a part.
+
+        :param part: Its name.
+        :param total: How much it has to do, or ``None``.
+        """
+        self._part, self._total, self._done = part, total, 0
+
+    @override
+    def resize(self, total: int) -> None:
+        """
+        Set the part's total.
+
+        :param total: The total.
+        """
+        self._total = total
+
+    @override
+    def advance(self, done: int) -> None:
+        """
+        Count what the part did.
+
+        :param done: How much more is done.
+        """
+        self._done += done
+
+    @override
+    def end(self) -> None:
+        """Print the part's line."""
+        counted = "done" if self._total is None else f"{self._done} of {self._total}"
+        print(f"{self._part}: {counted}", file=self._stream)
+
+
+def progress_for(console: Console) -> Progress:
+    """
+    Pick how to show a sync's progress, by where the output goes.
+
+    :param console: The console the output goes to.
+    :return: Bars on a terminal, plain lines otherwise.
+    """
+    if console.is_terminal:
+        return RichProgress(console)
+    return PlainProgress(console.file)
+
+
+def _empty_listings(profile: OpenProfile) -> list[str]:
+    """
+    Name the countries whose latest listing holds no app, as a code Steam doesn't know gives.
+
+    :param profile: The open profile.
+    :return: The countries, in the profile's order.
+    """
+    empty = []
+    for country in profile.settings.countries:
+        answer = profile.archive.get(STEAM, Kind.LISTING, "", country)
+        if answer is not None and not ListingAnswer.model_validate_json(answer.body).appids:
+            empty.append(country)
+    return empty
+
+
+def _finish(report: SyncReport, empty: Sequence[str]) -> int:
+    """
+    Print what a sync did, after a warning per country that listed nothing.
+
+    :param report: What it did and found.
+    :param empty: The countries whose listing holds no app.
+    :return: The exit code: 1 when it stopped early.
+    """
+    for country in empty:
+        print(
+            f"warning: the {country} store lists no app; check its code "
+            "(the United Kingdom's is GB, not UK)",
+            file=sys.stderr,
+        )
+    print("\n".join(sync_summary(report)))
+    return 1 if report.stopped else 0
+
+
+class _Steam:
+    """The commands that talk to Steam, as methods that share their context."""
+
+    def __init__(self, context: Context) -> None:
+        """
+        Hold the context.
+
+        :param context: What the commands run with.
+        """
+        self._context = context
+
+    def _progress(self) -> Progress:
+        """
+        Make the progress of a run: bars on standard error when it is a terminal.
+
+        :return: The progress.
+        """
+        return progress_for(Console(stderr=True, _environ=self._context.environ))
+
+    async def sync(
+        self,
+        steps: Sequence[Step] = (),
+        *,
+        profile: str | None = None,
+        force: bool = False,
+        catalog_reviews: bool = False,
+    ) -> int:
+        """
+        Fetch what is stale from Steam, archive it as it arrives, and load it.
+
+        :param steps: The steps to run, in their own order; all of them when none is named.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :param force: Fetch fresh answers too.
+        :param catalog_reviews: Fetch exact review totals for every app with enough reviews,
+            not only for the account apps.
+        :return: The exit code: 1 when a host kept failing and the sync stopped early.
+        """
+        folder = self._context.profile(profile)
+        progress = self._progress()
+        with open_profile(folder) as opened:
+            async with self._context.connect() as transport:
+                report = await sync_profile(
+                    opened,
+                    transport,
+                    steps=steps or tuple(Step),
+                    force=force,
+                    catalog_reviews=catalog_reviews,
+                    now=self._context.now,
+                    progress=progress,
+                )
+            empty = _empty_listings(opened)
+        return _finish(report, empty)
+
+    async def fetch(
+        self, *, full: bool = False, profile: str | None = None, force: bool = False
+    ) -> int:
+        """
+        Fetch a full entry for every app a store of the profile lists, as the catalog showed.
+
+        It takes hours; a run stopped halfway goes on, when run again, with what is still stale.
+
+        :param full: Confirm the whole catalog is meant.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :param force: Fetch fresh full entries too.
+        :return: The exit code: 1 without ``--full``, or when the run stopped early.
+        """
+        if not full:
+            return fail(
+                "catalog fetch asks Steam for every app the catalog lists, which takes hours: "
+                "confirm with --full (`steam-manager sync catalog` lists the catalog first)"
+            )
+        folder = self._context.profile(profile)
+        progress = self._progress()
+        with open_profile(folder) as opened:
+            async with self._context.connect() as transport:
+                report = await fetch_full_catalog(
+                    opened, transport, force=force, now=self._context.now, progress=progress
+                )
+        return _finish(report, ())
+
+
+def commands(context: Context) -> App:
+    """
+    Build ``sync`` and the ``catalog`` commands.
+
+    :param context: What they run with.
+    :return: An app holding them, to flatten into the command line.
+    """
+    steam = _Steam(context)
+    catalog = App(name="catalog", help="The store's whole catalog.")
+    catalog.command(steam.fetch)
+    app = App(name="steam")
+    app.command(steam.sync)
+    app.command(catalog)
+    return app
