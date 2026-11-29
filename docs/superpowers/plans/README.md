@@ -240,8 +240,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Part 9, sync**
 
-- `_merge` copies `LoadReport`'s five fields by hand: a field added later would be left out of
-  `SyncReport.load`.
+- `LoadReport.merge` copies its five fields by hand, beside them: a field added later must be
+  added there too, or `SyncReport.load` leaves it out.
 - With one `get_items` call per batch, a new field around `GetItems`' items logs one warning per
   batch (about 2,000 on a full catalog); a shared `reported` set would log it once.
 - The spec's *Transport* says a streak stops "the step", and `transport.py`'s docstrings too;
@@ -274,6 +274,24 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   drives the variable with an unknown SteamID.
 - `profile remove`'s help shows `--yes --no-yes`, and end of input at its question raises
   `EOFError` instead of keeping the profile.
+
+**Part 10, CLI (pull request B)**
+
+- A part without a total prints `done` on a pipe: a listing whose first page failed says
+  `catalog US: done`, beside a `Failed:` line that names only the endpoint.
+- Bars left on screen look unfinished: a 0/0 part keeps a frozen spinner and `-:--:--`, and
+  each load leaves its `0/?` bar; `update` before `stop` marks 0/0 finished.
+- No command-line test passes `--force`, `--catalog-reviews` or `catalog fetch --full --force`.
+- `sync --help` shows `--empty-steps`, which runs every step, and `[default: ()]`;
+  `catalog fetch` shows `--no-full`.
+- The empty-listing check runs before the summary prints: a listing that can't be read would
+  end the command after its work, with no summary.
+- `catalog fetch --full` on a profile never listed fetches nothing and says only `0 of 0`.
+- Ctrl-C during a load stops its bar at once, while the load's thread finishes.
+- `progress_for` returns `Progress`, not `RichProgress | PlainProgress`; `_empty_listings`'
+  list isn't annotated.
+- The live smoke saw the account's parts (full entries, referenced apps, players, genres,
+  histograms) only on a pipe: the account used has an empty wishlist.
 
 ## The owner's to-dos
 
