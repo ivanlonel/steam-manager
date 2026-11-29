@@ -18,7 +18,7 @@ from steam_manager.loader.reviews import EXACT_UP_TO
 from steam_manager.sync import QUIET
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Generator, Iterator, Mapping
+    from collections.abc import Generator, Iterable, Mapping, MutableSequence
     from pathlib import Path
 
     from steam_manager.profiles import OpenProfile
@@ -37,13 +37,13 @@ __all__ = [
 KAGGLE: Final = "kaggle"
 """The source of the answers an import archives."""
 RAW_FILE: Final = "steam_games_raw.jsonl.gz"
-"""The notebook's file of store items, one record per app."""
+"""The notebook's file of store items, one line per app."""
 GAMES_FILE: Final = "steam_games.csv"
 """The notebook's table of games, which holds exact review totals."""
 IMPORT_BATCH: Final = 1000
 """How many answers an import puts in the archive at a time."""
-_RECORD: Final = frozenset({"appid", "store_item", "is_listed", "store_country"})
-"""The fields of a raw file's record; ``is_listed`` is read by nothing (the owner's call)."""
+_FIELDS: Final = frozenset({"appid", "store_item", "is_listed", "store_country"})
+"""The fields of a raw file's line; ``is_listed`` is read by nothing (the owner's call)."""
 _COLUMNS: Final = ("appid", "review_count", "positive", "negative", "counts_exact")
 """The table's columns an import reads."""
 _COUNTRY: Final = re.compile(r"[A-Z]{2}")
@@ -104,7 +104,8 @@ def import_catalog(
             _put(profile, totals, report, progress)
     with _part(progress, "loading", None):
         report.load = load(profile.archive, profile.engine, countries=profile.settings.countries)
-    report.load.unknown.update({f"kaggle_record.{name}": n for name, n in unknown.items()})
+    prefix = RAW_FILE.removesuffix(".jsonl.gz")
+    report.load.unknown.update({f"{prefix}.{name}": n for name, n in unknown.items()})
     return report
 
 
@@ -126,7 +127,7 @@ def _part(progress: Progress, name: str, total: int | None) -> Generator[None]:
 
 
 def _put(
-    profile: OpenProfile, answers: Iterator[Answer] | Collection[Answer], report: ImportReport,
+    profile: OpenProfile, answers: Iterable[Answer], report: ImportReport,
     progress: Progress,
 ) -> None:  # fmt: skip
     """
@@ -161,53 +162,53 @@ def _written(path: Path) -> datetime:
 
 
 def _items(
-    path: Path, written: datetime, skipped: list[str], unknown: Counter[str]
+    path: Path, written: datetime, skipped: MutableSequence[str], unknown: Counter[str]
 ) -> Generator[Answer]:
     """
-    Read the raw file's records as store item answers, skipping the lines that aren't records.
+    Read the raw file's lines as store item answers, skipping those the notebook doesn't write.
 
     :param path: The raw file.
     :param written: When the notebook wrote it.
     :param skipped: Where each skipped line is named.
-    :param unknown: Where the fields of a record nothing reads are counted.
-    :yield: Each record's store item, as Steam sent it.
+    :param unknown: Where the fields of a line nothing reads are counted.
+    :yield: Each line's store item, as Steam sent it.
     """
     with gzip.open(path) as lines:
         for number, line in enumerate(lines, start=1):
             try:
-                record = json.loads(line)
+                data = json.loads(line)
             except ValueError:
                 skipped.append(f"{path.name} line {number}: not JSON")
                 continue
-            reason = _unlike_a_record(record)
+            reason = _unlike_the_notebooks(data)
             if reason:
                 skipped.append(f"{path.name} line {number}: {reason}")
                 continue
-            unknown.update(set(record) - _RECORD)
-            body = json.dumps(record["store_item"], ensure_ascii=False)
-            country = record["store_country"]
-            yield Answer(KAGGLE, Kind.STORE_ITEM, str(record["appid"]), country, body, written)
+            unknown.update(set(data) - _FIELDS)
+            body = json.dumps(data["store_item"], ensure_ascii=False)
+            country = data["store_country"]
+            yield Answer(KAGGLE, Kind.STORE_ITEM, str(data["appid"]), country, body, written)
 
 
-def _unlike_a_record(record: object) -> str | None:
+def _unlike_the_notebooks(data: object) -> str | None:
     """
-    Say how a raw file's line isn't a record of the notebook's.
+    Say how a raw file's line isn't one the notebook writes.
 
-    :param record: The line's JSON.
-    :return: The reason, or ``None`` for a record.
+    :param data: The line's JSON.
+    :return: The reason, or ``None`` for a line of the notebook's.
     """
-    if not isinstance(record, dict) or not isinstance(record.get("store_item"), dict):
+    if not isinstance(data, dict) or not isinstance(data.get("store_item"), dict):
         return "no store_item"
-    appid = record.get("appid")
-    if not isinstance(appid, int) or appid != record["store_item"].get("id"):
+    appid = data.get("appid")
+    if not isinstance(appid, int) or appid != data["store_item"].get("id"):
         return "appid isn't its store item's id"
-    country = record.get("store_country")
+    country = data.get("store_country")
     if not isinstance(country, str) or not _COUNTRY.fullmatch(country):
         return "store_country isn't a country code"
     return None
 
 
-def _totals(path: Path, written: datetime, skipped: list[str]) -> list[Answer]:
+def _totals(path: Path, written: datetime, skipped: MutableSequence[str]) -> list[Answer]:
     """
     Read the table's exact review totals that a store item can't give: over 100 reviews.
 
@@ -226,7 +227,12 @@ def _totals(path: Path, written: datetime, skipped: list[str]) -> list[Answer]:
                 message = f"{path.name} lacks the columns: {', '.join(missing)}"
                 raise ImportInputError(message)
             for row in rows:
-                if row["counts_exact"] != "True":
+                if row["counts_exact"] not in {"True", "False"}:
+                    skipped.append(
+                        f"{path.name} line {rows.line_num}: counts_exact isn't True or False"
+                    )
+                    continue
+                if row["counts_exact"] == "False":
                     continue
                 try:
                     appid, count = int(row["appid"]), int(row["review_count"])
