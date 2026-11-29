@@ -72,6 +72,26 @@ def _sum(totals: QuerySummary) -> int:
     return (totals.total_positive or 0) + (totals.total_negative or 0)
 
 
+def _chosen(
+    usable: Mapping[int, QuerySummary], count: int | None, *, is_free: bool | None
+) -> QuerySummary:
+    """
+    Choose among an app's exact totals: its purchase type's, when near the store's count.
+
+    :param usable: Its exact totals that hold reviews, by purchase type.
+    :param count: The store's count of its reviews, or ``None``.
+    :param is_free: Whether it is free, which makes all purchases its purchase type.
+    :return: Its purchase type's totals when within :data:`TOLERANCE` of the count, else the
+        totals closest to it.
+    """
+    preferred = usable.get(1 if is_free else 0)
+    if count is None:
+        return preferred or next(iter(usable.values()))
+    if preferred is not None and abs(_sum(preferred) - count) <= TOLERANCE * count:
+        return preferred
+    return min(usable.values(), key=lambda totals: abs(_sum(totals) - count))
+
+
 def review_total(
     appid: int,
     summary: ReviewSummary | None,
@@ -80,6 +100,7 @@ def review_total(
     is_free: bool | None,
     rows: Rows,
     findings: Findings,
+    imported: tuple[int, int] | None = None,
 ) -> None:
     """
     Work out an app's positive and negative totals, exact when Steam's counts are archived.
@@ -91,6 +112,8 @@ def review_total(
     :param is_free: Whether it is free, which makes all purchases its purchase type.
     :param rows: Where the ``app_review_total`` row, and the score labels, go.
     :param findings: Where fields nothing stores and totals that don't add up are counted.
+    :param imported: An import's exact positive and negative totals, newer than Steam's
+        answers: they stand when given.
     """
     for totals in exact.values():
         findings.rest(
@@ -110,14 +133,10 @@ def review_total(
             rows.add(ReviewScore, review_score=totals.review_score, label=totals.review_score_desc)
     count = summary.review_count if summary else None
     usable = {kind: totals for kind, totals in exact.items() if _sum(totals)}
-    if usable:
-        preferred = usable.get(1 if is_free else 0)
-        if count is None:
-            chosen = preferred or next(iter(usable.values()))
-        elif preferred is not None and abs(_sum(preferred) - count) <= TOLERANCE * count:
-            chosen = preferred
-        else:
-            chosen = min(usable.values(), key=lambda totals: abs(_sum(totals) - count))
+    if imported is not None:
+        (positive, negative), exactly = imported, True
+    elif usable:
+        chosen = _chosen(usable, count, is_free=is_free)
         positive, negative = chosen.total_positive or 0, chosen.total_negative or 0
         exactly = True
     elif count is not None:

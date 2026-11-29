@@ -44,6 +44,7 @@ from steam_manager.db.schema.reviews import (
     ReviewEvent,
     ReviewHistory,
 )
+from steam_manager.kaggle import ReviewTotalsAnswer
 from steam_manager.loader import (
     account,
     details,
@@ -752,6 +753,7 @@ class _Load:
         changed = {
             int(stamp.key.split(":")[0]) for stamp in self._stamps(Kind.APP_REVIEWS, changed=True)
         }
+        changed |= {int(stamp.key) for stamp in self._stamps(Kind.REVIEW_TOTALS, changed=True)}
         targets = sorted(changed | self._known.written.keys())
         new, findings = Rows(), Findings()
         for chunk in itertools.batched(targets, LOAD_BATCH, strict=False):
@@ -759,6 +761,7 @@ class _Load:
                 [appid for appid in chunk if appid not in self._known.written]
             )
             exact = self._exact(chunk, findings)
+            imported = self._imported(chunk, findings)
             for appid in chunk:
                 summary, is_free = self._known.written.get(appid) or stored.get(
                     appid, (None, None)
@@ -770,6 +773,7 @@ class _Load:
                     is_free=is_free,
                     rows=new,
                     findings=findings,
+                    imported=imported.get(appid),
                 )
         self._report.add(findings)
         self._writer.clear([AppReviewTotal], targets)
@@ -798,6 +802,37 @@ class _Load:
                 appid, kind = map(int, stamp.key.split(":"))
                 exact.setdefault(appid, {})[kind] = counts
         return exact
+
+    def _imported(self, appids: Collection[int], findings: Findings) -> dict[int, tuple[int, int]]:
+        """
+        Read the exact review totals imports give some apps, where no Steam answer is as new.
+
+        :param appids: The apps.
+        :param findings: Where fields nothing stores are counted.
+        :return: Each app's positive and negative totals.
+        """
+        steam = select(_STAMP.c.key, _STAMP.c.fetched_at).where(
+            _STAMP.c.kind == str(Kind.APP_REVIEWS),
+            _STAMP.c.source == STEAM,
+            _STAMP.c.key.in_([f"{appid}:{kind}" for appid in appids for kind in (0, 1)]),
+        )
+        newest: dict[int, str] = {}
+        for key, fetched_at in self._connection.execute(steam):
+            appid = int(key.split(":")[0])
+            newest[appid] = max(newest.get(appid, fetched_at), fetched_at)
+        query = select(*_STAMP.c).where(
+            _STAMP.c.kind == str(Kind.REVIEW_TOTALS),
+            _STAMP.c.key.in_([str(appid) for appid in appids]),
+        )
+        imported: dict[int, tuple[int, int]] = {}
+        for stamp in self._connection.execute(query).all():
+            answer = self._parse(stamp, ReviewTotalsAnswer)
+            if answer is None:
+                continue
+            findings.rest(answer, "review_totals", {"positive", "negative"})
+            if stamp.fetched_at > newest.get(int(stamp.key), ""):
+                imported[int(stamp.key)] = (answer.positive, answer.negative)
+        return imported
 
     def _summaries(
         self, appids: Collection[int]
