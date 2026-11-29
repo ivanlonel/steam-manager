@@ -5,8 +5,8 @@ A name is exported only when the database holds a table or a view of that name, 
 text reaches the query. The text formats stream their rows; Parquet holds them in memory.
 """
 
+import codecs
 import csv
-import io
 import json
 import logging
 from enum import StrEnum
@@ -109,14 +109,17 @@ def exportable(engine: Engine) -> list[str]:
         return sorted(connection.scalars(_NAMES))
 
 
-def _text(output: IO[bytes]) -> io.TextIOWrapper:
+def _text(output: IO[bytes]) -> codecs.StreamWriter:
     """
     Write text on a binary output, in UTF-8.
 
+    Unlike a text wrapper, the writer neither buffers nor owns the output: a write that fails,
+    to a pipe its reader closed, leaves nothing behind that writes or closes it later.
+
     :param output: The binary output.
-    :return: A text stream over it; detach it when done, so the output stays open.
+    :return: A text stream over it.
     """
-    return io.TextIOWrapper(output, encoding="utf-8", newline="")
+    return codecs.getwriter("utf-8")(output)
 
 
 def _delimited(
@@ -131,15 +134,11 @@ def _delimited(
     :param delimiter: What separates the values.
     :return: The rows written.
     """
-    stream = _text(output)
+    writer = csv.writer(_text(output), delimiter=delimiter)
+    writer.writerow(columns)
     written = 0
-    try:
-        writer = csv.writer(stream, delimiter=delimiter)
-        writer.writerow(columns)
-        for written, row in enumerate(rows, 1):  # noqa: B007  # written counts the rows
-            writer.writerow(row)
-    finally:
-        stream.detach()
+    for written, row in enumerate(rows, 1):  # noqa: B007  # written counts the rows
+        writer.writerow(row)
     return written
 
 
@@ -157,19 +156,16 @@ def _json(
     """
     stream = _text(output)
     written = 0
-    try:
-        for written, row in enumerate(rows, 1):
-            # ASCII, as json writes by default: a raw U+2028, which some store names hold, is a
-            # line break to str.splitlines and to some JSON Lines readers.
-            line = json.dumps(dict(zip(columns, row, strict=True)))
-            if lines:
-                stream.write(f"{line}\n")
-            else:
-                stream.write(f"{',' if written > 1 else '['}\n{line}")
-        if not lines:
-            stream.write("\n]\n" if written else "[]\n")
-    finally:
-        stream.detach()
+    for written, row in enumerate(rows, 1):
+        # ASCII, as json writes by default: a raw U+2028, which some store names hold, is a
+        # line break to str.splitlines and to some JSON Lines readers.
+        line = json.dumps(dict(zip(columns, row, strict=True)))
+        if lines:
+            stream.write(f"{line}\n")
+        else:
+            stream.write(f"{',' if written > 1 else '['}\n{line}")
+    if not lines:
+        stream.write("\n]\n" if written else "[]\n")
     return written
 
 
@@ -184,9 +180,8 @@ def _parquet(columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[b
     :raise MissingExtraError: When the ``parquet`` extra isn't installed.
     """
     try:
-        # Imported here, so the core runs without the extra.
-        import pyarrow as pa  # noqa: PLC0415
-        import pyarrow.parquet as pq  # noqa: PLC0415
+        import pyarrow as pa  # noqa: PLC0415  # the core runs without the extra
+        import pyarrow.parquet as pq  # noqa: PLC0415  # the core runs without the extra
     except ImportError as error:
         extra = "parquet"
         raise MissingExtraError(extra) from error
@@ -211,8 +206,7 @@ def _xlsx(columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[byte
     :raise MissingExtraError: When the ``excel`` extra isn't installed.
     """
     try:
-        # Imported here, so the core runs without the extra.
-        import xlsxwriter  # noqa: PLC0415
+        import xlsxwriter  # noqa: PLC0415  # the core runs without the extra
     except ImportError as error:
         extra = "excel"
         raise MissingExtraError(extra) from error

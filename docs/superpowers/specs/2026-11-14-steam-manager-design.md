@@ -172,9 +172,11 @@ The builder's calls (2026-11-29):
 
 - Only a name the database holds as a table or a view is exported, so no other text reaches a
   query; any other is refused with the names there are.
-- `export` writes CSV to standard output, unless a file or `--format` names another format: a
-  file's extension picks its format, and `--format` wins. Parquet and Excel need a file. What
-  opening the profile loaded goes to standard error, so a piped export stays clean.
+- `export` writes CSV to standard output, unless `--format` names another format. A file's
+  extension picks its format, and `--format` wins; a file whose extension names no format, such
+  as `.xls`, needs `--format`. Parquet and Excel need a file. What opening the profile loaded
+  goes to standard error, so a piped export stays clean. A reader that stops early, as `| head`
+  does, ends the export with code 1 and no error.
 - A file is written beside its target and moved over it once whole: a refused or failed export,
   or Excel holding the file open, leaves an earlier export in place.
 - Excel: an export past a sheet's 1,048,575 rows below its header is refused before anything

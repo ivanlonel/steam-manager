@@ -3,6 +3,8 @@
 import csv
 import io
 import json
+import os
+import sys
 import zipfile
 from typing import TYPE_CHECKING
 
@@ -64,7 +66,7 @@ def test_the_format_follows_the_output_extension(
 ) -> None:
     """A file's extension picks its format, the rows written are counted, and --format wins."""
     archived(home)
-    lines, sheet, tabs = tmp_path / "tags.jsonl", tmp_path / "tags.xlsx", tmp_path / "tags.txt"
+    lines, sheet, tabs = tmp_path / "tags.jsonl", tmp_path / "tags.xlsx", tmp_path / "tags.csv"
 
     assert run("export", "app_tag", "--output", str(lines)) == 0
     assert run("export", "app_tag", "--output", str(sheet)) == 0
@@ -122,3 +124,57 @@ def test_an_output_that_cant_be_written_is_named(
     assert run("export", "app_tag", "--output", str(output)) == 1
 
     assert f"can't write {output}" in capsys.readouterr().err
+
+
+def test_an_extension_that_names_no_format_is_refused(
+    run: Run, home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A file whose extension names no format, such as .xls, needs --format; nothing is opened."""
+    folder = add_profile(home)
+    output = tmp_path / "tags.xls"
+
+    assert run("export", "app_tag", "--output", str(output)) == 1
+
+    assert "--format" in capsys.readouterr().err
+    assert not output.exists()
+    assert not (folder / DATABASE_FILE).exists()
+
+
+def test_a_reader_that_stops_early_ends_the_export_quietly(
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A pipe its reader closed, as `| head` does, ends the export with 1 and no error to read."""
+    archived(home)
+    reader, writer = os.pipe()
+    os.close(reader)
+    with io.TextIOWrapper(io.FileIO(writer, "w"), encoding="utf-8") as stdout:
+        monkeypatch.setattr(sys, "stdout", stdout)
+
+        assert run("export", "app_tag") == 1
+
+        assert "error" not in capsys.readouterr().err
+        # Python flushes standard output again on exit: that mustn't fail.
+        stdout.write("more")
+        stdout.flush()
+
+
+def test_a_standard_output_that_cant_be_written_is_named(
+    run: Run,
+    home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Standard output refusing the export, as a full disk would, is an error that names it."""
+    archived(home)
+    unwritable = tmp_path / "read-only"
+    unwritable.touch()
+    descriptor = os.open(unwritable, os.O_RDONLY)
+    with io.TextIOWrapper(io.FileIO(descriptor, "w"), encoding="utf-8") as stdout:
+        monkeypatch.setattr(sys, "stdout", stdout)
+
+        assert run("export", "app_tag") == 1
+
+        assert "can't write standard output" in capsys.readouterr().err
+        stdout.write("more")
+        stdout.flush()
