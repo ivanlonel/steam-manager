@@ -53,6 +53,7 @@ autosummary_generate: Final[bool] = True
 # Honour a module's __all__ where it has one (models/lookups.py keeps pydantic's names out).
 autosummary_ignore_module_all: Final[bool] = False
 intersphinx_mapping: Final[dict[str, tuple[str, None]]] = {
+    "cyclopts": ("https://cyclopts.readthedocs.io/en/stable/", None),
     "pydantic": ("https://docs.pydantic.dev/latest/", None),
     "python": ("https://docs.python.org/3/", None),
     "sqlalchemy": ("https://docs.sqlalchemy.org/en/21/", None),

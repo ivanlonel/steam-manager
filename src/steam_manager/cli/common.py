@@ -4,15 +4,17 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+# The docs evaluate the Connect alias, so its names must exist outside type checking.
+lazy from collections.abc import Callable
+lazy from contextlib import AbstractAsyncContextManager
+
 from steam_manager.profiles import list_profiles
+lazy from steam_manager.transport import Transport
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
-    from contextlib import AbstractAsyncContextManager
+    from collections.abc import Mapping
     from datetime import datetime
     from pathlib import Path
-
-    from steam_manager.transport import Transport
 
 __all__ = ["PROFILE_ENV", "Connect", "Context", "ProfileChoiceError", "fail"]
 
