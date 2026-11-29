@@ -164,8 +164,25 @@ The builder's calls (2026-11-28):
 
 ### Exports
 
-CSV, JSON, TSV and JSON Lines in the core; Parquet and Excel behind optional install extras.
-Any table or report can be exported. The web interface adds a button that copies TSV.
+CSV, JSON, TSV and JSON Lines in the core; Parquet and Excel behind optional install extras:
+`steam-manager[parquet]` (pyarrow) and `steam-manager[excel]` (XlsxWriter). Any table or
+report can be exported. The web interface adds a button that copies TSV.
+
+The builder's calls (2026-11-29):
+
+- Only a name the database holds as a table or a view is exported, so no other text reaches a
+  query; any other is refused with the names there are.
+- `export` writes CSV to standard output, unless a file or `--format` names another format: a
+  file's extension picks its format, and `--format` wins. Parquet and Excel need a file. What
+  opening the profile loaded goes to standard error, so a piped export stays clean.
+- A file is written beside its target and moved over it once whole: a refused or failed export,
+  or Excel holding the file open, leaves an earlier export in place.
+- Excel: an export past a sheet's 1,048,575 rows below its header is refused before anything
+  is written, never cut short. Text past a cell's 32,767 characters is cut, and a warning counts
+  the cells cut; text stays text, never a formula or a link.
+- Parquet is built from the rows in memory: a full catalog's fit.
+- JSON and JSON Lines escape text outside ASCII: a raw U+2028, which some store names hold,
+  breaks a line for some JSON Lines readers.
 
 ### Later milestones
 
@@ -198,7 +215,7 @@ steam-manager catalog fetch --full          # every listed app as a full entry; 
 steam-manager catalog import <folder>       # Kaggle steam-games files
 steam-manager rebuild                       # replay the archive through the loader
 steam-manager status                        # what is archived, how old, what is stale
-steam-manager export <table or report> --format csv|tsv|json|jsonl|parquet|xlsx [--output FILE]
+steam-manager export <table or report> [--format csv|tsv|json|jsonl|parquet|xlsx] [--output FILE]
 steam-manager db path | check               # where the database is; integrity and foreign keys
 ```
 
