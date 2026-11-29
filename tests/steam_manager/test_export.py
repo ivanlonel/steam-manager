@@ -191,3 +191,14 @@ def test_excel_cuts_a_long_text_and_says_so(
 
     assert b"kept" in sheet
     assert "1 cell cut to Excel's 32,767 characters" in caplog.text
+
+
+def test_jsonl_keeps_a_row_on_its_line(engine: Engine) -> None:
+    """A store name holding U+2028, as four in the catalog do, splits no line, for any reader."""
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE named (name TEXT)"))
+        connection.execute(text("INSERT INTO named VALUES (:name)"), {"name": "Part\u2028Two"})
+
+    lines = exported(engine, "named", Format.JSONL).decode("utf-8").splitlines()
+
+    assert [json.loads(line)["name"] for line in lines] == ["Part\u2028Two"]
