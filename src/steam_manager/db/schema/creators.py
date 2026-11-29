@@ -28,6 +28,9 @@ class Creator(SteamBase):
     """The end of that path."""
     game_count: Mapped[int | None]
     """How many apps it has."""
+    fetched_at: Mapped[str | None]
+    """When the answer that last wrote it was fetched, as the load's stamps give it; ``None``
+    for a blank row."""
 
 
 class Credit(SteamBase):

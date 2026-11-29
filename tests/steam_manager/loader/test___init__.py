@@ -305,6 +305,40 @@ def test_a_removed_tag_disappears_and_shared_prices_stay(archive: Archive, engin
     assert bundle == 1
 
 
+def test_an_older_imported_answer_keeps_a_fresh_price(archive: Archive, engine: Engine) -> None:
+    """An imported answer older than Steam's, loaded after it, leaves the bundle's price."""
+
+    def cheaper(part: object) -> None:
+        if isinstance(part, dict):
+            if part.get("bundleid") == 234:
+                part["final_price_in_cents"] = "1"
+            for value in part.values():
+                cheaper(value)
+        elif isinstance(part, list):
+            for value in part:
+                cheaper(value)
+
+    def as_621_cheaper(answer: dict[str, object]) -> None:
+        answer.update(id=621, appid=621)
+        cheaper(answer)  # the bundle's price, wherever the answer quotes it
+
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    load(archive, engine, countries=COUNTRIES)
+    older = changed("store_item/620-BR.json", as_621_cheaper)
+    month_ago = AT - timedelta(days=30)
+    put(archive, Kind.STORE_ITEM, "621", "BR", older, at=month_ago, source="kaggle")
+
+    load(archive, engine, countries=COUNTRIES)
+
+    with engine.connect() as connection:
+        price = connection.scalar(
+            select(OfferPrice.final_price_in_cents).where(
+                OfferPrice.kind == "bundle", OfferPrice.id == 234, OfferPrice.country == "BR"
+            )
+        )
+    assert price == 5098
+
+
 def test_an_interrupted_load_commits_nothing(
     archive: Archive, engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -829,7 +863,7 @@ def test_gaps_are_written_in_batches(
     sizes: list[int] = []
     apps = writing.Writer.apps
 
-    def counted(writer: writing.Writer, batch: Sequence[tuple[Described, str]]) -> None:
+    def counted(writer: writing.Writer, batch: Sequence[tuple[Described, str, str]]) -> None:
         sizes.append(len(batch))
         apps(writer, batch)
 

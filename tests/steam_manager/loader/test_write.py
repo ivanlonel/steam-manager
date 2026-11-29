@@ -1,7 +1,7 @@
 """Tests for writing a load's rows, each table by its rule."""
 
 from collections import Counter
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 from sqlalchemy import insert, select
@@ -12,7 +12,14 @@ from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppTag
 from steam_manager.db.schema.creators import AppCredit, Creator, Credit
 from steam_manager.db.schema.lookups import ReviewScore, Tag
-from steam_manager.db.schema.offers import Offer, OfferDiscount, OfferPrice
+from steam_manager.db.schema.media import Trailer
+from steam_manager.db.schema.offers import (
+    Offer,
+    OfferApp,
+    OfferCategory,
+    OfferDiscount,
+    OfferPrice,
+)
 from steam_manager.loader.rows import Rows
 from steam_manager.loader.store_item import CreditRef, Described
 from steam_manager.loader.write import ForeignKeyViolationError, Writer, check_foreign_keys
@@ -23,6 +30,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy import Connection
+
+OLD: Final = "2026-11-01T00:00:00.000000+00:00"
+"""When the older of two answers arrived, as the load's stamps write it."""
+NEW: Final = "2026-11-28T00:00:00.000000+00:00"
+"""When the newer one arrived."""
 
 
 @pytest.fixture(name="connection")
@@ -88,7 +100,7 @@ def test_a_repeat_within_an_answer_keeps_the_first(connection: Connection) -> No
     """A row Steam repeats in one answer is stored once, as the notebook stored it."""
     writer = Writer(connection, home="BR")
 
-    writer.apps([(app(1, (5, 10), (5, 20)), "BR")])
+    writer.apps([(app(1, (5, 10), (5, 20)), "BR", NEW)])
 
     assert connection.scalars(select(AppTag.weight)).all() == [10]
 
@@ -96,9 +108,9 @@ def test_a_repeat_within_an_answer_keeps_the_first(connection: Connection) -> No
 def test_an_app_is_replaced_in_place(connection: Connection) -> None:
     """A tag Steam removed disappears when the app is loaded again."""
     writer = Writer(connection, home="BR")
-    writer.apps([(app(1, (5, 10), (6, 10)), "BR"), (app(2, (6, 10)), "BR")])
+    writer.apps([(app(1, (5, 10), (6, 10)), "BR", NEW), (app(2, (6, 10)), "BR", NEW)])
 
-    writer.apps([(app(1, (5, 10)), "BR")])
+    writer.apps([(app(1, (5, 10)), "BR", NEW)])
 
     stored = connection.execute(select(AppTag.appid, AppTag.tagid).order_by(AppTag.appid))
     assert [tuple(row) for row in stored] == [(1, 5), (2, 6)]
@@ -110,7 +122,7 @@ def test_an_app_another_in_its_batch_points_at_keeps_its_row(connection: Connect
     abroad = app(2)
     abroad.rows.tables["app"][0]["parent_appid"] = 1
 
-    writer.apps([(abroad, "US"), (app(1), "BR")])
+    writer.apps([(abroad, "US", NEW), (app(1), "BR", NEW)])
 
     assert connection.scalar(select(App.name).where(App.appid == 1)) == "App 1"
 
@@ -133,6 +145,138 @@ def test_home_offer_fields_overwrite_and_others_fill_blanks(connection: Connecti
     assert stored() == (1, "Home")
     offer(home=False, success=15, name="Abroad")
     assert stored() == (1, "Abroad")
+
+
+def shared(appid: int, first: str, second: str | None) -> Described:
+    """
+    Describe an app whose answer names a trailer, a creator and a bundle's price in Brazil.
+
+    :param appid: The app.
+    :param first: The value of each shared row's first column: a name, a formatted price.
+    :param second: The value of its second column, which an answer can leave blank.
+    :return: What the loader makes of it.
+    """
+    described = app(appid)
+    rows = described.rows
+    rows.add(Trailer, trailer_base_id=9, name=first, screenshot_small=second)
+    rows.add(Creator, creator_id=8, name=first, store_url_path=second)
+    rows.add(
+        OfferPrice,
+        kind="bundle",
+        id=7,
+        country="BR",
+        formatted_final_price=first,
+        formatted_original_price=second,
+    )
+    return described
+
+
+def shared_rows(connection: Connection) -> list[tuple[object, ...]]:
+    """
+    Read the trailer, the creator and the price that :func:`shared` describes.
+
+    :param connection: The connection.
+    :return: Each row's two columns and its time.
+    """
+    queries = (
+        select(Trailer.name, Trailer.screenshot_small, Trailer.fetched_at),
+        select(Creator.name, Creator.store_url_path, Creator.fetched_at),
+        select(
+            OfferPrice.formatted_final_price,
+            OfferPrice.formatted_original_price,
+            OfferPrice.fetched_at,
+        ),
+    )
+    return [tuple(connection.execute(query).one()) for query in queries]
+
+
+def test_an_older_answer_only_fills_a_shared_rows_blanks(connection: Connection) -> None:
+    """An answer older than the one that wrote a shared row, loaded after it, only fills gaps."""
+    writer = Writer(connection, home="BR")
+
+    writer.apps([(shared(1, "new", None), "BR", NEW)])
+    writer.apps([(shared(2, "old", "old"), "BR", OLD)])
+
+    assert shared_rows(connection) == [("new", "old", NEW)] * 3
+
+
+def test_a_newer_answer_replaces_a_shared_row(connection: Connection) -> None:
+    """A newer answer replaces a shared row whole, clearing what it no longer sends."""
+    writer = Writer(connection, home="BR")
+
+    writer.apps([(shared(1, "old", "old"), "BR", OLD)])
+    writer.apps([(shared(2, "new", None), "BR", NEW)])
+
+    assert shared_rows(connection) == [("new", None, NEW)] * 3
+
+
+def test_the_newest_in_a_batch_wins_a_shared_row(connection: Connection) -> None:
+    """Within one batch, the newest answer's values stand, whatever its place in the batch."""
+    writer = Writer(connection, home="BR")
+
+    writer.apps([(shared(1, "new", None), "BR", NEW), (shared(2, "old", "old"), "BR", OLD)])
+
+    assert shared_rows(connection) == [("new", "old", NEW)] * 3
+
+
+def grouped(appid: int, *, filled: bool) -> Described:
+    """
+    Describe an app whose answer names a bundle's discounts, apps and categories.
+
+    :param appid: The app.
+    :param filled: Whether each group holds a row, or the answer empties it.
+    :return: What the loader makes of it.
+    """
+    described = app(appid)
+    rows = described.rows
+    rows.add(Offer, kind="bundle", id=7)
+    rows.add(OfferPrice, kind="bundle", id=7, country="BR")
+    rows.replace(OfferDiscount, "bundle", 7, "BR")
+    rows.replace(OfferApp, "bundle", 7, "BR")
+    rows.replace(OfferCategory, "bundle", 7)
+    if filled:
+        rows.add(OfferDiscount, kind="bundle", id=7, country="BR", position=0)
+        rows.add(OfferApp, kind="bundle", id=7, country="BR", appid=appid)
+        rows.add(OfferCategory, kind="bundle", id=7, categoryid=2)
+    return described
+
+
+def test_an_older_answer_keeps_an_offers_groups(connection: Connection) -> None:
+    """An older answer that empties an offer's groups, loaded after a newer one, leaves them."""
+    writer = Writer(connection, home="BR")
+
+    writer.apps([(grouped(1, filled=True), "BR", NEW)])
+    writer.apps([(grouped(2, filled=False), "BR", OLD)])
+
+    assert connection.scalars(select(OfferDiscount.position)).all() == [0]
+    assert connection.scalars(select(OfferApp.appid)).all() == [1]
+    assert connection.scalars(select(OfferCategory.categoryid)).all() == [2]
+
+
+def test_the_newest_in_a_batch_wins_an_offers_groups(connection: Connection) -> None:
+    """Within one batch, an older answer that empties an offer's groups leaves the newer's."""
+    writer = Writer(connection, home="BR")
+
+    writer.apps([(grouped(1, filled=True), "BR", NEW), (grouped(2, filled=False), "BR", OLD)])
+
+    assert connection.scalars(select(OfferDiscount.position)).all() == [0]
+    assert connection.scalars(select(OfferApp.appid)).all() == [1]
+
+
+def test_an_older_home_answer_only_fills_an_offers_blanks(connection: Connection) -> None:
+    """An older answer from the home store, loaded after a newer one, fills an offer's gaps."""
+    writer = Writer(connection, home="BR")
+
+    def offer(name: str, kind: int | None, at: str) -> None:
+        described = app(1)
+        described.rows.add(Offer, kind="package", id=7, name=name, type=kind)
+        writer.apps([(described, "BR", at)])
+
+    offer("A", None, NEW)
+    offer("B", 5, OLD)
+
+    stored = connection.execute(select(Offer.name, Offer.type, Offer.fetched_at)).one()
+    assert tuple(stored) == ("A", 5, NEW)
 
 
 def test_a_lookup_conflict_is_a_mismatch(connection: Connection) -> None:
@@ -164,8 +308,8 @@ def test_credits_get_ids_once(connection: Connection) -> None:
     valve = CreditRef("developer", 0, "Valve", None)
     writer = Writer(connection, home="BR")
 
-    writer.apps([(app(1, credited=[valve]), "BR")])
-    writer.apps([(app(2, credited=[valve, CreditRef("publisher", 0, "Valve", 4)]), "BR")])
+    writer.apps([(app(1, credited=[valve]), "BR", NEW)])
+    writer.apps([(app(2, credited=[valve, CreditRef("publisher", 0, "Valve", 4)]), "BR", NEW)])
 
     names = connection.execute(select(Credit.name, Credit.creator_id).order_by(Credit.credit_id))
     assert [tuple(row) for row in names] == [("Valve", None), ("Valve", 4)]
@@ -210,7 +354,7 @@ def test_an_ended_discount_disappears(connection: Connection) -> None:
             rows.add(OfferDiscount, kind="package", id=7, country="BR", position=0)
         return described
 
-    writer.apps([(priced(discounted=True), "BR")])
-    writer.apps([(priced(discounted=False), "BR")])
+    writer.apps([(priced(discounted=True), "BR", OLD)])
+    writer.apps([(priced(discounted=False), "BR", NEW)])
 
     assert connection.scalars(select(OfferDiscount.position)).all() == []

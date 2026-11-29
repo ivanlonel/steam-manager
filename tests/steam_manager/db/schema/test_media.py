@@ -14,12 +14,16 @@ if TYPE_CHECKING:
 
 MEDIA_TABLES: Final = ("app_asset", "app_screenshot", "trailer", "app_trailer", "trailer_file")
 """The tables of an app's images and videos."""
+CHANGED_FROM_THE_NOTEBOOK: Final = {
+    "trailer": ["only declared: trailer.fetched_at #10: TEXT notnull=0 pk=0 default=None hidden=0"]
+}
+"""What the spec changes: the time that keeps a shared row's newest values."""
 
 
 @pytest.mark.parametrize("table", MEDIA_TABLES)
 def test_a_media_table_matches_the_notebook(table: str) -> None:
     """Each has the notebook's columns, keys, references and checks."""
-    assert differences(table) == []
+    assert differences(table) == CHANGED_FROM_THE_NOTEBOOK.get(table, [])
 
 
 def test_a_base_filename_needs_an_override(steam_tables: Engine) -> None:

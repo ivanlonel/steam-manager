@@ -64,6 +64,9 @@ class Offer(SteamBase):
     """The kind of the cheapest way to buy it, which can be another offer."""
     best_id: Mapped[int | None]
     """That offer's id."""
+    fetched_at: Mapped[str | None]
+    """When the answer that last wrote it was fetched, as the load's stamps give it; ``None``
+    for a blank row."""
 
 
 class OfferApp(SteamBase):
@@ -170,6 +173,9 @@ class OfferPrice(SteamBase):
     """The parts' price as the store shows it."""
     formatted_renewal_price: Mapped[str | None]
     """The renewal price as the store shows it."""
+    fetched_at: Mapped[str | None]
+    """When the answer that last wrote it was fetched, as the load's stamps give it; ``None``
+    for a blank row."""
 
 
 class OfferDiscount(SteamBase):

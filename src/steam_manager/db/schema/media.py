@@ -74,6 +74,9 @@ class Trailer(SteamBase):
     """Its full-size still."""
     captions_manifest: Mapped[str | None]
     """Its captions."""
+    fetched_at: Mapped[str | None]
+    """When the answer that last wrote it was fetched, as the load's stamps give it; ``None``
+    for a blank row."""
 
 
 class AppTrailer(SteamBase):

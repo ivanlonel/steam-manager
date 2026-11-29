@@ -1,10 +1,10 @@
 """Write a load's rows, each table by its rule, inside the load's one transaction."""
 
 import itertools
-from collections import Counter, defaultdict
-from typing import TYPE_CHECKING, Final, cast
+from collections import Counter
+from typing import TYPE_CHECKING, Any, Final, cast
 
-from sqlalchemy import Table, delete, select, tuple_
+from sqlalchemy import Table, case, delete, or_, select, tuple_
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.sql.functions import coalesce
 
@@ -15,9 +15,9 @@ from steam_manager.loader.rows import Findings, Rows
 from steam_manager.loader.store_item import STORE_ITEM_TABLES
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, MutableMapping, Sequence
 
-    from sqlalchemy import Connection
+    from sqlalchemy import ColumnElement, Connection
 
     from steam_manager.loader.store_item import CreditRef, Described
 
@@ -32,15 +32,16 @@ FILLED_PARENTS: Final = frozenset(
 CHUNK: Final = 500
 """Keys per ``IN`` list, well under SQLite's limit on bound parameters."""
 
-_REPLACED: Final = frozenset(
-    {"offer_price", "creator", "trailer", "store_category", "tag", "genre", "language"}
-)
+_SHARED: Final = frozenset({"offer", "offer_price", "creator", "trailer"})
+_REPLACED: Final = frozenset({"store_category", "tag", "genre", "language"})
 _KNOWN: Final = frozenset({"review_score", "rating_agency", "age_rating", "anticheat"})
-_GROUPED: Final[Mapping[str, tuple[str, ...]]] = {
-    "offer_discount": ("kind", "id", "country"),
-    "offer_app": ("kind", "id", "country"),
-    "offer_category": ("kind", "id"),
-    "offer_content_descriptor": ("kind", "id"),
+# Each group's key columns, and the shared row whose time guards it. An offer's apps are
+# guarded by the offer, which every answer naming them writes, unlike a price in their country.
+_GROUPED: Final[Mapping[str, tuple[tuple[str, ...], str]]] = {
+    "offer_discount": (("kind", "id", "country"), "offer_price"),
+    "offer_app": (("kind", "id", "country"), "offer"),
+    "offer_category": (("kind", "id"), "offer"),
+    "offer_content_descriptor": (("kind", "id"), "offer"),
 }
 _TABLES: Final = cast("Mapping[str, Table]", SteamBase.metadata.tables)
 
@@ -82,6 +83,32 @@ def _complete(table: Table, rows: Iterable[Mapping[str, object]]) -> list[dict[s
     """
     columns = [column.name for column in table.columns if column.computed is None]
     return [{column: row.get(column) for column in columns} for row in rows]
+
+
+def _gather(
+    groups: MutableMapping[str, dict[tuple[object, ...], tuple[str, list[dict[str, object]]]]],
+    rows: Rows,
+    fetched_at: str,
+) -> None:
+    """
+    Add an answer's groups of offer rows to a batch's, where no newer answer gave them.
+
+    A group the answer empties counts: it empties the stored one.
+
+    :param groups: The batch's groups, by table, then by key, with when their answer was
+        fetched.
+    :param rows: The answer's rows.
+    :param fetched_at: When the answer was fetched.
+    """
+    for name, (columns, _) in _GROUPED.items():
+        found = groups.setdefault(name, {})
+        by_group: dict[tuple[object, ...], list[dict[str, object]]]
+        by_group = {key: [] for key in rows.replaced.get(name, ())}
+        for row in rows.tables.get(name, ()):
+            by_group.setdefault(tuple(row[column] for column in columns), []).append(row)
+        for key, group in by_group.items():
+            if key not in found or fetched_at >= found[key][0]:
+                found[key] = (fetched_at, group)
 
 
 class Writer:
@@ -127,18 +154,23 @@ class Writer:
             for chunk in itertools.batched(appids, CHUNK, strict=False):
                 self._connection.execute(delete(table).where(table.c.appid.in_(chunk)))
 
-    def apps(self, batch: Sequence[tuple[Described, str]]) -> None:
+    def apps(self, batch: Sequence[tuple[Described, str, str]]) -> None:
         """
         Replace apps in place: their own rows go, and what their store items say is written.
 
-        :param batch: Each app's store item turned into rows, with the country that sent it.
+        A row apps share keeps the newest answer's values, whatever order the answers load in.
+
+        :param batch: Each app's store item turned into rows, with the country that sent it and
+            when it was fetched, as the load's stamps give it.
         """
-        self.clear(STORE_ITEM_TABLES, [described.item.id for described, _ in batch])
+        self.clear(STORE_ITEM_TABLES, [described.item.id for described, _, _ in batch])
         combined = {True: Rows(), False: Rows()}
-        groups: defaultdict[str, dict[tuple[object, ...], list[dict[str, object]]]]
-        groups = defaultdict(dict)
-        for described, country in batch:
+        groups: dict[str, dict[tuple[object, ...], tuple[str, list[dict[str, object]]]]] = {}
+        for described, country, fetched_at in batch:
             rows = described.rows
+            for name in _SHARED:
+                for row in rows.tables.get(name, ()):
+                    row["fetched_at"] = fetched_at
             for ref in described.credits:
                 rows.add(
                     AppCredit,
@@ -147,13 +179,7 @@ class Writer:
                     position=ref.position,
                     credit_id=self._credit_id(ref),
                 )
-            for name, columns in _GROUPED.items():
-                # A later answer's group replaces an earlier's, and an emptied group empties.
-                by_group: dict[tuple[object, ...], list[dict[str, object]]]
-                by_group = {key: [] for key in rows.replaced.get(name, ())}
-                for row in rows.tables.get(name, ()):
-                    by_group.setdefault(tuple(row[column] for column in columns), []).append(row)
-                groups[name].update(by_group)
+            _gather(groups, rows, fetched_at)
             for name, table_rows in rows.tables.items():
                 if name not in _GROUPED:
                     combined[country == self._home].tables[name].extend(table_rows)
@@ -166,26 +192,56 @@ class Writer:
             self._blank_parents(rows)
 
     def _groups(
-        self, groups: Mapping[str, Mapping[tuple[object, ...], Sequence[dict[str, object]]]]
+        self,
+        groups: Mapping[str, Mapping[tuple[object, ...], tuple[str, Sequence[dict[str, object]]]]],
     ) -> Rows:
         """
         Replace groups of an offer's rows: those of its discounts, apps, categories, descriptors.
 
-        :param groups: Each table's groups, by key, with their new rows, possibly none.
+        Only an answer at least as new as the one that last wrote the group's guard replaces
+        it; the guards are written first.
+
+        :param groups: Each table's groups, by key, with when their answer was fetched and their
+            new rows, possibly none.
         :return: The rows written.
         """
         written = Rows()
         for name, by_group in groups.items():
             table = _TABLES[name]
-            key = tuple_(*(table.c[column] for column in _GROUPED[name]))
-            for chunk in itertools.batched(by_group, CHUNK, strict=False):
-                self._connection.execute(delete(table).where(key.in_(chunk)))
-            values = _complete(table, itertools.chain.from_iterable(by_group.values()))
+            columns, guard = _GROUPED[name]
+            width = len(_TABLES[guard].primary_key.columns)
+            stored = self._times(_TABLES[guard], {key[:width] for key in by_group})
+            newest = {
+                key: group
+                for key, (fetched_at, group) in by_group.items()
+                if (known := stored.get(key[:width])) is None or fetched_at >= known
+            }
+            grouping = tuple_(*(table.c[column] for column in columns))
+            for chunk in itertools.batched(newest, CHUNK, strict=False):
+                self._connection.execute(delete(table).where(grouping.in_(chunk)))
+            values = _complete(table, itertools.chain.from_iterable(newest.values()))
             if values:
                 self._connection.execute(insert(table).on_conflict_do_nothing(), values)
             written.tables[name].extend(values)
             self.loaded[name] += len(values)
         return written
+
+    def _times(
+        self, table: Table, keys: Collection[tuple[object, ...]]
+    ) -> dict[tuple[object, ...], str | None]:
+        """
+        Read when the answers that last wrote some shared rows were fetched.
+
+        :param table: A shared table.
+        :param keys: The rows' primary keys.
+        :return: Each stored row's time, by its key; ``None`` for a blank row.
+        """
+        columns = list(table.primary_key.columns)
+        times: dict[tuple[object, ...], str | None] = {}
+        for chunk in itertools.batched(keys, CHUNK, strict=False):
+            query = select(*columns, table.c.fetched_at).where(tuple_(*columns).in_(chunk))
+            times.update({tuple(row[:-1]): row[-1] for row in self._connection.execute(query)})
+        return times
 
     def write(self, rows: Rows, *, home: bool, parents: bool = True) -> None:
         """
@@ -198,8 +254,8 @@ class Writer:
         for name, table_rows in rows.tables.items():
             table = _TABLES[name]
             values = _complete(table, table_rows)
-            if name == "offer":
-                self._offers(table, values, home=home)
+            if name in _SHARED:
+                self._shared(table, values, home=home if name == "offer" else None)
             elif name in _REPLACED:
                 self._connection.execute(insert(table).prefix_with("OR REPLACE"), values)
             elif name in _KNOWN:
@@ -210,26 +266,41 @@ class Writer:
         if parents:
             self._blank_parents(rows)
 
-    def _offers(self, table: Table, values: Sequence[Mapping[str, object]], *, home: bool) -> None:
+    def _shared(
+        self, table: Table, values: Sequence[Mapping[str, object]], *, home: bool | None
+    ) -> None:
         """
-        Merge offers: a column takes the newer value Steam sent, but abroad only fills blanks.
+        Merge rows apps share, so that each keeps the newest answer's values.
 
-        :param table: The ``offer`` table.
+        An answer at least as new as the stored row's replaces it. An offer, which answers
+        describe in parts, keeps what the newer answer leaves blank, and an answer from abroad
+        only fills the blanks of the columns that depend on the country. An older answer only
+        fills blanks. A row with no time is older than any with one.
+
+        :param table: The shared table.
         :param values: Its rows.
-        :param home: Whether they came from the home country.
+        :param home: For an offer, whether they came from the home country; ``None`` otherwise.
         """
         statement = insert(table)
         new, old = statement.excluded, table.c
-        merged = {}
+        newer = or_(old.fetched_at.is_(None), new.fetched_at >= old.fetched_at)
+        merged: dict[str, ColumnElement[Any]] = {
+            "fetched_at": case((newer, new.fetched_at), else_=old.fetched_at)
+        }
         for column in table.columns:
-            if column.primary_key:
-                continue
             name = column.name
-            if name in COUNTRY_DEPENDENT and not home:
-                merged[name] = coalesce(old[name], new[name])
+            if column.primary_key or column.computed is not None or name == "fetched_at":
+                continue
+            filled = coalesce(old[name], new[name])
+            if home is None:
+                replaced: ColumnElement[Any] = new[name]
+            elif home or name not in COUNTRY_DEPENDENT:
+                replaced = coalesce(new[name], old[name])
             else:
-                merged[name] = coalesce(new[name], old[name])
-        upsert = statement.on_conflict_do_update(index_elements=["kind", "id"], set_=merged)
+                replaced = filled
+            merged[name] = case((newer, replaced), else_=filled)
+        keys = [column.name for column in table.primary_key.columns]
+        upsert = statement.on_conflict_do_update(index_elements=keys, set_=merged)
         self._connection.execute(upsert, list(values))
 
     def _lookups(self, table: Table, values: Sequence[Mapping[str, object]]) -> None:

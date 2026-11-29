@@ -666,7 +666,7 @@ class _Load:
                 best = known.nested.get(record.id)
                 if best is None or place < best[0]:
                     known.nested[record.id] = (place, stamp)
-        self._writer.apps([(found, stamp.country) for found, stamp in batch])
+        self._writer.apps([(found, stamp.country, stamp.fetched_at) for found, stamp in batch])
 
     def _gaps(self) -> None:
         """
