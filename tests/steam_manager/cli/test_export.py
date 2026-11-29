@@ -1,0 +1,124 @@
+"""Tests for the export command."""
+
+import csv
+import io
+import json
+import zipfile
+from typing import TYPE_CHECKING
+
+from steam_manager.answers import Kind
+from steam_manager.archive import Archive
+from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE
+from tests.steam_manager.cli.conftest import add_profile
+from tests.steam_manager.loader._archive import put, recorded
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
+
+    from tests.steam_manager.cli.conftest import Run
+
+
+def archived(home: Path) -> Path:
+    """
+    Create a profile whose archive holds Portal 2's store item.
+
+    :param home: The data folder.
+    :return: The profile's folder.
+    """
+    folder = add_profile(home)
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    return folder
+
+
+def test_export_defaults_to_csv_on_stdout(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With no format and no file, a CSV goes to standard output, and nothing else does."""
+    archived(home)
+
+    assert run("export", "app_tag") == 0
+
+    rows = list(csv.reader(io.StringIO(capsys.readouterr().out)))
+    assert rows[0][:2] == ["appid", "tagid"]
+    assert len(rows) > 1
+
+
+def test_what_opening_loaded_goes_to_standard_error(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Opening the profile loads what's new; what it found is said apart from the export."""
+    archived(home)
+
+    assert run("export", "app_tag") == 0
+
+    captured = capsys.readouterr()
+    assert "Loaded" in captured.err
+    assert "Loaded" not in captured.out
+
+
+def test_the_format_follows_the_output_extension(
+    run: Run, home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A file's extension picks its format, the rows written are counted, and --format wins."""
+    archived(home)
+    lines, sheet, tabs = tmp_path / "tags.jsonl", tmp_path / "tags.xlsx", tmp_path / "tags.txt"
+
+    assert run("export", "app_tag", "--output", str(lines)) == 0
+    assert run("export", "app_tag", "--output", str(sheet)) == 0
+    assert run("export", "app_tag", "--output", str(tabs), "--format", "tsv") == 0
+
+    written = lines.read_text(encoding="utf-8").splitlines()
+    assert json.loads(written[0])["appid"] == 620
+    assert zipfile.is_zipfile(sheet)
+    assert tabs.read_text(encoding="utf-8").startswith("appid\ttagid")
+    assert f"{len(written)} rows written to {lines}" in capsys.readouterr().out
+
+
+def test_binary_formats_need_an_output_file(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Parquet and Excel aren't text: they need --output, and nothing is opened without it."""
+    folder = add_profile(home)
+
+    assert run("export", "app_tag", "--format", "parquet") == 1
+
+    assert "--output" in capsys.readouterr().err
+    assert not (folder / DATABASE_FILE).exists()
+
+
+def test_an_unknown_name_lists_the_choices(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A name that's neither a table nor a report is refused, naming those there are."""
+    archived(home)
+
+    assert run("export", "app_tags") == 1
+
+    assert "app_tag," in capsys.readouterr().err
+
+
+def test_a_refused_export_leaves_the_file_alone(run: Run, home: Path, tmp_path: Path) -> None:
+    """An export refused or failed keeps the file it would have replaced, and leaves no other."""
+    archived(home)
+    output = tmp_path / "tags.csv"
+    output.write_text("an earlier export", encoding="utf-8")
+
+    assert run("export", "app_tags", "--output", str(output)) == 1
+
+    assert output.read_text(encoding="utf-8") == "an earlier export"
+    assert [path.name for path in tmp_path.iterdir() if path.is_file()] == ["tags.csv"]
+
+
+def test_an_output_that_cant_be_written_is_named(
+    run: Run, home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A file in a folder that doesn't exist is an error naming the file, not a traceback."""
+    archived(home)
+    output = tmp_path / "missing" / "tags.csv"
+
+    assert run("export", "app_tag", "--output", str(output)) == 1
+
+    assert f"can't write {output}" in capsys.readouterr().err
