@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, MutableMapping, Sequence
 
     from sqlalchemy import ColumnElement, Connection
+    from sqlalchemy.sql.base import ReadOnlyColumnCollection
+    from sqlalchemy.sql.elements import KeyedColumnElement
 
     from steam_manager.loader.store_item import CreditRef, Described
 
@@ -33,10 +35,14 @@ CHUNK: Final = 500
 """Keys per ``IN`` list, well under SQLite's limit on bound parameters."""
 
 _SHARED: Final = frozenset({"offer", "offer_price", "creator", "trailer"})
+_WHOLE: Final = frozenset({"offer_price"})  # an answer sends all of it: a blank is a value
+_TIMES: Final = frozenset({"fetched_at", "home_fetched_at"})
 _REPLACED: Final = frozenset({"store_category", "tag", "genre", "language"})
 _KNOWN: Final = frozenset({"review_score", "rating_agency", "age_rating", "anticheat"})
 # Each group's key columns, and the shared row whose time guards it. An offer's apps are
-# guarded by the offer, which every answer naming them writes, unlike a price in their country.
+# guarded by the offer, which every answer naming them writes, unlike a price in their country;
+# answers that only name the offer as a way to buy write it too, so an older answer still gives
+# it the groups nothing stored.
 _GROUPED: Final[Mapping[str, tuple[tuple[str, ...], str]]] = {
     "offer_discount": (("kind", "id", "country"), "offer_price"),
     "offer_app": (("kind", "id", "country"), "offer"),
@@ -83,6 +89,80 @@ def _complete(table: Table, rows: Iterable[Mapping[str, object]]) -> list[dict[s
     """
     columns = [column.name for column in table.columns if column.computed is None]
     return [{column: row.get(column) for column in columns} for row in rows]
+
+
+def _stamp(rows: Rows, fetched_at: str, *, home: bool) -> None:
+    """
+    Give an answer's shared rows its time, and its offers the home country's too when it's home.
+
+    :param rows: The answer's rows.
+    :param fetched_at: When it was fetched.
+    :param home: Whether it came from the home country.
+    """
+    for name in _SHARED:
+        for row in rows.tables.get(name, ()):
+            row["fetched_at"] = fetched_at
+    if home:
+        for row in rows.tables.get("offer", ()):
+            row["home_fetched_at"] = fetched_at
+
+
+def _newer(stored: ColumnElement[Any], sent: ColumnElement[Any]) -> ColumnElement[bool]:
+    """
+    Tell whether a sent time is at least as new as a stored one; no stored time is the oldest.
+
+    :param stored: The stored row's time.
+    :param sent: The answer's.
+    :return: The condition.
+    """
+    return or_(stored.is_(None), sent >= stored)
+
+
+def _merged(
+    table: Table,
+    new: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]],
+    *,
+    home: bool | None,
+) -> dict[str, ColumnElement[Any]]:
+    """
+    Say what each column of a shared row becomes when an answer sends it again.
+
+    An answer at least as new as the stored row's replaces it; an older one only fills its
+    blanks, except in a price, which an answer sends whole and an older one leaves as it is. An
+    offer, which answers describe in parts, keeps what the newer answer leaves blank; its
+    columns that depend on the country follow the newest answer from the home country, and an
+    answer from abroad only fills their blanks. A row with no time is older than any with one.
+
+    :param table: The shared table.
+    :param new: The columns the answer sends, as the upsert's ``excluded`` names them.
+    :param home: For an offer, whether the answer came from the home country; else ``None``.
+    :return: Each column's new value, times included.
+    """
+    old = table.c
+    newer = _newer(old.fetched_at, new.fetched_at)
+    merged: dict[str, ColumnElement[Any]] = {
+        "fetched_at": case((newer, new.fetched_at), else_=old.fetched_at)
+    }
+    home_newer = _newer(old.home_fetched_at, new.home_fetched_at) if home else newer
+    if home:
+        merged["home_fetched_at"] = case(
+            (home_newer, new.home_fetched_at), else_=old.home_fetched_at
+        )
+    for column in table.columns:
+        name = column.name
+        if column.primary_key or column.computed is not None or name in _TIMES:
+            continue
+        filled = coalesce(old[name], new[name])
+        if home is None:
+            older = old[name] if table.name in _WHOLE else filled
+            merged[name] = case((newer, new[name]), else_=older)
+        elif name not in COUNTRY_DEPENDENT:
+            merged[name] = case((newer, coalesce(new[name], old[name])), else_=filled)
+        elif home:
+            merged[name] = case((home_newer, coalesce(new[name], old[name])), else_=filled)
+        else:
+            merged[name] = filled
+    return merged
 
 
 def _gather(
@@ -168,9 +248,7 @@ class Writer:
         groups: dict[str, dict[tuple[object, ...], tuple[str, list[dict[str, object]]]]] = {}
         for described, country, fetched_at in batch:
             rows = described.rows
-            for name in _SHARED:
-                for row in rows.tables.get(name, ()):
-                    row["fetched_at"] = fetched_at
+            _stamp(rows, fetched_at, home=country == self._home)
             for ref in described.credits:
                 rows.add(
                     AppCredit,
@@ -208,14 +286,8 @@ class Writer:
         written = Rows()
         for name, by_group in groups.items():
             table = _TABLES[name]
-            columns, guard = _GROUPED[name]
-            width = len(_TABLES[guard].primary_key.columns)
-            stored = self._times(_TABLES[guard], {key[:width] for key in by_group})
-            newest = {
-                key: group
-                for key, (fetched_at, group) in by_group.items()
-                if (known := stored.get(key[:width])) is None or fetched_at >= known
-            }
+            columns, _ = _GROUPED[name]
+            newest = self._newest(name, by_group)
             grouping = tuple_(*(table.c[column] for column in columns))
             for chunk in itertools.batched(newest, CHUNK, strict=False):
                 self._connection.execute(delete(table).where(grouping.in_(chunk)))
@@ -225,6 +297,53 @@ class Writer:
             written.tables[name].extend(values)
             self.loaded[name] += len(values)
         return written
+
+    def _newest(
+        self,
+        name: str,
+        by_group: Mapping[tuple[object, ...], tuple[str, Sequence[dict[str, object]]]],
+    ) -> dict[tuple[object, ...], Sequence[dict[str, object]]]:
+        """
+        Pick the groups of one table that their answers may replace.
+
+        :param name: The table.
+        :param by_group: Its groups, by key, with when their answer was fetched and their rows.
+        :return: The rows of the groups to replace, by key: those whose answer is at least as new
+            as their guard's, and, for a guard any answer naming the offer writes, those nothing
+            stored.
+        """
+        table = _TABLES[name]
+        columns, guard = _GROUPED[name]
+        width = len(_TABLES[guard].primary_key.columns)
+        stored = self._times(_TABLES[guard], {key[:width] for key in by_group})
+        newest = {
+            key: group
+            for key, (fetched_at, group) in by_group.items()
+            if (known := stored.get(key[:width])) is None or fetched_at >= known
+        }
+        if guard == "offer":
+            older = [key for key in by_group if key not in newest]
+            present = self._present(table, columns, older)
+            newest.update((key, by_group[key][1]) for key in older if key not in present)
+        return newest
+
+    def _present(
+        self, table: Table, columns: Sequence[str], keys: Collection[tuple[object, ...]]
+    ) -> set[tuple[object, ...]]:
+        """
+        Tell which groups of a table hold a row.
+
+        :param table: The table.
+        :param columns: The columns that key its groups.
+        :param keys: The groups' keys.
+        :return: The keys of the groups holding at least one row.
+        """
+        keyed = [table.c[column] for column in columns]
+        present: set[tuple[object, ...]] = set()
+        for chunk in itertools.batched(keys, CHUNK, strict=False):
+            query = select(*keyed).distinct().where(tuple_(*keyed).in_(chunk))
+            present.update(tuple(row) for row in self._connection.execute(query))
+        return present
 
     def _times(
         self, table: Table, keys: Collection[tuple[object, ...]]
@@ -272,34 +391,15 @@ class Writer:
         """
         Merge rows apps share, so that each keeps the newest answer's values.
 
-        An answer at least as new as the stored row's replaces it. An offer, which answers
-        describe in parts, keeps what the newer answer leaves blank, and an answer from abroad
-        only fills the blanks of the columns that depend on the country. An older answer only
-        fills blanks. A row with no time is older than any with one.
+        :func:`_merged` says how.
 
         :param table: The shared table.
         :param values: Its rows.
         :param home: For an offer, whether they came from the home country; ``None`` otherwise.
         """
         statement = insert(table)
-        new, old = statement.excluded, table.c
-        newer = or_(old.fetched_at.is_(None), new.fetched_at >= old.fetched_at)
-        merged: dict[str, ColumnElement[Any]] = {
-            "fetched_at": case((newer, new.fetched_at), else_=old.fetched_at)
-        }
-        for column in table.columns:
-            name = column.name
-            if column.primary_key or column.computed is not None or name == "fetched_at":
-                continue
-            filled = coalesce(old[name], new[name])
-            if home is None:
-                replaced: ColumnElement[Any] = new[name]
-            elif home or name not in COUNTRY_DEPENDENT:
-                replaced = coalesce(new[name], old[name])
-            else:
-                replaced = filled
-            merged[name] = case((newer, replaced), else_=filled)
         keys = [column.name for column in table.primary_key.columns]
+        merged = _merged(table, statement.excluded, home=home)
         upsert = statement.on_conflict_do_update(index_elements=keys, set_=merged)
         self._connection.execute(upsert, list(values))
 

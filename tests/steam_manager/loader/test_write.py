@@ -17,6 +17,7 @@ from steam_manager.db.schema.offers import (
     Offer,
     OfferApp,
     OfferCategory,
+    OfferContentDescriptor,
     OfferDiscount,
     OfferPrice,
 )
@@ -190,14 +191,23 @@ def shared_rows(connection: Connection) -> list[tuple[object, ...]]:
     return [tuple(connection.execute(query).one()) for query in queries]
 
 
+FILLED: Final = [("new", "old", NEW), ("new", "old", NEW), ("new", None, NEW)]
+"""A trailer and a creator with an older answer's blanks filled, and a price left whole."""
+
+
 def test_an_older_answer_only_fills_a_shared_rows_blanks(connection: Connection) -> None:
-    """An answer older than the one that wrote a shared row, loaded after it, only fills gaps."""
+    """
+    An older answer, loaded after a newer one, fills a trailer's and a creator's gaps only.
+
+    A price it leaves whole: an answer sends all of it, and a blank original price means no
+    discount, which an older answer's would turn into a discount no answer gave.
+    """
     writer = Writer(connection, home="BR")
 
     writer.apps([(shared(1, "new", None), "BR", NEW)])
     writer.apps([(shared(2, "old", "old"), "BR", OLD)])
 
-    assert shared_rows(connection) == [("new", "old", NEW)] * 3
+    assert shared_rows(connection) == FILLED
 
 
 def test_a_newer_answer_replaces_a_shared_row(connection: Connection) -> None:
@@ -216,12 +226,12 @@ def test_the_newest_in_a_batch_wins_a_shared_row(connection: Connection) -> None
 
     writer.apps([(shared(1, "new", None), "BR", NEW), (shared(2, "old", "old"), "BR", OLD)])
 
-    assert shared_rows(connection) == [("new", "old", NEW)] * 3
+    assert shared_rows(connection) == FILLED
 
 
 def grouped(appid: int, *, filled: bool) -> Described:
     """
-    Describe an app whose answer names a bundle's discounts, apps and categories.
+    Describe an app whose answer names a bundle's discounts, apps, categories and descriptors.
 
     :param appid: The app.
     :param filled: Whether each group holds a row, or the answer empties it.
@@ -234,11 +244,29 @@ def grouped(appid: int, *, filled: bool) -> Described:
     rows.replace(OfferDiscount, "bundle", 7, "BR")
     rows.replace(OfferApp, "bundle", 7, "BR")
     rows.replace(OfferCategory, "bundle", 7)
+    rows.replace(OfferContentDescriptor, "bundle", 7)
     if filled:
         rows.add(OfferDiscount, kind="bundle", id=7, country="BR", position=0)
         rows.add(OfferApp, kind="bundle", id=7, country="BR", appid=appid)
         rows.add(OfferCategory, kind="bundle", id=7, categoryid=2)
+        rows.add(OfferContentDescriptor, kind="bundle", id=7, descriptorid=5)
     return described
+
+
+def groups(connection: Connection) -> list[list[int]]:
+    """
+    Read the groups that :func:`grouped` describes.
+
+    :param connection: The connection.
+    :return: The discounts' positions, the apps, the categories and the descriptors.
+    """
+    columns = (
+        OfferDiscount.position,
+        OfferApp.appid,
+        OfferCategory.categoryid,
+        OfferContentDescriptor.descriptorid,
+    )
+    return [list(connection.scalars(select(column))) for column in columns]
 
 
 def test_an_older_answer_keeps_an_offers_groups(connection: Connection) -> None:
@@ -248,9 +276,7 @@ def test_an_older_answer_keeps_an_offers_groups(connection: Connection) -> None:
     writer.apps([(grouped(1, filled=True), "BR", NEW)])
     writer.apps([(grouped(2, filled=False), "BR", OLD)])
 
-    assert connection.scalars(select(OfferDiscount.position)).all() == [0]
-    assert connection.scalars(select(OfferApp.appid)).all() == [1]
-    assert connection.scalars(select(OfferCategory.categoryid)).all() == [2]
+    assert groups(connection) == [[0], [1], [2], [5]]
 
 
 def test_the_newest_in_a_batch_wins_an_offers_groups(connection: Connection) -> None:
@@ -259,8 +285,26 @@ def test_the_newest_in_a_batch_wins_an_offers_groups(connection: Connection) -> 
 
     writer.apps([(grouped(1, filled=True), "BR", NEW), (grouped(2, filled=False), "BR", OLD)])
 
-    assert connection.scalars(select(OfferDiscount.position)).all() == [0]
-    assert connection.scalars(select(OfferApp.appid)).all() == [1]
+    assert groups(connection) == [[0], [1], [2], [5]]
+
+
+@pytest.mark.parametrize("together", [True, False], ids=["one batch", "two batches"])
+def test_an_older_answer_gives_an_offer_the_groups_nothing_stored(
+    connection: Connection, *, together: bool
+) -> None:
+    """A newer answer that names an offer only as a way to buy leaves its groups to an older."""
+    writer = Writer(connection, home="BR")
+    named = app(2)
+    named.rows.add(Offer, kind="bundle", id=7, name="Bundle")
+    batch = [(named, "BR", NEW), (grouped(1, filled=True), "BR", OLD)]
+
+    if together:
+        writer.apps(batch)
+    else:
+        for answer in batch:
+            writer.apps([answer])
+
+    assert groups(connection)[1:] == [[1], [2], [5]]
 
 
 def test_an_older_home_answer_only_fills_an_offers_blanks(connection: Connection) -> None:
@@ -277,6 +321,54 @@ def test_an_older_home_answer_only_fills_an_offers_blanks(connection: Connection
 
     stored = connection.execute(select(Offer.name, Offer.type, Offer.fetched_at)).one()
     assert tuple(stored) == ("A", 5, NEW)
+
+
+def offer_from(appid: int, success: int, best_id: int) -> Described:
+    """
+    Describe an app whose answer names bundle 7, with the fields that depend on the country.
+
+    :param appid: The app.
+    :param success: The bundle's result code in the answer's country.
+    :param best_id: The id of the cheapest way to buy it there.
+    :return: What the loader makes of it.
+    """
+    described = app(appid)
+    described.rows.add(
+        Offer, kind="bundle", id=7, success=success, best_kind="bundle", best_id=best_id
+    )
+    return described
+
+
+@pytest.mark.parametrize("order", ["home first", "abroad first", "abroad loaded first"])
+def test_a_newer_answer_from_abroad_leaves_the_home_stores_word(
+    connection: Connection, order: str
+) -> None:
+    """The home store's word on an offer's country-dependent fields stands against newer ones."""
+    writer = Writer(connection, home="BR")
+    home = (offer_from(1, 1, 1), "BR", OLD)
+    abroad = (offer_from(2, 15, 2), "US", NEW)
+
+    if order == "home first":
+        writer.apps([home, abroad])
+    elif order == "abroad first":
+        writer.apps([abroad, home])
+    else:
+        writer.apps([abroad])
+        writer.apps([home])
+
+    stored = connection.execute(select(Offer.success, Offer.best_id).where(Offer.id == 7)).one()
+    assert tuple(stored) == (1, 1)
+
+
+def test_an_older_home_answer_leaves_a_newer_ones_word(connection: Connection) -> None:
+    """Between two home answers, the newer's country-dependent fields stand."""
+    writer = Writer(connection, home="BR")
+
+    writer.apps([(offer_from(1, 1, 1), "BR", NEW)])
+    writer.apps([(offer_from(2, 15, 2), "BR", OLD)])
+
+    stored = connection.execute(select(Offer.success, Offer.best_id).where(Offer.id == 7)).one()
+    assert tuple(stored) == (1, 1)
 
 
 def test_a_lookup_conflict_is_a_mismatch(connection: Connection) -> None:

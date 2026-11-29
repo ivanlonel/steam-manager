@@ -297,6 +297,12 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   which isn't an `OSError`: a traceback instead of `can't write`.
 - `1 rows written`.
 
+**Part 11, Kaggle import (pull request A)**
+
+- The live check ran on a profile of light entries only, so it confirmed the speed and the
+  one-off rebuild, not the guard: the import's live run, with full entries from two countries,
+  exercises it.
+
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository

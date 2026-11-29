@@ -524,17 +524,20 @@ The builder's calls (2026-11-28):
 - **Shared rows:** an app's own rows are replaced. A row apps share (an offer, its price in a
   country, a creator page, a trailer) keeps the newest answer's values, whatever order answers
   load in, as an import's answers, older than a sync's, load after them (the owner's decision,
-  2026-11-29). Each keeps `fetched_at`, the time of the answer that last wrote it, as the load's
-  stamps give it; a blank row has none and counts as oldest. An answer at least as new replaces
-  the row; an older one only fills its blanks. An offer takes the newer answer's value for each
-  column it sends, but for `success`, `unavailable_for_country_restriction` and the best offer,
-  which depend on the country, a fallback country only fills what the home country left blank.
-  An offer's groups (its discounts and apps in a country, its categories and descriptors) are
-  replaced only by an answer at least as new as the one that last wrote their guard: the
-  discounts' price, else the offer, which every answer naming the group writes. Builder's calls:
-  an offer keeps the latest writer's time from any country, so a fallback country's fill of a
-  country-dependent blank stands against an older home answer, and a country's apps of a bundle
-  can stay one answer behind when another country's newer answer wrote the offer.
+  2026-11-29). Each keeps `fetched_at`, the time of the newest answer that wrote it, as the
+  load's stamps give it; a blank row has none and counts as oldest. An answer at least as new
+  replaces the row; an older one only fills the blanks of an offer, a creator page or a trailer,
+  and leaves a price as it is, since an answer sends a price whole and a blank original price
+  means no discount (builder's call). An offer takes the newer answer's value for each column it
+  sends, but `success`, `unavailable_for_country_restriction` and the best offer, which depend
+  on the country, follow the newest answer from the home country (`offer.home_fetched_at`), and
+  a fallback country only fills what the home country left blank. An offer's groups (its
+  discounts and apps in a country, its categories and descriptors) are replaced only by an
+  answer at least as new as the one that last wrote their guard: the discounts' price, else the
+  offer. An answer that only names an offer as a way to buy writes the offer too, so an older
+  answer still gives an offer the groups nothing stored. Builder's calls: a group a newer answer
+  emptied comes back from an older answer that holds it, and a group can stay one answer behind
+  when an answer that doesn't describe it wrote the offer since.
   A lookup value that contradicts the one already known is reported.
 - **Review totals:** every app with a review summary gets them (the owner's decision,
   2026-11-28), exact when Steam's counts are archived: the app's purchase type when within 2%

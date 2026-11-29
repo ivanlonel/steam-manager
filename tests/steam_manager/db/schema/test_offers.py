@@ -32,7 +32,10 @@ _FORMATTED: Final = (
     "formatted_renewal_price",
 )
 CHANGED_FROM_THE_NOTEBOOK: Final = {
-    "offer": ["only declared: offer.fetched_at #20: TEXT notnull=0 pk=0 default=None hidden=0"],
+    "offer": [
+        "only declared: offer.fetched_at #20: TEXT notnull=0 pk=0 default=None hidden=0",
+        "only declared: offer.home_fetched_at #21: TEXT notnull=0 pk=0 default=None hidden=0",
+    ],
     "offer_app": [f"only in the notebook: offer_app {_COUNTRIES}"],
     "offer_price": [
         f"only in the notebook: offer_price {_COUNTRIES}",

@@ -16,7 +16,7 @@ from steam_manager.db.schema.account import FollowedApp, WishlistItem
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppTag
 from steam_manager.db.schema.lookups import Genre, Language, StoreCategory, Tag
-from steam_manager.db.schema.offers import OfferPrice
+from steam_manager.db.schema.offers import OfferApp, OfferPrice
 from steam_manager.db.schema.progress import LoadedAnswer
 from steam_manager.db.schema.reviews import (
     AppReviewHistogram,
@@ -337,6 +337,30 @@ def test_an_older_imported_answer_keeps_a_fresh_price(archive: Archive, engine: 
             )
         )
     assert price == 5098
+
+
+def test_a_newer_answer_from_abroad_leaves_the_home_stores_bundle_apps(
+    archive: Archive, engine: Engine
+) -> None:
+    """Loaded together, a newer answer from abroad keeps the apps the home store's bundle holds."""
+
+    def as_621(answer: dict[str, object]) -> None:
+        answer.update(id=621, appid=621)
+
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    abroad = changed("store_item/620-US.json", as_621)
+    put(archive, Kind.STORE_ITEM, "621", "US", abroad, at=AT + timedelta(days=1))
+
+    load(archive, engine, countries=COUNTRIES)
+
+    with engine.connect() as connection:
+        countries = connection.scalars(
+            select(OfferApp.country)
+            .distinct()
+            .where(OfferApp.kind == "bundle", OfferApp.id == 234)
+            .order_by(OfferApp.country)
+        ).all()
+    assert countries == ["BR", "US"]
 
 
 def test_an_interrupted_load_commits_nothing(
