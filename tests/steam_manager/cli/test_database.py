@@ -71,7 +71,7 @@ def test_db_check_needs_a_database(
     assert not (folder / DATABASE_FILE).exists()
 
 
-def test_rebuild_reloads_and_summarizes(
+def test_rebuild_loads_the_archive_again_and_summarizes(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A rebuild loads the whole archive again and says what it found."""
