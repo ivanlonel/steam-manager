@@ -1,14 +1,19 @@
 """Tests for the commands that talk to Steam, and how they show their progress."""
 
 import io
+import json
 from typing import TYPE_CHECKING
 
 from rich.console import Console
 lazy import pytest
 
+from steam_manager.answers import Kind
+from steam_manager.archive import Archive
 from steam_manager.cli.sync import PlainProgress, RichProgress, progress_for
+from steam_manager.profiles import ARCHIVE_FILE
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager.cli.conftest import Terminal, add_profile
+from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -73,6 +78,19 @@ def test_an_empty_first_listing_warns(
     assert len(warnings) == 1
     assert "US" in warnings[0]
     assert "GB" in warnings[0]
+
+
+def test_sync_reports_what_opening_loaded(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Answers an interrupted sync archived are loaded on open, and what they hold is reported."""
+    folder = add_profile(home)
+    body = json.loads(recorded("store_item/620-BR.json")) | {"a_field_nothing_declares": 1}
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM, "620", "BR", json.dumps(body))
+
+    assert run("sync", "lookups") == 0
+    assert "Unknown field a_field_nothing_declares: 1" in capsys.readouterr().out
 
 
 def test_catalog_fetch_needs_full(
@@ -142,3 +160,10 @@ def test_a_terminal_gets_bars_and_a_pipe_lines() -> None:
     """The progress follows where the output goes."""
     assert isinstance(progress_for(Console(file=Terminal())), RichProgress)
     assert isinstance(progress_for(Console(file=io.StringIO())), PlainProgress)
+
+
+def test_forced_color_on_a_pipe_still_gets_lines() -> None:
+    """FORCE_COLOR, as CI sets it, makes rich call a pipe a terminal; a log still gets lines."""
+    console = Console(file=io.StringIO(), _environ={"FORCE_COLOR": "1"})
+
+    assert isinstance(progress_for(console), PlainProgress)

@@ -158,7 +158,9 @@ def progress_for(console: Console) -> Progress:
     :param console: The console the output goes to.
     :return: Bars on a terminal, plain lines otherwise.
     """
-    if console.is_terminal:
+    # rich calls a pipe a terminal when FORCE_COLOR is set, as CI often sets it: a log would
+    # fill with the bars' redraws.
+    if console.is_terminal and console.file.isatty():
         return RichProgress(console)
     return PlainProgress(console.file)
 
@@ -246,6 +248,8 @@ class _Steam:
                     now=self._context.now,
                     progress=progress,
                 )
+            # Opening loaded what an interrupted sync archived: its findings are reported too.
+            report.load.merge(opened.report)
             empty = _empty_listings(opened)
         return _finish(report, empty)
 
@@ -274,6 +278,7 @@ class _Steam:
                 report = await fetch_full_catalog(
                     opened, transport, force=force, now=self._context.now, progress=progress
                 )
+            report.load.merge(opened.report)
         return _finish(report, ())
 
 
