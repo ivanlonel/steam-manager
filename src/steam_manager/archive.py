@@ -5,7 +5,19 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, NamedTuple, Self
 
-from sqlalchemy import URL, Integer, LargeBinary, Text, create_engine, event, select, text, update
+from sqlalchemy import (
+    URL,
+    Integer,
+    LargeBinary,
+    Text,
+    create_engine,
+    event,
+    exists,
+    literal,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -235,8 +247,13 @@ class Archive:
                 # A file of version 1 has its answers and gains the marker: create_all adds
                 # only the tables missing.
                 _Base.metadata.create_all(connection)
+                # Another process may have upgraded the file since it read the version: the
+                # statement checks for a marker under its own write lock, so it adds no second.
+                first = select(literal(uuid.uuid4().hex), literal(0)).where(
+                    ~exists(select(_ArchiveMarker.archive_id))
+                )
                 connection.execute(
-                    insert(_ArchiveMarker).values(archive_id=uuid.uuid4().hex, writes=0)
+                    insert(_ArchiveMarker).from_select(["archive_id", "writes"], first)
                 )
                 connection.execute(text(f"PRAGMA user_version = {ARCHIVE_VERSION}"))
         if version > ARCHIVE_VERSION:
