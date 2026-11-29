@@ -30,6 +30,8 @@ class Kind(StrEnum):
     """An account's wishlist."""
     FOLLOWED_APPS = "followed_apps"
     """The apps an account follows."""
+    REVIEW_TOTALS = "review_totals"
+    """An app's exact positive and negative review totals, as an import carries them."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -3,7 +3,7 @@
 import json
 from collections import Counter
 from datetime import timedelta
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Final, override
 
 import pytest
 from sqlalchemy import event, func, select
@@ -24,6 +24,7 @@ from steam_manager.db.schema.reviews import (
     ReviewEvent,
     ReviewHistory,
 )
+from steam_manager.kaggle import KAGGLE
 from steam_manager.loader import ForeignKeyViolationError, Malformed, load, rebuild, store_item
 from steam_manager.loader import write as writing
 from tests.steam_manager.loader._archive import AT, changed, damage, put, recorded
@@ -641,6 +642,59 @@ def test_every_app_with_reviews_gets_totals(archive: Archive, engine: Engine) ->
     assert totals(engine, 2778580) is not None
 
 
+IMPORTED: Final = '{"positive": "300000", "negative": "4000"}'
+"""An import's exact review totals for 620, as the CSV row gives them."""
+MONTH: Final = timedelta(days=30)
+"""How much older one answer is than the other."""
+
+
+def test_imported_totals_newer_than_steams_win(archive: Archive, engine: Engine) -> None:
+    """An import's exact totals replace the exact totals of Steam's older answer."""
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    steams = recorded("app_reviews-620-0.json")
+    put(archive, Kind.APP_REVIEWS, "620:0", "", steams, at=AT - MONTH)
+    put(archive, Kind.REVIEW_TOTALS, "620", "", IMPORTED, source=KAGGLE)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert totals(engine, 620) == (300000, 4000, True)
+
+
+def test_steams_newer_totals_stand(archive: Archive, engine: Engine) -> None:
+    """Steam's newer exact totals stand against an import's older ones."""
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    put(archive, Kind.APP_REVIEWS, "620:0", "", recorded("app_reviews-620-0.json"))
+    put(archive, Kind.REVIEW_TOTALS, "620", "", IMPORTED, at=AT - MONTH, source=KAGGLE)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert totals(engine, 620) == (387851, 5009, True)
+
+
+def test_imported_totals_alone_replace_the_estimate(archive: Archive, engine: Engine) -> None:
+    """An import's totals replace the estimate, even when the app itself didn't change."""
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    load(archive, engine, countries=COUNTRIES)
+
+    put(archive, Kind.REVIEW_TOTALS, "620", "", IMPORTED, source=KAGGLE)
+    load(archive, engine, countries=COUNTRIES)
+
+    assert totals(engine, 620) == (300000, 4000, True)
+
+
+def test_an_imported_totals_field_nothing_declares_is_reported(
+    archive: Archive, engine: Engine
+) -> None:
+    """A field an import's totals hold that nothing stores is counted."""
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    sent = '{"positive": "5", "negative": "1", "x": 1}'
+    put(archive, Kind.REVIEW_TOTALS, "620", "", sent, source=KAGGLE)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert report.unknown == Counter({"review_totals.x": 1})
+
+
 def test_a_histogram_is_loaded(archive: Archive, engine: Engine) -> None:
     """The review histogram gets its span and its periods."""
     put(archive, Kind.REVIEW_HISTOGRAM, "620", "", recorded("review_histogram-620.json"))
@@ -753,6 +807,8 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
     put(archive, Kind.REVIEW_HISTOGRAM, "620", "", "{")
     put(archive, Kind.WISHLIST, "1", "", '{"response": {"items": [{"appid": "x"}]}}')
     put(archive, Kind.APP_GENRES, "620", "", nameless)
+    countless = '{"positive": "5"}'
+    put(archive, Kind.REVIEW_TOTALS, "620", "", countless, at=AT + MONTH, source=KAGGLE)
 
     report = load(archive, engine, countries=COUNTRIES)
 
@@ -763,6 +819,7 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
         "review_histogram",
         "wishlist",
         "app_genres",
+        "review_totals",
     }
     assert named(engine)[620] == ("Portal 2", "BR", 1)
     assert wishlisted(engine) == []
