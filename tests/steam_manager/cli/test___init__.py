@@ -10,7 +10,7 @@ import pytest
 from steam_manager.archive import ARCHIVE_VERSION, Archive
 from steam_manager.cli import connect_to_steam, main
 from steam_manager.cli.common import PROFILE_ENV
-from steam_manager.profiles import ARCHIVE_FILE
+from steam_manager.profiles import ARCHIVE_FILE, SETTINGS_FILE
 from steam_manager.transport import Transport
 from tests.steam_manager.cli.conftest import add_profile
 
@@ -74,3 +74,24 @@ def test_main_exits_with_the_commands_code(
 
     assert run_main(monkeypatch, home, "profile", "list") == 0
     assert capsys.readouterr().err == ""
+
+
+def test_main_names_a_settings_file_it_cant_read(
+    monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A settings file broken by hand is named, in one line and code 1."""
+    folder = add_profile(home)
+    (folder / SETTINGS_FILE).write_text('{"steamid": 1,}', encoding="utf-8")
+
+    assert run_main(monkeypatch, home, "profile", "show") == 1
+    error = capsys.readouterr().err
+    assert error.startswith(f"error: {folder / SETTINGS_FILE}: ")
+    assert error.count("\n") == 1
+
+
+def test_main_exits_1_on_a_command_line_it_cant_parse(
+    monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unknown command is wrong input: code 1, with cyclopts' message."""
+    assert run_main(monkeypatch, home, "no-such-command") == 1
+    assert "no-such-command" in capsys.readouterr().err

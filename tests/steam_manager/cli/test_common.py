@@ -1,11 +1,13 @@
 """Tests for what every command shares: choosing the profile it works on."""
 
+import shutil
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
 
 from steam_manager.cli.common import PROFILE_ENV, Context, ProfileChoiceError
+from steam_manager.profiles import SETTINGS_FILE
 from tests.steam_manager.cli.conftest import GABEN, OTHER, add_profile
 
 if TYPE_CHECKING:
@@ -80,3 +82,21 @@ def test_the_environment_chooses_the_profile(home: Path) -> None:
 
     assert context(home, {PROFILE_ENV: str(OTHER)}).profile(None) == other
     assert context(home, {PROFILE_ENV: str(OTHER)}).profile(str(GABEN)) == home / str(GABEN)
+
+
+def test_a_profile_is_chosen_without_reading_the_others(home: Path) -> None:
+    """Another profile's broken settings don't stop a command on this one."""
+    add_profile(home)
+    broken = add_profile(home, OTHER)
+    (broken / SETTINGS_FILE).write_text("{", encoding="utf-8")
+
+    assert context(home).profile(str(GABEN)) == home / str(GABEN)
+
+
+def test_the_choices_are_the_folders(home: Path) -> None:
+    """A copied profile folder is a choice of its own, named as its folder is."""
+    folder = add_profile(home)
+    shutil.copytree(folder, home / f"{GABEN}.bak")
+
+    with pytest.raises(ProfileChoiceError, match=rf"{GABEN}, {GABEN}\.bak$"):
+        context(home).profile(None)

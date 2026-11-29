@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING, Final
 
 from cyclopts import App
 
-from steam_manager import loader
 from steam_manager.archive import Archive
 from steam_manager.cli.common import fail
 from steam_manager.cli.output import load_summary
@@ -78,10 +77,8 @@ class _Database:
         :return: The exit code.
         """
         folder = self._context.profile(profile)
-        with open_profile(folder) as opened:
-            report = loader.rebuild(
-                opened.archive, opened.engine, countries=opened.settings.countries
-            )
+        with open_profile(folder, rebuild_all=True) as opened:
+            report = opened.report
         print("\n".join(load_summary(report)))
         return 0
 
@@ -89,8 +86,8 @@ class _Database:
         """
         Show what the archive holds: each kind of answer, how many, the newest, and the stale.
 
-        Stale answers are those a sync would fetch again; ``-`` marks a kind fetched only with
-        another.
+        Stale answers are older than their kind's maximum age; a sync fetches again only those it
+        still needs. ``-`` marks a kind fetched only with another.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code.

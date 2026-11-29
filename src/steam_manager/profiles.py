@@ -9,14 +9,22 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, Final
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.db.engine import open_database
 from steam_manager.db.reports import create_views
 from steam_manager.db.steam_schema import ensure_steam_schema
-from steam_manager.loader import load
+from steam_manager.loader import load, rebuild
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.store import API_LANGUAGES
 
@@ -35,6 +43,7 @@ __all__ = [
     "SETTINGS_FILE",
     "OpenProfile",
     "Settings",
+    "SettingsError",
     "create_profile",
     "default_home",
     "list_profiles",
@@ -209,14 +218,28 @@ def create_profile(home: Path, settings: Settings) -> Path:
     return folder
 
 
+class SettingsError(ValueError):
+    """A profile's settings file, edited by hand, isn't valid settings."""
+
+
 def read_settings(folder: Path) -> Settings:
     """
     Read a profile's settings.
 
     :param folder: The profile's folder.
     :return: Its settings.
+    :raise SettingsError: When the file isn't valid; the message names it and each problem.
     """
-    return Settings.model_validate_json((folder / SETTINGS_FILE).read_text(encoding="utf-8"))
+    path = folder / SETTINGS_FILE
+    try:
+        return Settings.model_validate_json(path.read_text(encoding="utf-8"))
+    except ValidationError as error:
+        problems = "; ".join(
+            f"{'.'.join(map(str, problem['loc'])) or 'file'}: {problem['msg']}"
+            for problem in error.errors()
+        )
+        message = f"{path}: {problems}"
+        raise SettingsError(message) from error
 
 
 def list_profiles(home: Path) -> list[Settings]:
@@ -247,7 +270,7 @@ class OpenProfile:
 
 
 @contextmanager
-def open_profile(folder: Path) -> Generator[OpenProfile]:
+def open_profile(folder: Path, *, rebuild_all: bool = False) -> Generator[OpenProfile]:
     """
     Open a profile, bringing its database up to date with this release and its archive.
 
@@ -255,6 +278,8 @@ def open_profile(folder: Path) -> Generator[OpenProfile]:
     and the reports are written as views. Both files are closed when the block ends.
 
     :param folder: The profile's folder.
+    :param rebuild_all: Rebuild the Steam tables from the whole archive instead of loading what
+        changed, so a rebuild loads once and runs when a load would fail.
     :yield: The open profile.
     """
     settings = read_settings(folder)
@@ -262,7 +287,9 @@ def open_profile(folder: Path) -> Generator[OpenProfile]:
         engine = open_database(folder / DATABASE_FILE)
         try:
             ensure_steam_schema(engine)
-            report = load(archive, engine, countries=settings.countries)
+            report = (rebuild if rebuild_all else load)(
+                archive, engine, countries=settings.countries
+            )
             create_views(engine, home_country=settings.home_country)
             yield OpenProfile(folder, settings, archive, engine, report)
         finally:

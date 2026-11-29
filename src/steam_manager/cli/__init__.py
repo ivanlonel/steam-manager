@@ -7,13 +7,13 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import TYPE_CHECKING
 
-from cyclopts import App
+from cyclopts import App, CycloptsError
 
 from steam_manager import __version__
 from steam_manager.archive import ArchiveVersionError
 from steam_manager.cli import database, profile
 from steam_manager.cli.common import Context, ProfileChoiceError, fail
-from steam_manager.profiles import default_home
+from steam_manager.profiles import SettingsError, default_home
 from steam_manager.transport import Transport, make_client
 
 if TYPE_CHECKING:
@@ -69,10 +69,13 @@ def main() -> None:
     Run the command line on the process's arguments and environment, and exit with its code.
 
     An error any command can meet, such as a profile it can't choose, ends it with a line on
-    standard error and code 1 instead of a traceback.
+    standard error and code 1 instead of a traceback. A command line that can't be parsed is
+    wrong input too: cyclopts prints why, and it exits 1 rather than cyclopts' 2.
     """
     app = make_app(environ=os.environ, connect=connect_to_steam, now=partial(datetime.now, UTC))
     try:
-        app(sys.argv[1:])
-    except (ProfileChoiceError, ArchiveVersionError) as error:
+        app(sys.argv[1:], exit_on_error=False)
+    except CycloptsError:
+        sys.exit(1)
+    except (ProfileChoiceError, ArchiveVersionError, SettingsError) as error:
         sys.exit(fail(str(error)))

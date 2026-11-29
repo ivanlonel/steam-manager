@@ -209,27 +209,36 @@ Decided with the owner (2026-11-28):
 
 - **Library:** cyclopts. Each command's help comes from its Sphinx docstring.
 - **Exit codes:** 0 when a command finishes, a sync whose requests partly failed included (it
-  lists them); 1 when it stopped early or its input was wrong.
+  lists them); 1 when it stopped early or its input was wrong, a command line that can't be
+  parsed included (cyclopts' own code would be 2).
 - **`profile remove`** asks first, since the archive it deletes takes hours to fetch again;
   `--yes` skips the question.
 
 The builder's calls:
 
 - **Choosing a profile:** `--profile` takes the SteamID, the profile folder's name. It wins
-  over `STEAM_MANAGER_PROFILE`. No profile, several and no choice, or an unknown one ends the
-  command with a line naming the profiles there are, and code 1.
+  over `STEAM_MANAGER_PROFILE`. The choices are the folders holding a settings file, by name;
+  none is read to choose, so a file broken by hand stops only its own profile's commands, with
+  a line naming the file and each problem, and code 1. No profile, several and no choice, or an
+  unknown one ends the command with a line naming the profiles there are, and code 1.
 - **`profile add`** reads a SteamID64 or a profile URL; `--fallback` repeats for more
   countries, in order. A settings error names the setting.
 - **`profile remove`** refuses without `--yes` when standard input isn't a terminal: a script
   can't answer the question, and a guess would delete. Answering no keeps the profile and
-  exits 0.
+  exits 0. The folder is moved aside before it is deleted: on Windows, a file another program
+  holds open fails the move, and the profile stays whole.
 - **Commands that never read the tables** (`profile`, `status`, `db path`, `db check`) don't
-  open the database, and don't load.
-- **`status`** reads only the archive: for each kind and country, the answers archived, the
-  newest one's time in UTC, and how many a sync would fetch again (`-` for a kind fetched only
-  with another, such as light entries).
-- **`rebuild`** prints what the load found: the rows written, then each unknown field, each
-  mismatch that happened and each skipped answer, or `Nothing unknown, no mismatches.`
+  open the profile, and don't load. `db check` opens the database file as it is.
+- **`status`** reads the archive, never the database (opening it upgrades an older layout in
+  place, as every command does): for each kind and country, the answers archived, the newest
+  one's time in UTC, and how many are stale, older than their kind's maximum age (`-` for a
+  kind fetched only with another, such as light entries). A sync fetches again only the stale
+  answers it still needs, so this counts more, such as a catalog's apps the account doesn't
+  reference, or an answer in a language no longer chosen.
+- **`rebuild`** opens the profile rebuilding, so the archive is loaded once, and a load that
+  would fail on open doesn't stop it. It prints what the load found: the rows written, then
+  each unknown field, each mismatch that happened and each skipped answer, or
+  `Nothing unknown, no mismatches.`
 - **`db check`** runs SQLite's `integrity_check` and `foreign_key_check` on the database as it
   is, prints both results and exits 1 when either fails. A profile without a database has
   nothing to check, and none is created.

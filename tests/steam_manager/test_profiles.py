@@ -14,7 +14,9 @@ from steam_manager.archive import Archive
 from steam_manager.db.schema.apps import App
 from steam_manager.profiles import (
     ARCHIVE_FILE,
+    SETTINGS_FILE,
     Settings,
+    SettingsError,
     create_profile,
     default_home,
     list_profiles,
@@ -145,6 +147,31 @@ def test_opening_loads_what_was_archived(tmp_path: Path) -> None:
     assert names == ["Portal 2"]
     assert profile.report.loaded["app"] >= 1
     assert profile.settings.home_country == "BR"
+
+
+def test_opening_to_rebuild_skips_the_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rebuild loads the archive once, and runs when the load it replaces would fail."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    monkeypatch.setattr("steam_manager.profiles.load", lambda *_, **__: pytest.fail("loaded"))
+
+    with open_profile(folder, rebuild_all=True) as profile, profile.engine.connect() as connection:
+        names = connection.scalars(select(App.name).where(App.appid == 620)).all()
+
+    assert names == ["Portal 2"]
+    assert profile.report.loaded["app"] >= 1
+
+
+def test_unreadable_settings_name_their_file(tmp_path: Path) -> None:
+    """A settings file that isn't valid says which file, and what is wrong in it."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    (folder / SETTINGS_FILE).write_text('{"steamid": 1}', encoding="utf-8")
+
+    with pytest.raises(SettingsError, match=r"settings\.json: steamid: .*; home_country: "):
+        read_settings(folder)
 
 
 def test_opening_creates_the_views(tmp_path: Path) -> None:
