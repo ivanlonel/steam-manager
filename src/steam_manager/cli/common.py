@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final
 lazy from collections.abc import Callable
 lazy from contextlib import AbstractAsyncContextManager
 
-from steam_manager.profiles import list_profiles
+from steam_manager.profiles import SETTINGS_FILE
 lazy from steam_manager.transport import Transport
 
 if TYPE_CHECKING:
@@ -46,12 +46,15 @@ class Context:
         """
         Choose the profile a command works on.
 
+        The choices are the folders that hold settings, by name: no settings file is read, so
+        one broken by hand stops only the commands on its own profile.
+
         :param name: The SteamID given with ``--profile``, or ``None``.
         :return: The profile's folder.
         :raise ProfileChoiceError: When there is no profile, when there are several and none
             was chosen, or when the one chosen doesn't exist. The message lists the profiles.
         """
-        found = [str(settings.steamid) for settings in list_profiles(self.home)]
+        found = sorted(path.parent.name for path in self.home.glob(f"*/{SETTINGS_FILE}"))
         chosen = name or self.environ.get(PROFILE_ENV)
         if chosen:
             if chosen in found:
