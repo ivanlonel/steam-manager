@@ -46,12 +46,6 @@ records the loader's decisions, where every new field went, and Kaggle dating by
 **CLI and exports**
 
 - `export <table or report>`; a report exports like a table.
-- Show the `SyncReport`: failed requests and why the sync stopped, then its loads through
-  `cli.output.load_summary`, which `rebuild` already prints.
-- Countries are only checked to be two letters, so `UK` passes where Steam wants `GB`: warn
-  when a first listing comes back empty.
-- Ctrl-C during a load waits for its thread to finish the transaction; say so.
-- `SyncReport.failed` names endpoints only; a listing mismatch names its country.
 - A loader error on open is a bug, and locks the user out of `sync` and `export`; `rebuild`
   rebuilds instead of loading, and the other commands never open the profile.
 
