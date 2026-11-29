@@ -138,22 +138,24 @@ The builder's calls (2026-11-28):
 - **Kaggle files.** `catalog import <folder>` reads a local folder holding the output of the
   owner's public `steam-games` notebook, as downloaded, and archives its answers under the
   source `kaggle`:
-  - `steam_games_raw.jsonl.gz`, required: one record per app with `appid`, `store_item`,
-    `is_listed` and `store_country`. Each record's `store_item` becomes a `store_item` answer,
+  - `steam_games_raw.jsonl.gz`, required: one line per app, an object with `appid`,
+    `store_item`, `is_listed` and `store_country`. Each line's `store_item` becomes a
+    `store_item` answer,
     keyed by the appid in its `store_country`. `is_listed` isn't stored: `app.is_listed`
-    follows the profile's own listings (the owner, 2026-11-29). A line that isn't such a record
+    follows the profile's own listings (the owner, 2026-11-29). A line that isn't such an object
     (not JSON, no `store_item`, an `appid` that isn't its item's `id`, a `store_country` that
-    isn't two capital letters) is named and skipped. A record's other fields are reported as
-    unknown, as `kaggle_record.<name>`.
+    isn't two capital letters) is named and skipped. A line's other fields are reported as
+    unknown, as `steam_games_raw.<name>`.
   - `steam_games.csv`, optional: each row whose `counts_exact` is `True` and `review_count`
     above 100 becomes a `review_totals` answer, keyed by appid, holding the row's `positive`
     and `negative` as written. Up to 100 reviews the store item gives the counts exactly, and an
-    estimated row adds nothing. The table is read whole before anything is archived, so one
-    that can't be read, or lacks one of those columns, refuses the import.
+    estimated row adds nothing. A row whose `counts_exact` is neither `True` nor `False` is named
+    and skipped. The table is read whole before anything is archived, so one that can't be read, or
+    lacks one of those columns, refuses the import.
   - `steam_lookups.json` isn't read: a sync's `lookups` step names the tags and categories in
     two requests, and its `genres` step the genres the imported apps reference (the owner,
     2026-11-29).
-  - **Dating:** the records carry no fetch time, so every imported answer is dated by the time
+  - **Dating:** the lines carry no fetch time, so every imported answer is dated by the time
     the raw file's gzip header records, when the notebook wrote it. A download sets the files'
     own times to the download, which would date answers weeks old after a fresh sync. A raw
     file whose header holds no time is refused; one cut short ends the import, and the batches
@@ -409,8 +411,8 @@ The builder's calls:
   country. The time is in microseconds since the Unix epoch, UTC. The body is UTF-8 JSON
   compressed with zstd. Lone surrogates, from half an emoji escaped in Steam's JSON, are kept.
 - **Latest:** an answer replaces another only if it was fetched later, so a Kaggle import dated
-  when the notebook wrote its file never undoes a fresh fetch. A batch is written in one transaction, whole or not
-  at all.
+  when the notebook wrote its file never undoes a fresh fetch. A batch is written in one
+  transaction, whole or not at all.
 - **WAL mode:** the web interface reads while a sync writes.
 - **Version:** `PRAGMA user_version` holds the layout's version. A file from a newer release is
   refused; it can be deleted, and the next sync fetches it again. An older one is upgraded in
@@ -641,7 +643,7 @@ The builder's calls (2026-11-28):
   sends against the total its first page reports; `full entries <CC>` and `referenced apps <CC>`,
   counting the apps of that country's pass, a failed batch's included; `review totals`,
   counting apps, since one app's totals can take several pages; and `loading`, with no total.
-  An import tells its parts the same way: `Kaggle store items`, counting records, with no total;
+  An import tells its parts the same way: `Kaggle store items`, counting lines, with no total;
   `Kaggle review totals`, counting the table's exact rows; then `loading`.
 
 ## Tooling

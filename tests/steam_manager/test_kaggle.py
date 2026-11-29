@@ -44,13 +44,13 @@ PORTAL: Final = "620,Portal 2,304000,98,300000,4000,True"
 """Portal 2's row, its totals exact."""
 
 
-def record(name: str, country: str = "BR") -> dict[str, object]:
+def notebook_line(name: str, country: str = "BR") -> dict[str, object]:
     """
-    Build a raw file's record as the notebook builds it, from a recorded store item.
+    Build a raw file's line as the notebook builds it, from a recorded store item.
 
     :param name: The recorded item's file stem, such as ``620-BR``.
-    :param country: The store country the record names.
-    :return: The record.
+    :param country: The store country the line names.
+    :return: The line's JSON.
     """
     item: dict[str, object] = json.loads(recorded(f"store_item/{name}.json"))
     return {
@@ -61,8 +61,12 @@ def record(name: str, country: str = "BR") -> dict[str, object]:
     }
 
 
-RECORDS: Final = (record("620-BR"), record("570-BR"), record("1172470-BR", "US"))
-"""The records of the test raw file."""
+LINES: Final = (
+    notebook_line("620-BR"),
+    notebook_line("570-BR"),
+    notebook_line("1172470-BR", "US"),
+)
+"""The lines of the test raw file."""
 
 
 def write_raw(folder: Path, lines: Iterable[str], *, at: datetime = WRITTEN) -> None:
@@ -110,13 +114,13 @@ def profile_fixture(tmp_path: Path) -> Generator[OpenProfile]:
 
 def write_notebook(folder: Path) -> Path:
     """
-    Write the notebook's files, as downloaded: :data:`RECORDS` and Portal 2's row.
+    Write the notebook's files, as downloaded: :data:`LINES` and Portal 2's row.
 
     :param folder: Where they go, created.
     :return: The folder.
     """
     folder.mkdir()
-    write_raw(folder, map(json.dumps, RECORDS))
+    write_raw(folder, map(json.dumps, LINES))
     write_games(folder)
     return folder
 
@@ -144,14 +148,14 @@ def name_of(profile: OpenProfile, appid: int) -> str | None:
         return connection.execute(select(App.name).where(App.appid == appid)).scalar_one()
 
 
-def test_each_record_becomes_a_store_item_answer(profile: OpenProfile, folder: Path) -> None:
-    """A record's store item is archived as it was sent, dated when the notebook wrote it."""
+def test_each_line_becomes_a_store_item_answer(profile: OpenProfile, folder: Path) -> None:
+    """A line's store item is archived as it was sent, dated when the notebook wrote it."""
     report = import_catalog(profile, folder)
 
     answer = profile.archive.get(KAGGLE, Kind.STORE_ITEM, "620", "BR")
     assert answer is not None
     assert answer.fetched_at == WRITTEN
-    assert json.loads(answer.body) == RECORDS[0]["store_item"]
+    assert json.loads(answer.body) == LINES[0]["store_item"]
     assert report.imported == Counter({"store_item BR": 2, "store_item US": 1, "review_totals": 1})
     assert report.csv is True
     assert not report.skipped
@@ -202,8 +206,8 @@ def test_importing_again_changes_nothing(profile: OpenProfile, folder: Path) -> 
 def test_a_newer_file_replaces_the_answers(profile: OpenProfile, folder: Path) -> None:
     """A raw file the notebook wrote later replaces the answers of an earlier one."""
     import_catalog(profile, folder)
-    renamed = record("620-BR")
-    renamed["store_item"] = {**renamed["store_item"], "name": "Portal 3"}  # type: ignore[dict-item]  # ty: ignore[invalid-argument-type]  # the record's item is a mapping
+    renamed = notebook_line("620-BR")
+    renamed["store_item"] = {**renamed["store_item"], "name": "Portal 3"}  # type: ignore[dict-item]  # ty: ignore[invalid-argument-type]  # the line's item is a mapping
     write_raw(folder, [json.dumps(renamed)], at=WRITTEN + timedelta(days=1))
 
     import_catalog(profile, folder)
@@ -212,13 +216,13 @@ def test_a_newer_file_replaces_the_answers(profile: OpenProfile, folder: Path) -
 
 
 def test_lines_that_arent_the_notebooks_are_skipped(profile: OpenProfile, folder: Path) -> None:
-    """A line that isn't a record of the notebook's is named and skipped, and the rest import."""
+    """A line that isn't one the notebook writes is named and skipped, and the rest import."""
     lines = [
         "{",
         json.dumps({"appid": 1, "store_country": "BR"}),
-        json.dumps({**record("570-BR"), "appid": 1}),
-        json.dumps({**record("570-BR"), "store_country": "usa"}),
-        json.dumps(RECORDS[0]),
+        json.dumps({**notebook_line("570-BR"), "appid": 1}),
+        json.dumps({**notebook_line("570-BR"), "store_country": "usa"}),
+        json.dumps(LINES[0]),
     ]
     write_raw(folder, lines)
 
@@ -234,13 +238,13 @@ def test_lines_that_arent_the_notebooks_are_skipped(profile: OpenProfile, folder
     assert name_of(profile, 620) == "Portal 2"
 
 
-def test_a_records_field_nothing_reads_is_reported(profile: OpenProfile, folder: Path) -> None:
-    """A field a record holds besides the notebook's four is counted, never dropped silently."""
-    write_raw(folder, [json.dumps({**RECORDS[0], "x": 1})])
+def test_a_lines_field_nothing_reads_is_reported(profile: OpenProfile, folder: Path) -> None:
+    """A field a line holds besides the notebook's four is counted, never dropped silently."""
+    write_raw(folder, [json.dumps({**LINES[0], "x": 1})])
 
     report = import_catalog(profile, folder)
 
-    assert report.load.unknown["kaggle_record.x"] == 1
+    assert report.load.unknown == Counter({"steam_games_raw.x": 1})
 
 
 def test_a_cut_short_file_is_an_error(
@@ -259,7 +263,7 @@ def test_a_cut_short_file_is_an_error(
 
 def test_a_raw_file_without_its_time_is_refused(profile: OpenProfile, folder: Path) -> None:
     """A raw file whose header holds no time can't be dated, so nothing is archived."""
-    write_raw(folder, map(json.dumps, RECORDS), at=datetime(1970, 1, 1, tzinfo=UTC))
+    write_raw(folder, map(json.dumps, LINES), at=datetime(1970, 1, 1, tzinfo=UTC))
 
     with pytest.raises(ImportInputError, match=re.escape(RAW_FILE)):
         import_catalog(profile, folder)
@@ -295,6 +299,19 @@ def test_an_unreadable_csv_is_refused_first(
         import_catalog(profile, folder)
 
     assert not list(profile.archive.stamps())
+
+
+@pytest.mark.parametrize("exact", ["true", "1", ""])
+def test_a_row_whose_exactness_isnt_the_notebooks_is_skipped(
+    profile: OpenProfile, folder: Path, exact: str
+) -> None:
+    """A ``counts_exact`` the notebook doesn't write is named, never read as an estimate."""
+    write_games(folder, [f"30,C,5000,90,4600,400,{exact}", PORTAL])
+
+    report = import_catalog(profile, folder)
+
+    assert report.skipped == [f"{GAMES_FILE} line 2: counts_exact isn't True or False"]
+    assert report.imported["review_totals"] == 1
 
 
 def test_a_row_without_numbers_is_skipped(profile: OpenProfile, folder: Path) -> None:
