@@ -192,6 +192,20 @@ def test_a_version_1_archive_upgrades_in_place(path: Path) -> None:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
 
 
+def test_an_upgrade_another_process_finished_keeps_its_marker(path: Path) -> None:
+    """Opening a file another process upgraded meanwhile adds no second marker."""
+    with Archive(path) as archive:
+        first = archive.marker()
+    with closing(sqlite3.connect(path)) as connection:
+        # What a second process saw: version 1, read before the first one's upgrade committed.
+        connection.execute("PRAGMA user_version = 1")
+
+    with Archive(path) as archive:
+        assert archive.marker() == first
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute("SELECT count(*) FROM archive_marker").fetchone()[0] == 1
+
+
 def test_putting_nothing_writes_nothing(archive: Archive) -> None:
     """An empty batch, such as a page with no new apps, is fine."""
     archive.put([])
