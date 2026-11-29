@@ -17,7 +17,7 @@ normative; each stage's plan sits next to this file.
 |    8 | Loader (three pull requests: the new fields, store items into rows, then choosing and writing) | #17–#19      |
 |    9 | Profiles and the sync, then the fields its live runs found                                     | #20–#21      |
 |   10 | CLI and exports (three pull requests: the open and profiles, sync, export)                     | #22–#24      |
-|   11 | Kaggle import (in progress: two pull requests, the fetch-time guard, then the import)          |              |
+|   11 | Kaggle import (two pull requests: the fetch-time guard, then the import)                       | #25–#26      |
 |   12 | HowLongToBeat (spike first: if the list can't be paged or lacks the appid, stop and ask)       |              |
 |   13 | Usage docs                                                                                     |              |
 
@@ -41,7 +41,7 @@ normative; each stage's plan sits next to this file.
 ## Owed to later stages
 
 Decisions and checks a review or a ruling left to the stage that owns them. The spec already
-records the loader's decisions, where every new field went, and Kaggle dating by file time.
+records the loader's decisions, where every new field went, and how a Kaggle import is dated.
 
 **Open, for whoever next touches the transport, the archive or the loads**
 
@@ -63,12 +63,6 @@ records the loader's decisions, where every new field went, and Kaggle dating by
 - `review_event`'s periods look like Steam's off-topic review activity (The Witcher 3 and
   Cyberpunk 2077 in March 2022, Paradox games from 2025-02-14): verify it before a report uses
   them, then say so in the spec.
-
-**Kaggle import**
-
-- Exact review counts come from the source `steam` only: an import adds its own.
-- A Kaggle record's `is_listed`: `app.is_listed` now follows the profile's listings, so decide
-  whether the record's value is reported, checked or stored.
 
 **HowLongToBeat**
 

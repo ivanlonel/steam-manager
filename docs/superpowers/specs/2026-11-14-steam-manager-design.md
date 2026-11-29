@@ -136,10 +136,30 @@ The builder's calls (2026-11-28):
   HLTB has no official API; the client is our own. A spike comes first: if the list cannot be
   paged or doesn't carry the appid, work stops and the owner is asked.
 - **Kaggle files.** `catalog import <folder>` reads a local folder holding the output of the
-  owner's public `steam-games` notebook: `steam_games_raw.jsonl.gz` (one record per app with
-  `store_item`, `is_listed`, `store_country`), `steam_games.csv` (exact review totals) and
-  `steam_lookups.json`. The records carry no fetch time, so an imported answer is dated by the
-  modification time of the file it came from (builder's call, not the owner's).
+  owner's public `steam-games` notebook, as downloaded, and archives its answers under the
+  source `kaggle`:
+  - `steam_games_raw.jsonl.gz`, required: one record per app with `appid`, `store_item`,
+    `is_listed` and `store_country`. Each record's `store_item` becomes a `store_item` answer,
+    keyed by the appid in its `store_country`. `is_listed` isn't stored: `app.is_listed`
+    follows the profile's own listings (the owner, 2026-11-29). A line that isn't such a record
+    (not JSON, no `store_item`, an `appid` that isn't its item's `id`, a `store_country` that
+    isn't two capital letters) is named and skipped. A record's other fields are reported as
+    unknown, as `kaggle_record.<name>`.
+  - `steam_games.csv`, optional: each row whose `counts_exact` is `True` and `review_count`
+    above 100 becomes a `review_totals` answer, keyed by appid, holding the row's `positive`
+    and `negative` as written. Up to 100 reviews the store item gives the counts exactly, and an
+    estimated row adds nothing. The table is read whole before anything is archived, so one
+    that can't be read, or lacks one of those columns, refuses the import.
+  - `steam_lookups.json` isn't read: a sync's `lookups` step names the tags and categories in
+    two requests, and its `genres` step the genres the imported apps reference (the owner,
+    2026-11-29).
+  - **Dating:** the records carry no fetch time, so every imported answer is dated by the time
+    the raw file's gzip header records, when the notebook wrote it. A download sets the files'
+    own times to the download, which would date answers weeks old after a fresh sync. A raw
+    file whose header holds no time is refused; one cut short ends the import, and the batches
+    already archived stay (builder's calls).
+  - Answers are archived 1,000 at a time, then loaded. Importing the same files again replaces
+    no answer.
 - **Steam client protocol** (milestone 5), implemented in-house.
 - Steam Spy is never contacted. Delisted appids are known from: appids already seen (never
   forgotten), the account's lists, an imported Kaggle catalog, and later the PICS change feed.
@@ -233,6 +253,13 @@ Decided with the owner (2026-11-28):
 - **`profile remove`** asks first, since the archive it deletes takes hours to fetch again;
   `--yes` skips the question.
 
+Builder's calls (2026-11-29):
+
+- **`catalog import`** prints the answers it archived by kind and country, the first ten lines
+  it skipped and how many more, a line when `steam_games.csv` was missing, then the load's
+  summary. It exits 1 when the raw file is missing, undated, damaged or cut short, or the table
+  can't be read. `status` counts an import's answers with the sync's, by kind and country.
+
 The builder's calls:
 
 - **Choosing a profile:** `--profile` takes the SteamID, the profile folder's name. It wins
@@ -312,7 +339,8 @@ The builder's calls, where the owner set no value:
   - `listing` (the appids a country lists, with Steam's total);
   - `store_categories`, `tags` and `app_genres`;
   - `app_reviews` (one per purchase type), `review_histogram` and `current_players`;
-  - `wishlist` and `followed_apps`.
+  - `wishlist` and `followed_apps`;
+  - `review_totals`, an app's exact totals as a Kaggle import carries them.
 - **Profiles:** a person's SteamID64 is 76561197960265728 plus a 32-bit account id. A vanity
   URL resolves through `steamcommunity.com/id/<name>?xml=1`; a missing one answers 200 with an
   `<error>` element.
@@ -381,7 +409,7 @@ The builder's calls:
   country. The time is in microseconds since the Unix epoch, UTC. The body is UTF-8 JSON
   compressed with zstd. Lone surrogates, from half an emoji escaped in Steam's JSON, are kept.
 - **Latest:** an answer replaces another only if it was fetched later, so a Kaggle import dated
-  by its file never undoes a fresh fetch. A batch is written in one transaction, whole or not
+  when the notebook wrote its file never undoes a fresh fetch. A batch is written in one transaction, whole or not
   at all.
 - **WAL mode:** the web interface reads while a sync writes.
 - **Version:** `PRAGMA user_version` holds the layout's version. A file from a newer release is
@@ -541,7 +569,8 @@ The builder's calls (2026-11-28):
   A lookup value that contradicts the one already known is reported.
 - **Review totals:** every app with a review summary gets them (the owner's decision,
   2026-11-28), exact when Steam's counts are archived: the app's purchase type when within 2%
-  of the store's count, else the closer total.
+  of the store's count, else the closer total. An import's `review_totals` stand instead when
+  they are newer than every `app_reviews` answer Steam gave the app.
 - **The rest:** lookups come from the latest list of each kind, whatever its language; language
   names are Steam's fixed list; `is_listed` follows the latest listing of each of the profile's
   countries; the wishlist and the followed apps are replaced whole.
@@ -612,6 +641,8 @@ The builder's calls (2026-11-28):
   sends against the total its first page reports; `full entries <CC>` and `referenced apps <CC>`,
   counting the apps of that country's pass, a failed batch's included; `review totals`,
   counting apps, since one app's totals can take several pages; and `loading`, with no total.
+  An import tells its parts the same way: `Kaggle store items`, counting records, with no total;
+  `Kaggle review totals`, counting the table's exact rows; then `loading`.
 
 ## Tooling
 
