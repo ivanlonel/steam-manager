@@ -23,3 +23,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Command line: `export` writes any table or report as CSV, TSV, JSON or JSON Lines, and with the `parquet` and `excel` extras as Parquet or an Excel sheet.
 - Loader: soundtracks' tracks and credits, season-pass backfilled releases, review histogram events, the Steam Deck review's announcement, a video's running time and an app's first franchise.
 - Loader: a row apps share (an offer, its price, a creator page, a trailer) keeps the newest answer's values, whatever order answers load in. The schema changes, so the first open of this release rebuilds the database once.
+- Command line: `catalog import <folder>` imports the steam-games Kaggle notebook's catalog, its full store items and exact review totals, in minutes instead of a full fetch's hours.
