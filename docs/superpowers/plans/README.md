@@ -52,8 +52,8 @@ records the loader's decisions, where every new field went, and Kaggle dating by
   when a first listing comes back empty.
 - Ctrl-C during a load waits for its thread to finish the transaction; say so.
 - `SyncReport.failed` names endpoints only; a listing mismatch names its country.
-- A loader error on open is a bug, and locks the user out of every command that loads
-  (`rebuild`, `sync`, `export`); the others never open the database.
+- A loader error on open is a bug, and locks the user out of `sync` and `export`; `rebuild`
+  rebuilds instead of loading, and the other commands never open the profile.
 
 **Open, for whoever next touches the transport, the archive or the loads**
 
@@ -61,8 +61,11 @@ records the loader's decisions, where every new field went, and Kaggle dating by
   full catalog, after each country pass. Batched commits are the upgrade path if that hurts.
 - Transport questions left open: POST and non-idempotent retries, per-request headers, a 200
   with an error body in general, the `Date` header in `Retry-After`.
-- Archive: two processes creating a new file at once; no delete API or cross-country key
-  listing.
+- Archive: two processes creating a new file at once can still fail one of them with "table
+  already exists" (`BEGIN IMMEDIATE` before reading the version would serialize them); no
+  delete API or cross-country key listing.
+- A copied archive keeps its marker's id: a database that loaded one copy at N writes skips
+  another copy that also reached N, such as two machines syncing copies of one file.
 - The transport keeps a host's failure count after a streak, so a `Transport` reused after one
   (a web interface, a scheduled sync) stops at its first failure; build a new one per run.
 - Whoever filters `wishlist()` filters it as a subquery: `ROW_NUMBER` runs after `WHERE`.
@@ -261,6 +264,22 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   the 37 seen the page doesn't list the package, so the group is checked, then dropped.
 - That check passes a membership flag as `same()`'s `stored`, documented as "what Steam sent".
 - `histogram()`'s summary says "periods" for both the history and the events.
+
+**Part 10, CLI (pull request A)**
+
+- An unknown command lists only `profile` as the choices, with no suggestion: `make_app`
+  flattens `rebuild`, `status` and `db` in with `name="*"`. Register them on the root before
+  `sync` and `export` join the same way.
+- `profile add`: a `FetchError` while resolving a vanity URL ends in a traceback, and the
+  settings are checked only after that request, so `--country BRA` still asks Steam.
+- `db check` on a file that isn't SQLite ends in a SQLAlchemy traceback, not a failed check.
+- `_invalid`'s docstring says it never echoes what was typed; the validators' messages do.
+- `LoadedArchive.writes`'s docstring says the count was taken when the load read its stamps;
+  it is read before them, which is the point.
+- An unknown `STEAM_MANAGER_PROFILE` isn't named as where the choice came from, and no test
+  drives the variable with an unknown SteamID.
+- `profile remove`'s help shows `--yes --no-yes`, and end of input at its question raises
+  `EOFError` instead of keeping the profile.
 
 ## The owner's to-dos
 
