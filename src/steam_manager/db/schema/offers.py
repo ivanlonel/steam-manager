@@ -65,8 +65,11 @@ class Offer(SteamBase):
     best_id: Mapped[int | None]
     """That offer's id."""
     fetched_at: Mapped[str | None]
-    """When the answer that last wrote it was fetched, as the load's stamps give it; ``None``
+    """When the newest answer that wrote it was fetched, as the load's stamps give it; ``None``
     for a blank row."""
+    home_fetched_at: Mapped[str | None]
+    """When the newest answer from the home country that wrote it was fetched: the columns that
+    depend on the country follow that answer. ``None`` before one."""
 
 
 class OfferApp(SteamBase):
@@ -174,7 +177,7 @@ class OfferPrice(SteamBase):
     formatted_renewal_price: Mapped[str | None]
     """The renewal price as the store shows it."""
     fetched_at: Mapped[str | None]
-    """When the answer that last wrote it was fetched, as the load's stamps give it; ``None``
+    """When the newest answer that wrote it was fetched, as the load's stamps give it; ``None``
     for a blank row."""
 
 
