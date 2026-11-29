@@ -17,7 +17,7 @@ normative; each stage's plan sits next to this file.
 |    8 | Loader (three pull requests: the new fields, store items into rows, then choosing and writing) | #17–#19      |
 |    9 | Profiles and the sync, then the fields its live runs found                                     | #20–#21      |
 |   10 | CLI and exports (three pull requests: the open and profiles, sync, export)                     | #22–#24      |
-|   11 | Kaggle import                                                                                  |              |
+|   11 | Kaggle import (in progress: two pull requests, the fetch-time guard, then the import)          |              |
 |   12 | HowLongToBeat (spike first: if the list can't be paged or lacks the appid, stop and ask)       |              |
 |   13 | Usage docs                                                                                     |              |
 
@@ -66,8 +66,6 @@ records the loader's decisions, where every new field went, and Kaggle dating by
 
 **Kaggle import**
 
-- A shared row (an offer's price, a trailer, a creator) takes the last loaded answer's values:
-  guard it by fetch time before imported answers, older than fresh ones, load after them.
 - Exact review counts come from the source `steam` only: an import adds its own.
 - A Kaggle record's `is_listed`: `app.is_listed` now follows the profile's listings, so decide
   whether the record's value is reported, checked or stored.
