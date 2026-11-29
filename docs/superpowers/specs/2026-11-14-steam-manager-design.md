@@ -243,6 +243,17 @@ The builder's calls:
   is, prints both results and exits 1 when either fails. A profile without a database has
   nothing to check, and none is created.
 - **An archive from a newer release** ends any command with the error's line and code 1.
+- **`sync`** runs the steps named, or all of them, in their own order. Its progress goes to
+  standard error: on a terminal a bar per part, with its count and time left, left on screen
+  when the part ends; otherwise one plain ASCII line per part as it ends, `<part>: <done> of <total>` (`done` for a load), with no escape code. The summary goes to standard output: the
+  answers fetched by kind, each failed request by its endpoint, why the sync stopped, then what
+  its loads found, as `rebuild` prints it. A load's bar says that Ctrl-C waits for it to
+  finish: the load runs in a thread, and its transaction ends before the program does.
+- **An empty listing:** after a sync, each country whose latest archived listing holds no app
+  is named in a warning on standard error, with a hint that the United Kingdom's code is `GB`,
+  not `UK`: a country Steam doesn't know lists nothing, rather than failing.
+- **`catalog fetch`** without `--full` asks nothing and exits 1, pointing at `sync catalog`:
+  the full catalog takes hours.
 
 ### Steam endpoints
 
@@ -560,6 +571,13 @@ The builder's calls (2026-11-28):
   answer costs a transaction of its own. A stop still archives what is waiting.
 - **Full catalog:** `catalog fetch --full` runs the country passes over every app with
   `is_listed` 1, and resumes through staleness.
+- **Progress:** a sync tells a `Progress` what it does, a part at a time, never two at once;
+  the command line draws it, and the library's default shows nothing. The parts, each
+  beginning even when nothing in it is stale: `lookups`, `wishlist`, `followed` and `players`,
+  `genres` and `histograms`, counting requests; `catalog <CC>`, counting the light entries Steam
+  sends against the total its first page reports; `full entries <CC>` and `referenced apps <CC>`,
+  counting the apps of that country's pass, a failed batch's included; `review totals`,
+  counting apps, since one app's totals can take several pages; and `loading`, with no total.
 
 ## Tooling
 

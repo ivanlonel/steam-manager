@@ -56,6 +56,7 @@ intersphinx_mapping: Final[dict[str, tuple[str, None]]] = {
     "cyclopts": ("https://cyclopts.readthedocs.io/en/stable/", None),
     "pydantic": ("https://docs.pydantic.dev/latest/", None),
     "python": ("https://docs.python.org/3/", None),
+    "rich": ("https://rich.readthedocs.io/en/stable/", None),
     "sqlalchemy": ("https://docs.sqlalchemy.org/en/21/", None),
 }
 
