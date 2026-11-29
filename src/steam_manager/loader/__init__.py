@@ -178,6 +178,18 @@ class LoadReport:
         self.unknown.update(findings.unknown)
         self.mismatches.update(findings.mismatches)
 
+    def merge(self, other: LoadReport) -> None:
+        """
+        Add what another load did and found, as a sync adds up its loads.
+
+        :param other: The other load's report.
+        """
+        self.unknown.update(other.unknown)
+        self.mismatches.update(other.mismatches)
+        self.malformed.extend(other.malformed)
+        self.loaded.update(other.loaded)
+        self.blank_parents.update(other.blank_parents)
+
 
 def load(archive: Archive, engine: Engine, *, countries: Sequence[str]) -> LoadReport:
     """

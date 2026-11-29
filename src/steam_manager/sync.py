@@ -206,20 +206,6 @@ def stale(
     return [key for key in keys if key not in fetched or now - fetched[key] >= max_age]
 
 
-def _merge(into: LoadReport, found: LoadReport) -> None:
-    """
-    Add what one load did and found to a sync's report.
-
-    :param into: The sync's report of its loads.
-    :param found: What one load did and found.
-    """
-    into.unknown.update(found.unknown)
-    into.mismatches.update(found.mismatches)
-    into.malformed.extend(found.malformed)
-    into.loaded.update(found.loaded)
-    into.blank_parents.update(found.blank_parents)
-
-
 class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options, state and report
     """One run of the sync: what it archived since its last load, and its report."""
 
@@ -344,7 +330,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 self._profile.engine,
                 countries=self._profile.settings.countries,
             )
-        _merge(self.report.load, found)
+        self.report.load.merge(found)
 
     async def _one(self, request: Awaitable[Answer]) -> None:
         """

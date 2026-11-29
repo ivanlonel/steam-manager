@@ -244,10 +244,11 @@ The builder's calls:
   nothing to check, and none is created.
 - **An archive from a newer release** ends any command with the error's line and code 1.
 - **`sync`** runs the steps named, or all of them, in their own order. Its progress goes to
-  standard error: on a terminal a bar per part, with its count and time left, left on screen
+  standard error: on a terminal (a tty, whatever `FORCE_COLOR` says) a bar per part, with its count and time left, left on screen
   when the part ends; otherwise one plain ASCII line per part as it ends, `<part>: <done> of <total>` (`done` for a load), with no escape code. The summary goes to standard output: the
   answers fetched by kind, each failed request by its endpoint, why the sync stopped, then what
-  its loads found, as `rebuild` prints it. A load's bar says that Ctrl-C waits for it to
+  its loads found, as `rebuild` prints it, the load on opening the profile included: it loads
+  what an interrupted sync archived. A load's bar says that Ctrl-C waits for it to
   finish: the load runs in a thread, and its transaction ends before the program does.
 - **An empty listing:** after a sync, each country whose latest archived listing holds no app
   is named in a warning on standard error, with a hint that the United Kingdom's code is `GB`,

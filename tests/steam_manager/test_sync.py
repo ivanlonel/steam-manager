@@ -554,6 +554,23 @@ def test_each_part_reports_its_total_then_reaches_it(profile: OpenProfile) -> No
     assert begun == [True, False] * (len(begun) // 2)
 
 
+def test_a_part_a_stop_cuts_short_still_ends(tmp_path: Path) -> None:
+    """A host that keeps failing ends the part it stopped, short of its total, before the load."""
+    steam = FakeSteam(
+        wishlist=range(1, 1201),
+        followed=[],
+        fail=lambda r: 503 if first_asked(r) is not None else None,
+    )
+    progress = Recorder()
+    with opened(tmp_path, ["BR"]) as profile:
+        report = run(profile, steam, steps={Step.WISHLIST, Step.APPS}, progress=progress)
+
+    assert report.stopped is not None
+    begun = [event.startswith("begin") for event in progress.events if event[0] in "be"]
+    assert begun == [True, False] * (len(begun) // 2)
+    assert progress.done["full entries BR"] < (progress.totals["full entries BR"] or 0)
+
+
 def test_a_part_with_nothing_stale_still_shows(profile: OpenProfile) -> None:
     """A part with nothing to fetch begins with a total of 0, and ends."""
     run(profile, FakeSteam(), steps={Step.WISHLIST})
