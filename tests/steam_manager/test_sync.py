@@ -18,6 +18,7 @@ from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
 from steam_manager.sync import Step, fetch_full_catalog, stale, sync
+from tests.steam_manager._progress import Recorder
 from tests.steam_manager._steam import FakeSteam, fake_transport, sold
 from tests.steam_manager.loader._archive import put
 
@@ -488,53 +489,6 @@ def test_a_failed_review_request_skips_only_its_app(tmp_path: Path) -> None:
     assert len(report.failed) == 1
     assert "GetAppReviews" in report.failed[0]
     assert "?" not in report.failed[0]
-
-
-class Recorder:
-    """Keep what a sync tells its progress: the events in order, and each part's sums."""
-
-    def __init__(self) -> None:
-        """Start with no event."""
-        self.events: list[str] = []
-        """Each event: ``begin <part>: <total>``, ``resize <n>``, ``advance <n>`` or ``end``."""
-        self.totals: dict[str, int | None] = {}
-        """Each part's last total."""
-        self.done: Counter[str] = Counter()
-        """Each part's advances, added up."""
-        self._part = ""
-
-    def begin(self, part: str, total: int | None) -> None:
-        """
-        Record a part beginning.
-
-        :param part: Its name.
-        :param total: Its total, or ``None``.
-        """
-        self.events.append(f"begin {part}: {total}")
-        self._part = part
-        self.totals[part] = total
-
-    def resize(self, total: int) -> None:
-        """
-        Record the part's total, learned late.
-
-        :param total: The total.
-        """
-        self.events.append(f"resize {total}")
-        self.totals[self._part] = total
-
-    def advance(self, done: int) -> None:
-        """
-        Record the part's progress.
-
-        :param done: How much more is done.
-        """
-        self.events.append(f"advance {done}")
-        self.done[self._part] += done
-
-    def end(self) -> None:
-        """Record the part ending."""
-        self.events.append("end")
 
 
 def test_each_part_reports_its_total_then_reaches_it(profile: OpenProfile) -> None:

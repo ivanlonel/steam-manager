@@ -1,10 +1,38 @@
 """Import the catalog that the steam-games Kaggle notebook publishes."""
 
-from typing import Final
+import csv
+import gzip
+import itertools
+import json
+import re
+import zlib
+from collections import Counter
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Final
 
-from steam_manager.steam.models.base import SteamModel
+from steam_manager.answers import Answer, Kind
+from steam_manager.loader import LoadReport, load
+from steam_manager.loader.reviews import EXACT_UP_TO
+from steam_manager.sync import QUIET
 
-__all__ = ["GAMES_FILE", "KAGGLE", "RAW_FILE", "ReviewTotalsAnswer"]
+if TYPE_CHECKING:
+    from collections.abc import Collection, Generator, Iterator, Mapping
+    from pathlib import Path
+
+    from steam_manager.profiles import OpenProfile
+    from steam_manager.sync import Progress
+
+__all__ = [
+    "GAMES_FILE",
+    "IMPORT_BATCH",
+    "KAGGLE",
+    "RAW_FILE",
+    "ImportInputError",
+    "ImportReport",
+    "import_catalog",
+]
 
 KAGGLE: Final = "kaggle"
 """The source of the answers an import archives."""
@@ -12,12 +40,217 @@ RAW_FILE: Final = "steam_games_raw.jsonl.gz"
 """The notebook's file of store items, one record per app."""
 GAMES_FILE: Final = "steam_games.csv"
 """The notebook's table of games, which holds exact review totals."""
+IMPORT_BATCH: Final = 1000
+"""How many answers an import puts in the archive at a time."""
+_RECORD: Final = frozenset({"appid", "store_item", "is_listed", "store_country"})
+"""The fields of a raw file's record; ``is_listed`` is read by nothing (the owner's call)."""
+_COLUMNS: Final = ("appid", "review_count", "positive", "negative", "counts_exact")
+"""The table's columns an import reads."""
+_COUNTRY: Final = re.compile(r"[A-Z]{2}")
+"""A store country's code."""
 
 
-class ReviewTotalsAnswer(SteamModel):
-    """An app's exact review totals, as an import archives them from the notebook's table."""
+class ImportInputError(ValueError):
+    """The notebook's files are missing, cut short, or not the notebook's."""
 
-    positive: int
-    """Its positive reviews."""
-    negative: int
-    """Its negative reviews."""
+
+@dataclass
+class ImportReport:
+    """What an import archived, what it skipped, and what its load found."""
+
+    imported: Counter[str] = field(default_factory=Counter)
+    """Answers put in the archive, by kind and country: ``store_item BR``, ``review_totals``."""
+    skipped: list[str] = field(default_factory=list)
+    """Lines that aren't the notebook's, each named by its file and line, with the reason."""
+    csv: bool = False
+    """Whether the folder held the notebook's table, and with it the exact review totals."""
+    load: LoadReport = field(default_factory=LoadReport)
+    """What the load after the import did and found."""
+
+
+def import_catalog(
+    profile: OpenProfile, folder: Path, *, progress: Progress = QUIET
+) -> ImportReport:
+    """
+    Archive the notebook's store items and exact review totals, then load them.
+
+    Every answer is dated when the notebook wrote the raw file, as its gzip header records:
+    a download sets the files' own times to the download.
+
+    :param profile: The profile.
+    :param folder: The folder that holds the notebook's files.
+    :param progress: What the import tells of its progress.
+    :return: What it archived, skipped and loaded.
+    :raise ImportInputError: When the raw file is missing, undated, damaged or cut short, or
+        the table can't be read or lacks a column; the table is read before anything is
+        archived, and the raw file's batches put before damage stay.
+    """
+    raw, games = folder / RAW_FILE, folder / GAMES_FILE
+    if not raw.is_file():
+        message = f"{folder} holds no {RAW_FILE}"
+        raise ImportInputError(message)
+    written = _written(raw)
+    report = ImportReport(csv=games.is_file())
+    totals = _totals(games, written, report.skipped) if report.csv else []
+    unknown: Counter[str] = Counter()
+    with _part(progress, "Kaggle store items", None):
+        try:
+            _put(profile, _items(raw, written, report.skipped, unknown), report, progress)
+        except (EOFError, OSError, zlib.error) as error:
+            message = f"{RAW_FILE} is damaged or cut short: {error}"
+            raise ImportInputError(message) from error
+    if report.csv:
+        with _part(progress, "Kaggle review totals", len(totals)):
+            _put(profile, totals, report, progress)
+    with _part(progress, "loading", None):
+        report.load = load(profile.archive, profile.engine, countries=profile.settings.countries)
+    report.load.unknown.update({f"kaggle_record.{name}": n for name, n in unknown.items()})
+    return report
+
+
+@contextmanager
+def _part(progress: Progress, name: str, total: int | None) -> Generator[None]:
+    """
+    Show a part of the import while the block runs.
+
+    :param progress: The import's progress.
+    :param name: The part's name.
+    :param total: How much it has to do, or ``None``.
+    :yield: Nothing; the part ends with the block, however the block ends.
+    """
+    progress.begin(name, total)
+    try:
+        yield
+    finally:
+        progress.end()
+
+
+def _put(
+    profile: OpenProfile, answers: Iterator[Answer] | Collection[Answer], report: ImportReport,
+    progress: Progress,
+) -> None:  # fmt: skip
+    """
+    Put answers in the archive, a batch at a time.
+
+    :param profile: The profile.
+    :param answers: The answers.
+    :param report: Where they are counted.
+    :param progress: Where each batch is shown.
+    """
+    for batch in itertools.batched(answers, IMPORT_BATCH, strict=False):
+        profile.archive.put(batch)
+        report.imported.update(f"{answer.kind} {answer.country}".rstrip() for answer in batch)
+        progress.advance(len(batch))
+
+
+def _written(path: Path) -> datetime:
+    """
+    Read when the notebook wrote a gzip file, from the time its header records.
+
+    :param path: The file.
+    :return: The time, in UTC.
+    :raise ImportInputError: When the header records none, as ``gzip -n`` writes it.
+    """
+    with path.open("rb") as file:
+        header = file.read(8)
+    seconds = int.from_bytes(header[4:8], "little")  # RFC 1952: MTIME, after ID1 ID2 CM FLG
+    if not seconds:
+        message = f"{path.name} doesn't record when it was written"
+        raise ImportInputError(message)
+    return datetime.fromtimestamp(seconds, tz=UTC)
+
+
+def _items(
+    path: Path, written: datetime, skipped: list[str], unknown: Counter[str]
+) -> Generator[Answer]:
+    """
+    Read the raw file's records as store item answers, skipping the lines that aren't records.
+
+    :param path: The raw file.
+    :param written: When the notebook wrote it.
+    :param skipped: Where each skipped line is named.
+    :param unknown: Where the fields of a record nothing reads are counted.
+    :yield: Each record's store item, as Steam sent it.
+    """
+    with gzip.open(path) as lines:
+        for number, line in enumerate(lines, start=1):
+            try:
+                record = json.loads(line)
+            except ValueError:
+                skipped.append(f"{path.name} line {number}: not JSON")
+                continue
+            reason = _unlike_a_record(record)
+            if reason:
+                skipped.append(f"{path.name} line {number}: {reason}")
+                continue
+            unknown.update(set(record) - _RECORD)
+            body = json.dumps(record["store_item"], ensure_ascii=False)
+            country = record["store_country"]
+            yield Answer(KAGGLE, Kind.STORE_ITEM, str(record["appid"]), country, body, written)
+
+
+def _unlike_a_record(record: object) -> str | None:
+    """
+    Say how a raw file's line isn't a record of the notebook's.
+
+    :param record: The line's JSON.
+    :return: The reason, or ``None`` for a record.
+    """
+    if not isinstance(record, dict) or not isinstance(record.get("store_item"), dict):
+        return "no store_item"
+    appid = record.get("appid")
+    if not isinstance(appid, int) or appid != record["store_item"].get("id"):
+        return "appid isn't its store item's id"
+    country = record.get("store_country")
+    if not isinstance(country, str) or not _COUNTRY.fullmatch(country):
+        return "store_country isn't a country code"
+    return None
+
+
+def _totals(path: Path, written: datetime, skipped: list[str]) -> list[Answer]:
+    """
+    Read the table's exact review totals that a store item can't give: over 100 reviews.
+
+    :param path: The table.
+    :param written: When the notebook wrote the raw file, in the same run.
+    :param skipped: Where each skipped row is named.
+    :return: Each total's answer, as the table's text.
+    :raise ImportInputError: When the table can't be read, or lacks a column.
+    """
+    answers: list[Answer] = []
+    try:
+        with path.open(encoding="utf-8", newline="") as file:
+            rows = csv.DictReader(file)
+            missing = [name for name in _COLUMNS if name not in (rows.fieldnames or ())]
+            if missing:
+                message = f"{path.name} lacks the columns: {', '.join(missing)}"
+                raise ImportInputError(message)
+            for row in rows:
+                if row["counts_exact"] != "True":
+                    continue
+                try:
+                    appid, count = int(row["appid"]), int(row["review_count"])
+                except TypeError, ValueError:
+                    skipped.append(
+                        f"{path.name} line {rows.line_num}: appid or review_count isn't a number"
+                    )
+                    continue
+                if count > EXACT_UP_TO:
+                    answers.append(_total(appid, row, written))
+    except (csv.Error, UnicodeDecodeError) as error:
+        message = f"{path.name} can't be read: {error}"
+        raise ImportInputError(message) from error
+    return answers
+
+
+def _total(appid: int, row: Mapping[str, str], written: datetime) -> Answer:
+    """
+    Turn a table's row into its app's review totals answer.
+
+    :param appid: The app.
+    :param row: Its row.
+    :param written: When the notebook wrote it.
+    :return: The answer, its counts the row's own text.
+    """
+    body = json.dumps({"positive": row["positive"], "negative": row["negative"]})
+    return Answer(KAGGLE, Kind.REVIEW_TOTALS, str(appid), "", body, written)

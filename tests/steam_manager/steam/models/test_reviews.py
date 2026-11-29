@@ -8,6 +8,7 @@ from steam_manager.steam.models.reviews import (
     AppReviewsAnswer,
     CurrentPlayersAnswer,
     ReviewHistogramAnswer,
+    ReviewTotalsAnswer,
 )
 
 FIXTURES: Final = Path(__file__).parents[3] / "fixtures" / "steam"
@@ -61,4 +62,12 @@ def test_a_histogram_reads_its_past_events() -> None:
     )
 
     assert answer.past_events[0].start_date == 1646265600
+    assert unknown_fields(answer) == []
+
+
+def test_review_totals_model_reads_text_counts() -> None:
+    """The counts an import archives as the CSV's text are read as numbers."""
+    answer = ReviewTotalsAnswer.model_validate_json('{"positive": "305472", "negative": "4100"}')
+
+    assert (answer.positive, answer.negative) == (305472, 4100)
     assert unknown_fields(answer) == []

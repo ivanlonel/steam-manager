@@ -116,3 +116,12 @@ class CurrentPlayersAnswer(SteamModel):
 
     response: CurrentPlayersResponse | None = None
     """The count."""
+
+
+class ReviewTotalsAnswer(SteamModel):
+    """An app's exact review totals, as an import archives them from the notebook's table."""
+
+    positive: int
+    """Its positive reviews."""
+    negative: int
+    """Its negative reviews."""
