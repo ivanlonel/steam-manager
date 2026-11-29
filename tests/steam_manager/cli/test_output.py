@@ -2,7 +2,8 @@
 
 from collections import Counter
 
-from steam_manager.cli.output import HEALTHY, load_summary, sync_summary
+from steam_manager.cli.output import HEALTHY, import_summary, load_summary, sync_summary
+from steam_manager.kaggle import ImportReport
 from steam_manager.loader import LoadReport, Malformed
 from steam_manager.sync import SyncReport
 
@@ -42,6 +43,34 @@ def test_sync_summary_lists_what_failed_and_why_it_stopped() -> None:
         "Fetched 3 answers: store_item 2, wishlist 1.",
         "Failed: GetItems on api.steampowered.com: 400",
         "Stopped: api.steampowered.com failed 10 requests in a row",
+        "Loaded 0 rows into 0 tables.",
+        HEALTHY,
+    ]
+
+
+def test_import_summary_caps_the_skipped_lines() -> None:
+    """What was imported, ten skipped lines and how many more, then what the load found."""
+    skipped = [f"steam_games_raw.jsonl.gz line {n}: not JSON" for n in range(1, 13)]
+    report = ImportReport(
+        imported=Counter({"store_item BR": 2, "review_totals": 1}), skipped=skipped, csv=True
+    )
+
+    assert import_summary(report) == [
+        "Imported 3 answers: review_totals 1, store_item BR 2.",
+        *(f"Skipped {line}" for line in skipped[:10]),
+        "...and 2 more skipped",
+        "Loaded 0 rows into 0 tables.",
+        HEALTHY,
+    ]
+
+
+def test_import_summary_says_the_table_was_missing() -> None:
+    """Without the notebook's table, no exact totals came in, and the summary says so."""
+    report = ImportReport(imported=Counter({"store_item BR": 1}))
+
+    assert import_summary(report) == [
+        "Imported 1 answers: store_item BR 1.",
+        "No steam_games.csv: no exact review totals imported.",
         "Loaded 0 rows into 0 tables.",
         HEALTHY,
     ]
