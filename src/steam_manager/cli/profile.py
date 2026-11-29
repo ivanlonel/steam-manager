@@ -128,7 +128,14 @@ class _Profiles:
             if answer.strip().lower() not in {"y", "yes"}:
                 print(f"Kept {folder}.")
                 return 0
-        shutil.rmtree(folder)
+        # Moved aside first: on Windows a file a SQL tool holds open makes the move fail before
+        # anything is deleted, instead of leaving half a profile.
+        doomed = folder.with_name(f".{folder.name}.removing")
+        try:
+            folder.rename(doomed)
+        except OSError as error:
+            return fail(f"can't remove {folder}: {error.strerror}; close what has its files open")
+        shutil.rmtree(doomed)
         print(f"Removed {folder}.")
         return 0
 
