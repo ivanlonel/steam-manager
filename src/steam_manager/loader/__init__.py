@@ -44,7 +44,6 @@ from steam_manager.db.schema.reviews import (
     ReviewEvent,
     ReviewHistory,
 )
-from steam_manager.kaggle import ReviewTotalsAnswer
 from steam_manager.loader import (
     account,
     details,
@@ -73,6 +72,7 @@ from steam_manager.steam.models.reviews import (
     AppReviewsAnswer,
     CurrentPlayersAnswer,
     ReviewHistogramAnswer,
+    ReviewTotalsAnswer,
 )
 from steam_manager.steam.models.store_item import ReviewSummary, StoreItem
 from steam_manager.steam.webapi import STEAM
