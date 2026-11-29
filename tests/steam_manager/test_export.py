@@ -1,0 +1,193 @@
+"""Tests for exporting a table or a report, in each format."""
+
+import csv
+import io
+import json
+import sys
+import zipfile
+from typing import TYPE_CHECKING, Final
+
+import pyarrow.parquet
+import pytest
+from sqlalchemy import func, select, table, text
+
+from steam_manager.answers import Kind
+from steam_manager.archive import Archive
+from steam_manager.export import (
+    Format,
+    MissingExtraError,
+    TooManyRowsError,
+    UnknownNameError,
+    export,
+    exportable,
+)
+from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
+from steam_manager.steam.community import INDIVIDUAL_BASE
+from tests.steam_manager.loader._archive import put, recorded
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+    from pathlib import Path
+
+    from sqlalchemy import Engine
+
+STEAMID: Final = INDIVIDUAL_BASE + 1234
+"""The profile's SteamID64."""
+
+
+@pytest.fixture(name="engine")
+def engine_fixture(tmp_path: Path) -> Generator[Engine]:
+    """
+    Open a profile database with Portal 2 loaded.
+
+    :param tmp_path: The data folder.
+    :yield: Its engine.
+    """
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    with open_profile(folder) as profile:
+        yield profile.engine
+
+
+def count(engine: Engine, name: str) -> int:
+    """
+    Count a table's or a view's rows.
+
+    :param engine: The database.
+    :param name: The table or view.
+    :return: How many rows it has.
+    """
+    with engine.connect() as connection:
+        return connection.execute(select(func.count()).select_from(table(name))).scalar_one()
+
+
+def exported(engine: Engine, name: str, fmt: Format) -> bytes:
+    """
+    Export a table or a view into memory.
+
+    :param engine: The database.
+    :param name: The table or view.
+    :param fmt: The format.
+    :return: What was written.
+    """
+    output = io.BytesIO()
+    export(engine, name, fmt, output)
+    return output.getvalue()
+
+
+def test_exportable_lists_the_tables_and_the_reports(engine: Engine) -> None:
+    """Every table and every report can be exported, and SQLite's own tables can't."""
+    names = exportable(engine)
+
+    assert {"app", "app_tag", "v_games", "v_wishlist"} <= set(names)
+    assert names == sorted(names)
+    assert not [name for name in names if name.startswith("sqlite_")]
+
+
+def test_csv_has_a_header_and_every_row(engine: Engine) -> None:
+    """CSV starts with the column names, then one line per row; the rows written are returned."""
+    output = io.BytesIO()
+
+    written = export(engine, "app_tag", Format.CSV, output)
+
+    rows = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8"))))
+    assert rows[0][:2] == ["appid", "tagid"]
+    assert len(rows) - 1 == written == count(engine, "app_tag") > 1
+
+
+def test_tsv_uses_tabs(engine: Engine) -> None:
+    """TSV separates the columns with tabs."""
+    lines = exported(engine, "app_tag", Format.TSV).decode("utf-8").splitlines()
+
+    assert lines[0].split("\t")[:2] == ["appid", "tagid"]
+    assert len(lines) - 1 == count(engine, "app_tag")
+
+
+def test_json_is_one_array_of_objects(engine: Engine) -> None:
+    """JSON is one array, an object per row keyed by column."""
+    rows = json.loads(exported(engine, "app_tag", Format.JSON))
+
+    assert len(rows) == count(engine, "app_tag")
+    assert rows[0]["appid"] == 620
+
+
+def test_jsonl_is_one_object_per_line(engine: Engine) -> None:
+    """JSON Lines is one object per line."""
+    lines = exported(engine, "app_tag", Format.JSONL).decode("utf-8").splitlines()
+
+    assert len(lines) == count(engine, "app_tag")
+    assert json.loads(lines[0])["appid"] == 620
+
+
+def test_a_report_exports_like_a_table(engine: Engine) -> None:
+    """A report's view exports as a table does."""
+    rows = list(csv.reader(io.StringIO(exported(engine, "v_games", Format.CSV).decode("utf-8"))))
+
+    assert len(rows) - 1 == count(engine, "v_games")
+
+
+def test_parquet_reads_back(engine: Engine) -> None:
+    """Parquet reads back with every row and column."""
+    read = pyarrow.parquet.read_table(io.BytesIO(exported(engine, "app_tag", Format.PARQUET)))
+
+    assert read.num_rows == count(engine, "app_tag")
+    assert read.column_names[:2] == ["appid", "tagid"]
+
+
+def test_xlsx_reads_back(engine: Engine) -> None:
+    """Excel's sheet holds a header row, then a row per row."""
+    with zipfile.ZipFile(io.BytesIO(exported(engine, "app_tag", Format.XLSX))) as workbook:
+        sheet = workbook.read("xl/worksheets/sheet1.xml")
+
+    assert sheet.count(b"<row ") == count(engine, "app_tag") + 1
+
+
+def test_an_unknown_name_is_refused(engine: Engine) -> None:
+    """A name that isn't a table or a report is refused with the names, and no SQL runs."""
+    with pytest.raises(UnknownNameError, match="app_tag") as caught:
+        exported(engine, "app; DROP TABLE app", Format.CSV)
+
+    assert "app; DROP TABLE app" in str(caught.value)
+    assert count(engine, "app") > 0
+
+
+def test_excel_past_its_rows_is_refused(engine: Engine) -> None:
+    """A table past Excel's rows is refused before anything is written, never cut short."""
+    output = io.BytesIO()
+
+    with pytest.raises(TooManyRowsError, match=str(count(engine, "app_tag"))):
+        export(engine, "app_tag", Format.XLSX, output, excel_rows=1)
+
+    assert output.getvalue() == b""
+
+
+@pytest.mark.parametrize(
+    ("fmt", "module", "extra"),
+    [(Format.PARQUET, "pyarrow", "parquet"), (Format.XLSX, "xlsxwriter", "excel")],
+)
+def test_a_missing_extra_is_named(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch, fmt: Format, module: str, extra: str
+) -> None:
+    """Parquet and Excel need an extra; without it, the error names the extra to install."""
+    monkeypatch.setitem(sys.modules, module, None)
+
+    with pytest.raises(MissingExtraError, match=rf"steam-manager\[{extra}\]"):
+        exported(engine, "app_tag", fmt)
+
+
+def test_excel_cuts_a_long_text_and_says_so(
+    engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Text past Excel's limit for a cell is cut and counted; the row's other cells stay."""
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE long (first TEXT, second TEXT)"))
+        connection.execute(
+            text("INSERT INTO long VALUES (:first, 'kept')"), {"first": "x" * 40_000}
+        )
+
+    with zipfile.ZipFile(io.BytesIO(exported(engine, "long", Format.XLSX))) as workbook:
+        sheet = workbook.read("xl/worksheets/sheet1.xml")
+
+    assert b"kept" in sheet
+    assert "1 cell cut to Excel's 32,767 characters" in caplog.text

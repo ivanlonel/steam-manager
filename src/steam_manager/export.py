@@ -1,0 +1,276 @@
+"""
+Exporting a table or a report: CSV, TSV, JSON and JSON Lines, and Parquet or Excel with an extra.
+
+A name is exported only when the database holds a table or a view of that name, so no other
+text reaches the query. The text formats stream their rows; Parquet holds them in memory.
+"""
+
+import csv
+import io
+import json
+import logging
+from enum import StrEnum
+from functools import partial
+from typing import IO, TYPE_CHECKING, Any, Final
+
+from sqlalchemy import func, select, table, text
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
+
+    from sqlalchemy import Engine
+
+__all__ = [
+    "EXCEL_ROWS",
+    "Format",
+    "MissingExtraError",
+    "TooManyRowsError",
+    "UnknownNameError",
+    "export",
+    "exportable",
+]
+
+EXCEL_ROWS: Final = 1_048_575
+"""The rows an Excel sheet holds below its header row."""
+
+_LOGGER: Final = logging.getLogger(__name__)
+_CUT: Final = -2
+"""What xlsxwriter returns for text it cut to a cell's 32,767 characters."""
+
+_NAMES: Final = text(
+    "SELECT name FROM sqlite_schema"
+    " WHERE type IN ('table', 'view') AND substr(name, 1, 7) != 'sqlite_'"
+)
+
+
+class Format(StrEnum):
+    """A format a table or a report exports in, named as its file extension is."""
+
+    CSV = "csv"
+    """Comma-separated values, after a header row."""
+    TSV = "tsv"
+    """Tab-separated values, after a header row."""
+    JSON = "json"
+    """One JSON array, an object per row."""
+    JSONL = "jsonl"
+    """JSON Lines: an object per line."""
+    PARQUET = "parquet"
+    """Apache Parquet; needs the ``parquet`` extra."""
+    XLSX = "xlsx"
+    """An Excel workbook of one sheet; needs the ``excel`` extra."""
+
+
+class UnknownNameError(ValueError):
+    """The name to export is neither a table nor a report."""
+
+    def __init__(self, name: str, names: Iterable[str]) -> None:
+        """
+        Name the tables and reports there are.
+
+        :param name: The name asked for.
+        :param names: The names that can be exported.
+        """
+        super().__init__(f"no table or report {name!r}; they are: {', '.join(names)}")
+
+
+class MissingExtraError(RuntimeError):
+    """A format needs an extra that isn't installed."""
+
+    def __init__(self, extra: str) -> None:
+        """
+        Name what to install.
+
+        :param extra: The extra the format needs.
+        """
+        super().__init__(f"this format needs the {extra} extra: install steam-manager[{extra}]")
+
+
+class TooManyRowsError(ValueError):
+    """A table or a report has more rows than an Excel sheet holds."""
+
+    def __init__(self, rows: int, limit: int) -> None:
+        """
+        Name the rows and the limit.
+
+        :param rows: The rows to export.
+        :param limit: The rows a sheet holds.
+        """
+        super().__init__(f"{rows} rows don't fit an Excel sheet's {limit}: export CSV or Parquet")
+
+
+def exportable(engine: Engine) -> list[str]:
+    """
+    List what can be exported: every table and view the database holds but SQLite's own.
+
+    :param engine: The profile database.
+    :return: The names, sorted: the Steam tables and the reports' views.
+    """
+    with engine.connect() as connection:
+        return sorted(connection.scalars(_NAMES))
+
+
+def _text(output: IO[bytes]) -> io.TextIOWrapper:
+    """
+    Write text on a binary output, in UTF-8.
+
+    :param output: The binary output.
+    :return: A text stream over it; detach it when done, so the output stays open.
+    """
+    return io.TextIOWrapper(output, encoding="utf-8", newline="")
+
+
+def _delimited(
+    columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[bytes], *, delimiter: str
+) -> int:
+    """
+    Write a header row, then the rows, as delimited values.
+
+    :param columns: The column names.
+    :param rows: The rows.
+    :param output: Where they go.
+    :param delimiter: What separates the values.
+    :return: The rows written.
+    """
+    stream = _text(output)
+    written = 0
+    try:
+        writer = csv.writer(stream, delimiter=delimiter)
+        writer.writerow(columns)
+        for written, row in enumerate(rows, 1):  # noqa: B007  # written counts the rows
+            writer.writerow(row)
+    finally:
+        stream.detach()
+    return written
+
+
+def _json(
+    columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[bytes], *, lines: bool
+) -> int:
+    """
+    Write the rows as JSON objects: one array of them, or one per line.
+
+    :param columns: The column names, the objects' keys.
+    :param rows: The rows.
+    :param output: Where they go.
+    :param lines: Whether to write JSON Lines instead of one array.
+    :return: The rows written.
+    """
+    stream = _text(output)
+    written = 0
+    try:
+        for written, row in enumerate(rows, 1):
+            line = json.dumps(dict(zip(columns, row, strict=True)), ensure_ascii=False)
+            if lines:
+                stream.write(f"{line}\n")
+            else:
+                stream.write(f"{',' if written > 1 else '['}\n{line}")
+        if not lines:
+            stream.write("\n]\n" if written else "[]\n")
+    finally:
+        stream.detach()
+    return written
+
+
+def _parquet(columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[bytes]) -> int:
+    """
+    Write the rows as Parquet, from memory.
+
+    :param columns: The column names.
+    :param rows: The rows.
+    :param output: Where they go.
+    :return: The rows written.
+    :raise MissingExtraError: When the ``parquet`` extra isn't installed.
+    """
+    try:
+        # Imported here, so the core runs without the extra.
+        import pyarrow as pa  # noqa: PLC0415
+        import pyarrow.parquet as pq  # noqa: PLC0415
+    except ImportError as error:
+        extra = "parquet"
+        raise MissingExtraError(extra) from error
+    # ponytail: the rows are held in memory; the full catalog, about 200,000 rows, fits. Write
+    # in batches with pyarrow.parquet.ParquetWriter if a table ever doesn't.
+    held = list(rows)
+    data = {column: [row[place] for row in held] for place, column in enumerate(columns)}
+    pq.write_table(pa.table(data), output)
+    return len(held)
+
+
+def _xlsx(columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[bytes]) -> int:
+    """
+    Write a header row, then the rows, as an Excel sheet, a row at a time.
+
+    Text longer than a cell holds is cut to 32,767 characters, and the cells cut are logged.
+
+    :param columns: The column names.
+    :param rows: The rows.
+    :param output: Where they go.
+    :return: The rows written.
+    :raise MissingExtraError: When the ``excel`` extra isn't installed.
+    """
+    try:
+        # Imported here, so the core runs without the extra.
+        import xlsxwriter  # noqa: PLC0415
+    except ImportError as error:
+        extra = "excel"
+        raise MissingExtraError(extra) from error
+    # Text stays text: a store name starting with "=" is no formula, and a URL is no link.
+    options = {"constant_memory": True, "strings_to_formulas": False, "strings_to_urls": False}
+    workbook = xlsxwriter.Workbook(output, options)
+    sheet = workbook.add_worksheet()
+    sheet.write_row(0, 0, columns)
+    written = cut = 0
+    for written, row in enumerate(rows, 1):
+        # A cell at a time: write_row stops at a cell it cuts, dropping the rest of the row.
+        for place, value in enumerate(row):
+            cut += sheet.write(written, place, value) == _CUT
+    workbook.close()
+    if cut:
+        _LOGGER.warning(
+            "%d cell%s cut to Excel's 32,767 characters; CSV keeps them whole",
+            cut,
+            "" if cut == 1 else "s",
+        )
+    return written
+
+
+type _Writer = Callable[[Sequence[str], Iterable[Sequence[Any]], IO[bytes]], int]
+
+_WRITERS: Final[dict[Format, _Writer]] = {
+    Format.CSV: partial(_delimited, delimiter=","),
+    Format.TSV: partial(_delimited, delimiter="\t"),
+    Format.JSON: partial(_json, lines=False),
+    Format.JSONL: partial(_json, lines=True),
+    Format.PARQUET: _parquet,
+    Format.XLSX: _xlsx,
+}
+
+
+def export(
+    engine: Engine, name: str, fmt: Format, output: IO[bytes], *, excel_rows: int = EXCEL_ROWS
+) -> int:
+    """
+    Export a table or a report.
+
+    :param engine: The profile database.
+    :param name: The table's or the report's name, as :func:`exportable` lists it.
+    :param fmt: The format.
+    :param output: Where it goes, opened for binary writing; it stays open.
+    :param excel_rows: The rows an Excel sheet holds below its header.
+    :return: The rows written.
+    :raise UnknownNameError: When the name is neither a table nor a report; nothing runs.
+    :raise TooManyRowsError: When Excel is asked for more rows than a sheet holds; nothing is
+        written.
+    :raise MissingExtraError: When the format needs an extra that isn't installed.
+    """
+    names = exportable(engine)
+    if name not in names:
+        raise UnknownNameError(name, names)
+    source = table(name)
+    with engine.connect() as connection:
+        if fmt is Format.XLSX:
+            rows = connection.execute(select(func.count()).select_from(source)).scalar_one()
+            if rows > excel_rows:
+                raise TooManyRowsError(rows, excel_rows)
+        result = connection.execute(select(text("*")).select_from(source))
+        return _WRITERS[fmt](list(result.keys()), result, output)

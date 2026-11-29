@@ -30,6 +30,12 @@ dependencies = [
   "rich~=15.0.0",
   "sqlalchemy~=2.1.8",
 ]
+optional-dependencies.excel = [
+  "xlsxwriter~=3.3.4",
+]
+optional-dependencies.parquet = [
+  "pyarrow~=26.0.1",
+]
 urls.Repository = "https://github.com/ivanlonel/steam-manager"
 scripts.steam-manager = "steam_manager.cli:main"
 
@@ -47,8 +53,10 @@ dev = [
 ]
 test = [
   "hypothesis~=6.170.15",
+  "pyarrow~=26.0.1",
   "pytest~=9.2.0",
   "pytest-cov~=7.1.0",
+  "xlsxwriter~=3.3.4",
 ]
 type = [
   "mypy[faster-cache]~=2.4.1",
@@ -207,6 +215,8 @@ strict_equality_for_none = true
 show_error_context = true
 show_column_numbers = true
 warn_unused_configs = true
+# The export's extras ship no types; only export.py's two writers call them.
+overrides = [ { module = [ "pyarrow", "pyarrow.*", "xlsxwriter" ], ignore_missing_imports = true } ]
 no_implicit_reexport = true
 
 [tool.pyright]
