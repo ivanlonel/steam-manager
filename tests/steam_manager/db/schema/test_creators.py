@@ -15,12 +15,16 @@ if TYPE_CHECKING:
 
 CREDIT_TABLES: Final = ("creator", "credit", "app_credit")
 """The tables that say who made an app."""
+CHANGED_FROM_THE_NOTEBOOK: Final = {
+    "creator": ["only declared: creator.fetched_at #5: TEXT notnull=0 pk=0 default=None hidden=0"]
+}
+"""What the spec changes: the time that keeps a shared row's newest values."""
 
 
 @pytest.mark.parametrize("table", CREDIT_TABLES)
 def test_a_credit_table_matches_the_notebook(table: str) -> None:
     """Each has the notebook's columns, keys and unique indexes, the partial one included."""
-    assert differences(table) == []
+    assert differences(table) == CHANGED_FROM_THE_NOTEBOOK.get(table, [])
 
 
 def test_a_credit_name_may_repeat_only_with_a_creator(steam_tables: Engine) -> None:

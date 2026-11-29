@@ -32,9 +32,11 @@ _FORMATTED: Final = (
     "formatted_renewal_price",
 )
 CHANGED_FROM_THE_NOTEBOOK: Final = {
+    "offer": ["only declared: offer.fetched_at #20: TEXT notnull=0 pk=0 default=None hidden=0"],
     "offer_app": [f"only in the notebook: offer_app {_COUNTRIES}"],
     "offer_price": [
         f"only in the notebook: offer_price {_COUNTRIES}",
+        "only declared: offer_price.fetched_at #18: TEXT notnull=0 pk=0 default=None hidden=0",
         *(
             f"only declared: offer_price.{name} #{14 + index}: TEXT notnull=0 pk=0 default=None"
             " hidden=0"
@@ -42,7 +44,8 @@ CHANGED_FROM_THE_NOTEBOOK: Final = {
         ),
     ],
 }
-"""What the spec changes: any country, and Steam's own price strings, stored."""
+"""What the spec changes: any country, Steam's own price strings, stored, and the time that
+keeps a shared row's newest values."""
 
 
 @pytest.mark.parametrize("table", OFFER_TABLES)
