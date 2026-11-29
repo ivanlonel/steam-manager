@@ -2,16 +2,16 @@
 
 import io
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from steam_manager.cli.common import ProfileChoiceError
+from steam_manager.profiles import SETTINGS_FILE
 from tests.steam_manager.cli.conftest import GABEN, OTHER, Terminal, add_profile
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from tests.steam_manager.cli.conftest import Run
 
 
@@ -127,6 +127,22 @@ def test_profile_remove_refuses_without_a_terminal(
     assert run("profile", "remove") == 1
     assert folder.exists()
     assert "--yes" in capsys.readouterr().err
+
+
+def test_profile_remove_keeps_a_profile_whose_folder_is_in_use(
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder Windows won't move, as while a SQL tool has its database open, stays whole."""
+    folder = add_profile(home)
+
+    def in_use(self: Path, _target: Path) -> Path:
+        raise PermissionError(13, "The process cannot access the file", str(self))
+
+    monkeypatch.setattr(Path, "rename", in_use)
+
+    assert run("profile", "remove", "--yes") == 1
+    assert (folder / SETTINGS_FILE).exists()
+    assert "close" in capsys.readouterr().err
 
 
 def test_profile_remove_without_a_profile_removes_nothing(run: Run, home: Path) -> None:
