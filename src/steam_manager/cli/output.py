@@ -1,15 +1,20 @@
-"""The lines that tell the user what a load or a sync did, and whether anything needs a look."""
+"""The lines that tell the user what a load, a sync or an import did, and what needs a look."""
 
 from typing import TYPE_CHECKING, Final
 
+from steam_manager.kaggle import GAMES_FILE
+
 if TYPE_CHECKING:
+    from steam_manager.kaggle import ImportReport
     from steam_manager.loader import LoadReport
     from steam_manager.sync import SyncReport
 
-__all__ = ["HEALTHY", "load_summary", "sync_summary"]
+__all__ = ["HEALTHY", "SKIPPED_SHOWN", "import_summary", "load_summary", "sync_summary"]
 
 HEALTHY: Final = "Nothing unknown, no mismatches."
 """The last line of a load that found nothing to look at."""
+SKIPPED_SHOWN: Final = 10
+"""How many of the lines an import skipped its summary names."""
 
 
 def load_summary(report: LoadReport) -> list[str]:
@@ -45,4 +50,23 @@ def sync_summary(report: SyncReport) -> list[str]:
     lines = [fetched, *(f"Failed: {reason}" for reason in report.failed)]
     if report.stopped:
         lines.append(f"Stopped: {report.stopped}")
+    return lines + load_summary(report.load)
+
+
+def import_summary(report: ImportReport) -> list[str]:
+    """
+    Describe an import: what it archived, the lines it skipped, then its load.
+
+    :param report: What the import did and found.
+    :return: The lines: answers imported by kind and country; up to :data:`SKIPPED_SHOWN`
+        skipped lines, then how many more; that no exact totals came in without the table;
+        then :func:`load_summary` of its load.
+    """
+    kinds = ", ".join(f"{kind} {count}" for kind, count in sorted(report.imported.items()))
+    imported = f"Imported {report.imported.total()} answers" + (f": {kinds}." if kinds else ".")
+    lines = [imported, *(f"Skipped {line}" for line in report.skipped[:SKIPPED_SHOWN])]
+    if len(report.skipped) > SKIPPED_SHOWN:
+        lines.append(f"...and {len(report.skipped) - SKIPPED_SHOWN} more skipped")
+    if not report.csv:
+        lines.append(f"No {GAMES_FILE}: no exact review totals imported.")
     return lines + load_summary(report.load)

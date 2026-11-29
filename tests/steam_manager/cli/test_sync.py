@@ -10,10 +10,12 @@ lazy import pytest
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.cli.sync import PlainProgress, RichProgress, progress_for
+from steam_manager.kaggle import RAW_FILE
 from steam_manager.profiles import ARCHIVE_FILE
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager.cli.conftest import Terminal, add_profile
 from tests.steam_manager.loader._archive import put, recorded
+from tests.steam_manager.test_kaggle import write_notebook
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -113,6 +115,46 @@ def test_catalog_fetch_asks_every_listed_app(run: Run, home: Path) -> None:
 
     assert run("catalog", "fetch", "--full", steam=steam) == 0
     assert steam.items_asked("BR") == [400, 620]
+
+
+def test_catalog_import_imports_and_summarizes(
+    run: Run, home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The notebook's files are imported and loaded, and what came in is summarized."""
+    add_profile(home)
+
+    assert run("catalog", "import", str(write_notebook(tmp_path / "kaggle"))) == 0
+
+    output = capsys.readouterr()
+    lines = output.out.splitlines()
+    assert lines[0] == "Imported 4 answers: review_totals 1, store_item BR 2, store_item US 1."
+    assert lines[1].startswith("Loaded ")
+    assert "Kaggle" not in output.out
+    assert "Kaggle store items" in output.err
+
+
+def test_catalog_import_of_a_folder_without_the_files_exits_1(
+    run: Run, home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder without the raw file is an error that names the file."""
+    add_profile(home)
+
+    assert run("catalog", "import", str(tmp_path / "nowhere")) == 1
+    assert RAW_FILE in capsys.readouterr().err
+
+
+def test_catalog_import_reports_what_opening_loaded(
+    run: Run, home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Answers an interrupted run archived are loaded on open, and what they hold is reported."""
+    # An app the notebook's files lack: the import's own load would read 620's answer again.
+    folder = add_profile(home)
+    body = json.loads(recorded("store_item/108600-BR.json")) | {"a_field_nothing_declares": 1}
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM, "108600", "BR", json.dumps(body))
+
+    assert run("catalog", "import", str(write_notebook(tmp_path / "kaggle"))) == 0
+    assert "Unknown field a_field_nothing_declares: 1" in capsys.readouterr().out
 
 
 def test_piped_sync_prints_plain_ascii(

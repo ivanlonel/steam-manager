@@ -108,6 +108,19 @@ def profile_fixture(tmp_path: Path) -> Generator[OpenProfile]:
         yield profile
 
 
+def write_notebook(folder: Path) -> Path:
+    """
+    Write the notebook's files, as downloaded: :data:`RECORDS` and Portal 2's row.
+
+    :param folder: Where they go, created.
+    :return: The folder.
+    """
+    folder.mkdir()
+    write_raw(folder, map(json.dumps, RECORDS))
+    write_games(folder)
+    return folder
+
+
 @pytest.fixture(name="folder")
 def folder_fixture(tmp_path: Path) -> Path:
     """
@@ -116,11 +129,7 @@ def folder_fixture(tmp_path: Path) -> Path:
     :param tmp_path: The test's folder.
     :return: The folder that holds them.
     """
-    folder = tmp_path / "kaggle"
-    folder.mkdir()
-    write_raw(folder, map(json.dumps, RECORDS))
-    write_games(folder)
-    return folder
+    return write_notebook(tmp_path / "kaggle")
 
 
 def name_of(profile: OpenProfile, appid: int) -> str | None:

@@ -1,10 +1,11 @@
-"""The commands that talk to Steam, ``sync`` and ``catalog fetch``, with a bar per part."""
+"""The commands that fill the archive, ``sync`` and ``catalog``, with a bar per part."""
 
 import sys
 from typing import IO, TYPE_CHECKING, Final, override
 
 # cyclopts reads the annotations of a command.
 lazy from collections.abc import Sequence
+lazy from pathlib import Path  # cyclopts reads the annotations of a command
 
 from cyclopts import App
 from rich.console import Console
@@ -20,7 +21,8 @@ from rich.progress import Progress as Bars
 
 from steam_manager.answers import Kind
 from steam_manager.cli.common import fail
-from steam_manager.cli.output import sync_summary
+from steam_manager.cli.output import import_summary, sync_summary
+from steam_manager.kaggle import ImportInputError, import_catalog
 from steam_manager.profiles import open_profile
 from steam_manager.steam.models.listing import ListingAnswer
 from steam_manager.steam.webapi import STEAM
@@ -281,6 +283,26 @@ class _Steam:
             report.load.merge(opened.report)
         return _finish(report, ())
 
+    def import_(self, folder: Path, *, profile: str | None = None) -> int:
+        """
+        Import the catalog the steam-games Kaggle notebook publishes, in minutes, and load it.
+
+        :param folder: The folder that holds the notebook's files, as downloaded:
+            ``steam_games_raw.jsonl.gz``, and ``steam_games.csv`` for exact review totals.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code: 1 when the files are missing, damaged or not the notebook's.
+        """
+        chosen = self._context.profile(profile)
+        progress = self._progress()
+        with open_profile(chosen) as opened:
+            try:
+                report = import_catalog(opened, folder, progress=progress)
+            except ImportInputError as error:
+                return fail(str(error))
+            report.load.merge(opened.report)
+        print("\n".join(import_summary(report)))
+        return 0
+
 
 def commands(context: Context) -> App:
     """
@@ -292,6 +314,7 @@ def commands(context: Context) -> App:
     steam = _Steam(context)
     catalog = App(name="catalog", help="The store's whole catalog.")
     catalog.command(steam.fetch)
+    catalog.command(steam.import_, name="import")
     app = App(name="steam")
     app.command(steam.sync)
     app.command(catalog)
