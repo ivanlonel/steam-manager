@@ -159,7 +159,9 @@ def _json(
     written = 0
     try:
         for written, row in enumerate(rows, 1):
-            line = json.dumps(dict(zip(columns, row, strict=True)), ensure_ascii=False)
+            # ASCII, as json writes by default: a raw U+2028, which some store names hold, is a
+            # line break to str.splitlines and to some JSON Lines readers.
+            line = json.dumps(dict(zip(columns, row, strict=True)))
             if lines:
                 stream.write(f"{line}\n")
             else:
