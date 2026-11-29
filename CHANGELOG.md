@@ -22,3 +22,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Command line: `sync` and `catalog fetch --full`, with a progress bar per part on a terminal and plain lines when piped; the summary lists failed requests by endpoint, and a country whose store lists nothing is warned about.
 - Command line: `export` writes any table or report as CSV, TSV, JSON or JSON Lines, and with the `parquet` and `excel` extras as Parquet or an Excel sheet.
 - Loader: soundtracks' tracks and credits, season-pass backfilled releases, review histogram events, the Steam Deck review's announcement, a video's running time and an app's first franchise.
+- Loader: a row apps share (an offer, its price, a creator page, a trailer) keeps the newest answer's values, whatever order answers load in. The schema changes, so the first open of this release reloads the database once.
