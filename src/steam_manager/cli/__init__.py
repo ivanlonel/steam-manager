@@ -11,7 +11,7 @@ from cyclopts import App, CycloptsError
 
 from steam_manager import __version__
 from steam_manager.archive import ArchiveVersionError
-from steam_manager.cli import database, profile
+from steam_manager.cli import database, profile, sync
 from steam_manager.cli.common import Context, ProfileChoiceError, fail
 from steam_manager.profiles import SettingsError, default_home
 from steam_manager.transport import Transport, make_client
@@ -30,6 +30,7 @@ __all__ = [
     "make_app",
     "output",
     "profile",
+    "sync",
 ]
 
 
@@ -50,6 +51,7 @@ def make_app(*, environ: Mapping[str, str], connect: Connect, now: Callable[[], 
     )
     app.command(profile.commands(context))
     app.command(database.commands(context), name="*")
+    app.command(sync.commands(context), name="*")
     return app
 
 

@@ -1,0 +1,144 @@
+"""Tests for the commands that talk to Steam, and how they show their progress."""
+
+import io
+from typing import TYPE_CHECKING
+
+from rich.console import Console
+lazy import pytest
+
+from steam_manager.cli.sync import PlainProgress, RichProgress, progress_for
+from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager.cli.conftest import Terminal, add_profile
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import httpx
+
+    from tests.steam_manager.cli.conftest import Run
+
+
+def test_sync_runs_the_steps_named(run: Run, home: Path) -> None:
+    """Naming steps runs only those: no lookup, listing or review is asked."""
+    add_profile(home)
+    steam = FakeSteam()
+
+    assert run("sync", "wishlist", "apps", steam=steam) == 0
+
+    asked = set(steam.methods())
+    assert {"GetWishlist", "GetItems"} <= asked
+    assert not {"GetStoreCategories", "GetTagList", "Query", "appreviewhistogram"} & asked
+
+
+def test_sync_exits_1_when_it_stopped(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A host that keeps failing stops the sync: code 1, and the reason is printed."""
+    add_profile(home)
+
+    def fail(request: httpx.Request) -> int | None:
+        return 503 if request.url.path.endswith("/GetItems/v1/") else None
+
+    steam = FakeSteam(wishlist=range(1, 1201), followed=[], fail=fail)
+
+    assert run("sync", "wishlist", "apps", steam=steam) == 1
+    assert "Stopped: " in capsys.readouterr().out
+
+
+def test_failed_requests_are_listed_by_endpoint(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A request that failed is listed by its endpoint, never its query string; the sync ends 0."""
+    add_profile(home)
+
+    def fail(request: httpx.Request) -> int | None:
+        return 400 if request.url.path.endswith("/GetWishlist/v1/") else None
+
+    assert run("sync", "wishlist", steam=FakeSteam(fail=fail)) == 0
+    output = capsys.readouterr()
+    assert "Failed: " in output.out
+    assert "GetWishlist" in output.out
+    assert "?" not in output.out + output.err
+
+
+def test_an_empty_first_listing_warns(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A country whose store lists nothing is named, with a hint at its code."""
+    add_profile(home)
+
+    assert run("sync", "catalog", steam=FakeSteam(listings={"BR": [620]})) == 0
+
+    warnings = [line for line in capsys.readouterr().err.splitlines() if "warning" in line]
+    assert len(warnings) == 1
+    assert "US" in warnings[0]
+    assert "GB" in warnings[0]
+
+
+def test_catalog_fetch_needs_full(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The whole catalog takes hours, so it must be asked for, and the listing comes first."""
+    add_profile(home)
+    steam = FakeSteam()
+
+    assert run("catalog", "fetch", steam=steam) == 1
+    assert "sync catalog" in capsys.readouterr().err
+    assert not steam.asked
+
+
+def test_catalog_fetch_asks_every_listed_app(run: Run, home: Path) -> None:
+    """With --full, every app the catalog lists gets a full entry."""
+    add_profile(home)
+    steam = FakeSteam(listings={"BR": [620, 400]})
+    run("sync", "catalog", steam=steam)
+
+    assert run("catalog", "fetch", "--full", steam=steam) == 0
+    assert steam.items_asked("BR") == [400, 620]
+
+
+def test_piped_sync_prints_plain_ascii(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Output that isn't a terminal gets plain ASCII lines, a part each, with no escape code."""
+    add_profile(home)
+
+    assert run("sync", steam=FakeSteam(listings={"BR": [620]})) == 0
+
+    output = capsys.readouterr()
+    text = output.out + output.err
+    assert text.isascii()
+    assert "\x1b" not in text
+    assert "wishlist: 1 of 1" in output.err.splitlines()
+
+
+def test_the_loading_part_says_ctrl_c_waits() -> None:
+    """A load can't stop halfway, so its bar says Ctrl-C waits for it."""
+    screen = io.StringIO()
+    console = Console(file=screen, force_terminal=True, width=120)
+    progress = RichProgress(console)
+
+    progress.begin("loading", None)
+    progress.end()
+
+    assert "Ctrl-C waits" in screen.getvalue()
+
+
+def test_a_bar_shows_its_count() -> None:
+    """A part's bar shows how much of its total is done, its total learned late."""
+    screen = io.StringIO()
+    console = Console(file=screen, force_terminal=True, width=120)
+    progress = RichProgress(console)
+
+    progress.begin("catalog BR", None)
+    progress.resize(2)
+    progress.advance(2)
+    progress.end()
+
+    assert "2/2" in screen.getvalue()
+
+
+def test_a_terminal_gets_bars_and_a_pipe_lines() -> None:
+    """The progress follows where the output goes."""
+    assert isinstance(progress_for(Console(file=Terminal())), RichProgress)
+    assert isinstance(progress_for(Console(file=io.StringIO())), PlainProgress)

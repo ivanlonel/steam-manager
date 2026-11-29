@@ -27,6 +27,7 @@ dependencies = [
   "cyclopts~=5.5.3",
   "httpx~=0.28.1",
   "pydantic~=2.14.3",
+  "rich~=15.0.0",
   "sqlalchemy~=2.1.8",
 ]
 urls.Repository = "https://github.com/ivanlonel/steam-manager"
