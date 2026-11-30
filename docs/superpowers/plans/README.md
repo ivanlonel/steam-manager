@@ -18,7 +18,8 @@ normative; each stage's plan sits next to this file.
 |    9 | Profiles and the sync, then the fields its live runs found                                     | #20–#21      |
 |   10 | CLI and exports (three pull requests: the open and profiles, sync, export)                     | #22–#24      |
 |   11 | Kaggle import (two pull requests: the fetch-time guard, then the import)                       | #25–#26      |
-|   12 | Augmented Steam in place of HowLongToBeat, which forbids automated access                      |              |
+|   12 | Augmented Steam in place of HowLongToBeat, which forbids automated access                      | #27          |
+|  12b | Augmented Steam within its server's hourly limit                                               |              |
 |   13 | Usage docs                                                                                     |              |
 
 ## How a stage runs
@@ -72,6 +73,12 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 **Augmented Steam**
 
+- Part 12b, the owner's design (2026-11-30). The server allows 200 requests per IP an hour,
+  then answers 429 until the hour ends; today that stops the host and the sync exits 1. The
+  step keeps asking until two 429s in a row, then waits for the hour's reset while the rest of
+  the sync runs, asks again, and so on; it stops waiting once the rest of the sync has ended.
+  Missing apps go first, then the oldest. The summary says how many still wait, and the sync
+  exits 0. A mode of its own fetches every stale app, 18 s apart.
 - No report shows `augmented_app` yet: `export augmented_app` reads the table. Add its figures
   to a report when the owner asks.
 - A 200 of `{}` loads as a row with only `appid`, reports nothing, and is fresh for 7 days:
@@ -258,6 +265,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Part 9, the fields the sync found**
 
+- The live check of 2026-11-30 found `extra_details.dlc_for_purchase.dependencies` and
+  `.packageid` (4 apps each), which no model declares.
 - `included_offer`'s comment says the app's own offer rows hold a short record's group; for 2 of
   the 37 seen the page doesn't list the package, so the group is checked, then dropped.
 - That check passes a membership flag as `same()`'s `stored`, documented as "what Steam sent".

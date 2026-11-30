@@ -63,7 +63,7 @@ MAX_AGES: Final[Mapping[Kind, timedelta]] = MappingProxyType(
         Kind.CURRENT_PLAYERS: timedelta(days=1),
         Kind.APP_REVIEWS: timedelta(days=7),
         Kind.REVIEW_HISTOGRAM: timedelta(days=7),
-        Kind.AUGMENTED_APP: timedelta(days=7),
+        Kind.AUGMENTED_APP: timedelta(days=14),
     }
 )
 """

@@ -140,6 +140,11 @@ The builder's calls (2026-11-28):
     key. The server is IsThereAnyDeal's open-source AugmentedSteam_Server. It answers 200 even
     for an app it doesn't know: `family_sharing` true, the three player counts 0, both
     scores `null` inside `reviews`, and `wsgf` and `hltb` `null`.
+  - The server allows 200 requests per IP in a fixed hour from the first (its
+    `IpThrottleMiddleware`), a budget the Augmented Steam extension in the user's browser
+    shares, then answers 429 with `Retry-After` until the hour ends. That answer stops the host
+    for the rest of the run like any long pause, so more than 200 stale apps take several syncs,
+    each exiting 1 (the live check of 2026-11-30: 200 of 3,057).
   - Opt-in per profile, since each request tells that server an account app's id: the setting
     `augmented_steam`, or `profile add --augmented-steam`. A plain `sync` skips the step while
     it is off; `sync augmented` exits 1 and names the setting.
@@ -648,8 +653,8 @@ The builder's calls (2026-11-28):
 - **Maximum ages**, by default: store categories and tags 7 days; the wishlist and the
   followed apps 1 hour (one request each, so a sync run again within the hour, after an
   interruption, skips them); listings 7 days; full entries 1 day; current players 1 day; exact
-  review totals 7 days; histograms 7 days (1 s per app); Augmented Steam's answers 7 days
-  (1 s per app). Light entries go stale with their listing, and genre names are asked only for
+  review totals 7 days; histograms 7 days (1 s per app); Augmented Steam's answers 14 days
+  (1 s per app; the owner, 2026-11-30). Light entries go stale with their listing, and genre names are asked only for
   a genre without one.
 - **Failures:** a request that fails after its retries skips its unit (one batch of 100, one
   app, one listing, one lookup), is reported by its endpoint alone, and the step goes on. A
