@@ -20,7 +20,7 @@ from steam_manager.transport import (
     Transport,
     make_client,
 )
-from tests._fakes import FakeClock, Step, answer, answers, transport_for
+from tests._fakes import FakeClock, Step, answer, answers, recorder, transport_for
 
 URL = "https://api.steampowered.com/IStoreQueryService/Query/v1/"
 """An endpoint on Steam's Web API host."""
@@ -385,9 +385,10 @@ def test_failures_on_another_host_do_not_count() -> None:
     asyncio.run(eighteen())
 
 
-def test_the_count_keeps_stopping_until_a_success() -> None:
-    """After a stop, the next failure on that host stops again: the host hasn't recovered."""
-    transport = transport_for(answers([400]), FakeClock())
+def test_a_stopped_host_is_refused_without_a_request() -> None:
+    """After a stop, nothing more goes to that host: its next request fails at once, unsent."""
+    handler, requests = recorder(status=400)
+    transport = transport_for(handler, FakeClock())
 
     async def eleven() -> None:
         await fail(transport, URL, 9)
@@ -398,7 +399,8 @@ def test_the_count_keeps_stopping_until_a_success() -> None:
     with pytest.raises(FailureStreakError) as caught:
         asyncio.run(eleven())
 
-    assert caught.value.count == 11
+    assert (caught.value.host, caught.value.count) == ("api.steampowered.com", 10)
+    assert len(requests) == 10
 
 
 class StuckClock(FakeClock):

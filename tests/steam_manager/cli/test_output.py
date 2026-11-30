@@ -31,18 +31,22 @@ def test_load_summary_lists_unknown_fields_and_mismatches() -> None:
     ]
 
 
-def test_sync_summary_lists_what_failed_and_why_it_stopped() -> None:
-    """What was fetched, each failure, the reason it stopped, then what the loads found."""
+def test_sync_summary_lists_each_stopped_host() -> None:
+    """What was fetched, each failure, each host that stopped, then what the loads found."""
     report = SyncReport(
         fetched=Counter({"wishlist": 1, "store_item": 2}),
         failed=["GetItems on api.steampowered.com: 400"],
-        stopped="api.steampowered.com failed 10 requests in a row",
+        stopped=[
+            "api.steampowered.com failed 10 requests in a row",
+            "api.augmentedsteam.com failed 10 requests in a row",
+        ],
     )
 
     assert sync_summary(report) == [
         "Fetched 3 answers: store_item 2, wishlist 1.",
         "Failed: GetItems on api.steampowered.com: 400",
         "Stopped: api.steampowered.com failed 10 requests in a row",
+        "Stopped: api.augmentedsteam.com failed 10 requests in a row",
         "Loaded 0 rows into 0 tables.",
         HEALTHY,
     ]

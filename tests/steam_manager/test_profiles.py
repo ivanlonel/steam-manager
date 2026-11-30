@@ -65,6 +65,23 @@ def test_an_unknown_language_is_refused() -> None:
     assert settings.language == "brazilian"
 
 
+def test_augmented_steam_is_off_by_default() -> None:
+    """No profile tells Augmented Steam its apps until it says so; the answers age a week."""
+    settings = Settings(steamid=STEAMID, home_country="BR")
+
+    assert settings.augmented_steam is False
+    assert settings.max_age(Kind.AUGMENTED_APP) == timedelta(days=7)
+
+
+def test_augmented_steam_round_trips(tmp_path: Path) -> None:
+    """A profile that opts in keeps its choice in its settings file."""
+    settings = Settings(steamid=STEAMID, home_country="BR", augmented_steam=True)
+
+    folder = create_profile(tmp_path, settings)
+
+    assert read_settings(folder).augmented_steam is True
+
+
 def test_max_ages_default_and_override() -> None:
     """A kind takes the default age unless overridden, and only overrides are written."""
     default = Settings(steamid=STEAMID, home_country="BR")

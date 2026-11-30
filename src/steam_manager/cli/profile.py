@@ -49,6 +49,7 @@ class _Profiles:
         country: str,
         fallback: Sequence[str] = ("US",),
         language: str = "english",
+        augmented_steam: bool = False,
     ) -> int:
         """
         Add a profile for a Steam account, whose profile must be public.
@@ -58,6 +59,8 @@ class _Profiles:
         :param fallback: A country asked for the apps the earlier ones don't sell; repeat it for
             more, in order.
         :param language: Steam's API code for the language of the answers, such as brazilian.
+        :param augmented_steam: Ask Augmented Steam's server, in each sync, for HowLongToBeat's
+            times and other figures about the account apps, which tells it their ids.
         :return: The exit code.
         """
         home = self._context.home
@@ -69,6 +72,7 @@ class _Profiles:
                 home_country=country,
                 fallback_countries=tuple(fallback),
                 language=language,
+                augmented_steam=augmented_steam,
             )
             folder = create_profile(home, settings)
         except ProfileNotFoundError as error:
