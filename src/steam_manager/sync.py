@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Final, Protocol, override
 from sqlalchemy import select, union
 
 from steam_manager.answers import Kind
+from steam_manager.augmented_steam import AUGMENTED_STEAM, augmented_app
 from steam_manager.db.schema.account import FollowedApp, WishlistItem
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppGenre
@@ -100,6 +101,11 @@ class Step(StrEnum):
     """Full entries for the account apps and the apps they reference, and their figures."""
     REVIEWS = "reviews"
     """Exact review totals and review histograms."""
+    AUGMENTED = "augmented"
+    """
+    HowLongToBeat's times, player peaks, critic and user scores and widescreen grades for the
+    account apps, from Augmented Steam; only for a profile that opted in.
+    """
 
 
 class Progress(Protocol):
@@ -169,8 +175,11 @@ class SyncReport:
     """Requests that failed after their retries, each named by its endpoint alone."""
     load: LoadReport = field(default_factory=LoadReport)
     """What every load of the sync did and found, added up."""
-    stopped: str | None = None
-    """Why the sync stopped before its end, when a host kept failing."""
+    stopped: list[str] = field(default_factory=list)
+    """
+    Why requests to a host stopped, one line per host that kept failing; the later steps went
+    on without it.
+    """
 
 
 def _now() -> datetime:
@@ -190,6 +199,7 @@ def stale(
     country: str,
     max_age: timedelta,
     now: datetime,
+    source: str = STEAM,
 ) -> list[str]:
     """
     Pick the keys whose answer is missing, or as old as *max_age* or older.
@@ -200,9 +210,10 @@ def stale(
     :param country: The store country the answers were asked in, or ``""``.
     :param max_age: How old an answer may be and still be fresh, exclusive.
     :param now: The time to measure ages from.
+    :param source: Whose answers count; an import's never make a fetch fresh.
     :return: The stale keys, in the order given.
     """
-    fetched = archive.fetched_at(STEAM, kind, country=country)
+    fetched = archive.fetched_at(source, kind, country=country)
     return [key for key in keys if key not in fetched or now - fetched[key] >= max_age]
 
 
@@ -239,18 +250,20 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
 
     async def run(self, steps: Iterable[Callable[[], Awaitable[None]]]) -> SyncReport:
         """
-        Run steps in order, loading after each, until they end or a host keeps failing.
+        Run steps in order, loading after each; a host that keeps failing ends only its step.
 
         :param steps: The steps.
         :return: The report.
         """
         try:
             for step in steps:
-                await step()
+                try:
+                    await step()
+                except FailureStreakError as error:
+                    # The transport refuses that host from now on; the later steps go on.
+                    if str(error) not in self.report.stopped:
+                        self.report.stopped.append(str(error))
                 await self._load()
-        except FailureStreakError as error:
-            self.report.stopped = str(error)
-            await self._load()
         finally:
             self._flush()
         return self.report
@@ -270,13 +283,16 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         finally:
             self._progress.end()
 
-    def _stale(self, kind: Kind, keys: Iterable[str], country: str = "") -> list[str]:
+    def _stale(
+        self, kind: Kind, keys: Iterable[str], country: str = "", *, source: str = STEAM
+    ) -> list[str]:
         """
         Pick the keys this run fetches: the stale ones, or all of them when forced.
 
         :param kind: The answers' kind.
         :param keys: The keys to look at.
         :param country: The store country, or ``""``.
+        :param source: Whose answers count.
         :return: The keys to fetch, in the order given.
         """
         if self._force:
@@ -288,6 +304,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             country=country,
             max_age=self._profile.settings.max_age(kind),
             now=self._now(),
+            source=source,
         )
 
     def _flush(self) -> None:
@@ -572,6 +589,13 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         ]
         await self._ask_each("histograms", requests)
 
+    async def augmented(self) -> None:
+        """Ask Augmented Steam's server about each account app whose answer is stale."""
+        appids = map(str, sorted(self._appids(_ACCOUNT)))
+        keys = self._stale(Kind.AUGMENTED_APP, appids, source=AUGMENTED_STEAM)
+        requests = [partial(augmented_app, self._transport, int(key)) for key in keys]
+        await self._ask_each("augmented", requests)
+
     async def full_catalog(self) -> None:
         """Fetch a full entry for every app a store of the profile lists."""
         listed = self._appids(select(App.appid).where(App.is_listed.is_(True)))
@@ -594,6 +618,7 @@ async def sync(  # the command line's options, each a keyword
     :param profile: The open profile.
     :param transport: Sends the requests.
     :param steps: The steps to run; they run in :class:`Step`'s order, whatever order this is.
+        ``augmented`` runs only when the profile opted in.
     :param force: Whether to fetch fresh answers too.
     :param catalog_reviews: Whether to fetch exact review totals for every app with enough
         reviews, not only for the account apps.
@@ -610,6 +635,9 @@ async def sync(  # the command line's options, each a keyword
         Step.APPS: run.apps,
         Step.REVIEWS: partial(run.reviews, catalog=catalog_reviews),
     }
+    # Each request tells the server an account app: only with the profile's consent.
+    if profile.settings.augmented_steam:
+        actions[Step.AUGMENTED] = run.augmented
     return await run.run(action for step, action in actions.items() if step in steps)
 
 

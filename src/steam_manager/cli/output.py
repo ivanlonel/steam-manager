@@ -42,15 +42,14 @@ def sync_summary(report: SyncReport) -> list[str]:
     Describe a sync: what it fetched, each request that failed, why it stopped, then its loads.
 
     :param report: What the sync did and found.
-    :return: The lines: answers fetched by kind; each failure, named by its endpoint; the reason
-        it stopped, when it did; then :func:`load_summary` of its loads.
+    :return: The lines: answers fetched by kind; each failure, named by its endpoint; why each
+        host that kept failing stopped; then :func:`load_summary` of its loads.
     """
     kinds = ", ".join(f"{kind} {count}" for kind, count in sorted(report.fetched.items()))
     fetched = f"Fetched {report.fetched.total()} answers" + (f": {kinds}." if kinds else ".")
-    lines = [fetched, *(f"Failed: {reason}" for reason in report.failed)]
-    if report.stopped:
-        lines.append(f"Stopped: {report.stopped}")
-    return lines + load_summary(report.load)
+    failed = (f"Failed: {reason}" for reason in report.failed)
+    stopped = (f"Stopped: {reason}" for reason in report.stopped)
+    return [fetched, *failed, *stopped, *load_summary(report.load)]
 
 
 def import_summary(report: ImportReport) -> list[str]:

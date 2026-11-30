@@ -15,6 +15,10 @@ if TYPE_CHECKING:
 
 FIXTURES: Final = Path(__file__).parents[1] / "fixtures" / "steam"
 """The recorded Steam answers."""
+AUGMENTED: Final = (
+    Path(__file__).parents[1] / "fixtures" / "augmented_steam" / "augmented_app-620.json"
+)
+"""The answer Augmented Steam's server gives about any app: the one recorded for 620."""
 
 type Item = dict[str, object]
 """A store item, as ``GetItems`` or ``Query`` sends it."""
@@ -136,7 +140,15 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         :return: The names.
         """
         parts = [path.strip("/").split("/") for path, _ in self.asked]
-        return [part[0] if part[0] == "appreviewhistogram" else part[1] for part in parts]
+        return [part[0] if part[0] in {"appreviewhistogram", "app"} else part[1] for part in parts]
+
+    def augmented_asked(self) -> list[int]:
+        """
+        List the apps Augmented Steam's server was asked about, in order.
+
+        :return: The appids.
+        """
+        return [int(path.split("/")[2]) for path, _ in self.asked if path.startswith("/app/")]
 
     def items_asked(self, country: str) -> list[int]:
         """
@@ -163,6 +175,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """
         if path.startswith("/appreviewhistogram/"):
             return self._histogram(int(path.rsplit("/", 1)[1]))
+        if path.startswith("/app/"):
+            return json.loads(AUGMENTED.read_bytes())
         routes: dict[str, Callable[[], object]] = {
             "/IStoreBrowseService/GetStoreCategories/v1/": lambda: recorded(
                 "store_categories.json"

@@ -135,6 +135,7 @@ class Transport:
         self._locks: dict[str, asyncio.Lock] = {}
         self._last_ended: dict[str, float] = {}
         self._failures_in_a_row: dict[str, int] = {}
+        self._stopped: dict[str, FailureStreakError] = {}
 
     async def get(
         self,
@@ -157,7 +158,8 @@ class Transport:
             is retried and counted like a server error. It must not raise.
         :return: The answer.
         :raise RequestFailedError: When the answer has another status, or none came.
-        :raise FailureStreakError: Instead, when the host has now failed ten requests in a row.
+        :raise FailureStreakError: Instead, when the host has now failed ten requests in a row,
+            or did before: nothing more is sent to it.
         """
         request = self._client.build_request("GET", url, params=params)
         endpoint = endpoint_of(request.url)
@@ -165,6 +167,8 @@ class Transport:
         # One request in flight per host, so the interval separates one answer from the next
         # request, as the notebooks' pause after each call did.
         async with self._locks.setdefault(host, asyncio.Lock()):
+            if (stopped := self._stopped.get(host)) is not None:
+                raise FailureStreakError(host, stopped.count, stopped.reason)
             try:
                 response = await self._send(
                     request, endpoint, host, interval=interval, allow=allow, check=check
@@ -174,7 +178,8 @@ class Transport:
                 self._failures_in_a_row[host] = count
                 # A server asking for a long pause gets it: nothing more goes to it this step.
                 if count >= FAILURE_STREAK_LIMIT or failure.refused_wait is not None:
-                    raise FailureStreakError(host, count, failure.reason) from failure
+                    self._stopped[host] = FailureStreakError(host, count, failure.reason)
+                    raise self._stopped[host] from failure
                 raise
             self._failures_in_a_row[host] = 0
             return response

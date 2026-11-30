@@ -52,6 +52,18 @@ def test_sync_exits_1_when_it_stopped(
     assert "Stopped: " in capsys.readouterr().out
 
 
+def test_sync_augmented_without_consent_exits_1(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Naming the step on a profile that hasn't opted in names the setting and asks nothing."""
+    add_profile(home)
+    steam = FakeSteam()
+
+    assert run("sync", "augmented", steam=steam) == 1
+    assert "augmented_steam" in capsys.readouterr().err
+    assert not steam.asked
+
+
 def test_failed_requests_are_listed_by_endpoint(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

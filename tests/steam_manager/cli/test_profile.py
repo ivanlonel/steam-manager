@@ -30,6 +30,14 @@ def test_profile_add_takes_a_profile_url(
     assert str(folder) in capsys.readouterr().out
 
 
+def test_profile_add_can_turn_on_augmented_steam(run: Run, home: Path) -> None:
+    """The profile can opt in to Augmented Steam when it is added."""
+    assert run("profile", "add", str(GABEN), "--country", "BR", "--augmented-steam") == 0
+
+    settings = json.loads((home / str(GABEN) / SETTINGS_FILE).read_text(encoding="utf-8"))
+    assert settings["augmented_steam"] is True
+
+
 def test_profile_add_refuses_a_bad_country(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -63,6 +63,7 @@ MAX_AGES: Final[Mapping[Kind, timedelta]] = MappingProxyType(
         Kind.CURRENT_PLAYERS: timedelta(days=1),
         Kind.APP_REVIEWS: timedelta(days=7),
         Kind.REVIEW_HISTOGRAM: timedelta(days=7),
+        Kind.AUGMENTED_APP: timedelta(days=7),
     }
 )
 """
@@ -143,6 +144,8 @@ class Settings(BaseModel):
         Field(default_factory=dict)
     )
     """The user's own maximum ages; every other kind takes :data:`MAX_AGES`'."""
+    augmented_steam: bool = False
+    """Whether a sync asks Augmented Steam's server about the account apps, telling it the ids."""
 
     @field_validator("home_country")
     @classmethod

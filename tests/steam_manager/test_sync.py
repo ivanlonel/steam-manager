@@ -7,17 +7,21 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
+import httpx
 import pytest
 from sqlalchemy import func, select
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
+from steam_manager.augmented_steam import AUGMENTED_STEAM
 from steam_manager.db.schema.account import WishlistItem
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
 from steam_manager.sync import Step, fetch_full_catalog, stale, sync
+from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._progress import Recorder
 from tests.steam_manager._steam import FakeSteam, fake_transport, sold
 from tests.steam_manager.loader._archive import put
@@ -25,8 +29,6 @@ from tests.steam_manager.loader._archive import put
 if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
     from pathlib import Path
-
-    import httpx
 
     from steam_manager.profiles import OpenProfile
     from steam_manager.sync import SyncReport
@@ -38,16 +40,24 @@ ACCOUNT_LISTS: Final = frozenset({Step.LOOKUPS, Step.WISHLIST, Step.FOLLOWED})
 
 
 @contextmanager
-def opened(tmp_path: Path, countries: Sequence[str] = ("BR", "US")) -> Generator[OpenProfile]:
+def opened(
+    tmp_path: Path, countries: Sequence[str] = ("BR", "US"), *, augmented: bool = False
+) -> Generator[OpenProfile]:
     """
     Create a profile and open it.
 
     :param tmp_path: The data folder.
     :param countries: Its home country, then its fallback countries.
+    :param augmented: Whether it asks Augmented Steam's server.
     :yield: The open profile.
     """
     home, *fallbacks = countries
-    settings = Settings(steamid=STEAMID, home_country=home, fallback_countries=tuple(fallbacks))
+    settings = Settings(
+        steamid=STEAMID,
+        home_country=home,
+        fallback_countries=tuple(fallbacks),
+        augmented_steam=augmented,
+    )
     with open_profile(create_profile(tmp_path, settings)) as profile:
         yield profile
 
@@ -131,7 +141,7 @@ def test_a_first_sync_of_the_account_lists(profile: OpenProfile) -> None:
     assert report.fetched == Counter(
         {"store_categories": 1, "tags": 1, "wishlist": 1, "followed_apps": 1}
     )
-    assert (report.failed, report.stopped) == ([], None)
+    assert (report.failed, report.stopped) == ([], [])
     assert wishlist_apps(profile) == [620, 400, 70]
     assert report.load.loaded["wishlist_item"] == 3
     assert steam.asked[0] == ("/IStoreBrowseService/GetStoreCategories/v1/", {"elanguage": "0"})
@@ -166,6 +176,44 @@ def test_steps_run_in_their_own_order(profile: OpenProfile) -> None:
     run(profile, steam, steps=[Step.FOLLOWED, Step.LOOKUPS])
 
     assert steam.methods() == ["GetStoreCategories", "GetTagList", "GetGamesFollowed"]
+
+
+def test_the_augmented_step_runs_last(tmp_path: Path) -> None:
+    """Augmented Steam is asked after every other step, about the apps they loaded."""
+    steam = FakeSteam()
+    with opened(tmp_path, augmented=True) as profile:
+        run(profile, steam, steps=[Step.AUGMENTED, Step.FOLLOWED])
+
+    assert steam.methods() == ["GetGamesFollowed", "app", "app", "app"]
+
+
+def test_the_augmented_step_asks_each_account_app(tmp_path: Path) -> None:
+    """Each account app is asked once, archived under its source and loaded; fresh ones wait."""
+    steam = FakeSteam(wishlist=[620, 400], followed=[70, 620])
+    steps = [Step.WISHLIST, Step.FOLLOWED, Step.AUGMENTED]
+    with opened(tmp_path, augmented=True) as profile:
+        run(profile, steam, steps=steps)
+        first = steam.augmented_asked()
+        steam.asked.clear()
+        run(profile, steam, steps=steps)
+        keys = set(profile.archive.fetched_at(AUGMENTED_STEAM, Kind.AUGMENTED_APP, country=""))
+        with profile.engine.connect() as connection:
+            rows = connection.scalars(select(AugmentedApp.appid)).all()
+
+    assert first == [70, 400, 620]
+    assert steam.augmented_asked() == []
+    assert keys == {"70", "400", "620"}
+    assert sorted(rows) == [70, 400, 620]
+
+
+def test_the_augmented_step_waits_for_consent(profile: OpenProfile) -> None:
+    """A profile that hasn't opted in never tells Augmented Steam an appid, whatever runs."""
+    steam = FakeSteam()
+
+    run(profile, steam)
+    run(profile, steam, steps=[Step.WISHLIST, Step.AUGMENTED])
+
+    assert steam.augmented_asked() == []
 
 
 def test_a_failed_request_is_reported_and_the_sync_goes_on(profile: OpenProfile) -> None:
@@ -311,31 +359,49 @@ def test_a_failed_batch_skips_only_that_batch(tmp_path: Path) -> None:
     assert "GetItems" in report.failed[0]
 
 
-def test_a_failure_streak_stops_the_sync(tmp_path: Path) -> None:
-    """A host failing ten requests in a row stops the sync; what came is loaded, and resumed."""
+def test_a_streak_stops_only_its_host(tmp_path: Path) -> None:
+    """A host failing ten requests in a row ends its step; what came is loaded, others go on."""
 
     def fail(request: httpx.Request) -> int | None:
         appid = first_asked(request)
         return 503 if appid is not None and appid > 200 else None
 
     steam = FakeSteam(wishlist=range(1, 1201), followed=[], fail=fail)
-    steps = {Step.WISHLIST, Step.APPS}
-    with opened(tmp_path, ["BR"]) as profile:
+    steps = {Step.WISHLIST, Step.APPS, Step.AUGMENTED}
+    with opened(tmp_path, ["BR"], augmented=True) as profile:
         report = run(profile, steam, steps=steps)
         with profile.engine.connect() as connection:
             described = connection.scalar(select(func.count()).where(App.success.is_not(None)))
-        stopped_after = steam.methods()
+        stopped_after = [name for name in steam.methods() if name != "app"]
+        augmented = steam.augmented_asked()
         steam.asked.clear()
         steam.fail = lambda _request: None
         run(profile, steam, steps=steps)
 
-    assert report.stopped is not None
-    assert "api.steampowered.com" in report.stopped
+    [stopped] = report.stopped
+    assert "api.steampowered.com" in stopped
+    # Augmented Steam's host went on, after the step that stopped.
+    assert augmented == list(range(1, 1201))
     # Two batches, then ten that fail after five retries each, and nothing more.
     assert stopped_after == ["GetWishlist"] + ["GetItems"] * 62
     assert described == 200
     # The account apps still stale; then what 570 and 620, among them, point at.
     assert steam.items_asked("BR")[:1000] == list(range(201, 1201))
+
+
+def test_a_host_stopped_once_is_reported_once(profile: OpenProfile) -> None:
+    """A later step refused by a host that stopped sends nothing, and adds no second line."""
+    sent: list[httpx.Request] = []
+
+    def long_pause(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(429, headers={"Retry-After": "600"})
+
+    steps = [Step.WISHLIST, Step.FOLLOWED]
+    report = asyncio.run(sync(profile, transport_for(long_pause, FakeClock()), steps=steps))
+
+    assert len(report.stopped) == 1
+    assert [request.url.path for request in sent] == ["/IWishlistService/GetWishlist/v1/"]
 
 
 def test_current_players_for_account_apps(profile: OpenProfile) -> None:
@@ -469,7 +535,7 @@ def test_the_full_catalog_resumes(profile: OpenProfile) -> None:
 
     asyncio.run(fetch_full_catalog(profile, fake_transport(steam)))
 
-    assert stopped.stopped is not None
+    assert stopped.stopped
     assert steam.items_asked("BR") == list(range(201, 1201))
 
 
@@ -519,7 +585,7 @@ def test_a_part_a_stop_cuts_short_still_ends(tmp_path: Path) -> None:
     with opened(tmp_path, ["BR"]) as profile:
         report = run(profile, steam, steps={Step.WISHLIST, Step.APPS}, progress=progress)
 
-    assert report.stopped is not None
+    assert report.stopped
     begun = [event.startswith("begin") for event in progress.events if event[0] in "be"]
     assert begun == [True, False] * (len(begun) // 2)
     assert progress.done["full entries BR"] < (progress.totals["full entries BR"] or 0)

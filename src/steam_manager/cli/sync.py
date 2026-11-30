@@ -23,7 +23,7 @@ from steam_manager.answers import Kind
 from steam_manager.cli.common import fail
 from steam_manager.cli.output import import_summary, sync_summary
 from steam_manager.kaggle import ImportInputError, import_catalog
-from steam_manager.profiles import open_profile
+from steam_manager.profiles import SETTINGS_FILE, open_profile, read_settings
 from steam_manager.steam.models.listing import ListingAnswer
 from steam_manager.steam.webapi import STEAM
 from steam_manager.sync import Progress, Step, fetch_full_catalog
@@ -235,9 +235,15 @@ class _Steam:
         :param force: Fetch fresh answers too.
         :param catalog_reviews: Fetch exact review totals for every app with enough reviews,
             not only for the account apps.
-        :return: The exit code: 1 when a host kept failing and the sync stopped early.
+        :return: The exit code: 1 when a host kept failing and the sync stopped early, or when
+            ``augmented`` is named for a profile that hasn't opted in.
         """
         folder = self._context.profile(profile)
+        if Step.AUGMENTED in steps and not read_settings(folder).augmented_steam:
+            return fail(
+                'the profile doesn\'t ask Augmented Steam: set "augmented_steam": true in '
+                f"{folder / SETTINGS_FILE}"
+            )
         progress = self._progress()
         with open_profile(folder) as opened:
             async with self._context.connect() as transport:
