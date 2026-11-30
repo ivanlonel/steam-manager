@@ -18,7 +18,7 @@ normative; each stage's plan sits next to this file.
 |    9 | Profiles and the sync, then the fields its live runs found                                     | #20–#21      |
 |   10 | CLI and exports (three pull requests: the open and profiles, sync, export)                     | #22–#24      |
 |   11 | Kaggle import (two pull requests: the fetch-time guard, then the import)                       | #25–#26      |
-|   12 | HowLongToBeat (spike first: if the list can't be paged or lacks the appid, stop and ask)       |              |
+|   12 | Augmented Steam in place of HowLongToBeat, which forbids automated access                      |              |
 |   13 | Usage docs                                                                                     |              |
 
 ## How a stage runs
@@ -54,8 +54,8 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
   delete API or cross-country key listing.
 - A copied archive keeps its marker's id: a database that loaded one copy at N writes skips
   another copy that also reached N, such as two machines syncing copies of one file.
-- The transport keeps a host's failure count after a streak, so a `Transport` reused after one
-  (a web interface, a scheduled sync) stops at its first failure; build a new one per run.
+- A `Transport` refuses a host for the rest of its life after a streak, so one reused across
+  runs (a web interface, a scheduled sync) never asks that host again; build a new one per run.
 - Whoever filters `wishlist()` filters it as a subquery: `ROW_NUMBER` runs after `WHERE`.
 - The live runs of 2026-11-28 reached games, demos, DLC, soundtracks, software, hardware, mods
   and a video, but no tool or playtest (SteamVR and Steam Audio come back as games): the first
@@ -70,14 +70,16 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
   all its answers, so its load can take about as long as the import's (some 20 minutes): the
   same as after `catalog fetch --full`, but worth a look if it hurts.
 
-**HowLongToBeat**
+**Augmented Steam**
 
-- A key in HLTB's URL path (the transport strips only query strings).
-- A run of failures on any host stops the whole sync; once HLTB is a source, a streak on one
-  host should stop only its own steps.
+- No report shows `augmented_app` yet: `export augmented_app` reads the table. Add its figures
+  to a report when the owner asks.
 
 **Milestone 2**
 
+- IGDB's time-to-beat (the user's own Twitch client ID and secret; free for non-commercial use)
+  and IsThereAnyDeal's prices at other stores and historical lows (the user's own key): the
+  owner's choice of 2026-11-30, since HowLongToBeat forbids automated access.
 - `v_owned`, `v_ignored`; wishlist categories as one list column, like `store_categories`;
   `owned`, `ignored` and the tracking status in `v_games` (never `on_notion`).
 - Alembic's baseline with the first table of the user's own data. A stale view blocks SQLite
