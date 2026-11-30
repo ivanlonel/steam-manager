@@ -188,7 +188,7 @@ def _finish(report: SyncReport, empty: Sequence[str]) -> int:
 
     :param report: What it did and found.
     :param empty: The countries whose listing holds no app.
-    :return: The exit code: 1 when it stopped early.
+    :return: The exit code: 1 when a host kept failing.
     """
     for country in empty:
         print(
@@ -235,8 +235,8 @@ class _Steam:
         :param force: Fetch fresh answers too.
         :param catalog_reviews: Fetch exact review totals for every app with enough reviews,
             not only for the account apps.
-        :return: The exit code: 1 when a host kept failing and the sync stopped early, or when
-            ``augmented`` is named for a profile that hasn't opted in.
+        :return: The exit code: 1 when a host kept failing and the later steps went on without
+            it, or when ``augmented`` is named for a profile that hasn't opted in.
         """
         folder = self._context.profile(profile)
         if Step.AUGMENTED in steps and not read_settings(folder).augmented_steam:
@@ -272,7 +272,7 @@ class _Steam:
         :param full: Confirm the whole catalog is meant.
         :param profile: The profile's SteamID; the only one when there is one.
         :param force: Fetch fresh full entries too.
-        :return: The exit code: 1 without ``--full``, or when the run stopped early.
+        :return: The exit code: 1 without ``--full``, or when a host kept failing.
         """
         if not full:
             return fail(

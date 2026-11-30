@@ -74,6 +74,18 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 - No report shows `augmented_app` yet: `export augmented_app` reads the table. Add its figures
   to a report when the owner asks.
+- A 200 of `{}` loads as a row with only `appid`, reports nothing, and is fresh for 7 days:
+  every top-level field of `AugmentedAppAnswer` defaults to `None`. Making the five required
+  would turn it into a malformed answer that keeps the previous row.
+- `_Load._augmented` repeats `_histograms`; share a helper if a third kind loads that way.
+- `Transport._stopped` keeps each host's first `FailureStreakError`, its traceback included,
+  for the transport's life; its count and reason would do.
+- The step asks the account apps, today the wishlist and followed apps. When milestone 2 widens
+  them (the library, ignored and private apps), pin what the step sends, since the consent was
+  given for the narrower set.
+- Offline, each host now runs its own streak of retries, about 45 minutes each, before it
+  stops, so a sync with no network takes hours. A streak of connection errors with no answer
+  could stop every host.
 
 **Milestone 2**
 
@@ -238,8 +250,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   added there too, or `SyncReport.load` leaves it out.
 - With one `get_items` call per batch, a new field around `GetItems`' items logs one warning per
   batch (about 2,000 on a full catalog); a shared `reported` set would log it once.
-- The spec's *Transport* says a streak stops "the step", and `transport.py`'s docstrings too;
-  the sync stops whole.
 - Apps of a home batch that failed have no row yet, so each fallback asks them in the same run.
 - `Settings` is frozen but `max_ages` is a `dict`: `hash()` raises and it can be mutated.
 - `default_home` raises a bare `KeyError` when `LOCALAPPDATA` is unset on Windows.

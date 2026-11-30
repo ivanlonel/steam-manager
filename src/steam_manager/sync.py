@@ -2,8 +2,9 @@
 The sync: fetch what is stale, archive it as it arrives, and load it after each step.
 
 Steps run in a fixed order, since each reads what the earlier ones loaded. A request that fails
-skips its unit of work and is reported; a host that keeps failing stops the sync, which then
-loads what it archived and returns. A sync run again continues from what the archive holds.
+skips its unit of work and is reported; a host that keeps failing ends the step that was
+running and gets no more requests, while the later steps go on. A sync run again continues from
+what the archive holds.
 """
 
 import asyncio

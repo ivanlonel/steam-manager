@@ -27,7 +27,7 @@ MAX_RETRY_AFTER_SECONDS: Final = 300.0
 RETRYABLE_ERRORS: Final = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
 """Network errors a later attempt can get past; any other httpx error fails at once."""
 FAILURE_STREAK_LIMIT: Final = 10
-"""Failed requests in a row to one host that stop the step that was running."""
+"""Failed requests in a row to one host that stop it, and the step, for the rest of the run."""
 
 _LOGGER: Final = logging.getLogger(__name__)
 
@@ -176,7 +176,7 @@ class Transport:
             except RequestFailedError as failure:
                 count = self._failures_in_a_row.get(host, 0) + 1
                 self._failures_in_a_row[host] = count
-                # A server asking for a long pause gets it: nothing more goes to it this step.
+                # A server asking for a long pause gets it: nothing more goes to it this run.
                 if count >= FAILURE_STREAK_LIMIT or failure.refused_wait is not None:
                     self._stopped[host] = FailureStreakError(host, count, failure.reason)
                     raise self._stopped[host] from failure
