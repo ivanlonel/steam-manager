@@ -11,9 +11,11 @@ from sqlalchemy import event, func, select
 from steam_manager import loader
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive, Stamp
+from steam_manager.augmented_steam import AUGMENTED_STEAM
 from steam_manager.db.reports import create_views
 from steam_manager.db.schema.account import FollowedApp, WishlistItem
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import AppTag
 from steam_manager.db.schema.lookups import Genre, Language, StoreCategory, Tag
 from steam_manager.db.schema.offers import OfferApp, OfferPrice
@@ -722,6 +724,38 @@ def test_a_newer_histogram_replaces_its_events(archive: Archive, engine: Engine)
     assert count(engine, ReviewEvent.position) == 0
 
 
+def test_the_latest_augmented_answer_fills_the_row(archive: Archive, engine: Engine) -> None:
+    """A later Augmented Steam answer replaces the app's row; a load with nothing new keeps it."""
+
+    def longer(answer: dict[str, object]) -> None:
+        hltb = answer["hltb"]
+        assert isinstance(hltb, dict)
+        hltb["story"] = 600
+
+    name = "../augmented_steam/augmented_app-620.json"
+    put(archive, Kind.AUGMENTED_APP, "620", "", recorded(name), source=AUGMENTED_STEAM)
+    load(archive, engine, countries=COUNTRIES)
+    later = changed(name, longer)
+    put(
+        archive,
+        Kind.AUGMENTED_APP,
+        "620",
+        "",
+        later,
+        at=AT + timedelta(hours=1),
+        source=AUGMENTED_STEAM,
+    )
+
+    load(archive, engine, countries=COUNTRIES)
+    load(archive, engine, countries=COUNTRIES)
+
+    with engine.connect() as connection:
+        stored = connection.execute(
+            select(AugmentedApp.appid, AugmentedApp.hltb_story_minutes)
+        ).all()
+    assert [tuple(row) for row in stored] == [(620, 600)]
+
+
 def wishlisted(engine: Engine) -> list[tuple[int, int]]:
     """
     Read the wishlist in its order.
@@ -809,6 +843,7 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
     put(archive, Kind.APP_GENRES, "620", "", nameless)
     countless = '{"positive": "5"}'
     put(archive, Kind.REVIEW_TOTALS, "620", "", countless, at=AT + MONTH, source=KAGGLE)
+    put(archive, Kind.AUGMENTED_APP, "620", "", '{"hltb":', source=AUGMENTED_STEAM)
 
     report = load(archive, engine, countries=COUNTRIES)
 
@@ -820,6 +855,7 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
         "wishlist",
         "app_genres",
         "review_totals",
+        "augmented_app",
     }
     assert named(engine)[620] == ("Portal 2", "BR", 1)
     assert wishlisted(engine) == []

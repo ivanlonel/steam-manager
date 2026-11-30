@@ -1,0 +1,129 @@
+"""Ask Augmented Steam's server what it gathers about an app beyond Steam."""
+
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Final
+
+from pydantic import Field
+
+from steam_manager.answers import Answer, Kind
+from steam_manager.steam.models.base import SteamModel
+from steam_manager.steam.webapi import is_json
+
+if TYPE_CHECKING:
+    from steam_manager.transport import Transport
+
+__all__ = [
+    "API",
+    "AUGMENTED_INTERVAL",
+    "AUGMENTED_STEAM",
+    "AugmentedAppAnswer",
+    "Hltb",
+    "Players",
+    "Reviews",
+    "Score",
+    "Wsgf",
+    "augmented_app",
+]
+
+AUGMENTED_STEAM: Final = "augmented_steam"
+"""The source of the answers the server sends."""
+API: Final = "https://api.augmentedsteam.com"
+"""The server the Augmented Steam extension asks; it takes no key."""
+AUGMENTED_INTERVAL: Final = 1.0
+"""
+Seconds between two apps: the server publishes no limit, and an app it hasn't cached costs it
+several requests of its own.
+"""
+
+
+class Players(SteamModel):
+    """How many play the app, as IsThereAnyDeal counts them."""
+
+    recent: int | None = None
+    """How many played it lately; Steam's current count is stored instead."""
+    peak_today: int | None = None
+    """The most who played it at once today."""
+    peak_all: int | None = None
+    """The most who ever played it at once."""
+
+
+class Wsgf(SteamModel):
+    """The Widescreen Gaming Forum's grades of the app, each as the forum writes it."""
+
+    url: str | None = None
+    """The forum's page about the app."""
+    wide: str | None = None
+    """Its grade on a widescreen display."""
+    ultrawide: str | None = None
+    """Its grade on an ultrawide display."""
+    multi_monitor: str | None = None
+    """Its grade across several monitors."""
+    four_k: str | None = Field(default=None, alias="4k")
+    """Its grade at 4K; the server names it ``4k``."""
+
+
+class Hltb(SteamModel):
+    """HowLongToBeat's times, in whole minutes; the server sends ``None`` for no time."""
+
+    story: int | None = None
+    """The main story."""
+    extras: int | None = None
+    """The main story and its extras."""
+    complete: int | None = None
+    """Everything, as completionists play it."""
+    url: str | None = None
+    """HowLongToBeat's page about the app."""
+
+
+class Score(SteamModel):
+    """A site's score of the app."""
+
+    score: int | None = None
+    """The score, out of 100."""
+    verdict: str | None = None
+    """The site's word for it, such as ``Strong``."""
+    url: str | None = None
+    """The site's page about the app."""
+
+
+class Reviews(SteamModel):
+    """Scores from outside Steam."""
+
+    metauser: Score | None = None
+    """Metacritic's users' score; Steam carries Metacritic's critics' score."""
+    opencritic: Score | None = None
+    """OpenCritic's score."""
+
+
+class AugmentedAppAnswer(SteamModel):
+    """What the server says about one app; it answers even for an app it doesn't know."""
+
+    family_sharing: bool | None = None
+    """
+    Whether the app can be shared with family. Not stored: the server says so for every app
+    its exclusion list lacks, unknown apps among them, and Steam's store category says it.
+    """
+    players: Players | None = None
+    """How many play the app."""
+    wsgf: Wsgf | None = None
+    """The widescreen grades, when the forum has a page about the app."""
+    hltb: Hltb | None = None
+    """HowLongToBeat's times, when it knows the app."""
+    reviews: Reviews | None = None
+    """Scores from outside Steam."""
+
+
+async def augmented_app(transport: Transport, appid: int) -> Answer:
+    """
+    Fetch what the server gathers about one app.
+
+    :param transport: Sends the request.
+    :param appid: The app.
+    :return: The answer, keyed by *appid*.
+    """
+    response = await transport.get(
+        f"{API}/app/{appid}/v2", interval=AUGMENTED_INTERVAL, check=is_json
+    )
+    return Answer(
+        AUGMENTED_STEAM, Kind.AUGMENTED_APP, str(appid), "", response.text, datetime.now(UTC)
+    )
