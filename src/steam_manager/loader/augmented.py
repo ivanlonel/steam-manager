@@ -8,10 +8,10 @@ if TYPE_CHECKING:
     from steam_manager.augmented_steam import AugmentedAppAnswer
     from steam_manager.loader.rows import Findings, Rows
 
-__all__ = ["augmented"]
+__all__ = ["figures"]
 
 
-def augmented(appid: int, answer: AugmentedAppAnswer, rows: Rows, findings: Findings) -> None:
+def figures(appid: int, answer: AugmentedAppAnswer, rows: Rows, findings: Findings) -> None:
     """
     Turn the server's answer about an app into its one row; a section it lacks stays blank.
 
