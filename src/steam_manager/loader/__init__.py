@@ -48,6 +48,7 @@ from steam_manager.db.schema.reviews import (
 )
 from steam_manager.loader import (
     account,
+    augmented,
     details,
     lookups,
     media,
@@ -58,7 +59,6 @@ from steam_manager.loader import (
     write,
 )
 from steam_manager.loader.account import followed, wishlist
-from steam_manager.loader.augmented import augmented
 from steam_manager.loader.lookups import genres, languages, store_categories, tags
 from steam_manager.loader.reviews import exact_totals, histogram, players, review_total
 from steam_manager.loader.rows import Findings, MalformedAnswerError, Rows
@@ -100,6 +100,7 @@ __all__ = [
     "LoadReport",
     "Malformed",
     "account",
+    "augmented",
     "details",
     "load",
     "lookups",
@@ -900,7 +901,7 @@ class _Load:
         new = Rows()
         appids = []
         for key, stamp in latest.items():
-            found = self._turn(stamp, AugmentedAppAnswer, partial(augmented, int(key)))
+            found = self._turn(stamp, AugmentedAppAnswer, partial(augmented.figures, int(key)))
             if found is not None:
                 appids.append(int(key))
                 new.extend(found)

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from steam_manager.augmented_steam import AugmentedAppAnswer
-from steam_manager.loader.augmented import augmented
+from steam_manager.loader.augmented import figures
 from steam_manager.loader.rows import Findings, Rows
 
 if TYPE_CHECKING:
@@ -33,7 +33,7 @@ def turned(
     if change is not None:
         change(data)
     rows, findings = Rows(), Findings()
-    augmented(appid, AugmentedAppAnswer.model_validate(data), rows, findings)
+    figures(appid, AugmentedAppAnswer.model_validate(data), rows, findings)
     return rows.tables["augmented_app"], findings
 
 
