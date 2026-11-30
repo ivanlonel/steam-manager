@@ -20,10 +20,12 @@ from steam_manager.kaggle import (
     KAGGLE,
     RAW_FILE,
     ImportInputError,
+    ReviewTotalsAnswer,
     import_catalog,
 )
 from steam_manager.profiles import Settings, create_profile, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
+from steam_manager.steam.models.base import unknown_fields
 from steam_manager.sync import stale
 from tests.steam_manager._progress import Recorder
 from tests.steam_manager.loader._archive import recorded
@@ -380,3 +382,11 @@ def test_the_import_reports_its_parts(profile: OpenProfile, folder: Path) -> Non
         "begin loading: None",
         "end",
     ]
+
+
+def test_review_totals_model_reads_text_counts() -> None:
+    """The counts an import archives as the CSV's text are read as numbers."""
+    answer = ReviewTotalsAnswer.model_validate_json('{"positive": "305472", "negative": "4100"}')
+
+    assert (answer.positive, answer.negative) == (305472, 4100)
+    assert unknown_fields(answer) == []

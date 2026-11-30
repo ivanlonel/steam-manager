@@ -140,6 +140,7 @@ lint.pylint.max-args = 10  # default 5  # PLR0913
 [tool.pylint]
 messages_control.disable = [
   "broad-exception-caught",     # W0718 — governed by ruff BLE001.
+  "cyclic-import",              # R0401 — counts lazy imports; a real cycle fails at import.
   "import-error",               # E0401 — governed by mypy and ty.
   "import-outside-toplevel",    # C0415 — governed by ruff PLC0415.
   "invalid-name",               # C0103 — governed by ruff N*.

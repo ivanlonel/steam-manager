@@ -72,10 +72,12 @@ from steam_manager.steam.models.reviews import (
     AppReviewsAnswer,
     CurrentPlayersAnswer,
     ReviewHistogramAnswer,
-    ReviewTotalsAnswer,
 )
 from steam_manager.steam.models.store_item import ReviewSummary, StoreItem
 from steam_manager.steam.webapi import STEAM
+
+# Lazy: kaggle.py imports load from here.
+lazy from steam_manager.kaggle import ReviewTotalsAnswer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Sequence

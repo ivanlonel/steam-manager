@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Final
 from steam_manager.answers import Answer, Kind
 from steam_manager.loader import LoadReport, load
 from steam_manager.loader.reviews import EXACT_UP_TO
+from steam_manager.steam.models.base import SteamModel
 from steam_manager.sync import QUIET
 
 if TYPE_CHECKING:
@@ -31,6 +32,7 @@ __all__ = [
     "RAW_FILE",
     "ImportInputError",
     "ImportReport",
+    "ReviewTotalsAnswer",
     "import_catalog",
 ]
 
@@ -52,6 +54,15 @@ _COUNTRY: Final = re.compile(r"[A-Z]{2}")
 
 class ImportInputError(ValueError):
     """The notebook's files are missing, cut short, or not the notebook's."""
+
+
+class ReviewTotalsAnswer(SteamModel):
+    """An app's exact review totals, as an import archives them from the notebook's table."""
+
+    positive: int
+    """Its positive reviews."""
+    negative: int
+    """Its negative reviews."""
 
 
 @dataclass
