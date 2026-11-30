@@ -42,7 +42,7 @@ just test             # or: uv run pytest
 just test -k version  # arguments go to pytest
 ```
 
-Branch coverage must stay at or above 90%. Tests that talk to Steam or HowLongToBeat carry the `live` marker and never run unless asked for with `-m live`.
+Branch coverage must stay at or above 90%. Tests that talk to Steam or Augmented Steam carry the `live` marker and never run unless asked for with `-m live`.
 
 ## Documentation
 

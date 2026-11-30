@@ -47,8 +47,8 @@ Any of these makes the project a failure even if everything else works:
 - A token, key or cookie appearing in a log, an error message, an export or the repository.
 - Private account data (above all the list of apps marked private) leaving the profile folder
   without the user asking for it.
-- Hammering Steam or HowLongToBeat: every request is paced, and a run of failures stops the
-  **sync** instead of retrying forever.
+- Hammering Steam or Augmented Steam: every request is paced, and a run of failures stops
+  requests to that host for the rest of the **sync** instead of retrying forever.
 - Silently dropping a field a **source** sent. Unknown fields are reported.
 - An upgrade that loses the user's **tracking status** or **custom lists**.
 
@@ -108,8 +108,9 @@ The builder's calls (2026-11-28):
 - **Profile folder:** `<data folder>/<steamid>/`, holding `settings.json`, `steam.sqlite` and
   `archive.sqlite`.
 - **Settings file:** JSON holding the SteamID, the home country, the fallback countries, the
-  language and the maximum ages. Only the ages the user changed are written, as ISO 8601
-  durations, so a release's new defaults reach existing profiles.
+  language, the maximum ages and `augmented_steam` (off by default). Only the ages the user
+  changed are written, as ISO 8601 durations, so a release's new defaults reach existing
+  profiles.
 - **Countries** are stripped, upper-cased and refused unless they are two ASCII letters: a
   lower-case `br` would show no prices. The fallbacks drop the home country and repeats,
   keeping the first.
@@ -131,10 +132,24 @@ The builder's calls (2026-11-28):
 
 - **Steam store and community, over HTTPS.** The endpoints and their quirks are listed under
   *Steam endpoints* below.
-- **HowLongToBeat.** Opt-in per profile. The application pages through HLTB's whole game list
-  and joins it to Steam by the appid HLTB stores, with name matching only as a flagged fallback.
-  HLTB has no official API; the client is our own. A spike comes first: if the list cannot be
-  paged or doesn't carry the appid, work stops and the owner is asked.
+- **Augmented Steam.** HowLongToBeat forbids automated access: its `robots.txt` disallows its
+  API to every client and bans scraping without Ziff Davis's written permission, so the spike
+  of 2026-11-30 stopped there. The owner chose to take HowLongToBeat's times from the server the
+  Augmented Steam extension asks, and IGDB's time-to-beat in milestone 2 (2026-11-30).
+  - `GET https://api.augmentedsteam.com/app/<appid>/v2`, one request per account app, with no
+    key. The server is IsThereAnyDeal's open-source AugmentedSteam_Server. It answers 200 even
+    for an app it doesn't know: players 0, everything else `null`.
+  - Opt-in per profile, since each request tells that server an account app's id: the setting
+    `augmented_steam`, or `profile add --augmented-steam`. A plain `sync` skips the step while
+    it is off; `sync augmented` exits 1 and names the setting.
+  - Stored, one row per app in `augmented_app` (the owner, 2026-11-30): HowLongToBeat's times,
+    in whole minutes as the server floors HLTB's seconds, and its page; the day's and the
+    all-time peak of players; Metacritic users' and OpenCritic's score, verdict and page; the
+    Widescreen Gaming Forum's grades and page. A section the server sends as `null` leaves its
+    columns blank.
+  - Not stored, each named in the loader (builder's calls): `family_sharing`, which the server
+    sets for every app it doesn't know, while Steam's *Family Sharing* store category says it;
+    and `players.recent`, since Steam's own count is `app.current_players`.
 - **Kaggle files.** `catalog import <folder>` reads a local folder holding the output of the
   owner's public `steam-games` notebook, as downloaded, and archives its answers under the
   source `kaggle`:
@@ -214,7 +229,8 @@ Each starts with its own interview with the owner before any of its code.
 
 1. Foundation (this document's detailed part).
 1. Sign-in and account data; tracking status and custom lists. The database reaches the
-   notebooks' completeness here.
+   notebooks' completeness here. IGDB's time-to-beat and IsThereAnyDeal's prices at other stores
+   and historical lows join too, each with the user's own credentials (the owner, 2026-11-30).
 1. Web interface: FastAPI, Jinja2 pages and HTMX; one vendored table library with server-side
    paging and one chart library.
 1. Steam writes: reorder the wishlist, add and remove wishlist items, edit **wishlist
@@ -222,7 +238,7 @@ Each starts with its own interview with the owner before any of its code.
 1. Client protocol: licenses, PICS app and package info, PICS change feed, **library
    collections** (read-only).
 1. Extras: change feed, bundle advisor, saved filters and rankings, local Steam client data,
-   Notion sync, MCP server, scheduled sync and notifications, family-sharing library, IGDB sync.
+   Notion sync, MCP server, scheduled sync and notifications, family-sharing library.
 
 ## Milestone 1 in detail
 
@@ -233,8 +249,9 @@ holds public data.
 
 ```text
 steam-manager profile add <steamid | profile url> --country BR [--fallback US] [--language english]
+                          [--augmented-steam]
 steam-manager profile list | show | remove
-steam-manager sync [lookups | wishlist | followed | catalog | apps | reviews | hltb] [--force]
+steam-manager sync [lookups | wishlist | followed | catalog | apps | reviews | augmented] [--force]
 steam-manager catalog fetch --full          # every listed app as a full entry; resumable
 steam-manager catalog import <folder>       # Kaggle steam-games files
 steam-manager rebuild                       # replay the archive through the loader
@@ -332,7 +349,8 @@ The full `data_request` for store data sets every `include_*` flag the notebooks
 The builder's calls, where the owner set no value:
 
 - **Pacing:** `Query` 0.5 s between pages, `GetItems` 1 s between batches, and lookups,
-  wishlist, followed apps and vanity URLs 1 s. The table's values hold for the rest.
+  wishlist, followed apps and vanity URLs 1 s; Augmented Steam's server 1 s between apps. The
+  table's values hold for the rest.
 - **Light and full entries:** the light catalog comes from `Query` only, with
   `data_request={"include_reviews": true}`. Full entries come from `GetItems` only, 100 at a
   time, so a full catalog resumes batch by batch.
@@ -342,7 +360,8 @@ The builder's calls, where the owner set no value:
   - `store_categories`, `tags` and `app_genres`;
   - `app_reviews` (one per purchase type), `review_histogram` and `current_players`;
   - `wishlist` and `followed_apps`;
-  - `review_totals`, an app's exact totals as a Kaggle import carries them.
+  - `review_totals`, an app's exact totals as a Kaggle import carries them;
+  - `augmented_app`, source `augmented_steam`: what Augmented Steam's server says about an app.
 - **Profiles:** a person's SteamID64 is 76561197960265728 plus a 32-bit account id. A vanity
   URL resolves through `steamcommunity.com/id/<name>?xml=1`; a missing one answers 200 with an
   `<error>` element.
@@ -377,7 +396,8 @@ The builder's calls, where the owner set no value:
 ### Transport
 
 - One httpx `AsyncClient` wrapper. Per-host pacing with the intervals above; retries on 429 and
-  5xx that honour `Retry-After`; ten failures in a row stop the step that was running.
+  5xx that honour `Retry-After`; ten failures in a row on a host stop the step that was running,
+  and nothing more goes to that host for the rest of the run.
 - No error message or log line ever contains a query string, token, key or cookie. Tests
   enforce this with arbitrary secrets.
 
@@ -393,7 +413,8 @@ The builder's calls, where the owner set no value:
 - Redirects are never followed: a retired Steam endpoint redirects to the store front, and that
   page is not an answer.
 - Failures in a row are counted per host, so an outage of one source doesn't stop another; a
-  success resets the count.
+  success resets the count. A host that stopped is refused at once, without a request, for the
+  rest of the run (builder's call, 2026-11-30).
 - httpx and httpcore log below `WARNING` never reaches the log: they record full URLs and
   response headers. The transport logs its own lines, naming the endpoint only.
 
@@ -460,7 +481,7 @@ The builder's calls:
   them (builder's calls).
 
 - Milestone 1 creates the lookup, app, classification, credit, relation, offer, media,
-  requirement and review tables, `wishlist_item`, `followed_app`, the HowLongToBeat tables and
+  requirement and review tables, `wishlist_item`, `followed_app`, `augmented_app` and
   the reports `v_app_scores`, `v_games`, `v_wishlist` and `v_followed`. It also creates the store
   page's other lists (links, licence agreements, press quotes, sections, sale pages, Steam
   Awards, purchase notes and sign-up options), which every full entry sends (builder's call).
@@ -601,10 +622,10 @@ The builder's calls (2026-11-28):
 The builder's calls (2026-11-28):
 
 - **Steps** run in this order, whatever order they are given in, with a load after each:
-  `lookups`, `wishlist`, `followed`, `catalog`, `apps`, `reviews`. The loader checks store
-  categories while it reads apps, the apps step reads the account lists from the database, and
-  the reviews step reads review summaries from it. A load runs only when the step archived
-  something.
+  `lookups`, `wishlist`, `followed`, `catalog`, `apps`, `reviews`, `augmented`. The loader
+  checks store categories while it reads apps, the apps step reads the account lists from the
+  database, and the reviews step reads review summaries from it. A load runs only when the step
+  archived something.
 - **Country passes:** full entries are asked a country at a time. The home country is asked
   for every stale app; fallback country *n* for the stale apps no earlier country sells. An
   earlier country's answer in the same run decides; for an app no earlier pass asked, the
@@ -621,16 +642,21 @@ The builder's calls (2026-11-28):
 - **Reviews:** exact totals for the account apps above 100 reviews, or for every such app on
   request, the most reviewed first. Their staleness is read from the key of the purchase type
   the app's count matches: 1 if it is free, else 0. Then histograms for the account apps.
+- **Augmented:** for a profile that opted in, one request per stale account app to Augmented
+  Steam's server, its staleness read from that source's answers alone.
 - **Maximum ages**, by default: store categories and tags 7 days; the wishlist and the
   followed apps 1 hour (one request each, so a sync run again within the hour, after an
   interruption, skips them); listings 7 days; full entries 1 day; current players 1 day; exact
-  review totals 7 days; histograms 7 days (1 s per app). Light entries go stale with their
+  review totals 7 days; histograms 7 days (1 s per app); Augmented Steam's answers 7 days
+  (1 s per app). Light entries go stale with their
   listing, and genre names are asked only for a genre without one.
 - **Failures:** a request that fails after its retries skips its unit (one batch of 100, one
   app, one listing, one lookup), is reported by its endpoint alone, and the step goes on. A
   listing that strays from Steam's total is reported and its `listing` answer isn't archived.
-  A run of failures stops the sync: what was archived is loaded, the report says why it
-  stopped, and no exception escapes. A loader error is a bug and propagates.
+  A run of failures on a host ends the step that was running, and the host is refused for
+  the rest of the run while the later steps go on (builder's call, 2026-11-30). What was
+  archived is loaded, the report names each host that stopped, the command exits 1, and no
+  exception escapes. A loader error is a bug and propagates.
 - **Archive writes:** answers asked one app at a time are archived 100 at a time, a batch's
   answers together and light entries a page (1,000) at a time, so a stop loses little and no
   answer costs a transaction of its own. A stop still archives what is waiting.
@@ -638,8 +664,9 @@ The builder's calls (2026-11-28):
   `is_listed` 1, and resumes through staleness.
 - **Progress:** a sync tells a `Progress` what it does, a part at a time, never two at once;
   the command line draws it, and the library's default shows nothing. The parts, each
-  beginning even when nothing in it is stale: `lookups`, `wishlist`, `followed` and `players`,
-  `genres` and `histograms`, counting requests; `catalog <CC>`, counting the light entries Steam
+  beginning even when nothing in it is stale: `lookups`, `wishlist`, `followed`, `players`,
+  `genres`, `histograms` and `augmented`, counting requests; `catalog <CC>`, counting the light
+  entries Steam
   sends against the total its first page reports; `full entries <CC>` and `referenced apps <CC>`,
   counting the apps of that country's pass, a failed batch's included; `review totals`,
   counting apps, since one app's totals can take several pages; and `loading`, with no total.
@@ -686,5 +713,4 @@ names they define:
 - Default maximum ages per kind of answer, and the exact pacing where the table above gives
   none.
 - Which recorded Steam answers become test fixtures (they must be sanitized of account data).
-- The columns of the HowLongToBeat tables, which follow from what the spike finds.
 - The table and chart libraries of the web interface (milestone 3).

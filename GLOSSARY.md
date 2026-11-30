@@ -21,8 +21,8 @@ archive keeps.
 _Avoid_: Response, record
 
 **Source**:
-A place raw answers come from: the Steam store, HowLongToBeat, Kaggle files or the Steam client
-protocol.
+A place raw answers come from: the Steam store, Augmented Steam's server, Kaggle files or the
+Steam client protocol.
 _Avoid_: Provider, backend, fetcher
 
 **Sync**:
