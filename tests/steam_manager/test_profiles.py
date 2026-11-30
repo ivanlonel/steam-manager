@@ -66,11 +66,11 @@ def test_an_unknown_language_is_refused() -> None:
 
 
 def test_augmented_steam_is_off_by_default() -> None:
-    """No profile tells Augmented Steam its apps until it says so; the answers age a week."""
+    """No profile tells Augmented Steam its apps until it says so; the answers age two weeks."""
     settings = Settings(steamid=STEAMID, home_country="BR")
 
     assert settings.augmented_steam is False
-    assert settings.max_age(Kind.AUGMENTED_APP) == timedelta(days=7)
+    assert settings.max_age(Kind.AUGMENTED_APP) == timedelta(days=14)
 
 
 def test_augmented_steam_round_trips(tmp_path: Path) -> None:
