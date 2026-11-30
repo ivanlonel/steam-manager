@@ -3,6 +3,7 @@
 from steam_manager.db.schema import (
     account,
     apps,
+    augmented,
     classification,
     creators,
     lookups,
@@ -23,6 +24,7 @@ __all__ = [
     "SteamBase",
     "account",
     "apps",
+    "augmented",
     "classification",
     "creators",
     "lookups",

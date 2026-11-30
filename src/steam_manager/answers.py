@@ -32,6 +32,11 @@ class Kind(StrEnum):
     """The apps an account follows."""
     REVIEW_TOTALS = "review_totals"
     """An app's exact positive and negative review totals, as an import carries them."""
+    AUGMENTED_APP = "augmented_app"
+    """
+    One app's figures as Augmented Steam's server gathers them: HowLongToBeat's times, player
+    peaks, critic and user scores, widescreen grades.
+    """
 
 
 @dataclass(frozen=True, slots=True)

@@ -32,9 +32,11 @@ from sqlalchemy.dialects.sqlite import insert as upsert
 
 from steam_manager.answers import Kind
 from steam_manager.archive import CorruptAnswerError
+from steam_manager.augmented_steam import AugmentedAppAnswer
 from steam_manager.db.schema import SteamBase
 from steam_manager.db.schema.account import FollowedApp, WishlistItem
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.lookups import StoreCategory
 from steam_manager.db.schema.progress import LoadedAnswer, LoadedArchive, LoadedCountry
 from steam_manager.db.schema.reviews import (
@@ -56,6 +58,7 @@ from steam_manager.loader import (
     write,
 )
 from steam_manager.loader.account import followed, wishlist
+from steam_manager.loader.augmented import augmented
 from steam_manager.loader.lookups import genres, languages, store_categories, tags
 from steam_manager.loader.reviews import exact_totals, histogram, players, review_total
 from steam_manager.loader.rows import Findings, MalformedAnswerError, Rows
@@ -418,6 +421,7 @@ class _Load:
         self._players()
         self._totals()
         self._histograms()
+        self._augmented()
         self._replace_list(Kind.WISHLIST, WishlistAnswer, wishlist, WishlistItem)
         self._replace_list(Kind.FOLLOWED_APPS, FollowedAppsAnswer, followed, FollowedApp)
         check_foreign_keys(self._connection)
@@ -885,6 +889,22 @@ class _Load:
                 appids.append(int(key))
                 new.extend(found)
         self._writer.clear([ReviewHistory, ReviewEvent, AppReviewHistogram], appids)
+        self._writer.write(new, home=True)
+
+    def _augmented(self) -> None:
+        """Replace the rows of Augmented Steam's figures whose answer changed."""
+        latest: dict[str, StampRow] = {}
+        changed = self._stamps(Kind.AUGMENTED_APP, changed=True)
+        for stamp in sorted(changed, key=attrgetter("fetched_at")):
+            latest[stamp.key] = stamp
+        new = Rows()
+        appids = []
+        for key, stamp in latest.items():
+            found = self._turn(stamp, AugmentedAppAnswer, partial(augmented, int(key)))
+            if found is not None:
+                appids.append(int(key))
+                new.extend(found)
+        self._writer.clear([AugmentedApp], appids)
         self._writer.write(new, home=True)
 
     def _replace_list[M: BaseModel](

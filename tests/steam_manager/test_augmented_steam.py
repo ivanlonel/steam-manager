@@ -1,0 +1,68 @@
+"""Tests for Augmented Steam's answers, against answers recorded from its server."""
+
+import asyncio
+from pathlib import Path
+from typing import Final
+
+import pytest
+
+from steam_manager.answers import Kind
+from steam_manager.augmented_steam import AUGMENTED_STEAM, AugmentedAppAnswer, augmented_app
+from steam_manager.steam.models.base import unknown_fields
+from steam_manager.transport import MAX_RETRIES, RequestFailedError
+from tests._fakes import FakeClock, recorder, transport_for
+
+FIXTURES: Final = Path(__file__).parents[1] / "fixtures" / "augmented_steam"
+"""The answers recorded from Augmented Steam's server."""
+
+
+def test_augmented_app_asks_the_apps_page() -> None:
+    """One request per app, to its page on the server; the answer keeps the text as it came."""
+    body = (FIXTURES / "augmented_app-620.json").read_text(encoding="utf-8")
+    handler, requests = recorder(text=body)
+
+    answer = asyncio.run(augmented_app(transport_for(handler, FakeClock()), 620))
+
+    assert [str(request.url) for request in requests] == [
+        "https://api.augmentedsteam.com/app/620/v2"
+    ]
+    assert (answer.source, answer.kind, answer.key, answer.country) == (
+        AUGMENTED_STEAM,
+        Kind.AUGMENTED_APP,
+        "620",
+        "",
+    )
+    assert answer.body == body
+
+
+def test_an_answer_that_isnt_json_is_refused() -> None:
+    """An error page sent as a 200 is retried, then reported by its endpoint, never returned."""
+    handler, requests = recorder(text="<html>")
+
+    with pytest.raises(RequestFailedError) as raised:
+        asyncio.run(augmented_app(transport_for(handler, FakeClock()), 620))
+
+    assert "not JSON" in raised.value.reason
+    assert len(requests) == MAX_RETRIES + 1
+
+
+@pytest.mark.parametrize("name", ["620", "1091500", "unknown"])
+def test_the_model_reads_every_field(name: str) -> None:
+    """Every field the server sends, at any depth, is declared."""
+    answer = AugmentedAppAnswer.model_validate_json(
+        (FIXTURES / f"augmented_app-{name}.json").read_bytes()
+    )
+
+    assert unknown_fields(answer) == []
+
+
+def test_the_model_reads_the_4k_grade() -> None:
+    """The grade the server names ``4k``, which no Python name can be, is read."""
+    answer = AugmentedAppAnswer.model_validate_json(
+        (FIXTURES / "augmented_app-620.json").read_bytes()
+    )
+
+    assert answer.hltb is not None
+    assert answer.hltb.story == 514
+    assert answer.wsgf is not None
+    assert answer.wsgf.four_k == "Incomplete"

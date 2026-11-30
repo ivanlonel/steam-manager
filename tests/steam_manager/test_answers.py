@@ -23,6 +23,7 @@ def test_kinds_are_the_archive_names() -> None:
         "wishlist",
         "followed_apps",
         "review_totals",
+        "augmented_app",
     ]
 
 
