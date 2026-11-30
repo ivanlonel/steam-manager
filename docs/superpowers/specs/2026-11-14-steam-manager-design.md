@@ -133,12 +133,13 @@ The builder's calls (2026-11-28):
 - **Steam store and community, over HTTPS.** The endpoints and their quirks are listed under
   *Steam endpoints* below.
 - **Augmented Steam.** HowLongToBeat forbids automated access: its `robots.txt` disallows its
-  API to every client and bans scraping without Ziff Davis's written permission, so the spike
-  of 2026-11-30 stopped there. The owner chose to take HowLongToBeat's times from the server the
+  API to every client, and its terms ban scraping without Ziff Davis's written permission, so
+  the spike of 2026-11-30 stopped there. The owner chose to take HowLongToBeat's times from the server the
   Augmented Steam extension asks, and IGDB's time-to-beat in milestone 2 (2026-11-30).
   - `GET https://api.augmentedsteam.com/app/<appid>/v2`, one request per account app, with no
     key. The server is IsThereAnyDeal's open-source AugmentedSteam_Server. It answers 200 even
-    for an app it doesn't know: players 0, everything else `null`.
+    for an app it doesn't know: `family_sharing` true, the three player counts 0, both
+    scores `null` inside `reviews`, and `wsgf` and `hltb` `null`.
   - Opt-in per profile, since each request tells that server an account app's id: the setting
     `augmented_steam`, or `profile add --augmented-steam`. A plain `sync` skips the step while
     it is off; `sync augmented` exits 1 and names the setting.
@@ -311,7 +312,7 @@ The builder's calls:
 - **`sync`** runs the steps named, or all of them, in their own order. Its progress goes to
   standard error: on a terminal (a tty, whatever `FORCE_COLOR` says) a bar per part, with its count and time left, left on screen
   when the part ends; otherwise one plain ASCII line per part as it ends, `<part>: <done> of <total>` (`done` for a load), with no escape code. The summary goes to standard output: the
-  answers fetched by kind, each failed request by its endpoint, why the sync stopped, then what
+  answers fetched by kind, each failed request by its endpoint, why each host stopped, then what
   its loads found, as `rebuild` prints it, the load on opening the profile included: it loads
   what an interrupted sync archived. A load's bar says that Ctrl-C waits for it to
   finish: the load runs in a thread, and its transaction ends before the program does.
@@ -648,8 +649,8 @@ The builder's calls (2026-11-28):
   followed apps 1 hour (one request each, so a sync run again within the hour, after an
   interruption, skips them); listings 7 days; full entries 1 day; current players 1 day; exact
   review totals 7 days; histograms 7 days (1 s per app); Augmented Steam's answers 7 days
-  (1 s per app). Light entries go stale with their
-  listing, and genre names are asked only for a genre without one.
+  (1 s per app). Light entries go stale with their listing, and genre names are asked only for
+  a genre without one.
 - **Failures:** a request that fails after its retries skips its unit (one batch of 100, one
   app, one listing, one lookup), is reported by its endpoint alone, and the step goes on. A
   listing that strays from Steam's total is reported and its `listing` answer isn't archived.
@@ -666,8 +667,7 @@ The builder's calls (2026-11-28):
   the command line draws it, and the library's default shows nothing. The parts, each
   beginning even when nothing in it is stale: `lookups`, `wishlist`, `followed`, `players`,
   `genres`, `histograms` and `augmented`, counting requests; `catalog <CC>`, counting the light
-  entries Steam
-  sends against the total its first page reports; `full entries <CC>` and `referenced apps <CC>`,
+  entries Steam sends against the total its first page reports; `full entries <CC>` and `referenced apps <CC>`,
   counting the apps of that country's pass, a failed batch's included; `review totals`,
   counting apps, since one app's totals can take several pages; and `loading`, with no total.
   An import tells its parts the same way: `Kaggle store items`, counting lines, with no total;

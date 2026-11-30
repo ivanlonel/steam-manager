@@ -39,7 +39,7 @@ def load_summary(report: LoadReport) -> list[str]:
 
 def sync_summary(report: SyncReport) -> list[str]:
     """
-    Describe a sync: what it fetched, each request that failed, why it stopped, then its loads.
+    Describe a sync: what it fetched, each failed request, each host that stopped, its loads.
 
     :param report: What the sync did and found.
     :return: The lines: answers fetched by kind; each failure, named by its endpoint; why each
