@@ -19,7 +19,7 @@ normative; each stage's plan sits next to this file.
 |   10 | CLI and exports (three pull requests: the open and profiles, sync, export)                     | #22–#24      |
 |   11 | Kaggle import (two pull requests: the fetch-time guard, then the import)                       | #25–#26      |
 |   12 | Augmented Steam in place of HowLongToBeat, which forbids automated access                      | #27          |
-|  12b | Augmented Steam within its server's hourly limit                                               |              |
+|  12b | Augmented Steam within its server's hourly limit                                               | #28          |
 |   13 | Usage docs                                                                                     |              |
 
 ## How a stage runs
@@ -73,17 +73,12 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 **Augmented Steam**
 
-- Part 12b, the owner's design (2026-11-30). The server allows 200 requests per IP an hour,
-  then answers 429 until the hour ends; today that stops the host and the sync exits 1. The
-  step keeps asking until two 429s in a row, then waits for the hour's reset while the rest of
-  the sync runs, asks again, and so on; it stops waiting once the rest of the sync has ended.
-  Missing apps go first, then the oldest. The summary says how many still wait, and the sync
-  exits 0. A mode of its own fetches every stale app, 18 s apart.
 - No report shows `augmented_app` yet: `export augmented_app` reads the table. Add its figures
   to a report when the owner asks.
-- A 200 of `{}` loads as a row with only `appid`, reports nothing, and is fresh for 7 days:
+- A 200 of `{}` loads as a row with only `appid`, reports nothing, and is fresh for 14 days:
   every top-level field of `AugmentedAppAnswer` defaults to `None`. Making the five required
   would turn it into a malformed answer that keeps the previous row.
+- The augmented bar shows nothing of why it stalls while it waits for the server's hour.
 - `_Load._augmented` repeats `_histograms`; share a helper if a third kind loads that way.
 - `Transport._stopped` keeps each host's first `FailureStreakError`, its traceback included,
   for the transport's life; its count and reason would do.
