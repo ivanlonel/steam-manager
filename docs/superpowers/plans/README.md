@@ -1,12 +1,12 @@
-# Milestone 1: where it stands
+# Milestones 1 and 2: where they stand
 
-Milestone 1 is done; v0.1.0 is its release. Milestone 2 starts with its own interview with the
-owner (the spec's *Later milestones*).
+Milestone 1 is done; v0.1.0 is its release. Milestone 2 began with its interview with the owner
+on 2026-12-01, which set its parts below.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
 
-## Stages
+## Milestone 1
 
 | Part | Stage                                                                                          | Pull request |
 | ---: | ---------------------------------------------------------------------------------------------- | ------------ |
@@ -24,6 +24,22 @@ normative; each stage's plan sits next to this file.
 |   12 | Augmented Steam in place of HowLongToBeat, which forbids automated access                      | #27          |
 |  12b | Augmented Steam within its server's hourly limit                                               | #28          |
 |   13 | Usage docs, then the v0.1.0 release                                                            | #29          |
+
+## Milestone 2
+
+The owner's order (2026-12-01):
+
+| Part | Stage                                                          | Pull request |
+| ---: | -------------------------------------------------------------- | ------------ |
+|    1 | Sign-in (QR code, pasted token) and the signed-in account data | in progress  |
+|    2 | Sign-in by username, password and Steam Guard                  |              |
+|    3 | Tracking status and custom lists                               |              |
+|    4 | IGDB's time-to-beat                                            |              |
+|    5 | IsThereAnyDeal's prices                                        |              |
+
+The owner's decisions of 2026-12-01: this order, and Augmented Steam asks every account app,
+private ones included, once the library and ignored apps join them; profiles that already opted
+in get the wider set, and the docs and CHANGELOG say so.
 
 ## How a stage runs
 
@@ -51,8 +67,8 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 - A load ends with `PRAGMA foreign_key_check`, which scans every table: tens of seconds on a
   full catalog, after each country pass. Batched commits are the upgrade path if that hurts.
-- Transport questions left open: POST and non-idempotent retries, per-request headers, a 200
-  with an error body in general, the `Date` header in `Retry-After`.
+- Transport questions left open: a 200 with an error body in general, the `Date` header in
+  `Retry-After`. POST and per-request headers arrive with milestone 2, part 1.
 - Archive: two processes creating a new file at once can still fail one of them with "table
   already exists" (`BEGIN IMMEDIATE` before reading the version would serialize them); no
   delete API or cross-country key listing.
@@ -94,9 +110,8 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 - `_Load._augmented` repeats `_histograms`; share a helper if a third kind loads that way.
 - `Transport._stopped` keeps each host's first `FailureStreakError`, its traceback included,
   for the transport's life; its count and reason would do.
-- The step asks the account apps, today the wishlist and followed apps. When milestone 2 widens
-  them (the library, ignored and private apps), pin what the step sends, since the consent was
-  given for the narrower set.
+- The step asks the account apps. Milestone 2, part 1 widens them to the library and ignored
+  apps, private ones included: the owner's decision of 2026-12-01, so nothing is pinned.
 - Offline, each host now runs its own streak of retries, about 45 minutes each, before it
   stops, so a sync with no network takes hours. A streak of connection errors with no answer
   could stop every host.
