@@ -711,7 +711,9 @@ The builder's calls (2026-11-28):
 - Workflows: linting, testing, documentation (Sphinx with warnings as errors, GitHub Pages),
   post-Renovate hooks, pull-request labeler, release (a tag builds the wheel and creates a
   GitHub Release). Renovate keeps dependencies and hook pins current.
-- Documentation: Sphinx with MyST, autodoc and sphinx-autodoc-typehints.
+- Documentation: Sphinx with MyST, autodoc and sphinx-autodoc-typehints. The command reference
+  is generated at build time from the command line's own help, by cyclopts (builder's call,
+  2026-12-01).
 - Python 3.15-only syntax is used only where every tool in the gate can parse it.
 
 ## Reference material
