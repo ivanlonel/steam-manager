@@ -1,0 +1,94 @@
+# Getting started
+
+This walks through a first profile, a first sync and a first export. Install steam-manager first
+([Install](install.md)).
+
+## Make your Steam profile public
+
+steam-manager signs in to nothing: it reads your wishlist and the apps you follow as anyone
+could, so it needs your Steam profile to be public. In Steam, open your profile, then *Edit
+Profile*, *Privacy Settings*, and set *My profile* and *Game details* to *Public*.
+
+## Add a profile
+
+A **profile** holds everything steam-manager gathers about one Steam account. Create one from
+your SteamID64 or your profile's address, and name your **home country**, the store whose prices
+the reports show:
+
+```text
+steam-manager profile add https://steamcommunity.com/id/your-name --country BR
+```
+
+```text
+steam-manager profile add 76561197960287930 --country BR
+```
+
+The command prints the profile's folder. A country is two letters, as Steam's store writes it:
+`GB` for the United Kingdom, not `UK`.
+
+The apps your home store doesn't sell are asked from the **fallback countries**, `US` unless you
+name others with `--fallback`, repeated for each one in order. `--language` picks the language of
+the store's texts, as one of Steam's API language codes such as `english` (the default),
+`brazilian` or `german`.
+
+## Sync
+
+```text
+steam-manager sync
+```
+
+A **sync** fetches what is stale: the store's tags and store categories; your wishlist and the
+apps you follow; the list of apps each of your countries' stores sells, with a **light entry** for
+each; a **full entry**, all the store page holds, for the apps on your lists and the apps they
+point at (DLC, demos, the base game); and, for the apps on your lists, their exact review counts,
+review history and current players. The first sync fetches the most; later ones fetch only what
+has grown older than its maximum age.
+
+Progress goes to the terminal as one bar per part. When the sync ends, it prints a summary: the
+answers fetched by kind, any request that failed, and what loading them into the database found.
+A healthy run ends with:
+
+```text
+Nothing unknown, no mismatches.
+```
+
+You can stop a sync with Ctrl-C at any time. What it already fetched is kept, and running
+`steam-manager sync` again carries on from there.
+
+To see what the profile holds and what is stale:
+
+```text
+steam-manager status
+```
+
+```text
+kind                 country archived  newest                stale
+followed_apps        -              1  2026-12-01 03:21 UTC      0
+store_categories     -              1  2026-12-01 03:20 UTC      0
+tags                 -              1  2026-12-01 03:20 UTC      0
+wishlist             -              1  2026-12-01 03:20 UTC      0
+```
+
+## Export a report
+
+A **report** is a ready-made table: `v_wishlist` and `v_followed` for your lists, `v_games` for
+every app with review totals, `v_app_scores` for each app's review scores. Export one as CSV:
+
+```text
+steam-manager export v_wishlist --output wishlist.csv
+```
+
+The file's extension picks the format: `.csv`, `.tsv`, `.json`, `.jsonl`, and with the extras
+installed `.parquet` and `.xlsx`. Without `--output`, the export goes to the terminal as CSV, ready
+to pipe into another program.
+
+## Open the database
+
+Everything lands in a SQLite database you can open with any SQLite tool, such as
+[DB Browser for SQLite](https://sqlitebrowser.org/) or the `sqlite3` shell. To find it:
+
+```text
+steam-manager db path
+```
+
+The reports are in it as views of the same names.

@@ -2,11 +2,11 @@
 
 A command-line and local web application that gathers a Steam account's store and account data into a per-account SQLite database, and helps manage that account.
 
-**Work in progress: nothing is usable yet.** The first milestone (catalog, wishlist and followed games from public data, HowLongToBeat times, exports) is being built.
+The first milestone works from public data, with no sign-in: the store's catalog, the wishlist and the followed apps, review totals, HowLongToBeat's times and other figures from Augmented Steam's server (opt-in), and exports to CSV, TSV, JSON, JSON Lines, Parquet and Excel. The web interface and signing in come in later milestones.
 
-## Documentation
+## Install and use
 
-https://ivanlonel.github.io/steam-manager/
+[Install](https://ivanlonel.github.io/steam-manager/usage/install.html) it with [`uv`](https://docs.astral.sh/uv/), then follow [Getting started](https://ivanlonel.github.io/steam-manager/usage/getting-started.html). The whole documentation is at https://ivanlonel.github.io/steam-manager/.
 
 ## Development
 
