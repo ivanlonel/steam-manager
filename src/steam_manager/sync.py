@@ -10,8 +10,8 @@ what the archive holds.
 import asyncio
 import itertools
 import json
-from collections import Counter
-from contextlib import contextmanager
+from collections import Counter, deque
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -21,7 +21,12 @@ from typing import TYPE_CHECKING, Final, Protocol, override
 from sqlalchemy import select, union
 
 from steam_manager.answers import Kind
-from steam_manager.augmented_steam import AUGMENTED_STEAM, augmented_app
+from steam_manager.augmented_steam import (
+    AUGMENTED_ALL_INTERVAL,
+    AUGMENTED_INTERVAL,
+    AUGMENTED_STEAM,
+    augmented_app,
+)
 from steam_manager.db.schema.account import FollowedApp, WishlistItem
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppGenre
@@ -46,7 +51,7 @@ from steam_manager.steam.store import (
     tag_list,
 )
 from steam_manager.steam.webapi import STEAM
-from steam_manager.transport import FailureStreakError, RequestFailedError
+from steam_manager.transport import FailureStreakError, RequestFailedError, ThrottledError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Generator, Iterable, Sequence
@@ -75,6 +80,8 @@ __all__ = [
 
 ARCHIVE_CHUNK: Final = 100
 """Answers asked one app at a time that are archived together, so a stop loses few."""
+_NEVER: Final = datetime.min.replace(tzinfo=UTC)
+"""When an answer never archived was fetched, for ordering: before any other."""
 
 _ACCOUNT: Final = union(select(WishlistItem.appid), select(FollowedApp.appid))
 # The apps the account apps point at, one level deep: an included app comes with its short
@@ -97,17 +104,18 @@ class Step(StrEnum):
     """The account's wishlist."""
     FOLLOWED = "followed"
     """The apps the account follows."""
+    AUGMENTED = "augmented"
+    """
+    HowLongToBeat's times, player peaks, critic and user scores and widescreen grades for the
+    account apps, from Augmented Steam; only for a profile that opted in. It starts once the
+    account lists are loaded and runs alongside the later steps.
+    """
     CATALOG = "catalog"
     """Each country's listing, and a light entry per app listed."""
     APPS = "apps"
     """Full entries for the account apps and the apps they reference, and their figures."""
     REVIEWS = "reviews"
     """Exact review totals and review histograms."""
-    AUGMENTED = "augmented"
-    """
-    HowLongToBeat's times, player peaks, critic and user scores and widescreen grades for the
-    account apps, from Augmented Steam; only for a profile that opted in.
-    """
 
 
 class Part(Protocol):
@@ -190,6 +198,8 @@ class SyncReport:
     Why requests to a host stopped, one line per host that kept failing; the later steps went
     on without it.
     """
+    waiting: int = 0
+    """Stale account apps the augmented step didn't ask about; the next sync asks them first."""
 
 
 def _now() -> datetime:
@@ -238,6 +248,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         force: bool,
         now: Callable[[], datetime],
         progress: Progress,
+        augmented_all: bool = False,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         """
         Prepare a run.
@@ -247,36 +259,62 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         :param force: Whether to fetch fresh answers too.
         :param now: Tells the time staleness is measured from.
         :param progress: Shows each part of the run.
+        :param augmented_all: Whether the augmented step asks every stale app, paced to the
+            server's limit, and the run waits for it.
+        :param sleep: Waits out the server's hour.
         """
         self._profile = profile
         self._transport = transport
         self._force = force
         self._now = now
         self._progress = progress
+        self._augmented_all = augmented_all
+        self._sleep = sleep
         self._pending: list[Answer] = []
         self._unloaded = False
+        self._rest_done = asyncio.Event()
+        self._background: asyncio.Task[None] | None = None
         self.report: SyncReport = SyncReport()
         """What the run fetched, what failed, and what its loads found."""
 
     async def run(self, steps: Iterable[Callable[[], Awaitable[None]]]) -> SyncReport:
         """
-        Run steps in order, loading after each; a host that keeps failing ends only its step.
+        Run steps in order, loading after each, then wait for the augmented step if it started.
+
+        A host that keeps failing ends only its step.
 
         :param steps: The steps.
         :return: The report.
         """
         try:
             for step in steps:
-                try:
-                    await step()
-                except FailureStreakError as error:
-                    # The transport refuses that host from now on; the later steps go on.
-                    if str(error) not in self.report.stopped:
-                        self.report.stopped.append(str(error))
+                await self._stopping(step())
+                await self._load()
+            self._rest_done.set()
+            if self._background is not None:
+                await self._stopping(self._background)
                 await self._load()
         finally:
+            # Ctrl-C, or a step that raised: what the augmented step got is archived below.
+            if self._background is not None and not self._background.done():
+                self._background.cancel()
+                with suppress(asyncio.CancelledError):
+                    await self._background
             self._flush()
         return self.report
+
+    async def _stopping(self, work: Awaitable[None]) -> None:
+        """
+        Await a step, recording the host that stopped it, if one did.
+
+        :param work: The step.
+        """
+        try:
+            await work
+        except FailureStreakError as error:
+            # The transport refuses that host from now on; the later steps go on.
+            if str(error) not in self.report.stopped:
+                self.report.stopped.append(str(error))
 
     @contextmanager
     def _part(self, name: str, total: int | None) -> Generator[Part]:
@@ -608,11 +646,76 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         await self._ask_each("histograms", requests)
 
     async def augmented(self) -> None:
-        """Ask Augmented Steam's server about each account app whose answer is stale."""
+        """Start asking Augmented Steam about the stale account apps, in the background."""
         appids = map(str, sorted(self._appids(_ACCOUNT)))
         keys = self._stale(Kind.AUGMENTED_APP, appids, source=AUGMENTED_STEAM)
-        requests = [partial(augmented_app, self._transport, int(key)) for key in keys]
-        await self._ask_each("augmented", requests)
+        fetched = self._profile.archive.fetched_at(AUGMENTED_STEAM, Kind.AUGMENTED_APP, country="")
+        # Apps never asked first, by appid, as the sort is stable; then the oldest answers.
+        keys.sort(key=lambda key: fetched.get(key, _NEVER))
+        self._background = asyncio.create_task(self._augment(deque(keys)))
+
+    async def _augment(self, keys: deque[str]) -> None:
+        """
+        Ask about each app in turn, waiting out the server's hour when it throttles twice in a row.
+
+        A lone 429's app is asked again after the next app. An hour that brings no answer ends
+        the step, as does, outside the paced mode, the end of the rest of the run.
+
+        :param keys: The apps, in the order to ask them; those left are counted as waiting.
+        """
+        interval = AUGMENTED_ALL_INTERVAL if self._augmented_all else AUGMENTED_INTERVAL
+        throttled = False  # the previous request got a 429
+        answered = True  # since the last wait
+        try:
+            with self._part("augmented", len(keys)) as part:
+                while keys:
+                    try:
+                        answer = await augmented_app(
+                            self._transport, int(keys[0]), interval=interval
+                        )
+                    except ThrottledError as throttle:
+                        # After the next app; asked again at once when it is the last.
+                        keys.insert(1, keys.popleft())
+                        if not throttled:
+                            throttled = True
+                            continue
+                        throttled = False
+                        if not answered or not await self._wait_out(throttle.refused_wait):
+                            break
+                        answered = False
+                        continue
+                    except RequestFailedError as error:
+                        self._failed(error)
+                    else:
+                        self._add([answer])
+                    keys.popleft()
+                    throttled = False
+                    answered = True
+                    part.advance(1)
+        finally:
+            self.report.waiting = len(keys)
+
+    async def _wait_out(self, seconds: float) -> bool:
+        """
+        Wait out the server's hour, or, outside the paced mode, until the rest of the run ends.
+
+        :param seconds: The hour's remaining seconds, as the server's ``Retry-After`` says.
+        :return: Whether the wait ran its course.
+        """
+        if self._augmented_all:
+            await self._sleep(seconds)
+            return True
+        if self._rest_done.is_set():
+            return False
+        sleeping = asyncio.ensure_future(self._sleep(seconds))
+        ending = asyncio.ensure_future(self._rest_done.wait())
+        try:
+            done, _ = await asyncio.wait({sleeping, ending}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            sleeping.cancel()
+            ending.cancel()
+            await asyncio.gather(sleeping, ending, return_exceptions=True)
+        return sleeping in done
 
     async def full_catalog(self) -> None:
         """Fetch a full entry for every app a store of the profile lists."""
@@ -627,8 +730,10 @@ async def sync(  # the command line's options, each a keyword
     steps: Collection[Step] = tuple(Step),
     force: bool = False,
     catalog_reviews: bool = False,
+    augmented_all: bool = False,
     now: Callable[[], datetime] = _now,
     progress: Progress = QUIET,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> SyncReport:
     """
     Fetch what is stale, archiving it as it arrives and loading it after each step.
@@ -640,22 +745,35 @@ async def sync(  # the command line's options, each a keyword
     :param force: Whether to fetch fresh answers too.
     :param catalog_reviews: Whether to fetch exact review totals for every app with enough
         reviews, not only for the account apps.
+    :param augmented_all: Whether ``augmented`` asks every stale account app, 18 s apart so the
+        server's hourly limit holds, and the sync waits for it.
     :param now: Tells the time staleness is measured from.
     :param progress: Shows each part of the sync as it runs.
-    :return: What the sync fetched, what failed, what its loads found, and why it stopped.
+    :param sleep: Waits out Augmented Steam's hour.
+    :return: What the sync fetched, what failed, what its loads found, why it stopped, and how
+        many apps wait for Augmented Steam.
     """
-    run = _Sync(profile, transport, force=force, now=now, progress=progress)
+    run = _Sync(
+        profile,
+        transport,
+        force=force,
+        now=now,
+        progress=progress,
+        augmented_all=augmented_all,
+        sleep=sleep,
+    )
     actions: dict[Step, Callable[[], Awaitable[None]]] = {
         Step.LOOKUPS: run.lookups,
         Step.WISHLIST: run.wishlist,
         Step.FOLLOWED: run.followed,
+        Step.AUGMENTED: run.augmented,
         Step.CATALOG: run.catalog,
         Step.APPS: run.apps,
         Step.REVIEWS: partial(run.reviews, catalog=catalog_reviews),
     }
     # Each request tells the server an account app: only with the profile's consent.
-    if profile.settings.augmented_steam:
-        actions[Step.AUGMENTED] = run.augmented
+    if not profile.settings.augmented_steam:
+        del actions[Step.AUGMENTED]
     return await run.run(action for step, action in actions.items() if step in steps)
 
 

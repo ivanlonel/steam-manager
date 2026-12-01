@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 from collections import Counter
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -21,13 +22,14 @@ from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
 from steam_manager.sync import Step, fetch_full_catalog, stale, sync
+from steam_manager.transport import MAX_RETRY_AFTER_SECONDS
 from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._progress import Recorder
-from tests.steam_manager._steam import FakeSteam, fake_transport, sold
+from tests.steam_manager._steam import AUGMENTED, FakeSteam, fake_transport, sold
 from tests.steam_manager.loader._archive import put
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Sequence
+    from collections.abc import Callable, Generator, Sequence
     from pathlib import Path
 
     from steam_manager.profiles import OpenProfile
@@ -37,6 +39,10 @@ STEAMID: Final = INDIVIDUAL_BASE + 1234
 """The profile's SteamID64."""
 ACCOUNT_LISTS: Final = frozenset({Step.LOOKUPS, Step.WISHLIST, Step.FOLLOWED})
 """The steps that ask one request each."""
+HOUR: Final = 3600
+"""The seconds in Augmented Steam's hour, over which it answers a limited number of requests."""
+LONG_PAUSE: Final = 3000
+"""The ``Retry-After`` of the 429s :func:`throttling` sends: over what the transport waits."""
 
 
 @contextmanager
@@ -74,16 +80,20 @@ def profile_fixture(tmp_path: Path) -> Generator[OpenProfile]:
         yield profile
 
 
-def run(profile: OpenProfile, steam: FakeSteam, **options: object) -> SyncReport:
+def run(
+    profile: OpenProfile, steam: FakeSteam, *, clock: FakeClock | None = None, **options: object
+) -> SyncReport:
     r"""
     Sync a profile against a fake Steam.
 
     :param profile: The profile.
     :param steam: The fake Steam.
+    :param clock: The transport's clock; a new one when ``None``.
     :param \*\*options: The sync's keyword arguments.
     :return: The sync's report.
     """
-    return asyncio.run(sync(profile, fake_transport(steam), **options))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]  # each test passes the options it means
+    transport = transport_for(steam, clock or FakeClock())
+    return asyncio.run(sync(profile, transport, **options))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]  # each test passes the options it means
 
 
 def wishlist_apps(profile: OpenProfile) -> list[int]:
@@ -178,13 +188,272 @@ def test_steps_run_in_their_own_order(profile: OpenProfile) -> None:
     assert steam.methods() == ["GetStoreCategories", "GetTagList", "GetGamesFollowed"]
 
 
-def test_the_augmented_step_runs_last(tmp_path: Path) -> None:
-    """Augmented Steam is asked after every other step, about the apps they loaded."""
+def test_the_augmented_step_starts_after_followed(tmp_path: Path) -> None:
+    """Augmented Steam is asked once the account lists are loaded, about their apps."""
     steam = FakeSteam()
     with opened(tmp_path, augmented=True) as profile:
         run(profile, steam, steps=[Step.AUGMENTED, Step.FOLLOWED])
 
     assert steam.methods() == ["GetGamesFollowed", "app", "app", "app"]
+
+
+def test_the_augmented_step_runs_alongside_the_later_steps(tmp_path: Path) -> None:
+    """The step asks while the later steps run, not after them."""
+    steam = FakeSteam()
+    with opened(tmp_path, augmented=True) as profile:
+        run(profile, steam, steps=[Step.WISHLIST, Step.FOLLOWED, Step.AUGMENTED, Step.APPS])
+
+    methods = steam.methods()
+    last_items = len(methods) - 1 - methods[::-1].index("GetItems")
+    assert methods.index("app") < last_items
+
+
+def test_missing_apps_go_first_then_the_oldest(tmp_path: Path) -> None:
+    """Apps never asked go first, by appid; then the oldest answers."""
+    now = datetime.now(UTC)
+    body = AUGMENTED.read_text(encoding="utf-8")
+    steam = FakeSteam()
+    with opened(tmp_path, augmented=True) as profile:
+        for appid, days in ((620, 20), (400, 15)):
+            at = now - timedelta(days=days)
+            put(
+                profile.archive,
+                Kind.AUGMENTED_APP,
+                str(appid),
+                "",
+                body,
+                at=at,
+                source=AUGMENTED_STEAM,
+            )
+        run(profile, steam, steps=[Step.WISHLIST, Step.FOLLOWED, Step.AUGMENTED])
+
+    assert steam.augmented_asked() == [70, 620, 400]
+
+
+@contextmanager
+def account_apps(tmp_path: Path) -> Generator[OpenProfile]:
+    """
+    Open a profile that asks Augmented Steam, its account lists loaded: apps 70, 400 and 620.
+
+    :param tmp_path: The data folder.
+    :yield: The open profile.
+    """
+    with opened(tmp_path, augmented=True) as profile:
+        run(profile, FakeSteam(), steps=[Step.WISHLIST, Step.FOLLOWED])
+        yield profile
+
+
+def augmented_keys(profile: OpenProfile) -> set[str]:
+    """
+    List the apps whose Augmented Steam answer is archived.
+
+    :param profile: The profile.
+    :return: Their keys.
+    """
+    return set(profile.archive.fetched_at(AUGMENTED_STEAM, Kind.AUGMENTED_APP, country=""))
+
+
+def throttling(
+    pattern: Sequence[bool], *, then: bool
+) -> Callable[[httpx.Request], httpx.Response | None]:
+    """
+    Throttle Augmented Steam's requests: each as *pattern* says, in order, then as *then* says.
+
+    :param pattern: Whether each of the first requests gets a 429.
+    :param then: Whether the later ones do.
+    :return: A :attr:`FakeSteam.fail` that sends each 429 with a ``Retry-After`` of
+        :data:`LONG_PAUSE`.
+    """
+    queue = iter(pattern)
+
+    def fail(request: httpx.Request) -> httpx.Response | None:
+        if request.url.path.startswith("/app/") and next(queue, then):
+            return httpx.Response(429, headers={"Retry-After": str(LONG_PAUSE)})
+        return None
+
+    return fail
+
+
+class Hourly:
+    """Augmented Steam's server under its limit: some answers each hour, then 429s to its end."""
+
+    def __init__(self, clock: FakeClock, answers: int) -> None:
+        """
+        Set the limit.
+
+        :param clock: Tells the hour.
+        :param answers: How many of its requests an hour are answered.
+        """
+        self._clock = clock
+        self._answers = answers
+        self._asked: Counter[int] = Counter()
+        self.waits: list[int] = []
+        """Each ``Retry-After`` sent, in order."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response | None:
+        """
+        Throttle a request to the server once its hour's answers are spent.
+
+        :param request: Any request.
+        :return: A 429 until the hour ends, or ``None`` to answer as usual.
+        """
+        if not request.url.path.startswith("/app/"):
+            return None
+        hour = int(self._clock.now // HOUR)
+        self._asked[hour] += 1
+        if self._asked[hour] <= self._answers:
+            return None
+        self.waits.append(math.ceil((hour + 1) * HOUR - self._clock.now))
+        return httpx.Response(429, headers={"Retry-After": str(self.waits[-1])})
+
+
+async def forever(_seconds: float) -> None:
+    """
+    Wait for good, as for a server's hour that never ends.
+
+    :param _seconds: How long the wait was asked to be.
+    """
+    await asyncio.Event().wait()
+
+
+def test_the_step_resumes_when_the_hour_resets_during_the_sync(tmp_path: Path) -> None:
+    """Throttled twice, the step waits out the server's hour while the sync runs, then asks on."""
+    clock = FakeClock()
+    server = Hourly(clock, answers=1)
+    steps = [Step.WISHLIST, Step.FOLLOWED, Step.AUGMENTED, Step.APPS]
+    with opened(tmp_path, augmented=True) as profile:
+        report = run(profile, FakeSteam(fail=server), clock=clock, steps=steps, sleep=clock.sleep)
+        keys = augmented_keys(profile)
+
+    assert keys == {"70", "400", "620"}
+    assert (report.waiting, report.stopped) == (0, [])
+    assert server.waits[-1] in clock.sleeps
+
+
+def test_the_step_stops_waiting_when_the_rest_ends(tmp_path: Path) -> None:
+    """A wait for the server's hour ends with the rest of the sync; the apps not asked wait."""
+    steam = FakeSteam(fail=throttling([False], then=True))
+    steps = [Step.WISHLIST, Step.FOLLOWED, Step.AUGMENTED, Step.APPS]
+    with opened(tmp_path, augmented=True) as profile:
+        report = run(profile, steam, steps=steps, sleep=forever)
+        keys = augmented_keys(profile)
+
+    assert keys == {"70"}
+    assert (report.waiting, report.stopped) == (2, [])
+
+
+def test_augmented_all_asks_every_app_across_hours(tmp_path: Path) -> None:
+    """The paced mode asks 18 s apart, and waits out each hour until every app is asked."""
+    clock = FakeClock()
+    steam = FakeSteam(fail=Hourly(clock, answers=1))
+    options = {"steps": [Step.AUGMENTED], "augmented_all": True, "sleep": clock.sleep}
+    with account_apps(tmp_path) as profile:
+        report = run(profile, steam, clock=clock, **options)
+        keys = augmented_keys(profile)
+
+    assert keys == {"70", "400", "620"}
+    assert report.waiting == 0
+    assert [wait for wait in clock.sleeps if wait <= MAX_RETRY_AFTER_SECONDS] == [18.0] * 4
+
+
+def test_a_cancelled_sync_keeps_what_the_augmented_step_got(tmp_path: Path) -> None:
+    """A sync cancelled while the step waits archives what it got, and leaves no task behind."""
+    steam = FakeSteam(fail=throttling([False], then=True))
+
+    async def cancel_while_waiting(profile: OpenProfile) -> None:
+        waiting = asyncio.Event()
+
+        async def sleep(_seconds: float) -> None:
+            waiting.set()
+            await asyncio.Event().wait()
+
+        options = {"steps": [Step.AUGMENTED], "augmented_all": True, "sleep": sleep}
+        syncing = asyncio.create_task(sync(profile, fake_transport(steam), **options))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]  # the options a paced sync takes
+        await waiting.wait()
+        syncing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await syncing
+        assert asyncio.all_tasks() == {asyncio.current_task()}
+
+    with account_apps(tmp_path) as profile:
+        asyncio.run(cancel_while_waiting(profile))
+        keys = augmented_keys(profile)
+
+    assert keys == {"70"}
+
+
+def test_a_step_that_raises_cancels_the_augmented_step(tmp_path: Path) -> None:
+    """A bug in a later step cancels the waiting step: what it got is archived, no task is left."""
+    throttle = throttling([False], then=True)
+
+    def fail(request: httpx.Request) -> httpx.Response | None:
+        if request.url.path.endswith("/GetNumberOfCurrentPlayers/v1/"):
+            message = "a bug in a later step"
+            raise RuntimeError(message)
+        return throttle(request)
+
+    async def sync_until_the_bug(profile: OpenProfile) -> None:
+        transport = fake_transport(FakeSteam(fail=fail))
+        with pytest.raises(RuntimeError):
+            await sync(profile, transport, steps=[Step.AUGMENTED, Step.APPS], sleep=forever)
+        assert asyncio.all_tasks() == {asyncio.current_task()}
+
+    with account_apps(tmp_path) as profile:
+        asyncio.run(sync_until_the_bug(profile))
+        keys = augmented_keys(profile)
+
+    assert keys == {"70"}
+
+
+def test_a_failed_augmented_request_skips_only_its_app(tmp_path: Path) -> None:
+    """A request that fails for another reason is reported, and the step asks the next app."""
+    steam = FakeSteam(fail=lambda request: 400 if request.url.path == "/app/70/v2" else None)
+    with account_apps(tmp_path) as profile:
+        report = run(profile, steam, steps=[Step.AUGMENTED])
+        keys = augmented_keys(profile)
+
+    [failed] = report.failed
+    assert "api.augmentedsteam.com/app/70/v2" in failed
+    assert keys == {"400", "620"}
+    assert (report.waiting, report.stopped) == (0, [])
+
+
+def test_a_spent_hour_leaves_every_app_waiting(tmp_path: Path) -> None:
+    """An hour spent before the sync, as the browser extension shares it: two 429s, then none."""
+    steam = FakeSteam(fail=throttling([], then=True))
+    steps = [Step.WISHLIST, Step.FOLLOWED, Step.AUGMENTED]
+    with opened(tmp_path, augmented=True) as profile:
+        report = run(profile, steam, steps=steps, sleep=FakeClock().sleep)
+
+    assert len(steam.augmented_asked()) == 2
+    assert (report.waiting, report.stopped) == (3, [])
+
+
+def test_a_lone_429_is_asked_again(tmp_path: Path) -> None:
+    """A single 429 doesn't pause the step: its app is asked again after the next one."""
+    steam = FakeSteam(fail=throttling([True], then=False))
+    steps = [Step.WISHLIST, Step.FOLLOWED, Step.AUGMENTED]
+    with opened(tmp_path, augmented=True) as profile:
+        report = run(profile, steam, steps=steps, sleep=FakeClock().sleep)
+        keys = augmented_keys(profile)
+
+    assert steam.augmented_asked() == [70, 400, 70, 620]
+    assert keys == {"70", "400", "620"}
+    assert report.waiting == 0
+
+
+def test_an_hour_that_brings_no_answer_ends_the_step(tmp_path: Path) -> None:
+    """A server still throttling after its hour ends the step, even in the paced mode."""
+    steam = FakeSteam(fail=throttling([False], then=True))
+    waits = FakeClock()
+    options = {"steps": [Step.AUGMENTED], "augmented_all": True, "sleep": waits.sleep}
+    with account_apps(tmp_path) as profile:
+        report = run(profile, steam, clock=FakeClock(), **options)
+        keys = augmented_keys(profile)
+
+    assert keys == {"70"}
+    assert report.waiting == 2
+    assert waits.sleeps == [LONG_PAUSE]
 
 
 def test_the_augmented_step_asks_each_account_app(tmp_path: Path) -> None:
