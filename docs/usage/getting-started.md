@@ -9,6 +9,14 @@ steam-manager signs in to nothing: it reads your wishlist and the apps you follo
 could, so it needs your Steam profile to be public. In Steam, open your profile, then *Edit
 Profile*, *Privacy Settings*, and set *My profile* and *Game details* to *Public*.
 
+A private profile isn't an error: the sync gets an empty wishlist and an empty list of followed
+apps, and `v_wishlist` comes out empty. If yours does, make the profile public, then fetch both
+lists again:
+
+```text
+steam-manager sync wishlist followed --force
+```
+
 ## Add a profile
 
 A **profile** holds everything steam-manager gathers about one Steam account. Create one from
@@ -55,7 +63,8 @@ Nothing unknown, no mismatches.
 You can stop a sync with Ctrl-C at any time. What it already fetched is kept, and running
 `steam-manager sync` again carries on from there.
 
-To see what the profile holds and what is stale:
+To see what the profile holds and what is stale (here after `sync lookups wishlist followed`; a
+whole sync lists more kinds):
 
 ```text
 steam-manager status
@@ -80,7 +89,8 @@ steam-manager export v_wishlist --output wishlist.csv
 
 The file's extension picks the format: `.csv`, `.tsv`, `.json`, `.jsonl`, and with the extras
 installed `.parquet` and `.xlsx`. Without `--output`, the export goes to the terminal as CSV, ready
-to pipe into another program.
+to pipe into another program. To save it, use `--output` rather than `>`: Windows PowerShell 5.1
+re-encodes what `>` writes, which garbles names outside ASCII.
 
 ## Open the database
 
