@@ -86,7 +86,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         totals: Mapping[str, int] | None = None,
         items: Mapping[tuple[int, str], Item] | None = None,
         reviews: Mapping[int, tuple[int, int]] | None = None,
-        fail: Callable[[httpx.Request], int | None] | None = None,
+        fail: Callable[[httpx.Request], int | httpx.Response | None] | None = None,
     ) -> None:
         """
         Shape the answers.
@@ -98,7 +98,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         :param items: Full entries by app and country, before the recorded ones; an app with
             neither isn't sold there.
         :param reviews: Each app's exact positive and negative totals; zero when missing.
-        :param fail: Gives a status to answer a request with instead, or ``None``.
+        :param fail: Gives a status, or a whole answer, to answer a request with instead, or
+            ``None``.
         """
         self.wishlist = wishlist
         """The wishlist's apps in order; the recorded wishlist when ``None``."""
@@ -112,14 +113,16 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """Full entries by app and country, before the recorded ones."""
         self.reviews: dict[int, tuple[int, int]] = dict(reviews or {})
         """Each app's exact positive and negative totals."""
-        self.fail: Callable[[httpx.Request], int | None] = fail or (lambda _request: None)
-        """Gives a status to answer a request with instead, or ``None``."""
+        self.fail: Callable[[httpx.Request], int | httpx.Response | None] = fail or (
+            lambda _request: None
+        )
+        """Gives a status, or a whole answer, to answer a request with instead, or ``None``."""
         self.asked: list[tuple[str, dict[str, Any]]] = []
         """Each request's path and parameters, ``input_json`` decoded, in order."""
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         """
-        Answer a request, unless :attr:`fail` gives a status for it.
+        Answer a request, unless :attr:`fail` gives a status or an answer for it.
 
         :param request: The request.
         :return: The answer.
@@ -129,7 +132,9 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             params["input_json"] = json.loads(params["input_json"])
         path = request.url.path
         self.asked.append((path, params))
-        if (status := self.fail(request)) is not None:
+        if isinstance(status := self.fail(request), httpx.Response):
+            return status
+        if status is not None:
             return httpx.Response(status, json={"response": {}})
         return httpx.Response(200, json=self._answer(path, params))
 
