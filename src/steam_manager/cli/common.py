@@ -9,6 +9,7 @@ lazy from collections.abc import Callable
 lazy from contextlib import AbstractAsyncContextManager
 
 from steam_manager.profiles import SETTINGS_FILE
+lazy from steam_manager.credentials import Credentials
 lazy from steam_manager.transport import Transport
 
 if TYPE_CHECKING:
@@ -41,6 +42,10 @@ class Context:
     """Opens the transport to Steam."""
     now: Callable[[], datetime]
     """Tells the time, in UTC."""
+    credentials: Callable[[], Credentials]
+    """Opens the system's credential store, where sign-ins are kept."""
+    read_secret: Callable[[str], str]
+    """Asks the user for a secret, such as a token, after a prompt, without showing it."""
 
     def profile(self, name: str | None) -> Path:
         """

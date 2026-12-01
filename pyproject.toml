@@ -29,6 +29,7 @@ dependencies = [
   "keyring~=25.7.0",
   "pydantic~=2.14.3",
   "rich~=15.0.0",
+  "segno~=1.6.6",
   "sqlalchemy~=2.1.8",
 ]
 optional-dependencies.excel = [

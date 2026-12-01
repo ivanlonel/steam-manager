@@ -1,0 +1,273 @@
+"""Tests for signing a profile in, by QR code or pasted token, and signing it out."""
+
+from datetime import timedelta
+from io import StringIO
+from typing import TYPE_CHECKING, Final
+
+import pytest
+import segno
+from rich.console import Console
+
+from steam_manager.cli.signin import code_lines, show_code
+from steam_manager.credentials import SignIn, recall, remember
+from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager._tokens import fake_token
+from tests.steam_manager.cli.conftest import (
+    ACCESS,
+    GABEN,
+    NO_STORE,
+    NOW,
+    OTHER,
+    Auth,
+    Terminal,
+    add_profile,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from tests._fakes import MemoryStore
+    from tests.steam_manager.cli.conftest import Run
+
+URL: Final = "https://s.team/q/1/1000000000000000001"
+"""The code ``signin/begin_qr.json`` holds."""
+RENEWED: Final = "https://s.team/q/1/1000000000000000002"
+"""The code ``signin/poll_new_url.json`` renews it to."""
+SIGNED_IN: Final = "Signed in; the sign-in is kept in the system's credential store."
+"""What a successful sign-in prints last."""
+
+
+def test_a_code_is_drawn_two_rows_per_line() -> None:
+    """Each character stands for two modules, the upper and the lower, dark ones drawn."""
+    rows = [[int(bool(module)) for module in row] for row in segno.make_qr(URL).matrix_iter()]
+    rows += [[0] * len(rows[0])] * (len(rows) % 2)
+
+    drawn = [[" ▀▄█".index(char) for char in line] for line in code_lines(URL)]
+
+    assert [[char & 1 for char in line] for line in drawn] == rows[0::2]
+    assert [[char >> 1 for char in line] for line in drawn] == rows[1::2]
+
+
+def test_a_code_is_dark_on_light_whatever_the_terminals_colors() -> None:
+    """A scanner wants dark modules on light: the colors are set, not left to the theme."""
+    screen = Terminal()
+    console = Console(file=screen, force_terminal=True, color_system="standard")
+
+    show_code(console, URL, replacing=False)
+
+    assert "\x1b[30;47m" in screen.getvalue()
+
+
+def test_a_renewed_code_is_drawn_over_the_old_one_on_a_terminal() -> None:
+    """The cursor goes back up the old code's lines, so only the code to scan shows."""
+    screen = Terminal()
+    console = Console(file=screen, force_terminal=True, color_system="standard")
+
+    show_code(console, RENEWED, replacing=True)
+
+    assert f"\x1b[{len(code_lines(URL))}A" in screen.getvalue()
+
+
+def test_a_renewed_code_is_printed_after_the_old_one_elsewhere() -> None:
+    """Output that isn't a terminal can't move up, so the new code follows the old one."""
+    page = StringIO()
+
+    show_code(Console(file=page), RENEWED, replacing=True)
+
+    output = page.getvalue()
+    assert "\x1b[" not in output
+    assert output.startswith("Steam renewed the code; scan this one:\n")
+
+
+def test_signin_shows_a_qr_code_and_keeps_the_refresh_token(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The code is scanned and approved, and the refresh token is kept, renewable."""
+    add_profile(home)
+    auth = Auth()
+
+    assert run("signin", steam=FakeSteam(fail=auth)) == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith(
+        "Scan this code with the Steam Mobile App (Steam Guard, then the QR icon) and approve.\n"
+    )
+    assert all(line in out for line in code_lines(URL))
+    assert out.endswith(f"{SIGNED_IN}\n")
+    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+
+
+def test_signin_redraws_a_new_code(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A code Steam renews is shown again, and later polls ask about its client id."""
+    add_profile(home)
+    auth = Auth(("poll_pending", "poll_new_url", "poll_approved"))
+
+    assert run("signin", steam=FakeSteam(fail=auth)) == 0
+
+    out = capsys.readouterr().out
+    assert all(line in out for line in code_lines(RENEWED))
+    assert auth.polled == ["1000000000000000001", "1000000000000000001", "1000000000000000002"]
+
+
+def test_signin_refuses_another_account(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Approved by another account, the sign-in is revoked at Steam and nothing is kept."""
+    add_profile(home)
+    auth = Auth(account=OTHER)
+
+    assert run("signin", steam=FakeSteam(fail=auth)) == 1
+
+    assert capsys.readouterr().err == (
+        f"error: the account that approved is {OTHER}, not this profile's {GABEN}: "
+        "nothing was kept\n"
+    )
+    assert recall(store, GABEN) is None
+    assert auth.revoked == ["refresh-1"]
+
+
+def test_signin_token_keeps_a_pasted_token(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A pasted token is checked locally and kept as it is, not renewable; Steam isn't asked."""
+    add_profile(home)
+    steam = FakeSteam()
+    token = fake_token(GABEN, NOW + timedelta(hours=20))
+
+    assert run("signin", "--token", steam=steam, typed=f"  {token}\n") == 0
+
+    assert capsys.readouterr().out == f"{SIGNED_IN}\n"
+    assert recall(store, GABEN) == SignIn(token, renewable=False)
+    assert not steam.asked
+
+
+@pytest.mark.parametrize(
+    ("token", "message"),
+    [
+        (
+            fake_token(OTHER, NOW + timedelta(hours=20)),
+            f"the token belongs to account {OTHER}, not this profile's {GABEN}",
+        ),
+        (
+            fake_token(GABEN, NOW - timedelta(hours=1)),
+            "the token expired at 2026-11-28 11:00 UTC: copy a new one",
+        ),
+        ("secret-not-a-token", "that isn't a Steam sign-in token"),
+    ],
+)
+def test_signin_token_refuses_an_expired_or_foreign_token(  # pylint: disable=too-many-positional-arguments  # pytest passes them by name
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    capsys: pytest.CaptureFixture[str],
+    token: str,
+    message: str,
+) -> None:
+    """A token that can't serve this profile is refused, and isn't echoed back."""
+    add_profile(home)
+
+    assert run("signin", "--token", typed=token) == 1
+
+    assert capsys.readouterr().err == f"error: {message}\n"
+    assert recall(store, GABEN) is None
+
+
+def test_signin_without_a_credential_store_fails_cleanly(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With nowhere to keep it, no sign-in is begun: Steam isn't asked, no code is shown."""
+    add_profile(home)
+    steam = FakeSteam(fail=Auth())
+
+    assert run("signin", steam=steam, credentials=NO_STORE) == 1
+
+    assert capsys.readouterr().err == (
+        "error: this system has no credential store steam-manager can use, "
+        "so it can't keep a sign-in\n"
+    )
+    assert not steam.asked
+
+
+def test_an_abandoned_signin_keeps_nothing(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A code nobody approved in time, or a Ctrl-C while waiting, leaves no sign-in."""
+    add_profile(home)
+
+    assert run("signin", steam=FakeSteam(fail=Auth(("poll_pending", "expired")))) == 1
+    assert capsys.readouterr().err == "error: the sign-in wasn't approved in time\n"
+
+    # cyclopts turns Ctrl-C into Python's own exit code, without a traceback.
+    with pytest.raises(SystemExit) as caught:
+        run("signin", steam=FakeSteam(fail=Auth(("poll_pending", "interrupt"))))
+    assert caught.value.code == 130
+    assert recall(store, GABEN) is None
+
+
+def test_no_output_ever_holds_a_token(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Signing in, refused or not, by code or by paste, and out, never prints a token."""
+    add_profile(home)
+    add_profile(home, OTHER)
+    pasted = fake_token(OTHER, NOW + timedelta(hours=20))
+    approvals = [Auth(), Auth(account=OTHER)]
+
+    run("signin", "--profile", str(GABEN), steam=FakeSteam(fail=approvals[0]))
+    run("signin", "--profile", str(OTHER), steam=FakeSteam(fail=approvals[1]))
+    run("signin", "--profile", str(GABEN), "--token", typed=pasted)
+    run("signin", "--profile", str(OTHER), "--token", typed=pasted)
+    run("signout", "--profile", str(GABEN), steam=FakeSteam(fail=Auth()))
+
+    shown = "".join(capsys.readouterr())
+    assert not [token for token in (pasted, ACCESS, approvals[0].refresh) if token in shown]
+
+
+def test_signout_forgets_and_revokes(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Signing out revokes the sign-in at Steam, then forgets it; twice is harmless."""
+    add_profile(home)
+    auth = Auth()
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+
+    assert run("signout", steam=FakeSteam(fail=auth)) == 0
+    assert run("signout", steam=FakeSteam(fail=auth)) == 0
+
+    assert capsys.readouterr().out == "Signed out.\nNot signed in.\n"
+    assert auth.revoked == ["refresh-1"]
+    assert recall(store, GABEN) is None
+
+
+def test_signout_of_a_pasted_token_asks_steam_nothing(
+    run: Run, home: Path, store: MemoryStore
+) -> None:
+    """A pasted token can't be revoked from here; it is forgotten, and expires on its own."""
+    add_profile(home)
+    steam = FakeSteam()
+    remember(store, GABEN, SignIn(fake_token(GABEN, NOW + timedelta(hours=1)), renewable=False))
+
+    assert run("signout", steam=steam) == 0
+
+    assert recall(store, GABEN) is None
+    assert not steam.asked
+
+
+def test_signout_keeps_a_sign_in_steam_didnt_revoke(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Forgetting a sign-in Steam still accepts would leave it working, out of reach."""
+    add_profile(home)
+    auth = Auth()
+    auth.revocation = "2"
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+
+    assert run("signout", steam=FakeSteam(fail=auth)) == 1
+
+    assert capsys.readouterr().err == (
+        "error: Steam didn't revoke the sign-in, so it is still kept: try again, or remove "
+        "steam-manager from the account's authorized devices on Steam\n"
+    )
+    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)

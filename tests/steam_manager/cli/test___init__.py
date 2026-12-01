@@ -1,6 +1,7 @@
 """Tests for building the command line and the transport it talks to Steam through."""
 
 import asyncio
+import io
 import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING
@@ -8,11 +9,11 @@ from typing import TYPE_CHECKING
 import pytest
 
 from steam_manager.archive import ARCHIVE_VERSION, Archive
-from steam_manager.cli import connect_to_steam, main
+from steam_manager.cli import ask_secret, connect_to_steam, main
 from steam_manager.cli.common import PROFILE_ENV
 from steam_manager.profiles import ARCHIVE_FILE, SETTINGS_FILE
 from steam_manager.transport import Transport
-from tests.steam_manager.cli.conftest import add_profile
+from tests.steam_manager.cli.conftest import NO_STORE, Terminal, add_profile
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -39,6 +40,7 @@ def run_main(monkeypatch: pytest.MonkeyPatch, home: Path, *tokens: str) -> int |
     """
     monkeypatch.setenv("STEAM_MANAGER_HOME", str(home))
     monkeypatch.delenv(PROFILE_ENV, raising=False)
+    monkeypatch.setattr("keyring.get_keyring", lambda: NO_STORE)  # never the real store
     monkeypatch.setattr("sys.argv", ["steam-manager", *tokens])
     with pytest.raises(SystemExit) as caught:
         main()
@@ -87,6 +89,21 @@ def test_main_names_a_settings_file_it_cant_read(
     error = capsys.readouterr().err
     assert error.startswith(f"error: {folder / SETTINGS_FILE}: ")
     assert error.count("\n") == 1
+
+
+def test_ask_secret_hides_what_is_typed_at_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """At a terminal the secret is read without echo, so it shows on no screen."""
+    monkeypatch.setattr("sys.stdin", Terminal())
+    monkeypatch.setattr("getpass.getpass", lambda prompt: f"typed after {prompt}")
+
+    assert ask_secret("Token: ") == "typed after Token: "
+
+
+def test_ask_secret_reads_a_line_piped_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Piped in, the secret is the first line, without its line break."""
+    monkeypatch.setattr("sys.stdin", io.StringIO("the token\nmore\n"))
+
+    assert ask_secret("Token: ") == "the token"
 
 
 def test_main_exits_1_on_a_command_line_it_cant_parse(

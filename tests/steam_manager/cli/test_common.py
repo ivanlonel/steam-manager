@@ -8,6 +8,7 @@ import pytest
 
 from steam_manager.cli.common import PROFILE_ENV, Context, ProfileChoiceError
 from steam_manager.profiles import SETTINGS_FILE
+from tests._fakes import MemoryStore
 from tests.steam_manager.cli.conftest import GABEN, OTHER, add_profile
 
 if TYPE_CHECKING:
@@ -35,7 +36,7 @@ def context(home: Path, environ: Mapping[str, str] | None = None) -> Context:
     :param environ: The environment.
     :return: The context.
     """
-    return Context(home, environ or {}, unused, lambda: datetime.now(UTC))
+    return Context(home, environ or {}, unused, lambda: datetime.now(UTC), MemoryStore, str)
 
 
 def test_one_profile_is_implied(home: Path) -> None:

@@ -6,9 +6,10 @@ from importlib.metadata import version as installed_version
 from pathlib import Path
 from typing import Final
 
+import keyring
 from cyclopts.docs.rst import generate_rst_docs
 
-from steam_manager.cli import connect_to_steam, make_app
+from steam_manager.cli import ask_secret, connect_to_steam, make_app
 
 project: Final[str] = "steam-manager"
 author: Final[str] = "Ivan Donisete Lonel"
@@ -87,6 +88,8 @@ def write_command_reference(target: Path) -> None:
         environ={"STEAM_MANAGER_HOME": "unused"},
         connect=connect_to_steam,
         now=partial(datetime.now, UTC),
+        credentials=keyring.get_keyring,
+        read_secret=ask_secret,
     )
     page = "Commands\n========\n\n" + generate_rst_docs(app, recursive=True, no_root_title=True)
     target.parent.mkdir(exist_ok=True)
