@@ -1,0 +1,66 @@
+# Signing in
+
+Without a sign-in, steam-manager reads what anyone can see of an account: its public wishlist and
+the apps it follows. A **sign-in** lets it also read what only the account's owner sees. This
+release keeps the sign-in; the syncs that read the library, play times, achievements and ignored
+apps with it come in the next releases of milestone 2.
+
+A sign-in belongs to a profile, and is kept in the system's credential store (Windows Credential
+Manager, the macOS Keychain, or the Secret Service on Linux), never in the profile's folder.
+
+## By QR code
+
+```text
+steam-manager signin
+```
+
+prints a QR code. In the Steam Mobile App, open **Steam Guard**, tap the QR icon, scan the code
+and approve. Steam renews the code every 20 seconds or so; the new one replaces the old on the
+screen. Once approved, the command prints `Signed in`, and Steam lists **steam-manager** among
+the account's authorized devices.
+
+This sign-in renews itself for about seven months. The account that approves must be the
+profile's: another one is refused, and its sign-in ended at Steam.
+
+## By pasting a token
+
+Where the mobile app isn't at hand, a browser signed in to the Steam store can give a token that
+lasts a day and isn't renewed:
+
+1. Open <https://store.steampowered.com/pointssummary/ajaxgetasyncconfig> in that browser.
+1. Copy the value of `webapi_token`, without its quotes.
+1. Run `steam-manager signin --token` and paste it when asked. It isn't shown as you type.
+
+To pass it from a file instead, pipe it in. In PowerShell:
+
+```text
+Get-Content token.txt | steam-manager signin --token
+```
+
+In a POSIX shell:
+
+```text
+steam-manager signin --token < token.txt
+```
+
+The token is never an argument of the command, which shell history and process lists would keep.
+A token of another account, or one that expired, is refused.
+
+## Signing out
+
+```text
+steam-manager signout
+```
+
+ends a QR sign-in at Steam and forgets it. A pasted token is only forgotten: it expires within the
+day. If Steam can't be reached or doesn't end the sign-in, it stays kept and the command says
+so; remove **steam-manager** from the account's authorized devices on Steam, or try again.
+`profile remove` signs a profile out before deleting it.
+
+`steam-manager profile show` ends with `Signed in: until …` and the time the sign-in expires, in
+UTC, or `Signed in: no`.
+
+## Without a credential store
+
+A system with no credential store, such as a Linux server without a Secret Service, can't keep a
+sign-in. `signin` says so and asks Steam nothing; every other command works as before.

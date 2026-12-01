@@ -25,6 +25,11 @@ A place raw answers come from: the Steam store, Augmented Steam's server, Kaggle
 Steam client protocol.
 _Avoid_: Provider, backend, fetcher
 
+**Sign-in**:
+The permission a profile keeps, in the system's credential store, to read what only its signed-in
+account sees.
+_Avoid_: Login, session, token (for the sign-in itself)
+
 **Sync**:
 Fetching what is stale from the sources into the raw archive and loading it into the database.
 _Avoid_: Refresh, update, pull

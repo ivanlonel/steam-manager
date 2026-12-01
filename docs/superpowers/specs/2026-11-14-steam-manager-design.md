@@ -230,6 +230,12 @@ Verified live on 2026-12-01 (milestone 2, part 1's spike):
 - **Reading:** the access token reads every method in *Signed in* below as the `access_token`
   parameter, and the store's userdata as the cookie `steamLoginSecure=<steamid>%7C%7C<access token>`.
   A refused token gets a 401 from the Web API, but a 200 with empty lists from the userdata.
+- **Keeping it** (builder's calls, 2026-12-01): one credential-store entry per profile, service
+  `steam-manager`, user name the SteamID64, holding `{"token": …, "renewable": true|false}`: the
+  refresh token of a QR sign-in, or a pasted token. Each sync renews an access token from a
+  refresh token; a pasted token serves until it expires. Nothing else is written anywhere, and
+  no token or account name is printed. A credential store's own error message is never shown,
+  only its kind, since it could quote what it was given.
 - A token pasted from `store.steampowered.com/pointssummary/ajaxgetasyncconfig` (`webapi_token`)
   reads the same methods: the account-data notebook has used it since 2026-11-05. The spike didn't
   check it again.
@@ -286,6 +292,8 @@ holds public data.
 steam-manager profile add <steamid | profile url> --country BR [--fallback US] [--language english]
                           [--augmented-steam]
 steam-manager profile list | show | remove
+steam-manager signin [--token]              # keep a sign-in: a QR code, or a pasted token
+steam-manager signout                       # end the sign-in at Steam and forget it
 steam-manager sync [lookups | wishlist | followed | augmented | catalog | apps | reviews] [--force]
                    [--augmented-all]
 steam-manager catalog fetch --full          # every listed app as a full entry; resumable
@@ -317,6 +325,19 @@ Builder's calls (2026-11-29):
 
 The builder's calls:
 
+- **`signin`** (milestone 2, part 1, 2026-12-01) reads the credential store before asking Steam
+  anything, so a system without one never leaves an authorized device behind. It shows the QR
+  code black on white, whatever the terminal's colors, and draws a renewed code over the old one
+  on a terminal, after it elsewhere. An approval by another account is revoked at Steam, and
+  nothing is kept. `--token` reads the token without echo at a terminal, or as the first line of
+  standard input, never as an argument; it checks the token's account and expiry and asks Steam
+  nothing. Ctrl-C while the code waits exits 130, as cyclopts ends any command, and keeps nothing.
+- **`signout`** revokes a QR sign-in at Steam, then forgets it; a sign-in Steam no longer renews
+  is only forgotten, and a pasted token too, as it can't be revoked from here. A sign-in Steam
+  didn't revoke stays kept, and the command exits 1 pointing at the account's authorized
+  devices: a working sign-in never ends up out of reach. `profile remove` signs out first, and
+  keeps the profile when that fails, except on a system with no credential store. `profile show`
+  ends with `Signed in: until <UTC time>` or `Signed in: no`.
 - **Choosing a profile:** `--profile` takes the SteamID, the profile folder's name. It wins
   over `STEAM_MANAGER_PROFILE`. The choices are the folders holding a settings file, by name;
   none is read to choose, so a file broken by hand stops only its own profile's commands, with

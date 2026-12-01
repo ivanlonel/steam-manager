@@ -14,6 +14,7 @@ maxdepth: 1
 usage/install
 usage/getting-started
 usage/profiles
+usage/signin
 usage/sync
 usage/reports
 ```
