@@ -296,10 +296,14 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 await self._load()
         finally:
             # Ctrl-C, or a step that raised: what the augmented step got is archived below.
-            if self._background is not None and not self._background.done():
-                self._background.cancel()
+            background = self._background
+            if background is not None and not background.done():
+                background.cancel()
                 with suppress(asyncio.CancelledError):
-                    await self._background
+                    await background
+            elif background is not None and not background.cancelled():
+                # Read, so asyncio doesn't log it: the error that ended the run propagates.
+                background.exception()
             self._flush()
         return self.report
 

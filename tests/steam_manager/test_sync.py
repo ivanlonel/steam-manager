@@ -1,6 +1,7 @@
 """Tests for the sync: what it asks Steam, what it archives, and what it loads."""
 
 import asyncio
+import gc
 import json
 import math
 from collections import Counter
@@ -22,7 +23,7 @@ from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
 from steam_manager.sync import Step, fetch_full_catalog, stale, sync
-from steam_manager.transport import MAX_RETRY_AFTER_SECONDS
+from steam_manager.transport import MAX_RETRIES, MAX_RETRY_AFTER_SECONDS
 from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._progress import Recorder
 from tests.steam_manager._steam import AUGMENTED, FakeSteam, fake_transport, sold
@@ -403,6 +404,29 @@ def test_a_step_that_raises_cancels_the_augmented_step(tmp_path: Path) -> None:
         keys = augmented_keys(profile)
 
     assert keys == {"70"}
+
+
+def test_a_step_that_raises_retrieves_the_augmented_steps_failure(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A step that raises after the augmented step stopped leaves asyncio nothing to log."""
+
+    def fail(request: httpx.Request) -> int | None:
+        if request.url.path.endswith("/GetNumberOfCurrentPlayers/v1/"):
+            message = "a bug in a later step"
+            raise RuntimeError(message)
+        return 500 if request.url.path.startswith("/app/") else None
+
+    with opened(tmp_path, ["BR"], augmented=True) as profile:
+        lists = FakeSteam(wishlist=range(1, 13), followed=[])
+        run(profile, lists, steps=[Step.WISHLIST, Step.FOLLOWED])
+        steam = FakeSteam(wishlist=range(1, 13), followed=[], fail=fail)
+        with pytest.raises(RuntimeError):
+            run(profile, steam, steps=[Step.AUGMENTED, Step.APPS])
+        gc.collect()
+
+    assert len(steam.augmented_asked()) == 10 * (MAX_RETRIES + 1)
+    assert not [record for record in caplog.records if record.name == "asyncio"]
 
 
 def test_a_failed_augmented_request_skips_only_its_app(tmp_path: Path) -> None:
