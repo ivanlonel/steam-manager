@@ -2,6 +2,8 @@
 
 from collections import Counter
 
+import pytest
+
 from steam_manager.cli.output import HEALTHY, import_summary, load_summary, sync_summary
 from steam_manager.kaggle import ImportReport
 from steam_manager.loader import LoadReport, Malformed
@@ -50,6 +52,30 @@ def test_sync_summary_lists_each_stopped_host() -> None:
         "Loaded 0 rows into 0 tables.",
         HEALTHY,
     ]
+
+
+@pytest.mark.parametrize(
+    ("waiting", "line"),
+    [
+        (2857, "Augmented Steam: 2857 stale apps wait for the next sync."),
+        (1, "Augmented Steam: 1 stale app waits for the next sync."),
+    ],
+)
+def test_sync_summary_says_how_many_apps_wait(waiting: int, line: str) -> None:
+    """The apps Augmented Steam wasn't asked about are counted after the hosts that stopped."""
+    report = SyncReport(
+        stopped=["api.steampowered.com failed 10 requests in a row"], waiting=waiting
+    )
+
+    assert sync_summary(report)[1:3] == [
+        "Stopped: api.steampowered.com failed 10 requests in a row",
+        line,
+    ]
+
+
+def test_sync_summary_with_no_app_waiting_says_nothing_of_it() -> None:
+    """A sync that asked every stale app adds no line about Augmented Steam."""
+    assert not any("Augmented Steam" in line for line in sync_summary(SyncReport()))
 
 
 def test_import_summary_caps_the_skipped_lines() -> None:

@@ -263,6 +263,7 @@ class _Steam:
         profile: str | None = None,
         force: bool = False,
         catalog_reviews: bool = False,
+        augmented_all: bool = False,
     ) -> int:
         """
         Fetch what is stale from Steam, archive it as it arrives, and load it.
@@ -272,11 +273,15 @@ class _Steam:
         :param force: Fetch fresh answers too.
         :param catalog_reviews: Fetch exact review totals for every app with enough reviews,
             not only for the account apps.
+        :param augmented_all: Ask Augmented Steam about every stale account app, 18 s apart so
+            its hourly limit holds; the sync waits for it.
         :return: The exit code: 1 when a host kept failing and the later steps went on without
-            it, or when ``augmented`` is named for a profile that hasn't opted in.
+            it, or when ``augmented`` or ``--augmented-all`` is named for a profile that hasn't
+            opted in.
         """
         folder = self._context.profile(profile)
-        if Step.AUGMENTED in steps and not read_settings(folder).augmented_steam:
+        wants = Step.AUGMENTED in steps or augmented_all
+        if wants and not read_settings(folder).augmented_steam:
             return fail(
                 'the profile doesn\'t ask Augmented Steam: set "augmented_steam": true in '
                 f"{folder / SETTINGS_FILE}"
@@ -290,6 +295,7 @@ class _Steam:
                     steps=steps or tuple(Step),
                     force=force,
                     catalog_reviews=catalog_reviews,
+                    augmented_all=augmented_all,
                     now=self._context.now,
                     progress=progress,
                 )
