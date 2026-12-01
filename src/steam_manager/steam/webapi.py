@@ -88,6 +88,7 @@ async def call(
     interval: float,
     input_json: Mapping[str, object] | None = None,
     params: Mapping[str, str] | None = None,
+    post: bool = False,
     allow: Collection[int] = (),
     check: Callable[[httpx.Response], str | None] | None = None,
 ) -> httpx.Response:
@@ -98,23 +99,27 @@ async def call(
     :param interface: The interface, such as ``IStoreBrowseService``.
     :param method: The method, such as ``GetItems``.
     :param interval: The seconds to leave after the previous request to the host ended.
-    :param input_json: The method's input, sent as the ``input_json`` parameter.
-    :param params: Plain parameters, for methods that take them.
+    :param input_json: The method's input, sent as the ``input_json`` parameter: in the form
+        body of a POST, else in the query string.
+    :param params: Plain parameters, such as an ``access_token``, always in the query string.
+    :param post: Whether the method is asked by POST, as some answer nothing else.
     :param allow: Statuses besides 2xx that are answers rather than failures.
     :param check: Rejects an answer that has a response object but not what was asked for.
     :return: The answer.
     """
     query = dict(params or {})
-    if input_json is not None:
-        query["input_json"] = json.dumps(input_json, separators=(",", ":"))
+    form = (
+        {} if input_json is None else {"input_json": json.dumps(input_json, separators=(",", ":"))}
+    )
 
     def checked(response: httpx.Response) -> str | None:
         return has_response(response) or (None if check is None else check(response))
 
+    url = f"{WEB_API}/{interface}/{method}/v1/"
+    if post:
+        return await transport.post(
+            url, interval=interval, params=query, data=form, allow=allow, check=checked
+        )
     return await transport.get(
-        f"{WEB_API}/{interface}/{method}/v1/",
-        interval=interval,
-        params=query,
-        allow=allow,
-        check=checked,
+        url, interval=interval, params=query | form, allow=allow, check=checked
     )

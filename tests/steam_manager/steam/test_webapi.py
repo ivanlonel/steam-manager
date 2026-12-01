@@ -3,13 +3,14 @@
 import asyncio
 import json
 from datetime import UTC
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
 
 from steam_manager.answers import Kind
 from steam_manager.steam.webapi import call, has_response, item_answer, response_answer
-from tests._fakes import FakeClock, answers, transport_for
+from tests._fakes import FakeClock, answers, recorder, transport_for
 
 
 def test_item_answer_keeps_the_item_compact_and_unchanged() -> None:
@@ -86,6 +87,29 @@ def test_call_sends_plain_params_without_input_json() -> None:
     )
 
     assert dict(seen[0].params) == {"language": "english"}
+
+
+def test_a_posted_call_sends_input_json_in_the_body_and_params_in_the_query() -> None:
+    """A POST's input goes in a form body, and plain parameters such as a token in the query."""
+    handler, requests = recorder(json={"response": {}})
+    transport = transport_for(handler, FakeClock())
+
+    asyncio.run(
+        call(
+            transport,
+            "IPlayerService",
+            "GetAchievementsProgress",
+            interval=0,
+            post=True,
+            input_json={"appids": [620]},
+            params={"access_token": "t"},
+        )
+    )
+
+    assert len(requests) == 1
+    assert requests[0].method == "POST"
+    assert parse_qs(requests[0].content.decode()) == {"input_json": ['{"appids":[620]}']}
+    assert dict(requests[0].url.params) == {"access_token": "t"}
 
 
 def test_an_answer_without_a_response_object_is_retried() -> None:
