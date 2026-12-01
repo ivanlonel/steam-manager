@@ -1,0 +1,170 @@
+"""Tests for keeping a profile's sign-in in the system's credential store."""
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Final, NoReturn, override
+
+import httpx
+import keyring.errors
+import pytest
+from keyring.backends.fail import Keyring as NoStore
+
+from steam_manager.credentials import (
+    SERVICE,
+    CredentialStoreError,
+    SignIn,
+    access_token,
+    forget,
+    recall,
+    remember,
+)
+from steam_manager.steam.signin import SignInError
+from tests._fakes import FakeClock, MemoryStore, transport_for
+from tests.steam_manager._tokens import fake_token
+
+NO_STORE: Final = NoStore()  # type: ignore[no-untyped-call]  # keyring leaves __init__ bare
+"""What ``keyring.get_keyring()`` gives on a system without a credential store."""
+STEAMID: Final = 76561197960287930
+"""Steam's documented example SteamID64."""
+NOW: Final = datetime(2026, 12, 1, 12, tzinfo=UTC)
+"""The time the tests run at."""
+TOKEN: Final = fake_token(STEAMID, NOW + timedelta(days=200))
+"""A token to keep."""
+
+
+def no_requests(_request: httpx.Request) -> NoReturn:
+    """
+    Fail the test when a request is sent.
+
+    :param _request: The request.
+    :raise AssertionError: Always.
+    """
+    message = "no request was expected"
+    raise AssertionError(message)
+
+
+def test_the_store_holds_the_token_and_whether_it_renews() -> None:
+    """One entry per profile, under the application's name and the SteamID, as JSON."""
+    store = MemoryStore()
+
+    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+
+    entry = store.entries[SERVICE, str(STEAMID)]
+    assert SERVICE == "steam-manager"
+    assert json.loads(entry) == {"token": TOKEN, "renewable": True}
+
+
+def test_a_sign_in_is_kept_per_profile() -> None:
+    """Each profile reads back its own sign-in."""
+    store = MemoryStore()
+    other = fake_token(STEAMID + 1, NOW + timedelta(days=1))
+
+    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID + 1, SignIn(other, renewable=False))
+
+    assert recall(store, STEAMID) == SignIn(TOKEN, renewable=True)
+    assert recall(store, STEAMID + 1) == SignIn(other, renewable=False)
+    assert recall(store, STEAMID + 2) is None
+
+
+def test_forget_says_whether_there_was_one() -> None:
+    """Forgetting removes the entry, and tells whether there was one to remove."""
+    store = MemoryStore()
+    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+
+    assert forget(store, STEAMID) is True
+    assert forget(store, STEAMID) is False
+    assert recall(store, STEAMID) is None
+
+
+def test_the_sign_ins_repr_never_shows_its_token() -> None:
+    """A sign-in in a traceback or a log line shows whether it renews, never its token."""
+    assert TOKEN not in repr(SignIn(TOKEN, renewable=True))
+
+
+def test_no_credential_store_raises_credential_store_error() -> None:
+    """A system without a store says so in a line, whatever was asked of it."""
+    message = (
+        "this system has no credential store steam-manager can use, so it can't keep a sign-in"
+    )
+
+    for attempt in (
+        lambda: remember(NO_STORE, STEAMID, SignIn(TOKEN, renewable=True)),
+        lambda: recall(NO_STORE, STEAMID),
+        lambda: forget(NO_STORE, STEAMID),
+    ):
+        with pytest.raises(CredentialStoreError) as caught:
+            attempt()
+        assert str(caught.value) == message
+
+
+class LockedStore(MemoryStore):
+    """A store that refuses every request, as a locked keychain does."""
+
+    @override
+    def get_password(self, service: str, username: str) -> NoReturn:
+        """
+        Refuse.
+
+        :param service: Ignored.
+        :param username: Ignored.
+        :raise keyring.errors.KeyringError: Always, quoting what it was given.
+        """
+        message = f"{service} {username} {TOKEN}"
+        raise keyring.errors.KeyringError(message)
+
+
+def test_a_store_that_fails_raises_credential_store_error_without_its_message() -> None:
+    """A store's own message could quote anything, so only its kind is shown."""
+    with pytest.raises(CredentialStoreError) as caught:
+        recall(LockedStore(), STEAMID)
+
+    assert str(caught.value) == "the system's credential store failed (KeyringError)"
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__
+
+
+def test_no_sign_in_gives_no_access_token() -> None:
+    """A profile that never signed in reads public data only, and asks Steam nothing."""
+    transport = transport_for(no_requests, FakeClock())
+
+    assert asyncio.run(access_token(transport, MemoryStore(), STEAMID, now=NOW)) is None
+
+
+def test_a_renewable_sign_in_mints_an_access_token() -> None:
+    """A QR sign-in's refresh token buys a new access token for each sync."""
+    fresh = fake_token(STEAMID, NOW + timedelta(days=1))
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        body = {"response": {"access_token": fresh}}
+        return httpx.Response(200, json=body, headers={"x-eresult": "1"})
+
+    store = MemoryStore()
+    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+
+    token = asyncio.run(access_token(transport_for(handler, FakeClock()), store, STEAMID, now=NOW))
+
+    assert token == fresh
+
+
+def test_a_pasted_token_is_used_until_it_expires() -> None:
+    """A pasted token isn't renewable: it is the access token itself while it lasts."""
+    store = MemoryStore()
+    remember(store, STEAMID, SignIn(TOKEN, renewable=False))
+    transport = transport_for(no_requests, FakeClock())
+
+    assert asyncio.run(access_token(transport, store, STEAMID, now=NOW)) == TOKEN
+
+
+def test_an_expired_pasted_token_raises() -> None:
+    """Once a pasted token expires, the user is told when, and to copy a new one."""
+    store = MemoryStore()
+    expired = fake_token(STEAMID, datetime(2026, 11, 30, 18, 30, tzinfo=UTC))
+    remember(store, STEAMID, SignIn(expired, renewable=False))
+    transport = transport_for(no_requests, FakeClock())
+
+    with pytest.raises(SignInError) as caught:
+        asyncio.run(access_token(transport, store, STEAMID, now=NOW))
+
+    assert str(caught.value) == "the token expired at 2026-11-30 18:30 UTC: copy a new one"

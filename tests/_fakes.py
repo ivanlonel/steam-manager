@@ -1,4 +1,4 @@
-"""Stand-ins for the network and the clock, shared by every test that sends requests."""
+"""Stand-ins for the network, the clock and the credential store, shared by the tests."""
 
 lazy from collections.abc import Callable, Sequence
 
@@ -83,6 +83,44 @@ def recorder(
         return httpx.Response(status, json=json)
 
     return handler, requests
+
+
+class MemoryStore:
+    """A credential store that keeps its entries in a dict, as keyring's backends keep them."""
+
+    def __init__(self) -> None:
+        """Start empty."""
+        self.entries: dict[tuple[str, str], str] = {}
+        """Each entry's secret, by service and user name."""
+
+    def get_password(self, service: str, username: str) -> str | None:
+        """
+        Read an entry.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        :return: Its secret, or ``None`` when there is none.
+        """
+        return self.entries.get((service, username))
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        """
+        Write an entry, replacing any.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        :param password: Its secret.
+        """
+        self.entries[service, username] = password
+
+    def delete_password(self, service: str, username: str) -> None:
+        """
+        Delete an entry.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        """
+        del self.entries[service, username]
 
 
 type Step = int | httpx.Response | type[httpx.RequestError]
