@@ -1,7 +1,14 @@
 """Configure the Sphinx documentation site."""
 
+from datetime import UTC, datetime
+from functools import partial
 from importlib.metadata import version as installed_version
+from pathlib import Path
 from typing import Final
+
+from cyclopts.docs.rst import generate_rst_docs
+
+from steam_manager.cli import connect_to_steam, make_app
 
 project: Final[str] = "steam-manager"
 author: Final[str] = "Ivan Donisete Lonel"
@@ -65,3 +72,23 @@ myst_enable_extensions: Final[list[str]] = ["colon_fence", "deflist", "linkify"]
 copybutton_exclude: Final[str] = ".linenos, .go, .gp"
 
 html_theme: Final[str] = "sphinx_rtd_theme"
+
+
+def write_command_reference(target: Path) -> None:
+    """
+    Write the command line's reference page from its commands' docstrings, as ``--help`` shows.
+
+    :param target: The page to write.
+    """
+    # Nothing runs: the app is only read. STEAM_MANAGER_HOME spares the platform's lookup.
+    app = make_app(
+        environ={"STEAM_MANAGER_HOME": "unused"},
+        connect=connect_to_steam,
+        now=partial(datetime.now, UTC),
+    )
+    page = "Commands\n========\n\n" + generate_rst_docs(app, recursive=True, no_root_title=True)
+    target.parent.mkdir(exist_ok=True)
+    target.write_bytes(page.encode())  # LF on every platform, as the repository's files
+
+
+write_command_reference(Path(__file__).parent / "reference" / "generated" / "commands.rst")
