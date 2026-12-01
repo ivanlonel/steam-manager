@@ -211,6 +211,29 @@ The builder's calls (2026-11-28):
   backlog, playing, played, dropped and on-hold. It keeps the date the user last changed it.
 - A **custom list** is a named set of apps; an app can be in many.
 
+Verified live on 2026-12-01 (milestone 2, part 1's spike):
+
+- **QR sign-in:** `IAuthenticationService/BeginAuthSessionViaQR` (POST, `input_json` in the form
+  body: `device_friendly_name`, `platform_type` 3, the mobile app) answers `client_id`,
+  `challenge_url`, `request_id` and `interval` (5 s). `PollAuthSessionStatus` (POST, `client_id`
+  and `request_id`) is asked every interval. While nobody has approved, it answers only
+  `had_remote_interaction`. About every 20 s it adds a `new_challenge_url` and a `new_client_id`,
+  which later polls send. Once approved, it answers `refresh_token`, `access_token` and
+  `account_name`.
+- **Tokens** are JWTs. The refresh token's audience is web, renew, derive and mobile, and it lasts
+  about 210 days; an access token lasts a day. Since 2025-04-30 Steam renews only a mobile app's
+  tokens over HTTPS (DoctorMcKay/node-steam-session), which is why the session is a mobile app's.
+  `GenerateAccessTokenForApp` (POST, `refresh_token`, `steamid`, `renewal_type` 0) answers a new
+  access token; a refused refresh token gets 200, an empty `response` and `x-eresult` 15.
+- **Sign-out:** `RevokeRefreshToken` (POST with the access token; `token_id` the refresh token's
+  `jti`, `steamid`, `revoke_action` 1) ends the sign-in, and renewing then fails.
+- **Reading:** the access token reads every method in *Signed in* below as the `access_token`
+  parameter, and the store's userdata as the cookie `steamLoginSecure=<steamid>%7C%7C<access token>`.
+  A refused token gets a 401 from the Web API, but a 200 with empty lists from the userdata.
+- A token pasted from `store.steampowered.com/pointssummary/ajaxgetasyncconfig` (`webapi_token`)
+  reads the same methods: the account-data notebook has used it since 2026-11-05. The spike didn't
+  check it again.
+
 ### Exports
 
 CSV, JSON, TSV and JSON Lines in the core; Parquet and Excel behind optional install extras:
@@ -350,6 +373,19 @@ All on `api.steampowered.com` unless a host is given. None needs a credential.
 | Wishlist            | `IWishlistService/GetWishlist`                                       | By SteamID. Priority 0 means unranked.                                                                                                                                                          |
 | Followed apps       | `IStoreService/GetGamesFollowed`                                     | By SteamID.                                                                                                                                                                                     |
 | Vanity URL          | `steamcommunity.com/id/<name>?xml=1`                                 | Resolves a profile URL to a SteamID without a key.                                                                                                                                              |
+
+**Signed in** (milestone 2; verified 2026-12-01). Each needs the access token of *The account*:
+
+| Purpose              | Endpoint                                                     | Notes                                                                                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Library              | `IPlayerService/GetOwnedGames`                               | The notebook's input: app info, extended info, played free games, free licences and family licences, unvetted apps too. Family-shared apps carry `family_shared`.                                          |
+| Play times           | `IPlayerService/ClientGetLastPlayedTimes`                    | `min_last_played` 0. First and last play per platform; it also lists played apps the library doesn't hold.                                                                                                 |
+| Private apps         | `IAccountPrivateAppsService/GetPrivateAppList`               |                                                                                                                                                                                                            |
+| Wishlist categories  | `IWishlistService/GetWishlistCategories`                     | `categoryid` comes as text.                                                                                                                                                                                |
+| Category memberships | `IWishlistService/GetWishlistSortedFiltered`                 | Each item's `category_ids`, as text, beside a partial store item. `GetWishlist` doesn't carry them, signed in or not. One answer held all 3,061 items of the wishlist checked, whatever `page_size` asked. |
+| Achievement progress | `IPlayerService/GetAchievementsProgress`                     | POST only; up to 100 appids.                                                                                                                                                                               |
+| Game notes           | `IUserGameNotesService/GetGamesWithNotes`, `GetNotesForGame` | POST only. The account checked had none, so their fixtures follow the notebook's columns.                                                                                                                  |
+| Ignored apps         | `store.steampowered.com/dynamicstore/userdata/`              | The login cookie. `rgIgnoredApps` maps an appid to a reason: 0 is "not interested", 2 "owned elsewhere" (Augmented Steam's docs).                                                                          |
 
 The full `data_request` for store data sets every `include_*` flag the notebooks set
 (`include_all_purchase_options`, `include_assets`, `include_assets_without_overrides`,

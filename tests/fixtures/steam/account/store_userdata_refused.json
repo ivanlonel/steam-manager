@@ -1,0 +1,42 @@
+{
+  "rgWishlist": [],
+  "rgOwnedPackages": [],
+  "rgOwnedApps": [],
+  "rgFollowedApps": [],
+  "rgMasterSubApps": [],
+  "rgPackagesInCart": [],
+  "rgAppsInCart": [],
+  "rgRecommendedTags": [
+    {
+      "tagid": 492,
+      "name": "Indie"
+    },
+    {
+      "tagid": 19,
+      "name": "Action"
+    }
+  ],
+  "rgIgnoredApps": [],
+  "rgIgnoredPackages": [],
+  "rgHardwareUsed": [],
+  "rgCurators": [],
+  "rgCuratorsIgnored": [],
+  "rgCurations": [],
+  "bShowFilteredUserReviewScores": true,
+  "rgCreatorsFollowed": [],
+  "rgCreatorsIgnored": [],
+  "rgExcludedTags": [],
+  "rgExcludedContentDescriptorIDs": [
+    3,
+    4
+  ],
+  "rgAutoGrantApps": [],
+  "rgRecommendedApps": [],
+  "rgPreferredPlatforms": [],
+  "rgPrimaryLanguage": null,
+  "rgSecondaryLanguages": [],
+  "bAllowAppImpressions": true,
+  "nCartLineItemCount": 0,
+  "nRemainingCartDiscount": 0,
+  "nTotalCartDiscount": 0
+}

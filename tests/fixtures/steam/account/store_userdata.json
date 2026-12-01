@@ -1,0 +1,70 @@
+{
+  "rgWishlist": [
+    620,
+    400,
+    70
+  ],
+  "rgOwnedPackages": [
+    7,
+    515
+  ],
+  "rgOwnedApps": [
+    620,
+    570,
+    108600
+  ],
+  "rgFollowedApps": [
+    620
+  ],
+  "rgMasterSubApps": [],
+  "rgPackagesInCart": [],
+  "rgAppsInCart": [],
+  "rgRecommendedTags": [
+    {
+      "tagid": 1664,
+      "name": "Puzzle"
+    },
+    {
+      "tagid": 4231,
+      "name": "Action RPG"
+    }
+  ],
+  "rgIgnoredApps": {
+    "492140": 7,
+    "1172470": 0,
+    "2073850": 2
+  },
+  "rgIgnoredPackages": [],
+  "rgHardwareUsed": [
+    "xbox_controller"
+  ],
+  "rgCurators": {
+    "1000001": {
+      "clanid": 1000001,
+      "avatar": "0000000000000000000000000000000000000000",
+      "name": "Curator 1"
+    }
+  },
+  "rgCuratorsIgnored": [],
+  "rgCurations": {
+    "620": {
+      "1000001": 0
+    }
+  },
+  "bShowFilteredUserReviewScores": true,
+  "rgCreatorsFollowed": [],
+  "rgCreatorsIgnored": [],
+  "rgExcludedTags": [],
+  "rgExcludedContentDescriptorIDs": [],
+  "rgAutoGrantApps": [],
+  "rgRecommendedApps": [],
+  "rgPreferredPlatforms": [
+    "win"
+  ],
+  "rgPrimaryLanguage": 0,
+  "rgSecondaryLanguages": [],
+  "bAllowAppImpressions": false,
+  "nCartLineItemCount": 0,
+  "nRemainingCartDiscount": 0,
+  "nTotalCartDiscount": 0
+}

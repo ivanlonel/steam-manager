@@ -1,0 +1,17 @@
+{
+  "response": {
+    "client_id": "1000000000000000001",
+    "challenge_url": "https://s.team/q/1/1000000000000000001",
+    "request_id": "c2lnbi1pbi1yZXF1ZXN0",
+    "interval": 5,
+    "allowed_confirmations": [
+      {
+        "confirmation_type": 4
+      },
+      {
+        "confirmation_type": 3
+      }
+    ],
+    "version": 1
+  }
+}
