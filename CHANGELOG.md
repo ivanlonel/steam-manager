@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-01
+
 ### Added
 
 - Project scaffold: packaging, quality gates, git hooks and continuous integration.
@@ -26,3 +28,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Command line: `catalog import <folder>` imports the steam-games Kaggle notebook's catalog, its full store items and exact review totals, in minutes instead of a full fetch's hours.
 - Sync: the opt-in `augmented` step stores HowLongToBeat's times, player peaks, Metacritic users' and OpenCritic's scores and the Widescreen Gaming Forum's grades for the account apps, from Augmented Steam's server (`profile add --augmented-steam`). A run of failures on a host now stops only that host, and the later steps go on. The schema changes, so the first open of this release rebuilds the database once.
 - Sync: the `augmented` step runs alongside the later steps and waits out Augmented Steam's hourly limit of 200 requests; the summary says how many apps wait, and the sync exits 0. `sync --augmented-all` asks every stale app, 18 s apart.
+- Usage documentation: installing a release, a first profile, sync and export, the settings, every sync step and its summary, the reports and export formats, and a command reference generated from the program's own help.

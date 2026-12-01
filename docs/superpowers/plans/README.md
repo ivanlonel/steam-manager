@@ -1,5 +1,8 @@
 # Milestone 1: where it stands
 
+Milestone 1 is done; v0.1.0 is its release. Milestone 2 starts with its own interview with the
+owner (the spec's *Later milestones*).
+
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
 
@@ -20,7 +23,7 @@ normative; each stage's plan sits next to this file.
 |   11 | Kaggle import (two pull requests: the fetch-time guard, then the import)                       | #25–#26      |
 |   12 | Augmented Steam in place of HowLongToBeat, which forbids automated access                      | #27          |
 |  12b | Augmented Steam within its server's hourly limit                                               | #28          |
-|   13 | Usage docs                                                                                     |              |
+|   13 | Usage docs, then the v0.1.0 release                                                            | #29          |
 
 ## How a stage runs
 
