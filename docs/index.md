@@ -10,6 +10,7 @@ caption: Reference
 maxdepth: 1
 ---
 reference/glossary
+Commands <reference/generated/commands>
 Decisions <reference/decisions>
 API <api/generated/steam_manager>
 ```

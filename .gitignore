@@ -26,6 +26,7 @@ junit/
 # Documentation builds
 docs/_build/
 docs/api/generated/
+docs/reference/generated/
 
 # Profile data must never be committed: it holds private account data
 *.sqlite

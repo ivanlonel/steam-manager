@@ -78,4 +78,4 @@ docs:
 # Serve the documentation at http://localhost:PORT, to this machine only, rebuilding on every change
 [group("docs")]
 docs-live port="8000":
-    uv run sphinx-autobuild docs docs/_build/html --host 127.0.0.1 --port {{ port }} --ignore "*/api/generated/*"
+    uv run sphinx-autobuild docs docs/_build/html --host 127.0.0.1 --port {{ port }} --ignore "*/api/generated/*" --ignore "*/reference/generated/*"
