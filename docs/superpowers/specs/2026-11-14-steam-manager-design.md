@@ -329,7 +329,9 @@ The builder's calls:
   anything, so a system without one never leaves an authorized device behind. It shows the QR
   code black on white, whatever the terminal's colors, and draws a renewed code over the old one
   on a terminal, after it elsewhere. An approval by another account is revoked at Steam, and
-  nothing is kept. `--token` reads the token without echo at a terminal, or as the first line of
+  nothing is kept. A sign-in the profile had is ended first, as `signout` ends it (before the
+  code shows, or once a pasted token is checked), so signing in again leaves none working out of
+  reach. `--token` reads the token without echo at a terminal, or as the first line of
   standard input, never as an argument; it checks the token's account and expiry and asks Steam
   nothing. Ctrl-C while the code waits exits 130, as cyclopts ends any command, and keeps nothing.
 - **`signout`** revokes a QR sign-in at Steam, then forgets it; a sign-in Steam no longer renews

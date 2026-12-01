@@ -3,18 +3,19 @@
 import io
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn, override
 
+import keyring.errors
 import pytest
 
 from steam_manager.cli.common import ProfileChoiceError
 from steam_manager.credentials import SignIn, recall, remember
 from steam_manager.profiles import SETTINGS_FILE
+from tests._fakes import MemoryStore
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager.cli.conftest import GABEN, NO_STORE, OTHER, Auth, Terminal, add_profile
 
 if TYPE_CHECKING:
-    from tests._fakes import MemoryStore
     from tests.steam_manager.cli.conftest import Run
 
 
@@ -197,6 +198,35 @@ def test_profile_remove_without_a_credential_store_still_removes(run: Run, home:
 
     assert run("profile", "remove", "--yes", credentials=NO_STORE) == 0
     assert not folder.exists()
+
+
+class LockedStore(MemoryStore):
+    """A store that refuses every request, as a locked keychain does."""
+
+    @override
+    def get_password(self, service: str, username: str) -> NoReturn:
+        """
+        Refuse.
+
+        :param service: Ignored.
+        :param username: Ignored.
+        :raise keyring.errors.KeyringLocked: Always.
+        """
+        raise keyring.errors.KeyringLocked
+
+
+def test_profile_remove_keeps_a_profile_whose_store_failed(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A store that holds a sign-in but fails can't sign it out: the profile stays, for a retry."""
+    folder = add_profile(home)
+
+    assert run("profile", "remove", "--yes", credentials=LockedStore()) == 1
+
+    assert folder.exists()
+    assert capsys.readouterr().err == (
+        f"error: the system's credential store failed (KeyringLocked); {folder} was kept\n"
+    )
 
 
 def test_profile_remove_keeps_a_profile_steam_didnt_sign_out(
