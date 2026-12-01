@@ -149,7 +149,8 @@ The builder's calls (2026-11-28):
     once they have ended. An hour that brings no answer ends the step. The apps not asked wait
     for the next sync, the summary says how many, and the sync exits 0.
     `sync --augmented-all` asks every stale app 18 s apart (3,600 s / 200) and waits for all of
-    them, hour after hour; it still waits out a 429, since the browser shares the budget.
+    them, hour after hour; it still waits out a 429, since the browser shares the budget. The
+    flag runs the step whatever other steps are named (builder's call, 2026-12-01).
   - Opt-in per profile, since each request tells that server an account app's id: the setting
     `augmented_steam`, or `profile add --augmented-steam`. A plain `sync` skips the step while
     it is off; `sync augmented` exits 1 and names the setting.

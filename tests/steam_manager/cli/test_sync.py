@@ -86,6 +86,15 @@ def test_sync_augmented_all_asks_every_stale_app(run: Run) -> None:
     assert steam.augmented_asked() == [70, 400, 620]
 
 
+def test_sync_augmented_all_runs_the_step_with_the_steps_named(run: Run) -> None:
+    """The paced mode runs the step it paces, whatever other steps are named."""
+    assert run("profile", "add", str(GABEN), "--country", "BR", "--augmented-steam") == 0
+    steam = FakeSteam(wishlist=[620, 400], followed=[70])
+
+    assert run("sync", "wishlist", "followed", "--augmented-all", steam=steam) == 0
+    assert steam.augmented_asked() == [70, 400, 620]
+
+
 def test_failed_requests_are_listed_by_endpoint(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

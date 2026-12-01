@@ -274,12 +274,15 @@ class _Steam:
         :param catalog_reviews: Fetch exact review totals for every app with enough reviews,
             not only for the account apps.
         :param augmented_all: Ask Augmented Steam about every stale account app, 18 s apart so
-            its hourly limit holds; the sync waits for it.
+            its hourly limit holds; the sync waits for it. It runs ``augmented`` whatever other
+            steps are named.
         :return: The exit code: 1 when a host kept failing and the later steps went on without
             it, or when ``augmented`` or ``--augmented-all`` is named for a profile that hasn't
             opted in.
         """
         folder = self._context.profile(profile)
+        if augmented_all and steps:
+            steps = (*steps, Step.AUGMENTED)  # the flag names the step it paces
         wants = Step.AUGMENTED in steps or augmented_all
         if wants and not read_settings(folder).augmented_steam:
             return fail(
