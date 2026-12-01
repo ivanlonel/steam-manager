@@ -26,7 +26,7 @@ from steam_manager.kaggle import ImportInputError, import_catalog
 from steam_manager.profiles import SETTINGS_FILE, open_profile, read_settings
 from steam_manager.steam.models.listing import ListingAnswer
 from steam_manager.steam.webapi import STEAM
-from steam_manager.sync import Progress, Step, fetch_full_catalog
+from steam_manager.sync import Part, Progress, Step, fetch_full_catalog
 from steam_manager.sync import sync as sync_profile
 
 if TYPE_CHECKING:
@@ -49,35 +49,18 @@ def _described(part: str) -> str:
     return _LOADING if part == "loading" else part
 
 
-class RichProgress(Progress):
-    """Draw each part as a bar with its count and time left, left on screen when it ends."""
+class _Bar(Part):
+    """A part drawn as a bar of its progress's."""
 
-    def __init__(self, console: Console) -> None:
+    def __init__(self, bars: Bars, task: TaskID) -> None:
         """
-        Prepare the bars.
+        Hold the bar.
 
-        :param console: The terminal to draw on.
+        :param bars: The bars it is drawn among.
+        :param task: Its task among them.
         """
-        self._bars = Bars(
-            SpinnerColumn(),
-            TextColumn("{task.description}"),
-            BarColumn(),
-            MofNCompleteColumn(),
-            TimeRemainingColumn(),
-            console=console,
-        )
-        self._task = TaskID(0)
-
-    @override
-    def begin(self, part: str, total: int | None) -> None:
-        """
-        Draw the part's bar.
-
-        :param part: Its name.
-        :param total: How much it has to do, or ``None``.
-        """
-        self._task = self._bars.add_task(_described(part), total=total)
-        self._bars.start()
+        self._bars = bars
+        self._task = task
 
     @override
     def resize(self, total: int) -> None:
@@ -99,34 +82,65 @@ class RichProgress(Progress):
 
     @override
     def end(self) -> None:
-        """Leave the bar as it ended, so the next part's bar draws below it."""
-        self._bars.stop()
-        self._bars.remove_task(self._task)
+        """Leave the bar as it ended, above the bars still open."""
+        bars = self._bars
+        if len(bars.task_ids) > 1:
+            # Printed above the live display, which keeps only the open bars: a full sync's
+            # twenty-odd bars would overflow the terminal.
+            task = next(task for task in bars.tasks if task.id == self._task)
+            bars.console.print(bars.make_tasks_table([task]))
+        else:
+            bars.stop()
+        bars.remove_task(self._task)
 
 
-class PlainProgress(Progress):
-    """Print a line per part when it ends, for a pipe or a log: no bar and no escape code."""
+class RichProgress(Progress):
+    """Draw each part as a bar with its count and time left, left on screen when it ends."""
 
-    def __init__(self, stream: IO[str]) -> None:
+    def __init__(self, console: Console) -> None:
         """
-        Prepare the lines.
+        Prepare the bars.
 
-        :param stream: Where they go.
+        :param console: The terminal to draw on.
         """
-        self._stream = stream
-        self._part = ""
-        self._total: int | None = None
-        self._done = 0
+        self._bars = Bars(
+            SpinnerColumn(),
+            TextColumn("{task.description}"),
+            BarColumn(),
+            MofNCompleteColumn(),
+            TimeRemainingColumn(),
+            console=console,
+        )
 
     @override
-    def begin(self, part: str, total: int | None) -> None:
+    def begin(self, part: str, total: int | None) -> Part:
         """
-        Start counting a part.
+        Draw the part's bar.
 
         :param part: Its name.
         :param total: How much it has to do, or ``None``.
+        :return: The bar.
         """
-        self._part, self._total, self._done = part, total, 0
+        task = self._bars.add_task(_described(part), total=total)
+        self._bars.start()
+        return _Bar(self._bars, task)
+
+
+class _Line(Part):
+    """A part counted until it ends, then printed as one line."""
+
+    def __init__(self, stream: IO[str], part: str, total: int | None) -> None:
+        """
+        Start counting.
+
+        :param stream: Where the line goes.
+        :param part: The part's name.
+        :param total: How much it has to do, or ``None``.
+        """
+        self._stream = stream
+        self._part = part
+        self._total = total
+        self._done = 0
 
     @override
     def resize(self, total: int) -> None:
@@ -151,6 +165,29 @@ class PlainProgress(Progress):
         """Print the part's line."""
         counted = "done" if self._total is None else f"{self._done} of {self._total}"
         print(f"{self._part}: {counted}", file=self._stream)
+
+
+class PlainProgress(Progress):
+    """Print a line per part when it ends, for a pipe or a log: no bar and no escape code."""
+
+    def __init__(self, stream: IO[str]) -> None:
+        """
+        Prepare the lines.
+
+        :param stream: Where they go.
+        """
+        self._stream = stream
+
+    @override
+    def begin(self, part: str, total: int | None) -> Part:
+        """
+        Start counting a part.
+
+        :param part: Its name.
+        :param total: How much it has to do, or ``None``.
+        :return: The part, printed when it ends.
+        """
+        return _Line(self._stream, part, total)
 
 
 def progress_for(console: Console) -> Progress:

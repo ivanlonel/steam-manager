@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from steam_manager.profiles import OpenProfile
-    from steam_manager.sync import Progress
+    from steam_manager.sync import Part, Progress
 
 __all__ = [
     "GAMES_FILE",
@@ -104,15 +104,15 @@ def import_catalog(
     report = ImportReport(csv=games.is_file())
     totals = _totals(games, written, report.skipped) if report.csv else []
     unknown: Counter[str] = Counter()
-    with _part(progress, "Kaggle store items", None):
+    with _part(progress, "Kaggle store items", None) as part:
         try:
-            _put(profile, _items(raw, written, report.skipped, unknown), report, progress)
+            _put(profile, _items(raw, written, report.skipped, unknown), report, part)
         except (EOFError, OSError, zlib.error) as error:
             message = f"{RAW_FILE} is damaged or cut short: {error}"
             raise ImportInputError(message) from error
     if report.csv:
-        with _part(progress, "Kaggle review totals", len(totals)):
-            _put(profile, totals, report, progress)
+        with _part(progress, "Kaggle review totals", len(totals)) as part:
+            _put(profile, totals, report, part)
     with _part(progress, "loading", None):
         report.load = load(profile.archive, profile.engine, countries=profile.settings.countries)
     prefix = RAW_FILE.removesuffix(".jsonl.gz")
@@ -121,25 +121,25 @@ def import_catalog(
 
 
 @contextmanager
-def _part(progress: Progress, name: str, total: int | None) -> Generator[None]:
+def _part(progress: Progress, name: str, total: int | None) -> Generator[Part]:
     """
     Show a part of the import while the block runs.
 
     :param progress: The import's progress.
     :param name: The part's name.
     :param total: How much it has to do, or ``None``.
-    :yield: Nothing; the part ends with the block, however the block ends.
+    :yield: The part; it ends with the block, however the block ends.
     """
-    progress.begin(name, total)
+    part = progress.begin(name, total)
     try:
-        yield
+        yield part
     finally:
-        progress.end()
+        part.end()
 
 
 def _put(
     profile: OpenProfile, answers: Iterable[Answer], report: ImportReport,
-    progress: Progress,
+    part: Part,
 ) -> None:  # fmt: skip
     """
     Put answers in the archive, a batch at a time.
@@ -147,12 +147,12 @@ def _put(
     :param profile: The profile.
     :param answers: The answers.
     :param report: Where they are counted.
-    :param progress: Where each batch is shown.
+    :param part: Where each batch is shown.
     """
     for batch in itertools.batched(answers, IMPORT_BATCH, strict=False):
         profile.archive.put(batch)
         report.imported.update(f"{answer.kind} {answer.country}".rstrip() for answer in batch)
-        progress.advance(len(batch))
+        part.advance(len(batch))
 
 
 def _written(path: Path) -> datetime:

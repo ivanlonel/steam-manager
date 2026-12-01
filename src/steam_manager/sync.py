@@ -64,6 +64,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ARCHIVE_CHUNK",
     "QUIET",
+    "Part",
     "Progress",
     "Step",
     "SyncReport",
@@ -109,20 +110,8 @@ class Step(StrEnum):
     """
 
 
-class Progress(Protocol):
-    """
-    What a sync tells of its progress, a part at a time, for the command line to show.
-
-    Parts follow one another and never overlap: each begins, may advance, and ends.
-    """
-
-    def begin(self, part: str, total: int | None) -> None:
-        """
-        Begin a part.
-
-        :param part: Its name, such as ``catalog BR``.
-        :param total: How much it has to do; ``None`` until a listing knows, and for a load.
-        """
+class Part(Protocol):
+    """One part of a run's progress, open until it ends; parts may overlap."""
 
     def resize(self, total: int) -> None:
         """
@@ -142,12 +131,32 @@ class Progress(Protocol):
         """End the part."""
 
 
-class _Quiet(Progress):
-    """A progress that shows nothing."""
+class Progress(Protocol):
+    """What a sync tells of its progress, a part at a time, for the command line to show."""
+
+    def begin(self, part: str, total: int | None) -> Part:
+        """
+        Begin a part.
+
+        :param part: Its name, such as ``catalog BR``.
+        :param total: How much it has to do; ``None`` until a listing knows, and for a load.
+        :return: The part, to advance and end.
+        """
+
+
+class _Quiet(Progress, Part):
+    """A progress that shows nothing, and is each of its own parts."""
 
     @override
-    def begin(self, part: str, total: int | None) -> None:
-        """Show nothing."""
+    def begin(self, part: str, total: int | None) -> Part:
+        """
+        Show nothing.
+
+        :param part: The part's name.
+        :param total: Its total.
+        :return: This progress, as the part.
+        """
+        return self
 
     @override
     def resize(self, total: int) -> None:
@@ -270,19 +279,19 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         return self.report
 
     @contextmanager
-    def _part(self, name: str, total: int | None) -> Generator[None]:
+    def _part(self, name: str, total: int | None) -> Generator[Part]:
         """
         Show a part of the run while the block runs.
 
         :param name: The part's name.
         :param total: How much it has to do, or ``None``.
-        :yield: Nothing; the part ends with the block, however the block ends.
+        :yield: The part; it ends with the block, however the block ends.
         """
-        self._progress.begin(name, total)
+        part = self._progress.begin(name, total)
         try:
-            yield
+            yield part
         finally:
-            self._progress.end()
+            part.end()
 
     def _stale(
         self, kind: Kind, keys: Iterable[str], country: str = "", *, source: str = STEAM
@@ -370,10 +379,10 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         :param part: The part's name.
         :param requests: Each request, made when its turn comes.
         """
-        with self._part(part, len(requests)):
+        with self._part(part, len(requests)) as shown:
             for request in requests:
                 await self._one(request())
-                self._progress.advance(1)
+                shown.advance(1)
 
     async def lookups(self) -> None:
         """Fetch the names of the store categories and of the tags, in the profile's language."""
@@ -404,9 +413,9 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         for place, country in enumerate(settings.countries):
             due = bool(self._stale(Kind.LISTING, [""], country))
             # A listing learns its total from its first page.
-            with self._part(f"catalog {country}", None if due else 0):
+            with self._part(f"catalog {country}", None if due else 0) as part:
                 if due:
-                    await self._list(country, self._listed(settings.countries[:place]))
+                    await self._list(country, self._listed(settings.countries[:place]), part)
 
     def _listed(self, countries: Iterable[str]) -> set[int]:
         """
@@ -422,20 +431,21 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 found.update(ListingAnswer.model_validate_json(answer.body).appids)
         return found
 
-    async def _list(self, country: str, earlier: Collection[int]) -> None:
+    async def _list(self, country: str, earlier: Collection[int], part: Part) -> None:
         """
         List one country, archiving its light entries a page at a time, then its listing.
 
         :param country: The country.
         :param earlier: The apps earlier countries list, whose light entries this one skips.
+        :param part: Shows the listing's progress.
         """
         language = self._profile.settings.language
         try:
             async for answer in list_apps(
-                self._transport, country=country, language=language, on_total=self._progress.resize
+                self._transport, country=country, language=language, on_total=part.resize
             ):
                 if answer.kind is not Kind.LISTING:
-                    self._progress.advance(1)
+                    part.advance(1)
                 if answer.kind is Kind.LISTING or int(answer.key) not in earlier:
                     self._add([answer], chunk=PAGE_SIZE)
         except (RequestFailedError, ListingMismatchError) as error:
@@ -487,12 +497,18 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 )
                 wanted = appids - ((self._appids(rows) - unsold_now) | sold_now)
             keys = self._stale(Kind.STORE_ITEM, map(str, sorted(wanted)), country)
-            with self._part(f"{part} {country}", len(keys)):
-                await self._pass(country, keys, sold_now, unsold_now)
+            with self._part(f"{part} {country}", len(keys)) as shown:
+                await self._pass(country, keys, sold_now, unsold_now, part=shown)
             await self._load()
 
     async def _pass(
-        self, country: str, keys: Iterable[str], sold_now: set[int], unsold_now: set[int]
+        self,
+        country: str,
+        keys: Iterable[str],
+        sold_now: set[int],
+        unsold_now: set[int],
+        *,
+        part: Part,
     ) -> None:
         """
         Fetch some apps' full entries from one country, in batches, advancing after each.
@@ -501,6 +517,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         :param keys: The apps' keys.
         :param sold_now: Gains each app the country's answer says is sold.
         :param unsold_now: Gains each app the country's answer says isn't.
+        :param part: Shows the pass's progress.
         """
         language = self._profile.settings.language
         for batch in itertools.batched(map(int, keys), BATCH_SIZE, strict=False):
@@ -519,7 +536,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                     (sold_now if sells else unsold_now).add(int(answer.key))
                 self._add(answers)
             # A batch that failed is done too: the part still reaches its total.
-            self._progress.advance(len(batch))
+            part.advance(len(batch))
 
     async def _genres(self) -> None:
         """Ask one app per genre without a name, skipping genres an app asked before has."""
@@ -568,7 +585,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 f"{row.appid}:{1 if row.is_free else 0}": row for row in connection.execute(query)
             }
         keys = self._stale(Kind.APP_REVIEWS, targets)
-        with self._part("review totals", len(keys)):
+        with self._part("review totals", len(keys)) as part:
             for key in keys:
                 row = targets[key]
                 try:
@@ -582,7 +599,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                     )
                 except RequestFailedError as error:
                     self._failed(error)
-                self._progress.advance(1)
+                part.advance(1)
         language = self._profile.settings.language
         keys = self._stale(Kind.REVIEW_HISTOGRAM, map(str, sorted(self._appids(_ACCOUNT))))
         requests = [
