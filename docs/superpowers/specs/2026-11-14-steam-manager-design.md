@@ -142,9 +142,14 @@ The builder's calls (2026-11-28):
     scores `null` inside `reviews`, and `wsgf` and `hltb` `null`.
   - The server allows 200 requests per IP in a fixed hour from the first (its
     `IpThrottleMiddleware`), a budget the Augmented Steam extension in the user's browser
-    shares, then answers 429 with `Retry-After` until the hour ends. That answer stops the host
-    for the rest of the run like any long pause, so more than 200 stale apps take several syncs,
-    each exiting 1 (the live check of 2026-11-30: 200 of 3,057).
+    shares, then answers 429 with `Retry-After` until the hour ends (the live check of
+    2026-11-30: 200 of 3,057). The owner's design (2026-11-30): the step keeps asking until two
+    429s in a row; a lone 429's app is asked again after the next app. Two in a row make the
+    step wait out the server's hour while the other steps run, then ask again, and stop waiting
+    once they have ended. An hour that brings no answer ends the step. The apps not asked wait
+    for the next sync, the summary says how many, and the sync exits 0.
+    `sync --augmented-all` asks every stale app 18 s apart (3,600 s / 200) and waits for all of
+    them, hour after hour; it still waits out a 429, since the browser shares the budget.
   - Opt-in per profile, since each request tells that server an account app's id: the setting
     `augmented_steam`, or `profile add --augmented-steam`. A plain `sync` skips the step while
     it is off; `sync augmented` exits 1 and names the setting.
@@ -257,7 +262,8 @@ holds public data.
 steam-manager profile add <steamid | profile url> --country BR [--fallback US] [--language english]
                           [--augmented-steam]
 steam-manager profile list | show | remove
-steam-manager sync [lookups | wishlist | followed | catalog | apps | reviews | augmented] [--force]
+steam-manager sync [lookups | wishlist | followed | augmented | catalog | apps | reviews] [--force]
+                   [--augmented-all]
 steam-manager catalog fetch --full          # every listed app as a full entry; resumable
 steam-manager catalog import <folder>       # Kaggle steam-games files
 steam-manager rebuild                       # replay the archive through the loader
@@ -416,6 +422,9 @@ The builder's calls, where the owner set no value:
   timeouts, refused and dropped connections. The wait is `Retry-After` when the server sends
   one, else 10 s doubling up to 120 s. A `Retry-After` over five minutes stops the step at
   once: nothing more goes to that host, and the sync doesn't stall.
+- A caller that waits the server out (`waits_out`) gets that long 429 as a `ThrottledError`
+  instead, and the host is neither stopped nor nearer its failures in a row. Only Augmented
+  Steam's requests do, since its limit is an hour that ends (builder's call, 2026-11-30).
 - Redirects are never followed: a retired Steam endpoint redirects to the store front, and that
   page is not an answer.
 - Failures in a row are counted per host, so an outage of one source doesn't stop another; a
@@ -628,10 +637,11 @@ The builder's calls (2026-11-28):
 The builder's calls (2026-11-28):
 
 - **Steps** run in this order, whatever order they are given in, with a load after each:
-  `lookups`, `wishlist`, `followed`, `catalog`, `apps`, `reviews`, `augmented`. The loader
+  `lookups`, `wishlist`, `followed`, `augmented`, `catalog`, `apps`, `reviews`. The loader
   checks store categories while it reads apps, the apps step reads the account lists from the
   database, and the reviews step reads review summaries from it. A load runs only when the step
-  archived something.
+  archived something. `augmented` starts once the account lists are loaded and runs alongside
+  the later steps (2026-11-30): its answers load with the next load, and once more at the end.
 - **Country passes:** full entries are asked a country at a time. The home country is asked
   for every stale app; fallback country *n* for the stale apps no earlier country sells. An
   earlier country's answer in the same run decides; for an app no earlier pass asked, the
@@ -649,27 +659,35 @@ The builder's calls (2026-11-28):
   request, the most reviewed first. Their staleness is read from the key of the purchase type
   the app's count matches: 1 if it is free, else 0. Then histograms for the account apps.
 - **Augmented:** for a profile that opted in, one request per stale account app to Augmented
-  Steam's server, its staleness read from that source's answers alone.
+  Steam's server, its staleness read from that source's answers alone. Apps never asked go
+  first, by appid, then the oldest answers. Throttled twice in a row, the step waits out the
+  `Retry-After` of the second 429, or until the rest of the sync ends, whichever comes first;
+  when the rest has already ended it doesn't wait, and when the rest ends while it asks, it goes
+  on until done or throttled twice. With `--augmented-all` it waits out every hour, and the sync
+  waits for it. The summary's `Augmented Steam: N stale apps wait for the next sync.` counts the
+  stale apps not asked, whatever ended the step, and shows only when N is above 0.
 - **Maximum ages**, by default: store categories and tags 7 days; the wishlist and the
   followed apps 1 hour (one request each, so a sync run again within the hour, after an
   interruption, skips them); listings 7 days; full entries 1 day; current players 1 day; exact
   review totals 7 days; histograms 7 days (1 s per app); Augmented Steam's answers 14 days
-  (1 s per app; the owner, 2026-11-30). Light entries go stale with their listing, and genre names are asked only for
-  a genre without one.
+  (1 s per app, or 18 s with `--augmented-all`; the owner, 2026-11-30). Light entries go stale
+  with their listing, and genre names are asked only for a genre without one.
 - **Failures:** a request that fails after its retries skips its unit (one batch of 100, one
   app, one listing, one lookup), is reported by its endpoint alone, and the step goes on. A
   listing that strays from Steam's total is reported and its `listing` answer isn't archived.
   A run of failures on a host ends the step that was running, and the host is refused for
   the rest of the run while the later steps go on (builder's call, 2026-11-30). What was
   archived is loaded, the report names each host that stopped, the command exits 1, and no
-  exception escapes. A loader error is a bug and propagates.
+  exception escapes. A loader error is a bug and propagates. Augmented Steam's hourly limit is
+  not a failure: it adds no `Stopped:` line, and the apps it leaves wait for the next sync.
 - **Archive writes:** answers asked one app at a time are archived 100 at a time, a batch's
   answers together and light entries a page (1,000) at a time, so a stop loses little and no
   answer costs a transaction of its own. A stop still archives what is waiting.
 - **Full catalog:** `catalog fetch --full` runs the country passes over every app with
   `is_listed` 1, and resumes through staleness.
-- **Progress:** a sync tells a `Progress` what it does, a part at a time, never two at once;
-  the command line draws it, and the library's default shows nothing. The parts, each
+- **Progress:** a sync tells a `Progress` what it does, a part at a time; parts may overlap,
+  since `augmented` runs alongside the later steps. The command line draws it, leaving each
+  finished bar above the open ones, and the library's default shows nothing. The parts, each
   beginning even when nothing in it is stale: `lookups`, `wishlist`, `followed`, `players`,
   `genres`, `histograms` and `augmented`, counting requests; `catalog <CC>`, counting the light
   entries Steam sends against the total its first page reports; `full entries <CC>` and `referenced apps <CC>`,
