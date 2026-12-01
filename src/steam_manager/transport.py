@@ -166,6 +166,7 @@ class Transport:
         *,
         interval: float,
         params: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
         allow: Collection[int] = (),
         check: Callable[[httpx.Response], str | None] | None = None,
         waits_out: bool = False,
@@ -176,6 +177,7 @@ class Transport:
         :param url: The URL, without its query string.
         :param interval: The seconds to leave after the previous request to the same host ended.
         :param params: The query string's parameters.
+        :param headers: Headers for this request alone, such as a login cookie.
         :param allow: Statuses besides 2xx that are answers rather than failures, such as 404.
         :param check: Looks at an answer about to be returned and tells why it is a failure
             after all, such as a 200 without the items asked for, or ``None``. A rejected answer
@@ -188,7 +190,69 @@ class Transport:
         :raise FailureStreakError: Instead, when the host has now failed ten requests in a row,
             or asked for a long pause, or did before: nothing more is sent to it.
         """
-        request = self._client.build_request("GET", url, params=params)
+        request = self._client.build_request("GET", url, params=params, headers=headers)
+        return await self._request(
+            request, allow=allow, check=check, interval=interval, waits_out=waits_out
+        )
+
+    async def post(
+        self,
+        url: str,
+        *,
+        interval: float,
+        params: Mapping[str, str] | None = None,
+        data: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
+        allow: Collection[int] = (),
+        check: Callable[[httpx.Response], str | None] | None = None,
+    ) -> httpx.Response:
+        """
+        Send a POST request with a form body and return its answer, retried as a GET is.
+
+        Every POST the application sends reads, or does what repeating it would do again, such
+        as a sign-in poll, so a retry is safe.
+
+        :param url: The URL, without its query string.
+        :param interval: The seconds to leave after the previous request to the same host ended.
+        :param params: The query string's parameters.
+        :param data: The form body's fields.
+        :param headers: Headers for this request alone.
+        :param allow: Statuses besides 2xx that are answers rather than failures.
+        :param check: Tells why an answer about to be returned is a failure, or ``None``.
+        :return: The answer.
+        :raise RequestFailedError: When the answer has another status, or none came.
+        :raise FailureStreakError: Instead, when the host has now failed ten requests in a row,
+            or asked for a long pause, or did before: nothing more is sent to it.
+        """
+        request = self._client.build_request(
+            "POST", url, params=params, data=data, headers=headers
+        )
+        return await self._request(request, allow=allow, check=check, interval=interval)
+
+    async def _request(
+        self,
+        request: httpx.Request,
+        *,
+        interval: float,
+        allow: Collection[int],
+        check: Callable[[httpx.Response], str | None] | None,
+        waits_out: bool = False,
+    ) -> httpx.Response:
+        """
+        Send *request* once its host is free, paced and retried, counting its host's failures.
+
+        :param request: The request.
+        :param interval: The seconds to leave after the previous request to the same host ended.
+        :param allow: Statuses besides 2xx that are answers rather than failures, such as 404.
+        :param check: Looks at an answer about to be returned and tells why it is a failure
+            after all, such as a 200 without the items asked for, or ``None``. A rejected answer
+            is retried and counted like a server error. It must not raise.
+        :param waits_out: Whether the caller waits out a server that asks for a long pause.
+        :return: The answer.
+        :raise ThrottledError: When the server asks for a long pause and the caller waits it out.
+        :raise RequestFailedError: When the answer has another status, or none came.
+        :raise FailureStreakError: Instead, when the host has failed too often in a row.
+        """
         endpoint = endpoint_of(request.url)
         host = request.url.host
         # One request in flight per host, so the interval separates one answer from the next

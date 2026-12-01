@@ -5,7 +5,7 @@ import logging
 import string
 import traceback
 from typing import Final, override
-from urllib.parse import quote, quote_plus
+from urllib.parse import parse_qs, quote, quote_plus
 lazy from collections.abc import Callable, Coroutine, Sequence
 
 import httpx
@@ -51,6 +51,53 @@ def test_get_sends_the_params() -> None:
     asyncio.run(transport.get(URL, interval=0.2, params={"input_json": "{}"}))
 
     assert seen == [{"input_json": "{}"}]
+
+
+def test_post_sends_its_data_as_a_form() -> None:
+    """A POST's data goes in a form body, and its parameters in the query string."""
+    handler, requests = recorder(json={"response": {}})
+    transport = transport_for(handler, FakeClock())
+
+    asyncio.run(
+        transport.post(URL, interval=0.2, params={"access_token": "t"}, data={"input_json": "{}"})
+    )
+
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.method == "POST"
+    assert request.headers["Content-Type"] == "application/x-www-form-urlencoded"
+    assert parse_qs(request.content.decode()) == {"input_json": ["{}"]}
+    assert dict(request.url.params) == {"access_token": "t"}
+
+
+def test_a_post_is_retried_like_a_get() -> None:
+    """Every POST the application sends repeats safely, so a 503 is retried, body and all."""
+    bodies: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(request.read())
+        return httpx.Response(503 if len(bodies) == 1 else 200)
+
+    transport = transport_for(handler, FakeClock())
+
+    response = asyncio.run(transport.post(URL, interval=0, data={"input_json": "{}"}))
+
+    assert response.status_code == 200
+    assert bodies == [b"input_json=%7B%7D", b"input_json=%7B%7D"]
+
+
+def test_a_request_carries_only_its_own_headers() -> None:
+    """A header given to one request, such as a login cookie, isn't sent with the next."""
+    handler, requests = recorder(json={})
+    transport = transport_for(handler, FakeClock())
+
+    async def two() -> None:
+        await transport.get(STORE_URL, interval=0, headers={"Cookie": "steamLoginSecure=x"})
+        await transport.get(STORE_URL, interval=0)
+
+    asyncio.run(two())
+
+    assert [request.headers.get("Cookie") for request in requests] == ["steamLoginSecure=x", None]
 
 
 def test_an_allowed_status_is_returned() -> None:
@@ -621,6 +668,26 @@ def test_secrets_outside_the_query_string_never_show(secret: str) -> None:
     shown = everything_shown(transport.get(URL, interval=0))
 
     assert "HTTP 500 after 6 attempts" in shown
+    assert not any(form in shown for form in forms(secret))
+
+
+@settings(deadline=None)
+@given(secret=SECRETS)
+def test_no_secret_in_a_failed_post_or_its_logs(secret: str) -> None:
+    """A POST's token, form body and cookie never show in its log, message or traceback."""
+    transport = transport_for(answers([500]), FakeClock())
+
+    shown = everything_shown(
+        transport.post(
+            URL,
+            interval=0,
+            params={"access_token": secret},
+            data={"input_json": secret},
+            headers={"Cookie": f"steamLoginSecure={secret}"},
+        )
+    )
+
+    assert f"POST {URL} failed: HTTP 500 after 6 attempts" in shown
     assert not any(form in shown for form in forms(secret))
 
 

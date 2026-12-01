@@ -464,6 +464,9 @@ The builder's calls, where the owner set no value:
   Steam's requests do, since its limit is an hour that ends (builder's call, 2026-11-30).
 - Redirects are never followed: a retired Steam endpoint redirects to the store front, and that
   page is not an answer.
+- POST sends a form body, and is retried like GET: every POST the application sends reads, or does
+  what repeating it would do again, such as a sign-in poll or a token renewal. Headers can be
+  given per request, such as the store's login cookie, and never outlive it (milestone 2, part 1).
 - Failures in a row are counted per host, so an outage of one source doesn't stop another; a
   success resets the count. A host that stopped is refused at once, without a request, for the
   rest of the run (builder's call, 2026-11-30).
