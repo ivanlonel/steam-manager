@@ -8,10 +8,13 @@ from typing import TYPE_CHECKING
 import pytest
 
 from steam_manager.cli.common import ProfileChoiceError
+from steam_manager.credentials import SignIn, recall, remember
 from steam_manager.profiles import SETTINGS_FILE
-from tests.steam_manager.cli.conftest import GABEN, OTHER, Terminal, add_profile
+from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager.cli.conftest import GABEN, NO_STORE, OTHER, Auth, Terminal, add_profile
 
 if TYPE_CHECKING:
+    from tests._fakes import MemoryStore
     from tests.steam_manager.cli.conftest import Run
 
 
@@ -151,6 +154,64 @@ def test_profile_remove_keeps_a_profile_whose_folder_is_in_use(
     assert run("profile", "remove", "--yes") == 1
     assert (folder / SETTINGS_FILE).exists()
     assert "close" in capsys.readouterr().err
+
+
+def test_profile_show_says_whether_signed_in(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The sign-in shows when it ends; never the token."""
+    add_profile(home)
+    auth = Auth()
+
+    run("profile", "show")
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    run("profile", "show")
+    run("profile", "show", credentials=NO_STORE)
+
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("Signed")]
+    assert lines == [
+        "Signed in: no",
+        "Signed in: until 2027-06-16 12:00 UTC",
+        (
+            "Signed in: unknown, this system has no credential store steam-manager can use, "
+            "so it can't keep a sign-in"
+        ),
+    ]
+
+
+def test_profile_remove_signs_out(run: Run, home: Path, store: MemoryStore) -> None:
+    """A removed profile's sign-in is revoked at Steam and forgotten, not left behind."""
+    add_profile(home)
+    auth = Auth()
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+
+    assert run("profile", "remove", "--yes", steam=FakeSteam(fail=auth)) == 0
+
+    assert recall(store, GABEN) is None
+    assert auth.revoked == ["refresh-1"]
+
+
+def test_profile_remove_without_a_credential_store_still_removes(run: Run, home: Path) -> None:
+    """Where no sign-in can be kept, none is left to sign out of."""
+    folder = add_profile(home)
+
+    assert run("profile", "remove", "--yes", credentials=NO_STORE) == 0
+    assert not folder.exists()
+
+
+def test_profile_remove_keeps_a_profile_steam_didnt_sign_out(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A sign-in Steam didn't revoke keeps its profile, so sign-out can be tried again."""
+    folder = add_profile(home)
+    auth = Auth()
+    auth.revocation = "2"
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+
+    assert run("profile", "remove", "--yes", steam=FakeSteam(fail=auth)) == 1
+
+    assert folder.exists()
+    assert "didn't revoke" in capsys.readouterr().err
 
 
 def test_profile_remove_without_a_profile_removes_nothing(run: Run, home: Path) -> None:

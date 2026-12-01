@@ -1,5 +1,6 @@
 """The ``profile`` commands: add, list, show and remove the profiles in the data folder."""
 
+import asyncio
 import shutil
 import sys
 from typing import TYPE_CHECKING
@@ -9,11 +10,16 @@ from cyclopts import App
 from pydantic import ValidationError
 
 from steam_manager.cli.common import fail
+from steam_manager.cli.signin import sign_out
+from steam_manager.credentials import CredentialStoreError, recall
 from steam_manager.profiles import Settings, create_profile, list_profiles, read_settings
 from steam_manager.steam.community import ProfileNotFoundError, resolve_steamid
+from steam_manager.steam.signin import SignInError, token_claims
+from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
     from steam_manager.cli.common import Context
+    from steam_manager.credentials import Credentials
 
 __all__ = ["commands"]
 
@@ -29,6 +35,23 @@ def _invalid(error: ValidationError) -> str:
         f"{'.'.join(map(str, failure['loc']))}: {failure['msg']}"
         for failure in error.errors(include_url=False, include_context=False, include_input=False)
     )
+
+
+def _signed_in(store: Credentials, steamid: int) -> str:
+    """
+    Say whether a profile is signed in, and until when.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: The line ``profile show`` prints.
+    """
+    try:
+        sign_in = recall(store, steamid)
+    except CredentialStoreError as error:
+        return f"Signed in: unknown, {error}"
+    if sign_in is None:
+        return "Signed in: no"
+    return f"Signed in: until {token_claims(sign_in.token).expires:%Y-%m-%d %H:%M} UTC"
 
 
 class _Profiles:
@@ -103,19 +126,21 @@ class _Profiles:
 
     def show(self, *, profile: str | None = None) -> int:
         """
-        Show where a profile's files are, and its settings.
+        Show where a profile's files are, its settings, and whether it is signed in.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code.
         """
         folder = self._context.profile(profile)
+        settings = read_settings(folder)
         print(folder)
-        print(read_settings(folder).model_dump_json(indent=2))
+        print(settings.model_dump_json(indent=2))
+        print(_signed_in(self._context.credentials(), settings.steamid))
         return 0
 
     def remove(self, *, profile: str | None = None, yes: bool = False) -> int:
         """
-        Remove a profile, its archive and its database.
+        Remove a profile, its archive and its database, signing it out first.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :param yes: Remove it without asking.
@@ -132,6 +157,13 @@ class _Profiles:
             if answer.strip().lower() not in {"y", "yes"}:
                 print(f"Kept {folder}.")
                 return 0
+        try:
+            # Named by its folder, whose settings may be what is broken.
+            asyncio.run(sign_out(self._context, int(folder.name)))
+        except CredentialStoreError:
+            pass  # nowhere to keep a sign-in, so none to end
+        except (SignInError, FetchError) as error:
+            return fail(f"{error}; {folder} was kept")
         # Moved aside first: on Windows a file a SQL tool holds open makes the move fail before
         # anything is deleted, instead of leaving half a profile.
         doomed = folder.with_name(f".{folder.name}.removing")

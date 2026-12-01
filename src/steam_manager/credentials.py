@@ -20,6 +20,7 @@ __all__ = [
     "Credentials",
     "SignIn",
     "access_token",
+    "check_token",
     "forget",
     "recall",
     "remember",
@@ -137,6 +138,24 @@ def forget(store: Credentials, steamid: int) -> bool:
     return True
 
 
+def check_token(token: str, steamid: int, *, now: datetime) -> None:
+    """
+    Check that a pasted token can serve a profile: it is its account's, and hasn't expired.
+
+    :param token: The token.
+    :param steamid: The profile's SteamID64.
+    :param now: The current time, in UTC.
+    :raise SignInError: When it isn't a token, or is another account's, or expired.
+    """
+    claims = token_claims(token)
+    if claims.steamid != steamid:
+        message = f"the token belongs to account {claims.steamid}, not this profile's {steamid}"
+        raise SignInError(message)
+    if claims.expires <= now:
+        message = f"the token expired at {claims.expires:%Y-%m-%d %H:%M} UTC: copy a new one"
+        raise SignInError(message)
+
+
 async def access_token(
     transport: Transport, store: Credentials, steamid: int, *, now: datetime
 ) -> str | None:
@@ -149,15 +168,12 @@ async def access_token(
     :param now: The current time, in UTC.
     :return: The access token, or ``None`` when the profile isn't signed in.
     :raise CredentialStoreError: When the store is missing or failed.
-    :raise SignInError: When Steam no longer accepts the sign-in, or a pasted token expired.
+    :raise SignInError: When Steam no longer accepts the sign-in, or a pasted token can't serve.
     """
     sign_in = recall(store, steamid)
     if sign_in is None:
         return None
     if sign_in.renewable:
         return await renew_access(transport, refresh_token=sign_in.token, steamid=steamid)
-    expires = token_claims(sign_in.token).expires
-    if expires <= now:
-        message = f"the token expired at {expires:%Y-%m-%d %H:%M} UTC: copy a new one"
-        raise SignInError(message)
+    check_token(sign_in.token, steamid, now=now)
     return sign_in.token

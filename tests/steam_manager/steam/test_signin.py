@@ -211,6 +211,17 @@ def test_revoke_ends_the_sign_in() -> None:
     }
 
 
+def test_revoking_a_sign_in_steam_no_longer_accepts_asks_nothing_more() -> None:
+    """A refresh token Steam refuses to renew is already dead: there is nothing to revoke."""
+    handler, requests = steam(signin_answer("refused"), eresult="15")
+
+    asyncio.run(
+        revoke(transport_for(handler, FakeClock()), refresh_token=REFRESH, steamid=STEAMID)
+    )
+
+    assert len(requests) == 1
+
+
 def test_a_refused_revocation_raises() -> None:
     """A sign-out Steam didn't carry out is an error, so the user doesn't think it ended."""
     eresults = iter(["1", "2"])

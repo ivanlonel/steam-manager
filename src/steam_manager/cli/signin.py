@@ -1,0 +1,206 @@
+"""The ``signin`` and ``signout`` commands: keep a profile's sign-in, and end it."""
+
+from typing import TYPE_CHECKING, Final
+
+import segno
+from cyclopts import App
+from rich.console import Console
+from rich.control import Control
+from rich.text import Text
+
+from steam_manager.cli.common import fail
+from steam_manager.credentials import (
+    CredentialStoreError,
+    SignIn,
+    check_token,
+    forget,
+    recall,
+    remember,
+)
+from steam_manager.profiles import read_settings
+from steam_manager.steam.signin import SignInError, begin_qr, poll_qr, revoke, token_claims
+from steam_manager.transport import FetchError
+
+if TYPE_CHECKING:
+    from steam_manager.cli.common import Context
+    from steam_manager.transport import Transport
+
+__all__ = ["code_lines", "commands", "show_code", "sign_out"]
+
+SCAN: Final = (
+    "Scan this code with the Steam Mobile App (Steam Guard, then the QR icon) and approve."
+)
+"""What a QR sign-in asks of the user."""
+PROMPT: Final = "Token (webapi_token in store.steampowered.com/pointssummary/ajaxgetasyncconfig): "
+"""What a pasted sign-in asks of the user."""
+
+
+def code_lines(url: str) -> list[str]:
+    """
+    Draw a QR code in text, two rows of modules per line, with its quiet zone.
+
+    :param url: What the code holds.
+    :return: Its lines, a dark module drawn as a block's half and a light one as a space.
+    """
+    rows = [list(row) for row in segno.make_qr(url).matrix_iter()]
+    rows += [[0] * len(rows[0])] * (len(rows) % 2)
+    return [
+        "".join(
+            " ▀▄█"[bool(top) + 2 * bool(bottom)] for top, bottom in zip(upper, lower, strict=True)
+        )
+        for upper, lower in zip(rows[0::2], rows[1::2], strict=True)
+    ]
+
+
+def show_code(console: Console, url: str, *, replacing: bool) -> None:
+    """
+    Show a QR code, black on white whatever the terminal's colors, as scanners want.
+
+    :param console: Where it shows.
+    :param url: What the code holds.
+    :param replacing: Whether it replaces the code shown last, which Steam renewed: drawn over
+        it on a terminal, after it elsewhere.
+    """
+    lines = code_lines(url)
+    if replacing:
+        # rich calls a pipe a terminal when FORCE_COLOR is set; a pipe can't move back up.
+        if console.is_terminal and console.file.isatty():
+            console.control(Control.move(0, -len(lines)))
+        else:
+            console.print("Steam renewed the code; scan this one:", highlight=False)
+    for line in lines:
+        console.print(Text(line, style="black on white"))
+
+
+async def _scanned(transport: Transport, steamid: int, console: Console) -> str:
+    """
+    Sign in by a QR code the account's owner scans and approves, waiting until they do.
+
+    :param transport: Talks to Steam.
+    :param steamid: The profile's SteamID64.
+    :param console: Where the code shows.
+    :return: The refresh token.
+    :raise SignInError: When Steam ended the sign-in, or another account approved it.
+    """
+    challenge = await begin_qr(transport)
+    print(SCAN)
+    show_code(console, challenge.url, replacing=False)
+    refresh = None
+    while refresh is None:
+        approval = await poll_qr(transport, challenge)
+        refresh = approval.refresh_token
+        if approval.challenge is not None:
+            challenge = approval.challenge
+            show_code(console, challenge.url, replacing=True)
+    owner = token_claims(refresh).steamid
+    if owner != steamid:
+        await revoke(transport, refresh_token=refresh, steamid=owner)
+        message = (
+            f"the account that approved is {owner}, not this profile's {steamid}: nothing was kept"
+        )
+        raise SignInError(message)
+    return refresh
+
+
+async def sign_out(context: Context, steamid: int) -> bool:
+    """
+    End a profile's sign-in at Steam, then forget it.
+
+    A pasted token is only forgotten: it can't be revoked from here, and expires within a day.
+
+    :param context: What the command runs with.
+    :param steamid: The profile's SteamID64.
+    :return: Whether it was signed in.
+    :raise CredentialStoreError: When the store is missing or failed.
+    :raise SignInError: When Steam didn't revoke the sign-in, which is then kept.
+    :raise FetchError: When Steam can't be reached.
+    """
+    store = context.credentials()
+    sign_in = recall(store, steamid)
+    if sign_in is None:
+        return False
+    if sign_in.renewable:
+        async with context.connect() as transport:
+            try:
+                await revoke(transport, refresh_token=sign_in.token, steamid=steamid)
+            except SignInError as error:
+                message = (
+                    f"{error}, so it is still kept: try again, or remove steam-manager from the "
+                    "account's authorized devices on Steam"
+                )
+                raise SignInError(message) from error
+    forget(store, steamid)
+    return True
+
+
+class _Account:
+    """The ``signin`` and ``signout`` commands, as methods sharing their context."""
+
+    def __init__(self, context: Context) -> None:
+        """
+        Hold the context.
+
+        :param context: What the commands run with.
+        """
+        self._context = context
+
+    async def signin(self, *, profile: str | None = None, token: bool = False) -> int:
+        """
+        Sign a profile in, so each sync also reads what only its account sees, such as its library.
+
+        The Steam Mobile App approves the sign-in by scanning a QR code; Steam then lists
+        steam-manager among the account's authorized devices. The sign-in renews itself, and is
+        kept in the system's credential store, nowhere else.
+
+        :param profile: The profile's SteamID; the only one when there is one.
+        :param token: Paste a token instead, the ``webapi_token`` that
+            store.steampowered.com/pointssummary/ajaxgetasyncconfig shows a signed-in browser. It
+            lasts a day and isn't renewed.
+        :return: The exit code.
+        """
+        steamid = read_settings(self._context.profile(profile)).steamid
+        store = self._context.credentials()
+        try:
+            recall(store, steamid)  # a store that can't keep the sign-in fails before it begins
+            if token:
+                pasted = self._context.read_secret(PROMPT).strip()
+                check_token(pasted, steamid, now=self._context.now())
+                sign_in = SignIn(pasted, renewable=False)
+            else:
+                console = Console(_environ=self._context.environ)
+                async with self._context.connect() as transport:
+                    sign_in = SignIn(await _scanned(transport, steamid, console), renewable=True)
+            remember(store, steamid, sign_in)
+        except (CredentialStoreError, SignInError, FetchError) as error:
+            return fail(str(error))
+        print("Signed in; the sign-in is kept in the system's credential store.")
+        return 0
+
+    async def signout(self, *, profile: str | None = None) -> int:
+        """
+        Sign a profile out: end its sign-in at Steam, then forget it.
+
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code.
+        """
+        steamid = read_settings(self._context.profile(profile)).steamid
+        try:
+            signed_in = await sign_out(self._context, steamid)
+        except (CredentialStoreError, SignInError, FetchError) as error:
+            return fail(str(error))
+        print("Signed out." if signed_in else "Not signed in.")
+        return 0
+
+
+def commands(context: Context) -> App:
+    """
+    Build ``signin`` and ``signout``.
+
+    :param context: What they run with.
+    :return: An app holding them, to flatten into the command line.
+    """
+    account = _Account(context)
+    app = App(name="signin")
+    app.command(account.signin)
+    app.command(account.signout)
+    return app

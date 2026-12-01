@@ -1,20 +1,27 @@
 """Fixtures for the command line: a data folder of its own, and a fake Steam to talk to."""
 
+import json
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import StringIO
 from typing import TYPE_CHECKING, Final, Protocol, override
+from urllib.parse import parse_qs
 
+import httpx
 import pytest
+from keyring.backends.fail import Keyring as NoStore
 
 from steam_manager.cli import make_app
 from steam_manager.profiles import Settings, create_profile
-from tests.steam_manager._steam import FakeSteam, fake_transport
+from tests._fakes import MemoryStore
+from tests.steam_manager._steam import FakeSteam, fake_transport, recorded
+from tests.steam_manager._tokens import fake_token
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Mapping
+    from collections.abc import AsyncGenerator, Mapping, Sequence
     from pathlib import Path
 
+    from steam_manager.credentials import Credentials
     from steam_manager.transport import Transport
 
 NOW: Final = datetime(2026, 11, 28, 12, tzinfo=UTC)
@@ -23,6 +30,74 @@ GABEN: Final = 76561197960287930
 """A public profile's SteamID64."""
 OTHER: Final = 76561197960287931
 """Another account's SteamID64."""
+NO_STORE: Final = NoStore()  # type: ignore[no-untyped-call]  # keyring leaves __init__ bare
+"""What ``keyring.get_keyring()`` gives on a system without a credential store."""
+ACCESS: Final = fake_token(GABEN, NOW + timedelta(days=1), audience=("web", "mobile"))
+"""The access token every renewal gives."""
+
+
+class Auth:
+    """Answers Steam's sign-in methods as the spike recorded them, as FakeSteam's ``fail``."""
+
+    def __init__(
+        self, polls: Sequence[str] = ("poll_pending", "poll_approved"), *, account: int = GABEN
+    ) -> None:
+        """
+        Script the sign-in.
+
+        :param polls: The recorded answer to each poll, under ``signin/``, the last repeated;
+            ``expired`` for a sign-in Steam ended, ``interrupt`` for a Ctrl-C.
+        :param account: The account that approves.
+        """
+        self.polls = list(polls)
+        """The answers to the polls still to come."""
+        self.refresh = fake_token(
+            account,
+            NOW + timedelta(days=200),
+            audience=("web", "renew", "derive", "mobile"),
+            jti="refresh-1",
+        )
+        """The refresh token an approval gives."""
+        self.polled: list[str] = []
+        """The client id of each poll, in order."""
+        self.revoked: list[str] = []
+        """The id of each token revoked, in order."""
+        self.revocation = "1"
+        """The ``x-eresult`` a revocation gets."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response | None:
+        """
+        Answer a sign-in request, and leave any other to FakeSteam.
+
+        :param request: The request.
+        :return: The answer, or ``None`` for a request that isn't a sign-in's.
+        :raise KeyboardInterrupt: When the poll answering is ``interrupt``.
+        """
+        interface, method = request.url.path.split("/")[1:3]
+        if interface != "IAuthenticationService":
+            return None
+        posted = json.loads(parse_qs(request.content.decode())["input_json"][0])
+        eresult, name = (
+            "1",
+            {
+                "BeginAuthSessionViaQR": "begin_qr",
+                "GenerateAccessTokenForApp": "renewal",
+                "RevokeRefreshToken": "refused",
+            }.get(method, ""),
+        )
+        if method == "PollAuthSessionStatus":
+            self.polled.append(posted["client_id"])
+            name = self.polls.pop(0) if len(self.polls) > 1 else self.polls[0]
+            if name == "interrupt":
+                raise KeyboardInterrupt
+            if name == "expired":
+                eresult, name = "9", "refused"
+        if method == "RevokeRefreshToken":
+            self.revoked.append(posted["token_id"])
+            eresult = self.revocation
+        text = json.dumps(recorded(f"signin/{name}.json"))
+        text = text.replace("REFRESH_TOKEN", self.refresh).replace("ACCESS_TOKEN", ACCESS)
+        return httpx.Response(200, text=text, headers={"x-eresult": eresult})
 
 
 class Run(Protocol):
@@ -33,6 +108,8 @@ class Run(Protocol):
         *tokens: str,
         steam: FakeSteam | None = None,
         environ: Mapping[str, str] | None = None,
+        credentials: Credentials | None = None,
+        typed: str = "",
     ) -> int:
         r"""
         Run one command.
@@ -40,6 +117,8 @@ class Run(Protocol):
         :param \*tokens: The command line, without the program's name.
         :param steam: What Steam answers; its defaults when ``None``.
         :param environ: Variables to add to the environment.
+        :param credentials: The credential store; the test's own when ``None``.
+        :param typed: What the user types when asked for a secret.
         :return: The command's exit code.
         """
         ...
@@ -71,17 +150,32 @@ def home_fixture(tmp_path: Path) -> Path:
     return tmp_path / "home"
 
 
+@pytest.fixture(name="store")
+def store_fixture() -> MemoryStore:
+    """
+    Make the credential store the commands use, empty.
+
+    :return: The store.
+    """
+    return MemoryStore()
+
+
 @pytest.fixture(name="run")
-def run_fixture(home: Path) -> Run:
+def run_fixture(home: Path, store: MemoryStore) -> Run:
     """
     Build a runner of the command line in *home*.
 
     :param home: The data folder.
+    :param store: The credential store the commands use.
     :return: The runner.
     """
 
     def run(
-        *tokens: str, steam: FakeSteam | None = None, environ: Mapping[str, str] | None = None
+        *tokens: str,
+        steam: FakeSteam | None = None,
+        environ: Mapping[str, str] | None = None,
+        credentials: Credentials | None = None,
+        typed: str = "",
     ) -> int:
         @asynccontextmanager
         async def connect() -> AsyncGenerator[Transport]:
@@ -91,6 +185,8 @@ def run_fixture(home: Path) -> Run:
             environ={"STEAM_MANAGER_HOME": str(home), **(environ or {})},
             connect=connect,
             now=lambda: NOW,
+            credentials=lambda: credentials or store,
+            read_secret=lambda _prompt: typed,
         )
         code = app(tokens, result_action="return_value")
         assert isinstance(code, int)

@@ -157,6 +157,18 @@ def test_a_pasted_token_is_used_until_it_expires() -> None:
     assert asyncio.run(access_token(transport, store, STEAMID, now=NOW)) == TOKEN
 
 
+def test_a_pasted_token_of_another_account_raises() -> None:
+    """A token kept by hand for another account never serves this profile."""
+    store = MemoryStore()
+    remember(
+        store, STEAMID, SignIn(fake_token(STEAMID + 1, NOW + timedelta(hours=1)), renewable=False)
+    )
+    transport = transport_for(no_requests, FakeClock())
+
+    with pytest.raises(SignInError, match=f"belongs to account {STEAMID + 1}"):
+        asyncio.run(access_token(transport, store, STEAMID, now=NOW))
+
+
 def test_an_expired_pasted_token_raises() -> None:
     """Once a pasted token expires, the user is told when, and to copy a new one."""
     store = MemoryStore()

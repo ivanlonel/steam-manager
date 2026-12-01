@@ -179,12 +179,17 @@ async def revoke(transport: Transport, *, refresh_token: str, steamid: int) -> N
     """
     End a sign-in at Steam, so its refresh token renews nothing any more.
 
+    A sign-in Steam no longer renews is over already, and is left as it is.
+
     :param transport: Sends the requests.
     :param refresh_token: The sign-in's refresh token.
     :param steamid: The account it belongs to.
-    :raise SignInError: When Steam refuses to renew it, or doesn't revoke it.
+    :raise SignInError: When Steam doesn't revoke a sign-in it still renews.
     """
-    access = await renew_access(transport, refresh_token=refresh_token, steamid=steamid)
+    try:
+        access = await renew_access(transport, refresh_token=refresh_token, steamid=steamid)
+    except SignInError:
+        return  # Steam accepts it no more: there is nothing left to revoke
     response = await call(
         transport,
         AUTH,
