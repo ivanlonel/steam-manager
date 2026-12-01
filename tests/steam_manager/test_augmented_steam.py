@@ -4,12 +4,18 @@ import asyncio
 from pathlib import Path
 from typing import Final
 
+import httpx
 import pytest
 
 from steam_manager.answers import Kind
-from steam_manager.augmented_steam import AUGMENTED_STEAM, AugmentedAppAnswer, augmented_app
+from steam_manager.augmented_steam import (
+    AUGMENTED_ALL_INTERVAL,
+    AUGMENTED_STEAM,
+    AugmentedAppAnswer,
+    augmented_app,
+)
 from steam_manager.steam.models.base import unknown_fields
-from steam_manager.transport import MAX_RETRIES, RequestFailedError
+from steam_manager.transport import MAX_RETRIES, RequestFailedError, ThrottledError
 from tests._fakes import FakeClock, recorder, transport_for
 
 FIXTURES: Final = Path(__file__).parents[1] / "fixtures" / "augmented_steam"
@@ -33,6 +39,33 @@ def test_augmented_app_asks_the_apps_page() -> None:
         "",
     )
     assert answer.body == body
+
+
+def test_augmented_app_waits_out_the_servers_limit() -> None:
+    """The server's hourly limit reaches the caller, who waits it out; the host isn't stopped."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"Retry-After": "3338"})
+
+    with pytest.raises(ThrottledError) as raised:
+        asyncio.run(augmented_app(transport_for(handler, FakeClock()), 620))
+
+    assert raised.value.refused_wait == 3338
+
+
+def test_augmented_app_paces_as_asked() -> None:
+    """A caller that asks every app leaves the interval it names between two requests."""
+    handler, _requests = recorder(json={})
+    clock = FakeClock()
+    transport = transport_for(handler, clock)
+
+    async def ask_twice() -> None:
+        for appid in (620, 400):
+            await augmented_app(transport, appid, interval=AUGMENTED_ALL_INTERVAL)
+
+    asyncio.run(ask_twice())
+
+    assert clock.sleeps == [18.0]
 
 
 def test_an_answer_that_isnt_json_is_refused() -> None:

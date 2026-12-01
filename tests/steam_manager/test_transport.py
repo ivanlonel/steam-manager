@@ -17,6 +17,7 @@ from steam_manager.transport import (
     FailureStreakError,
     FetchError,
     RequestFailedError,
+    ThrottledError,
     Transport,
     make_client,
 )
@@ -268,10 +269,32 @@ def test_a_retry_after_over_five_minutes_stops_the_host_at_once(value: str, reas
 
     assert caught.value.reason.startswith(reason)
     assert caught.value.count == 1
-    assert isinstance(caught.value.__cause__, RequestFailedError)
+    assert isinstance(caught.value.__cause__, ThrottledError)
     assert caught.value.__cause__.attempts == 1
     assert len(calls) == 1
     assert not clock.sleeps
+
+
+def test_a_caller_that_waits_out_a_429_keeps_its_host() -> None:
+    """A caller that waits out the server gets each long 429; the host is never stopped."""
+    calls: list[httpx.URL] = []
+    throttle = answers([*[throttled("3000")] * 11, 200])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url)
+        return throttle(request)
+
+    transport = transport_for(handler, FakeClock())
+
+    async def ask() -> httpx.Response:
+        for _ in range(11):
+            with pytest.raises(ThrottledError) as caught:
+                await transport.get(URL, interval=0, waits_out=True)
+            assert caught.value.refused_wait == 3000
+        assert len(calls) == 11
+        return await transport.get(URL, interval=0)
+
+    assert asyncio.run(ask()).status_code == 200
 
 
 def test_a_retry_after_of_exactly_five_minutes_is_waited() -> None:
