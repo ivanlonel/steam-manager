@@ -79,6 +79,15 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
   every top-level field of `AugmentedAppAnswer` defaults to `None`. Making the five required
   would turn it into a malformed answer that keeps the previous row.
 - The augmented bar shows nothing of why it stalls while it waits for the server's hour.
+- `--augmented-all` sleeps whatever `Retry-After` says, so a 429 asking for a day stalls the
+  paced sync without a word. A wait well over the server's hour could end the step instead.
+- `ThrottledError` says "a 429", but a 5xx with a `Retry-After` over 300 s becomes one too, and
+  the step waits it out like the hour.
+- `test_the_step_resumes_when_the_hour_resets_during_the_sync` relies on the loads outlasting a
+  few event-loop turns. An async `MockTransport` handler that holds `GetNumberOfCurrentPlayers`
+  until the server has answered every app would make it deterministic.
+- `augmented()` reads the fetch stamps twice, in `_stale` and for the order; and
+  `SyncReport.waiting` says the next sync asks those apps first, but apps never asked go first.
 - `_Load._augmented` repeats `_histograms`; share a helper if a third kind loads that way.
 - `Transport._stopped` keeps each host's first `FailureStreakError`, its traceback included,
   for the transport's life; its count and reason would do.
