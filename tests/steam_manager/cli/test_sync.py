@@ -190,8 +190,7 @@ def test_the_loading_part_says_ctrl_c_waits() -> None:
     console = Console(file=screen, force_terminal=True, width=120)
     progress = RichProgress(console)
 
-    progress.begin("loading", None)
-    progress.end()
+    progress.begin("loading", None).end()
 
     assert "Ctrl-C waits" in screen.getvalue()
 
@@ -202,12 +201,44 @@ def test_a_bar_shows_its_count() -> None:
     console = Console(file=screen, force_terminal=True, width=120)
     progress = RichProgress(console)
 
-    progress.begin("catalog BR", None)
-    progress.resize(2)
-    progress.advance(2)
-    progress.end()
+    part = progress.begin("catalog BR", None)
+    part.resize(2)
+    part.advance(2)
+    part.end()
 
     assert "2/2" in screen.getvalue()
+
+
+def test_overlapping_bars_keep_their_own_counts() -> None:
+    """Two parts open at once each count on their own bar, and both are left on screen."""
+    screen = io.StringIO()
+    console = Console(file=screen, force_terminal=True, width=120)
+    progress = RichProgress(console)
+
+    first = progress.begin("a", 2)
+    second = progress.begin("b", 3)
+    first.advance(2)
+    first.end()
+    second.advance(3)
+    second.end()
+
+    assert "2/2" in screen.getvalue()
+    assert "3/3" in screen.getvalue()
+
+
+def test_overlapping_parts_print_their_own_lines() -> None:
+    """Two parts open at once each print their own line when they end."""
+    stream = io.StringIO()
+    progress = PlainProgress(stream)
+
+    first = progress.begin("a", 2)
+    second = progress.begin("b", 3)
+    first.advance(2)
+    first.end()
+    second.advance(3)
+    second.end()
+
+    assert stream.getvalue().splitlines() == ["a: 2 of 2", "b: 3 of 3"]
 
 
 def test_a_terminal_gets_bars_and_a_pipe_lines() -> None:
