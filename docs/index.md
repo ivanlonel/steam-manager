@@ -2,7 +2,18 @@
 
 Gather a Steam account's store and account data into a per-account SQLite database, and help manage that account.
 
-Work in progress: nothing is usable yet. The source code is at https://github.com/ivanlonel/steam-manager.
+It works from public data, with no sign-in: start with [Install](usage/install.md) and
+[Getting started](usage/getting-started.md). The source code is at
+https://github.com/ivanlonel/steam-manager.
+
+```{toctree}
+---
+caption: Usage
+maxdepth: 1
+---
+usage/install
+usage/getting-started
+```
 
 ```{toctree}
 ---
