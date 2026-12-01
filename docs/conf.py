@@ -68,6 +68,8 @@ intersphinx_mapping: Final[dict[str, tuple[str, None]]] = {
 }
 
 myst_enable_extensions: Final[list[str]] = ["colon_fence", "deflist", "linkify"]
+# Links such as sync.md#augmented-steams-hourly-limit reach a page's sections.
+myst_heading_anchors: Final[int] = 3
 
 copybutton_exclude: Final[str] = ".linenos, .go, .gp"
 

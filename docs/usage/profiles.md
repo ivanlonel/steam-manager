@@ -1,0 +1,135 @@
+# Profiles and settings
+
+A **profile** is one Steam account's data: its settings, its database and its **raw archive**.
+You can keep several, one per account.
+
+## Where profiles live
+
+Profiles live in a data folder of their own, never beside the program:
+
+| System  | Data folder                                                                  |
+| ------- | ---------------------------------------------------------------------------- |
+| Windows | `%LOCALAPPDATA%\steam-manager`                                               |
+| macOS   | `~/Library/Application Support/steam-manager`                                |
+| Linux   | `$XDG_DATA_HOME/steam-manager`, or `~/.local/share/steam-manager` without it |
+
+Set `STEAM_MANAGER_HOME` to use another folder. Each profile is a folder named by the account's
+SteamID64, holding three files:
+
+- `settings.json`: the profile's settings, described below.
+- `steam.sqlite`: the database the reports and exports read.
+- `archive.sqlite`: the raw archive, every answer Steam sent as it sent it. The database is built
+  from it, so `steam-manager rebuild` can fill the database again without asking Steam. It grows
+  to gigabytes with a full catalog.
+
+`steam-manager profile show` prints a profile's folder and its settings.
+
+## Choosing a profile
+
+With one profile, every command uses it. With several, name one with `--profile` and its
+SteamID64:
+
+```text
+steam-manager sync --profile 76561197960287930
+```
+
+or set `STEAM_MANAGER_PROFILE` for the commands that follow. In PowerShell:
+
+```text
+$env:STEAM_MANAGER_PROFILE = "76561197960287930"
+```
+
+In a POSIX shell:
+
+```text
+export STEAM_MANAGER_PROFILE=76561197960287930
+```
+
+`--profile` wins over the variable. `steam-manager profile list` shows the profiles there are.
+
+`steam-manager profile remove` deletes a profile's folder after asking. Since its archive can take
+hours to fetch again, a script must confirm with `--yes`: without a terminal to ask on, the
+command refuses.
+
+## The settings file
+
+`profile add` writes `settings.json`. No command changes it afterwards: edit it with any text
+editor, and the next command reads it. A typical file:
+
+```json
+{
+  "steamid": 76561197960287930,
+  "home_country": "BR",
+  "fallback_countries": ["US"],
+  "language": "english",
+  "max_ages": {"store_item": "P3D"},
+  "augmented_steam": false
+}
+```
+
+A mistake in it stops only that profile's commands, with a line naming the file and each
+setting that is wrong.
+
+`home_country`
+: The store whose prices the reports show. Two letters, as Steam's store writes them: `GB` for the
+United Kingdom, not `UK`. A code Steam doesn't know isn't an error to Steam: its store simply
+lists no app, and the sync warns about it.
+
+`fallback_countries`
+: The stores asked, in order, for the apps the earlier ones don't sell, so that every app gets
+its store page. Their prices are kept in the database but never shown in the reports, which show
+the home country's only. An empty list asks the home store alone.
+
+`language`
+: The language of the store's texts, as one of Steam's API language codes: `english`, `german`,
+`french`, `italian`, `koreana`, `spanish`, `schinese`, `tchinese`, `russian`, `thai`,
+`japanese`, `portuguese`, `polish`, `danish`, `dutch`, `finnish`, `norwegian`, `swedish`,
+`hungarian`, `czech`, `romanian`, `turkish`, `brazilian`, `bulgarian`, `greek`, `arabic`,
+`ukrainian`, `latam`, `vietnamese` or `indonesian`.
+
+`max_ages`
+: How old each kind of answer may grow before a sync fetches it again. Name only the kinds you
+want to change; the others keep the defaults below, including new defaults a later release
+brings.
+
+`augmented_steam`
+: Whether a sync asks Augmented Steam's server about the account apps
+([below](#augmented-steam)). Off unless you turn it on.
+
+## Maximum ages
+
+Each age is an ISO 8601 duration: `PT30M` is 30 minutes, `PT12H` 12 hours, `P3D` 3 days.
+
+| Kind               | Default | What it is                                                 |
+| ------------------ | ------- | ---------------------------------------------------------- |
+| `store_categories` | `P7D`   | The store's categories                                     |
+| `tags`             | `P7D`   | The store's tags                                           |
+| `wishlist`         | `PT1H`  | The wishlist                                               |
+| `followed_apps`    | `PT1H`  | The apps the account follows                               |
+| `listing`          | `P7D`   | The apps a country's store lists, with their light entries |
+| `store_item`       | `P1D`   | An app's full entry                                        |
+| `current_players`  | `P1D`   | An app's current player count                              |
+| `app_reviews`      | `P7D`   | An app's exact review totals                               |
+| `review_histogram` | `P7D`   | An app's review history                                    |
+| `augmented_app`    | `P14D`  | An app's figures from Augmented Steam                      |
+
+The wishlist and the followed apps are one request each, so their hour mostly means that a sync
+run again right after an interruption skips them.
+
+## Augmented Steam
+
+[Augmented Steam](https://augmentedsteam.com/) is a browser extension whose server, run by
+IsThereAnyDeal, answers for any app: HowLongToBeat's times to beat it, the day's and all-time
+peaks of players, Metacritic users' and OpenCritic's scores, and the Widescreen Gaming Forum's
+grades. With `augmented_steam` on, each sync asks it about each account app whose answer is
+stale, and the database keeps them in the `augmented_app` table.
+
+It is off by default because each request tells that server one of your account apps' ids, from
+your address. Turn it on when you add the profile:
+
+```text
+steam-manager profile add 76561197960287930 --country BR --augmented-steam
+```
+
+or later, by setting `"augmented_steam": true` in `settings.json`. The server allows 200
+requests an hour; [Sync](sync.md#augmented-steams-hourly-limit) explains how a sync shares them.
