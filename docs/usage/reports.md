@@ -1,0 +1,84 @@
+# Reports and exports
+
+## Reports
+
+A **report** is a table steam-manager computes from the database. Each one is also in the
+database as a view of the same name, so any SQLite tool sees it.
+
+`v_wishlist`
+: Every app on the wishlist, in Steam's order, with its store data: reviews, price and discount,
+release dates, developers and publishers, platforms and Steam Deck support, age ratings and more.
+
+`v_followed`
+: Every app the account follows, with the same store data.
+
+`v_games`
+: Every app with review totals: its type, whether the store lists it, its reviews and scores,
+its price, its release date, and whether it is on the wishlist or followed.
+
+`v_app_scores`
+: Every app's review summary, totals and scores.
+
+### Prices
+
+The reports show the home country's prices only, in its currency. `price` in `v_games` is the
+price before any discount. An app the home store doesn't sell shows the store that described it
+in `store_country`, and no price: prices from the fallback stores are in the database
+(`offer_price`), never in a report.
+
+### Scores
+
+Steam shows a percentage of positive reviews, which says little for an app with few reviews. The
+reports add two scores that take the count into account:
+
+- `bayes_avg`: the positive share pulled towards the average of every rated app in the database,
+  less the more reviews the app has.
+- `wilson_score`: the lower bound of the positive share at 99% confidence. An app ranks high only
+  with many reviews, mostly positive.
+
+`counts_exact` says whether `positive` and `negative` are Steam's exact totals or an estimate
+from its percentage. Up to 100 reviews they are always exact; above that, a sync fetches
+the exact totals for the account apps, and `sync reviews --catalog-reviews` for every app.
+
+### Augmented Steam's figures
+
+With Augmented Steam turned on ([Profiles](profiles.md#augmented-steam)), the `augmented_app`
+table holds each account app's HowLongToBeat times in minutes, its player peaks, its Metacritic
+users' and OpenCritic's scores, and its Widescreen Gaming Forum grades. No report shows them yet;
+export the table itself.
+
+## Exports
+
+`steam-manager export` writes any report or table:
+
+```text
+steam-manager export v_games --output games.xlsx
+```
+
+A name that is neither lists the ones there are. The output's extension picks the format, and
+`--format` picks it when there is no file or the extension names none:
+
+| Format     | Extension  | Needs                       |
+| ---------- | ---------- | --------------------------- |
+| CSV        | `.csv`     |                             |
+| TSV        | `.tsv`     |                             |
+| JSON       | `.json`    |                             |
+| JSON Lines | `.jsonl`   |                             |
+| Parquet    | `.parquet` | the `parquet` extra, a file |
+| Excel      | `.xlsx`    | the `excel` extra, a file   |
+
+Without `--output`, the export goes to standard output as CSV, or in the format `--format`
+names, and every other message goes to standard error, so a pipe gets the rows alone.
+
+The file is replaced only once the export is whole: an export that fails, or an Excel file open
+in Excel, leaves the earlier file as it was.
+
+Excel holds at most 1,048,575 rows below the header, and an export with more is refused before
+anything is written. A cell holds at most 32,767 characters: longer text is cut, and a warning
+says how many cells were.
+
+## Reading the database yourself
+
+`steam-manager db path` prints where the database is. It can be read while a sync writes. The
+reports' views need SQLite 3.44 or newer: an older SQLite tool opens the tables, but fails on the
+views.

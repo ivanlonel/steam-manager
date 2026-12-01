@@ -13,6 +13,9 @@ maxdepth: 1
 ---
 usage/install
 usage/getting-started
+usage/profiles
+usage/sync
+usage/reports
 ```
 
 ```{toctree}

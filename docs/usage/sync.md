@@ -1,0 +1,159 @@
+# Syncing
+
+A **sync** fetches what is stale, archives each answer as it arrives, and loads it into the
+database. It can be left alone, stopped and run again.
+
+## Steps
+
+A sync runs these steps, always in this order, loading what each one fetched before the next:
+
+`lookups`
+: The store's tags and store categories.
+
+`wishlist`, `followed`
+: The account's wishlist and the apps it follows: the **account apps**.
+
+`augmented`
+: Augmented Steam's figures for the account apps, when the profile turned it on
+([Profiles](profiles.md#augmented-steam)). It runs alongside the steps after it.
+
+`catalog`
+: The apps each of the profile's stores lists, with a **light entry** for each.
+
+`apps`
+: A **full entry** for each account app and for the apps it points at (its DLC, demos, base game,
+soundtrack and the like), asked from the home store first and then from each fallback store for
+the apps the earlier ones don't sell. Then the account apps' current players, and the names of
+genres the store hasn't named yet.
+
+`reviews`
+: Exact positive and negative review totals for the account apps with more than 100 reviews, the
+most reviewed first, then the account apps' review history. Up to 100 reviews, the store's own
+figures give the totals exactly already.
+
+`steam-manager sync` runs every step. Name steps to run only those, still in their order:
+
+```text
+steam-manager sync wishlist apps
+```
+
+## What is stale
+
+Each kind of answer has a maximum age ([Profiles](profiles.md#maximum-ages)). A sync asks again
+only for answers older than that, so a second sync right after the first asks almost nothing.
+`--force` fetches everything the steps need, however fresh.
+
+`steam-manager status` shows what the archive holds: for each kind of answer and country, how
+many, the newest one's time, and how many are stale. It counts every stale answer, including
+some a sync won't need again, such as a light entry for an app nothing points at any more.
+
+## Stopping and resuming
+
+Press Ctrl-C to stop a sync. Every answer that arrived is in the archive; a sync, or any command
+that opens the profile, loads what wasn't loaded yet. Running `steam-manager sync` again goes on
+from what is still stale.
+
+If you press Ctrl-C while the database is loading, the load finishes first, so the database never
+holds half a load. Its bar says so.
+
+## What it prints
+
+Progress goes to standard error: on a terminal, a bar for each part with its count and the time
+left; when the output goes to a file or another program, one plain line per part as it ends,
+such as `wishlist: 1 of 1`.
+
+The summary goes to standard output:
+
+```text
+Fetched 4 answers: followed_apps 1, store_categories 1, tags 1, wishlist 1.
+Loaded 638 rows into 3 tables.
+Nothing unknown, no mismatches.
+```
+
+It can also hold:
+
+- `Failed: <endpoint> ...`: a request that still failed after its retries. Its part (one app, a
+  batch of 100 apps, a listing) is skipped, and the next sync asks for it again.
+- `Stopped: <host> ...`: so many requests in a row failed on that host that the sync asked it
+  nothing more. The steps that use other hosts still ran.
+- `Augmented Steam: N stale apps wait for the next sync.`: see
+  [below](#augmented-steams-hourly-limit).
+- `Unknown field <path>: <count>`: Steam sent a field that nothing in the database stores yet,
+  and `Mismatch <name>: <count>`: a value that doesn't agree with the others. Neither is lost
+  (the answer stays in the archive), but both are worth an
+  [issue](https://github.com/ivanlonel/steam-manager/issues).
+- `Skipped <kind> <key> <country>: <reason>`: an answer that can't be loaded, which the sync asks
+  for again once it is stale.
+
+A sync exits with code 0 when it ran to the end, even when some requests failed, and 1 when a
+host stopped or the command line was wrong.
+
+A store that lists no app at all is warned about after the sync: Steam answers a country code it
+doesn't know, such as `UK` (the United Kingdom is `GB`), with an empty store rather than an error.
+
+## Augmented Steam's hourly limit
+
+Augmented Steam's server answers 200 requests an hour from one address, and the extension in
+your browser spends the same 200. When it refuses twice in a row, the `augmented` step waits for
+the hour to end while the other steps run, then asks again; once the rest of the sync has ended,
+it stops waiting. The apps it didn't reach are counted in the summary:
+
+```text
+Augmented Steam: 2657 stale apps wait for the next sync.
+```
+
+This isn't a failure: the sync still exits 0, and the next sync asks those apps, the ones never
+asked first.
+
+To ask every stale app in one run, however long it takes, use `--augmented-all`. It asks one app
+every 18 seconds, so 200 fit in an hour, and the sync waits for all of them:
+
+```text
+steam-manager sync --augmented-all
+```
+
+## The whole catalog
+
+By default only the account apps and the apps they point at get a full entry; every other app
+in your stores has a light entry: its name, type, review summary and a few more fields. Two commands give every
+app a full entry.
+
+`catalog fetch --full` asks Steam for each one. It takes hours, and stopped halfway, it goes on
+from what is still stale when run again:
+
+```text
+steam-manager catalog fetch --full
+```
+
+`catalog import` takes minutes instead, from the output of the public
+[steam-games](https://www.kaggle.com/code/ivanlonel/steam-games) Kaggle notebook. Download its
+output files `steam_games_raw.jsonl.gz` (required) and `steam_games.csv` (optional, for exact
+review totals) into one folder, then:
+
+```text
+steam-manager catalog import path/to/folder
+```
+
+Each imported answer is dated by the time the notebook wrote the file, so a later sync replaces
+it once it is stale, and an answer your syncs fetched since wins over it. Prices are
+kept under the country the notebook asked; the reports show only your home country's.
+
+For exact review totals across the whole catalog, not only the account apps:
+
+```text
+steam-manager sync reviews --catalog-reviews
+```
+
+## Rebuilding and checking
+
+`steam-manager rebuild` empties the database's Steam tables and loads the whole archive into them
+again, asking Steam nothing. It prints what the load found, as a sync's summary does.
+
+`steam-manager db check` runs SQLite's integrity and foreign-key checks on the database and exits
+1 when either fails.
+
+## What leaves your computer
+
+Only requests: to `store.steampowered.com`, `api.steampowered.com` and `steamcommunity.com`, and,
+when the profile turned it on, to `api.augmentedsteam.com`. None carries a password, key or
+cookie. The profile's files stay in its folder; an export is written only where you ask.
