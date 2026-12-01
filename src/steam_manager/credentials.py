@@ -18,6 +18,7 @@ __all__ = [
     "SERVICE",
     "CredentialStoreError",
     "Credentials",
+    "NoCredentialStoreError",
     "SignIn",
     "access_token",
     "check_token",
@@ -64,6 +65,10 @@ class CredentialStoreError(Exception):
     """The credential store is missing or failed; the message never quotes it."""
 
 
+class NoCredentialStoreError(CredentialStoreError):
+    """The system has no credential store, so no sign-in can have been kept in it."""
+
+
 @dataclass(frozen=True, slots=True)
 class SignIn:
     """What a profile keeps of its sign-in."""
@@ -80,7 +85,8 @@ def _using[T](attempt: Callable[[], T]) -> T:
 
     :param attempt: The request.
     :return: What it returned.
-    :raise CredentialStoreError: When the store is missing or failed.
+    :raise NoCredentialStoreError: When the system has no store.
+    :raise CredentialStoreError: When the store failed.
     """
     try:
         return attempt()
@@ -88,6 +94,7 @@ def _using[T](attempt: Callable[[], T]) -> T:
         message = (
             "this system has no credential store steam-manager can use, so it can't keep a sign-in"
         )
+        raise NoCredentialStoreError(message) from None
     except keyring.errors.KeyringError as error:
         # Only the kind: the store's own message could quote what it was given.
         message = f"the system's credential store failed ({type(error).__name__})"

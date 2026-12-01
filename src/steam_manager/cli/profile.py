@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from steam_manager.cli.common import fail
 from steam_manager.cli.signin import sign_out
-from steam_manager.credentials import CredentialStoreError, recall
+from steam_manager.credentials import CredentialStoreError, NoCredentialStoreError, recall
 from steam_manager.profiles import Settings, create_profile, list_profiles, read_settings
 from steam_manager.steam.community import ProfileNotFoundError, resolve_steamid
 from steam_manager.steam.signin import SignInError, token_claims
@@ -160,9 +160,9 @@ class _Profiles:
         try:
             # Named by its folder, whose settings may be what is broken.
             asyncio.run(sign_out(self._context, int(folder.name)))
-        except CredentialStoreError:
+        except NoCredentialStoreError:
             pass  # nowhere to keep a sign-in, so none to end
-        except (SignInError, FetchError) as error:
+        except (CredentialStoreError, SignInError, FetchError) as error:
             return fail(f"{error}; {folder} was kept")
         # Moved aside first: on Windows a file a SQL tool holds open makes the move fail before
         # anything is deleted, instead of leaving half a profile.

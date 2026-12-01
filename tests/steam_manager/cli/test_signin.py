@@ -111,6 +111,32 @@ def test_signin_redraws_a_new_code(
     assert auth.polled == ["1000000000000000001", "1000000000000000001", "1000000000000000002"]
 
 
+def test_signin_again_ends_the_previous_sign_in(run: Run, home: Path, store: MemoryStore) -> None:
+    """A new sign-in replaces the old one, which is revoked first, not left working unreachable."""
+    add_profile(home)
+    auth = Auth()
+    old = fake_token(GABEN, NOW + timedelta(days=100), audience=("web", "renew"), jti="old-1")
+    remember(store, GABEN, SignIn(old, renewable=True))
+
+    assert run("signin", steam=FakeSteam(fail=auth)) == 0
+
+    assert auth.revoked == ["old-1"]
+    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+
+
+def test_signin_token_keeps_a_sign_in_when_the_new_token_is_refused(
+    run: Run, home: Path, store: MemoryStore
+) -> None:
+    """A mistyped token changes nothing: the old sign-in is ended only for a good one."""
+    add_profile(home)
+    kept = SignIn(Auth().refresh, renewable=True)
+    remember(store, GABEN, kept)
+
+    assert run("signin", "--token", typed="secret-not-a-token") == 1
+
+    assert recall(store, GABEN) == kept
+
+
 def test_signin_refuses_another_account(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -218,7 +244,7 @@ def test_no_output_ever_holds_a_token(
     run("signin", "--profile", str(GABEN), steam=FakeSteam(fail=approvals[0]))
     run("signin", "--profile", str(OTHER), steam=FakeSteam(fail=approvals[1]))
     run("signin", "--profile", str(GABEN), "--token", typed=pasted)
-    run("signin", "--profile", str(OTHER), "--token", typed=pasted)
+    run("signin", "--profile", str(OTHER), "--token", steam=FakeSteam(fail=Auth()), typed=pasted)
     run("signout", "--profile", str(GABEN), steam=FakeSteam(fail=Auth()))
 
     shown = "".join(capsys.readouterr())

@@ -20,7 +20,8 @@ screen. Once approved, the command prints `Signed in`, and Steam lists **steam-m
 the account's authorized devices.
 
 This sign-in renews itself for about seven months. The account that approves must be the
-profile's: another one is refused, and its sign-in ended at Steam.
+profile's: another one is refused, and its sign-in ended at Steam. Signing in again ends the
+profile's earlier sign-in first.
 
 ## By pasting a token
 

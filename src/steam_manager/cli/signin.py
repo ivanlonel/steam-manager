@@ -150,7 +150,8 @@ class _Account:
 
         The Steam Mobile App approves the sign-in by scanning a QR code; Steam then lists
         steam-manager among the account's authorized devices. The sign-in renews itself, and is
-        kept in the system's credential store, nowhere else.
+        kept in the system's credential store, nowhere else. A sign-in the profile had is ended
+        first.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :param token: Paste a token instead, the ``webapi_token`` that
@@ -165,8 +166,10 @@ class _Account:
             if token:
                 pasted = self._context.read_secret(PROMPT).strip()
                 check_token(pasted, steamid, now=self._context.now())
+                await sign_out(self._context, steamid)  # none left working out of reach
                 sign_in = SignIn(pasted, renewable=False)
             else:
+                await sign_out(self._context, steamid)  # none left working out of reach
                 console = Console(_environ=self._context.environ)
                 async with self._context.connect() as transport:
                     sign_in = SignIn(await _scanned(transport, steamid, console), renewable=True)
