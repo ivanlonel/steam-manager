@@ -1,0 +1,18 @@
+{
+  "response": {
+    "categories": [
+      {
+        "categoryid": "100001",
+        "name": "Category 1",
+        "item_count": 2,
+        "notification_opt_in": false
+      },
+      {
+        "categoryid": "100002",
+        "name": "Category 2",
+        "item_count": 1,
+        "notification_opt_in": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "response": {
+    "notes": [
+      {
+        "id": "note-1",
+        "appid": 620,
+        "ordinal": 0,
+        "title": "A note",
+        "content": "[p]What the note says.[/p]",
+        "time_created": 1760000000,
+        "time_modified": 1761000000
+      }
+    ]
+  }
+}

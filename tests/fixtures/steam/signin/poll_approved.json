@@ -1,0 +1,8 @@
+{
+  "response": {
+    "refresh_token": "REFRESH_TOKEN",
+    "access_token": "ACCESS_TOKEN",
+    "had_remote_interaction": true,
+    "account_name": "example_account"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "response": {
+    "achievement_progress": [
+      {
+        "appid": 620,
+        "unlocked": 30,
+        "total": 51,
+        "percentage": 58.82352828979492,
+        "all_unlocked": false,
+        "cache_time": 1764000100,
+        "vetted": true,
+        "groups_completed_base": 1,
+        "groups_total_base": 2,
+        "groups_completed_dlc": 0,
+        "groups_total_dlc": 1,
+        "base_game_total": 50
+      },
+      {
+        "appid": 570,
+        "unlocked": 0,
+        "total": 0,
+        "percentage": 0,
+        "all_unlocked": false,
+        "cache_time": 1764000100,
+        "vetted": true
+      }
+    ]
+  }
+}

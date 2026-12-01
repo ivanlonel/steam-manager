@@ -1,0 +1,46 @@
+{
+  "response": {
+    "games": [
+      {
+        "appid": 620,
+        "last_playtime": 1764000000,
+        "playtime_2weeks": 95,
+        "playtime_forever": 1260,
+        "first_playtime": 1700000000,
+        "playtime_windows_forever": 1200,
+        "playtime_mac_forever": 0,
+        "playtime_linux_forever": 0,
+        "playtime_deck_forever": 60,
+        "first_windows_playtime": 1700000000,
+        "first_mac_playtime": 0,
+        "first_linux_playtime": 0,
+        "first_deck_playtime": 1760000000,
+        "last_windows_playtime": 1763000000,
+        "last_mac_playtime": 0,
+        "last_linux_playtime": 0,
+        "last_deck_playtime": 1764000000,
+        "playtime_disconnected": 0
+      },
+      {
+        "appid": 1172470,
+        "last_playtime": 1650000000,
+        "playtime_2weeks": 0,
+        "playtime_forever": 45,
+        "first_playtime": 1649990000,
+        "playtime_windows_forever": 45,
+        "playtime_mac_forever": 0,
+        "playtime_linux_forever": 0,
+        "playtime_deck_forever": 0,
+        "first_windows_playtime": 1649990000,
+        "first_mac_playtime": 0,
+        "first_linux_playtime": 0,
+        "first_deck_playtime": 0,
+        "last_windows_playtime": 1650000000,
+        "last_mac_playtime": 0,
+        "last_linux_playtime": 0,
+        "last_deck_playtime": 0,
+        "playtime_disconnected": 0
+      }
+    ]
+  }
+}

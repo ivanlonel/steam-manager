@@ -1,0 +1,13 @@
+{
+  "response": {
+    "games_with_notes": [
+      {
+        "appid": 620
+      },
+      {
+        "shortcutid": 3000000001,
+        "shortcut_name": "A non-Steam game"
+      }
+    ]
+  }
+}
