@@ -13,7 +13,7 @@ from steam_manager.cli.sync import PlainProgress, RichProgress, progress_for
 from steam_manager.kaggle import RAW_FILE
 from steam_manager.profiles import ARCHIVE_FILE
 from tests.steam_manager._steam import FakeSteam
-from tests.steam_manager.cli.conftest import Terminal, add_profile
+from tests.steam_manager.cli.conftest import GABEN, Terminal, add_profile
 from tests.steam_manager.loader._archive import put, recorded
 from tests.steam_manager.test_kaggle import write_notebook
 
@@ -62,6 +62,28 @@ def test_sync_augmented_without_consent_exits_1(
     assert run("sync", "augmented", steam=steam) == 1
     assert "augmented_steam" in capsys.readouterr().err
     assert not steam.asked
+
+
+def test_sync_augmented_all_without_consent_exits_1(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The paced mode on a profile that hasn't opted in names the setting and asks nothing."""
+    add_profile(home)
+    steam = FakeSteam()
+
+    assert run("sync", "wishlist", "--augmented-all", steam=steam) == 1
+    assert "augmented_steam" in capsys.readouterr().err
+    assert not steam.asked
+
+
+def test_sync_augmented_all_asks_every_stale_app(run: Run) -> None:
+    """On a profile that opted in, the paced mode asks about every account app and ends 0."""
+    assert run("profile", "add", str(GABEN), "--country", "BR", "--augmented-steam") == 0
+    steam = FakeSteam(wishlist=[620, 400], followed=[70])
+    assert run("sync", "wishlist", "followed", steam=steam) == 0
+
+    assert run("sync", "augmented", "--augmented-all", steam=steam) == 0
+    assert steam.augmented_asked() == [70, 400, 620]
 
 
 def test_failed_requests_are_listed_by_endpoint(
