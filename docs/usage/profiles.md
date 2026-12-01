@@ -1,7 +1,7 @@
 # Profiles and settings
 
-A **profile** is one Steam account's data: its settings, its database and its **raw archive**.
-You can keep several, one per account.
+A **profile** holds what steam-manager gathers about one Steam account: its settings, its
+database and its **raw archive**. You can keep several, one per Steam account.
 
 ## Where profiles live
 
@@ -18,8 +18,8 @@ SteamID64, holding three files:
 
 - `settings.json`: the profile's settings, described below.
 - `steam.sqlite`: the database the reports and exports read.
-- `archive.sqlite`: the raw archive, every answer Steam sent as it sent it. The database is built
-  from it, so `steam-manager rebuild` can fill the database again without asking Steam. It grows
+- `archive.sqlite`: the raw archive, the latest answer to each request, from Steam, Augmented
+  Steam or an import, as it was sent. The database is built from it, so `steam-manager rebuild` can fill the database again without asking Steam. It grows
   to gigabytes with a full catalog.
 
 `steam-manager profile show` prints a profile's folder and its settings.
@@ -67,8 +67,9 @@ editor, and the next command reads it. A typical file:
 }
 ```
 
-A mistake in it stops only that profile's commands, with a line naming the file and each
-setting that is wrong.
+A mistake in it stops that profile's commands, with a line naming the file and each setting
+that is wrong. The other profiles' commands still run, except `profile list`, which reads every
+profile's settings.
 
 `home_country`
 : The store whose prices the reports show. Two letters, as Steam's store writes them: `GB` for the
@@ -102,7 +103,7 @@ Each age is an ISO 8601 duration: `PT30M` is 30 minutes, `PT12H` 12 hours, `P3D`
 
 | Kind               | Default | What it is                                                 |
 | ------------------ | ------- | ---------------------------------------------------------- |
-| `store_categories` | `P7D`   | The store's categories                                     |
+| `store_categories` | `P7D`   | The store categories                                       |
 | `tags`             | `P7D`   | The store's tags                                           |
 | `wishlist`         | `PT1H`  | The wishlist                                               |
 | `followed_apps`    | `PT1H`  | The apps the account follows                               |

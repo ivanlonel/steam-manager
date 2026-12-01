@@ -45,7 +45,9 @@ only for answers older than that, so a second sync right after the first asks al
 
 `steam-manager status` shows what the archive holds: for each kind of answer and country, how
 many, the newest one's time, and how many are stale. It counts every stale answer, including
-some a sync won't need again, such as a light entry for an app nothing points at any more.
+some a sync won't need again, such as the full entry of an app no longer on your lists. A `-`
+in the stale column marks a kind fetched only with another, such as light entries, which go
+stale with their listing.
 
 ## Stopping and resuming
 
@@ -62,7 +64,8 @@ Progress goes to standard error: on a terminal, a bar for each part with its cou
 left; when the output goes to a file or another program, one plain line per part as it ends,
 such as `wishlist: 1 of 1`.
 
-The summary goes to standard output:
+The summary goes to standard output, here of `steam-manager sync lookups wishlist followed`; a
+whole sync lists more kinds:
 
 ```text
 Fetched 4 answers: followed_apps 1, store_categories 1, tags 1, wishlist 1.
@@ -72,10 +75,12 @@ Nothing unknown, no mismatches.
 
 It can also hold:
 
-- `Failed: <endpoint> ...`: a request that still failed after its retries. Its part (one app, a
-  batch of 100 apps, a listing) is skipped, and the next sync asks for it again.
-- `Stopped: <host> ...`: so many requests in a row failed on that host that the sync asked it
-  nothing more. The steps that use other hosts still ran.
+- `Failed: GET <endpoint> failed: <reason> after <n> attempts`: a request that still failed
+  after its retries. Its part (one app, a batch of 100 apps, a listing) is skipped, and the
+  next sync asks for it again.
+- `Stopped: stopping requests to <host>: <reason> (<n> failed requests in a row)`: ten requests
+  in a row failed on that host, or it asked for a longer pause than the retries allow, so the
+  sync asked it nothing more. The steps that use other hosts still ran.
 - `Augmented Steam: N stale apps wait for the next sync.`: see
   [below](#augmented-steams-hourly-limit).
 - `Unknown field <path>: <count>`: Steam sent a field that nothing in the database stores yet,
@@ -85,8 +90,10 @@ It can also hold:
 - `Skipped <kind> <key> <country>: <reason>`: an answer that can't be loaded, which the sync asks
   for again once it is stale.
 
-A sync exits with code 0 when it ran to the end, even when some requests failed, and 1 when a
-host stopped or the command line was wrong.
+A sync exits with code 0 when it ran to the end, even when some requests failed. It exits 1
+when a host stopped, and when it couldn't start: a command line it can't read, no profile it
+can choose, a `settings.json` with a mistake, or `augmented` or `--augmented-all` asked of a
+profile that hasn't turned Augmented Steam on.
 
 A store that lists no app at all is warned about after the sync: Steam answers a country code it
 doesn't know, such as `UK` (the United Kingdom is `GB`), with an empty store rather than an error.
@@ -106,7 +113,8 @@ This isn't a failure: the sync still exits 0, and the next sync asks those apps,
 asked first.
 
 To ask every stale app in one run, however long it takes, use `--augmented-all`. It asks one app
-every 18 seconds, so 200 fit in an hour, and the sync waits for all of them:
+every 18 seconds, so 200 fit in an hour, and the sync waits for all of them. Like the
+`augmented` step, it needs `augmented_steam` on:
 
 ```text
 steam-manager sync --augmented-all
@@ -115,11 +123,12 @@ steam-manager sync --augmented-all
 ## The whole catalog
 
 By default only the account apps and the apps they point at get a full entry; every other app
-in your stores has a light entry: its name, type, review summary and a few more fields. Two commands give every
-app a full entry.
+in your stores has a light entry: its name, type, review summary and a few more fields. Two
+commands give every app a full entry.
 
-`catalog fetch --full` asks Steam for each one. It takes hours, and stopped halfway, it goes on
-from what is still stale when run again:
+`catalog fetch --full` asks Steam for each app the stores list, so a sync must have listed the
+catalog first. It takes hours, and stopped halfway, it goes on from what is still stale when
+run again:
 
 ```text
 steam-manager catalog fetch --full
@@ -134,9 +143,11 @@ review totals) into one folder, then:
 steam-manager catalog import path/to/folder
 ```
 
-Each imported answer is dated by the time the notebook wrote the file, so a later sync replaces
-it once it is stale, and an answer your syncs fetched since wins over it. Prices are
-kept under the country the notebook asked; the reports show only your home country's.
+Each imported answer is dated by the time the notebook wrote the file. Where the database has
+both an imported answer and one your syncs fetched, it shows the newer one. A sync never counts
+an imported answer as fresh: it fetches the account apps as usual, and `catalog fetch --full`
+after an import fetches every app again, which takes hours. Prices are kept under the country
+the notebook asked; the reports show only your home country's.
 
 For exact review totals across the whole catalog, not only the account apps:
 
@@ -155,5 +166,5 @@ again, asking Steam nothing. It prints what the load found, as a sync's summary 
 ## What leaves your computer
 
 Only requests: to `store.steampowered.com`, `api.steampowered.com` and `steamcommunity.com`, and,
-when the profile turned it on, to `api.augmentedsteam.com`. None carries a password, key or
-cookie. The profile's files stay in its folder; an export is written only where you ask.
+when the profile turned it on, to `api.augmentedsteam.com`. None carries a password, an API key
+or a sign-in cookie; the only cookies sent are those these servers set during the sync. The profile's files stay in its folder; an export is written only where you ask.

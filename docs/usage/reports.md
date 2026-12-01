@@ -22,8 +22,8 @@ its price, its release date, and whether it is on the wishlist or followed.
 ### Prices
 
 The reports show the home country's prices only, in its currency. `price` in `v_games` is the
-price before any discount. An app the home store doesn't sell shows the store that described it
-in `store_country`, and no price: prices from the fallback stores are in the database
+price before any discount. An app the home store doesn't sell shows no price, and in
+`v_wishlist` and `v_followed` the store that described it, in `store_country`: prices from the fallback stores are in the database
 (`offer_price`), never in a report.
 
 ### Scores
@@ -55,8 +55,8 @@ export the table itself.
 steam-manager export v_games --output games.xlsx
 ```
 
-A name that is neither lists the ones there are. The output's extension picks the format, and
-`--format` picks it when there is no file or the extension names none:
+A name that is neither lists the ones there are. `--format` picks the format; without it, the
+output's extension does, and an extension that names none, such as `.xls`, needs `--format`:
 
 | Format     | Extension  | Needs                       |
 | ---------- | ---------- | --------------------------- |

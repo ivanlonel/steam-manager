@@ -6,8 +6,9 @@ steam-manager runs on Windows, macOS and Linux. It is released on
 ## With uv
 
 [uv](https://docs.astral.sh/uv/getting-started/installation/) is all you need: it fetches
-Python 3.15 for steam-manager when your computer doesn't have it. Install the latest release as a
-command of its own:
+Python 3.15 for steam-manager when your computer doesn't have it. Install release 0.1.0 as a
+command of its own (a later release has its own address on the
+[releases page](https://github.com/ivanlonel/steam-manager/releases)):
 
 ```text
 uv tool install https://github.com/ivanlonel/steam-manager/releases/download/v0.1.0/steam_manager-0.1.0-py3-none-any.whl
@@ -35,8 +36,9 @@ themselves.
 
 ## Upgrade
 
-Install the newer release's wheel the same way, adding `--force`. Your profiles are kept: they
-live in a data folder of their own, not beside the program.
+Install the newer release's wheel the same way, adding `--force`, and naming again the extras
+you installed. Your profiles are kept: they live in a data folder of their own, not beside the
+program.
 
 ## Uninstall
 
@@ -49,9 +51,11 @@ want them gone.
 
 ## Without installing
 
-`uvx` runs a release once without installing it, and `python -m steam_manager` is the same
-program as `steam-manager`, for an environment you manage yourself:
+`uvx` runs a release once without installing it:
 
 ```text
 uvx --from https://github.com/ivanlonel/steam-manager/releases/download/v0.1.0/steam_manager-0.1.0-py3-none-any.whl steam-manager --help
 ```
+
+In a Python environment you manage yourself, install the wheel with any installer; then
+`python -m steam_manager` is the same program as `steam-manager`.
