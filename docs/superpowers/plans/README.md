@@ -346,6 +346,14 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - `tests/steam_manager/cli/test_sync.py` imports `write_notebook` from a test module, not an
   `_*.py` helper.
 
+**Part 13, usage docs**
+
+- `install.md` pins the wheel's URL to v0.1.0: a MyST substitution built from `release` in
+  `docs/conf.py` would follow each release.
+- The usage pages never link to the generated Commands reference.
+- `profile list` fails for every profile when one `settings.json` is broken (`list_profiles`
+  reads them all); the profiles page documents it.
+
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository
