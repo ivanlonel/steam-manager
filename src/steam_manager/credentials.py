@@ -1,0 +1,163 @@
+"""Keep a profile's sign-in in the system's credential store, and nowhere else."""
+
+import json
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Final, Protocol
+
+import keyring.errors
+
+from steam_manager.steam.signin import SignInError, renew_access, token_claims
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from datetime import datetime
+
+    from steam_manager.transport import Transport
+
+__all__ = [
+    "SERVICE",
+    "CredentialStoreError",
+    "Credentials",
+    "SignIn",
+    "access_token",
+    "forget",
+    "recall",
+    "remember",
+]
+
+SERVICE: Final = "steam-manager"
+"""The service every entry belongs to; its user name is the profile's SteamID64."""
+
+
+class Credentials(Protocol):
+    """A credential store, as keyring's backends are."""
+
+    def get_password(self, service: str, username: str) -> str | None:
+        """
+        Read an entry.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        :return: Its secret, or ``None`` when there is none.
+        """
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        """
+        Write an entry, replacing any.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        :param password: Its secret.
+        """
+
+    def delete_password(self, service: str, username: str) -> None:
+        """
+        Delete an entry.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        """
+
+
+class CredentialStoreError(Exception):
+    """The credential store is missing or failed; the message never quotes it."""
+
+
+@dataclass(frozen=True, slots=True)
+class SignIn:
+    """What a profile keeps of its sign-in."""
+
+    token: str = field(repr=False)
+    """A refresh token from a QR sign-in, or a pasted access token."""
+    renewable: bool
+    """Whether the token is a refresh token, which buys access tokens until it expires."""
+
+
+def _using[T](attempt: Callable[[], T]) -> T:
+    """
+    Run a request to the credential store, turning its failures into one error.
+
+    :param attempt: The request.
+    :return: What it returned.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    try:
+        return attempt()
+    except keyring.errors.NoKeyringError:
+        message = (
+            "this system has no credential store steam-manager can use, so it can't keep a sign-in"
+        )
+    except keyring.errors.KeyringError as error:
+        # Only the kind: the store's own message could quote what it was given.
+        message = f"the system's credential store failed ({type(error).__name__})"
+    raise CredentialStoreError(message) from None
+
+
+def remember(store: Credentials, steamid: int, sign_in: SignIn) -> None:
+    """
+    Keep a profile's sign-in, replacing any it had.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :param sign_in: The sign-in.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    entry = json.dumps({"token": sign_in.token, "renewable": sign_in.renewable})
+    _using(lambda: store.set_password(SERVICE, str(steamid), entry))
+
+
+def recall(store: Credentials, steamid: int) -> SignIn | None:
+    """
+    Read a profile's sign-in.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: The sign-in, or ``None`` when the profile has none.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    entry = _using(lambda: store.get_password(SERVICE, str(steamid)))
+    if entry is None:
+        return None
+    kept = json.loads(entry)
+    return SignIn(kept["token"], renewable=kept["renewable"])
+
+
+def forget(store: Credentials, steamid: int) -> bool:
+    """
+    Forget a profile's sign-in.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: Whether it had one.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    if recall(store, steamid) is None:
+        return False
+    _using(lambda: store.delete_password(SERVICE, str(steamid)))
+    return True
+
+
+async def access_token(
+    transport: Transport, store: Credentials, steamid: int, *, now: datetime
+) -> str | None:
+    """
+    Get an access token for a profile's sync, from its sign-in.
+
+    :param transport: Sends the renewal, when the sign-in renews.
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :param now: The current time, in UTC.
+    :return: The access token, or ``None`` when the profile isn't signed in.
+    :raise CredentialStoreError: When the store is missing or failed.
+    :raise SignInError: When Steam no longer accepts the sign-in, or a pasted token expired.
+    """
+    sign_in = recall(store, steamid)
+    if sign_in is None:
+        return None
+    if sign_in.renewable:
+        return await renew_access(transport, refresh_token=sign_in.token, steamid=steamid)
+    expires = token_claims(sign_in.token).expires
+    if expires <= now:
+        message = f"the token expired at {expires:%Y-%m-%d %H:%M} UTC: copy a new one"
+        raise SignInError(message)
+    return sign_in.token
