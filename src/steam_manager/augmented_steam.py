@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "API",
+    "AUGMENTED_ALL_INTERVAL",
     "AUGMENTED_INTERVAL",
     "AUGMENTED_STEAM",
     "AugmentedAppAnswer",
@@ -34,6 +35,8 @@ AUGMENTED_INTERVAL: Final = 1.0
 Seconds between two apps: the server publishes no limit, and an app it hasn't cached costs it
 several requests of its own.
 """
+AUGMENTED_ALL_INTERVAL: Final = 18.0
+"""Seconds between requests that stay within the server's 200 an hour: 3,600 / 200."""
 
 
 class Players(SteamModel):
@@ -113,16 +116,20 @@ class AugmentedAppAnswer(SteamModel):
     """Scores from outside Steam."""
 
 
-async def augmented_app(transport: Transport, appid: int) -> Answer:
+async def augmented_app(
+    transport: Transport, appid: int, *, interval: float = AUGMENTED_INTERVAL
+) -> Answer:
     """
     Fetch what the server gathers about one app.
 
     :param transport: Sends the request.
     :param appid: The app.
+    :param interval: The seconds to leave after the previous request to the server.
     :return: The answer, keyed by *appid*.
+    :raise ThrottledError: When the server's hourly limit is spent: the caller waits it out.
     """
     response = await transport.get(
-        f"{API}/app/{appid}/v2", interval=AUGMENTED_INTERVAL, check=is_json
+        f"{API}/app/{appid}/v2", interval=interval, check=is_json, waits_out=True
     )
     return Answer(
         AUGMENTED_STEAM, Kind.AUGMENTED_APP, str(appid), "", response.text, datetime.now(UTC)

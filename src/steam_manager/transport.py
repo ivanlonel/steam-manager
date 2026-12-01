@@ -47,7 +47,6 @@ class RequestFailedError(FetchError):
         status: int | None,
         reason: str,
         attempts: int,
-        refused_wait: float | None = None,
     ) -> None:
         """
         Describe the failure without the query string, the headers or the answer's body.
@@ -57,8 +56,6 @@ class RequestFailedError(FetchError):
         :param status: The last answer's HTTP status, or ``None`` when no answer came.
         :param reason: ``HTTP <status>``, or the name of the network error's class.
         :param attempts: How many times the request was sent.
-        :param refused_wait: The ``Retry-After`` seconds the server asked for, when that was
-            longer than :data:`MAX_RETRY_AFTER_SECONDS`.
         """
         noun = "attempt" if attempts == 1 else "attempts"
         super().__init__(f"{method} {endpoint} failed: {reason} after {attempts} {noun}")
@@ -72,8 +69,34 @@ class RequestFailedError(FetchError):
         """``HTTP <status>``, or the name of the network error's class."""
         self.attempts: int = attempts
         """How many times the request was sent."""
-        self.refused_wait: float | None = refused_wait
-        """The ``Retry-After`` seconds the server asked for, when too long to honour."""
+
+
+class ThrottledError(RequestFailedError):
+    """A 429 asking for a longer pause than :data:`MAX_RETRY_AFTER_SECONDS`: the server's limit."""
+
+    def __init__(
+        self,
+        method: str,
+        endpoint: str,
+        *,
+        status: int | None,
+        reason: str,
+        attempts: int,
+        refused_wait: float,
+    ) -> None:
+        """
+        Describe the throttle, as :class:`RequestFailedError` describes a failure.
+
+        :param method: The HTTP method, such as ``GET``.
+        :param endpoint: The URL without its query string, fragment or user info.
+        :param status: The answer's HTTP status.
+        :param reason: ``HTTP <status>``, with the wait asked for.
+        :param attempts: How many times the request was sent.
+        :param refused_wait: The ``Retry-After`` seconds the server asked for.
+        """
+        super().__init__(method, endpoint, status=status, reason=reason, attempts=attempts)
+        self.refused_wait: float = refused_wait
+        """The ``Retry-After`` seconds the server asked for, too long to wait in place."""
 
 
 class FailureStreakError(FetchError):
@@ -145,6 +168,7 @@ class Transport:
         params: Mapping[str, str] | None = None,
         allow: Collection[int] = (),
         check: Callable[[httpx.Response], str | None] | None = None,
+        waits_out: bool = False,
     ) -> httpx.Response:
         """
         Send a GET request and return its answer.
@@ -156,10 +180,13 @@ class Transport:
         :param check: Looks at an answer about to be returned and tells why it is a failure
             after all, such as a 200 without the items asked for, or ``None``. A rejected answer
             is retried and counted like a server error. It must not raise.
+        :param waits_out: Whether the caller waits out a server that asks for a long pause; that
+            answer then neither stops the host nor counts toward its failures in a row.
         :return: The answer.
+        :raise ThrottledError: When the server asks for a long pause and the caller waits it out.
         :raise RequestFailedError: When the answer has another status, or none came.
         :raise FailureStreakError: Instead, when the host has now failed ten requests in a row,
-            or did before: nothing more is sent to it.
+            or asked for a long pause, or did before: nothing more is sent to it.
         """
         request = self._client.build_request("GET", url, params=params)
         endpoint = endpoint_of(request.url)
@@ -174,10 +201,13 @@ class Transport:
                     request, endpoint, host, interval=interval, allow=allow, check=check
                 )
             except RequestFailedError as failure:
+                throttled = isinstance(failure, ThrottledError)
+                if throttled and waits_out:
+                    raise
                 count = self._failures_in_a_row.get(host, 0) + 1
                 self._failures_in_a_row[host] = count
                 # A server asking for a long pause gets it: nothing more goes to it this run.
-                if count >= FAILURE_STREAK_LIMIT or failure.refused_wait is not None:
+                if count >= FAILURE_STREAK_LIMIT or throttled:
                     self._stopped[host] = FailureStreakError(host, count, failure.reason)
                     raise self._stopped[host] from failure
                 raise
@@ -229,7 +259,7 @@ class Transport:
             finally:
                 self._last_ended[host] = self._clock()
             if wait is not None and wait > MAX_RETRY_AFTER_SECONDS:
-                raise RequestFailedError(
+                raise ThrottledError(
                     request.method,
                     endpoint,
                     status=status,
