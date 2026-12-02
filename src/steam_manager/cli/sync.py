@@ -1,13 +1,13 @@
 """The commands that fill the archive, ``sync`` and ``catalog``, with a bar per part."""
 
 import sys
-from typing import IO, TYPE_CHECKING, Final, override
+from typing import IO, TYPE_CHECKING, Annotated, Final, override
 
 # cyclopts reads the annotations of a command.
 lazy from collections.abc import Sequence
 lazy from pathlib import Path  # cyclopts reads the annotations of a command
 
-from cyclopts import App
+from cyclopts import App, Parameter
 from rich.console import Console
 from rich.progress import (
     BarColumn,
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from steam_manager.sync import SyncReport
     from steam_manager.transport import Transport
 
-__all__ = ["PlainProgress", "RichProgress", "commands", "progress_for"]
+__all__ = ["PlainProgress", "RichProgress", "progress_for", "register"]
 
 _LOADING: Final = "loading (Ctrl-C waits for the load to finish)"
 _SIGNED_IN: Final = (Step.IGNORED, Step.LIBRARY)
@@ -298,7 +298,7 @@ class _Steam:
 
     async def sync(  # pylint: disable=too-many-locals  # the command's options, then its run
         self,
-        steps: Sequence[Step] = (),
+        steps: Annotated[Sequence[Step], Parameter(show_default=False)] = (),
         *,
         profile: str | None = None,
         force: bool = False,
@@ -410,18 +410,16 @@ class _Steam:
         return 0
 
 
-def commands(context: Context) -> App:
+def register(app: App, context: Context) -> None:
     """
-    Build ``sync`` and the ``catalog`` commands.
+    Add ``sync`` and the ``catalog`` commands to the command line.
 
+    :param app: The command line.
     :param context: What they run with.
-    :return: An app holding them, to flatten into the command line.
     """
     steam = _Steam(context)
     catalog = App(name="catalog", help="The store's whole catalog.")
     catalog.command(steam.fetch)
     catalog.command(steam.import_, name="import")
-    app = App(name="steam")
     app.command(steam.sync)
     app.command(catalog)
-    return app

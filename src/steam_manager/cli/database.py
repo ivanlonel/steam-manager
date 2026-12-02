@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from steam_manager.archive import Stamp
     from steam_manager.cli.common import Context
 
-__all__ = ["commands"]
+__all__ = ["register"]
 
 _ROW: Final = "{:<20} {:<7} {:>8}  {:<20}  {:>5}"
 
@@ -143,19 +143,17 @@ class _Database:
         return 0 if integrity == references == "ok" else 1
 
 
-def commands(context: Context) -> App:
+def register(app: App, context: Context) -> None:
     """
-    Build ``rebuild``, ``status`` and the ``db`` commands.
+    Add ``rebuild``, ``status`` and the ``db`` commands to the command line.
 
+    :param app: The command line.
     :param context: What they run with.
-    :return: An app holding them, to flatten into the command line.
     """
     database = _Database(context)
     db = App(name="db", help="Find and check a profile's database.")
     db.command(database.path)
     db.command(database.check)
-    app = App(name="database")
     app.command(database.rebuild)
     app.command(database.status)
     app.command(db)
-    return app

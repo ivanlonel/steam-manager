@@ -9,7 +9,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 import keyring
-from cyclopts import App, CycloptsError
+from cyclopts import App, CycloptsError, Parameter
 
 from steam_manager import __version__
 from steam_manager.archive import ArchiveVersionError
@@ -63,12 +63,12 @@ def make_app(
         name="steam-manager",
         help="Gather a Steam account's store and account data into a SQLite database.",
         version=__version__,
+        # A negative flag, such as --no-yes, would only restate an option's default.
+        default_parameter=Parameter(negative_bool=(), negative_iterable=()),
     )
     app.command(profile.commands(context))
-    app.command(database.commands(context), name="*")
-    app.command(signin.commands(context), name="*")
-    app.command(sync.commands(context), name="*")
-    app.command(export.commands(context), name="*")
+    for module in (database, signin, sync, export):
+        module.register(app, context)
     return app
 
 

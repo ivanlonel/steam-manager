@@ -309,9 +309,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Part 10, CLI (pull request A)**
 
-- An unknown command lists only `profile` as the choices, with no suggestion: `make_app`
-  flattens `rebuild`, `status`, `db`, `sync` and `export` in with `name="*"`. Register them on
-  the root instead.
 - `profile add`: a `FetchError` while resolving a vanity URL ends in a traceback, and the
   settings are checked only after that request, so `--country BRA` still asks Steam.
 - `db check` on a file that isn't SQLite ends in a SQLAlchemy traceback, not a failed check.
@@ -320,8 +317,7 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   it is read before them, which is the point.
 - An unknown `STEAM_MANAGER_PROFILE` isn't named as where the choice came from, and no test
   drives the variable with an unknown SteamID.
-- `profile remove`'s help shows `--yes --no-yes`, and end of input at its question raises
-  `EOFError` instead of keeping the profile.
+- End of input at `profile remove`'s question raises `EOFError` instead of keeping the profile.
 
 **Part 10, CLI (pull request B)**
 
@@ -330,8 +326,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - Bars left on screen look unfinished: a 0/0 part keeps a frozen spinner and `-:--:--`, and
   each load leaves its `0/?` bar; `update` before `stop` marks 0/0 finished.
 - No command-line test passes `--force`, `--catalog-reviews` or `catalog fetch --full --force`.
-- `sync --help` shows `--empty-steps`, which runs every step, and `[default: ()]`;
-  `catalog fetch` shows `--no-full`.
 - The empty-listing check runs before the summary prints: a listing that can't be read would
   end the command after its work, with no summary.
 - `catalog fetch --full` on a profile never listed fetches nothing and says only `0 of 0`.

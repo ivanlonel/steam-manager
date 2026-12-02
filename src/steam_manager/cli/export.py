@@ -6,8 +6,6 @@ import sys
 from typing import TYPE_CHECKING, Final
 lazy from pathlib import Path  # cyclopts reads the annotations of a command
 
-from cyclopts import App
-
 from steam_manager.cli.common import fail
 from steam_manager.cli.output import load_summary
 from steam_manager.export import (
@@ -21,11 +19,12 @@ from steam_manager.loader import LoadReport
 from steam_manager.profiles import open_profile
 
 if TYPE_CHECKING:
+    from cyclopts import App
     from sqlalchemy import Engine
 
     from steam_manager.cli.common import Context
 
-__all__ = ["commands"]
+__all__ = ["register"]
 
 _BINARY: Final = frozenset({Format.PARQUET, Format.XLSX})
 """The formats that aren't text, which standard output doesn't take."""
@@ -70,14 +69,13 @@ def _to_stdout(engine: Engine, name: str, fmt: Format) -> int:
     return 0
 
 
-def commands(context: Context) -> App:
+def register(app: App, context: Context) -> None:
     """
-    Build ``export``.
+    Add ``export`` to the command line.
 
+    :param app: The command line.
     :param context: What it runs with.
-    :return: An app holding it, to flatten into the command line.
     """
-    app = App(name="exports")
 
     @app.command(name="export")
     def export_table(
@@ -126,5 +124,3 @@ def commands(context: Context) -> App:
                 return fail(f"can't write {output}: {error.strerror}")
         print(f"{written} rows written to {output}")
         return 0
-
-    return app

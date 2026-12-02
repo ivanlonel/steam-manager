@@ -3,10 +3,10 @@
 import asyncio
 import shutil
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 lazy from collections.abc import Sequence  # cyclopts reads the annotations of a command
 
-from cyclopts import App
+from cyclopts import App, Parameter
 from pydantic import ValidationError
 
 from steam_manager.cli.common import fail
@@ -70,7 +70,8 @@ class _Profiles:
         account: str,
         *,
         country: str,
-        fallback: Sequence[str] = ("US",),
+        # --empty-fallback is how a profile asks no fallback country.
+        fallback: Annotated[Sequence[str], Parameter(negative_iterable="empty-")] = ("US",),
         language: str = "english",
         augmented_steam: bool = False,
     ) -> int:
