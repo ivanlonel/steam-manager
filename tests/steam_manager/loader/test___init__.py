@@ -1,5 +1,7 @@
 """Tests for loading the archive into the database: choosing answers and replacing apps."""
 
+# pylint: disable=too-many-lines  # one test module per source module, and the loader is one
+
 import json
 from collections import Counter
 from datetime import timedelta
@@ -13,10 +15,23 @@ from steam_manager.answers import Kind
 from steam_manager.archive import Archive, Stamp
 from steam_manager.augmented_steam import AUGMENTED_STEAM
 from steam_manager.db.reports import create_views
-from steam_manager.db.schema.account import FollowedApp, WishlistItem
+from steam_manager.db.schema.account import (
+    FollowedApp,
+    IgnoredApp,
+    WishlistCategory,
+    WishlistItem,
+    WishlistItemCategory,
+)
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import AppTag
+from steam_manager.db.schema.library import (
+    AchievementProgress,
+    GameNote,
+    OwnedGame,
+    Playtime,
+    PrivateApp,
+)
 from steam_manager.db.schema.lookups import Genre, Language, StoreCategory, Tag
 from steam_manager.db.schema.offers import OfferApp, OfferPrice
 from steam_manager.db.schema.progress import LoadedAnswer
@@ -991,3 +1006,297 @@ def test_gaps_are_written_in_batches(
 
     assert len(sizes) > 2
     assert max(sizes) <= 2
+
+
+STEAMID: Final = "76561197960287930"
+"""The account every recorded answer is sanitized to."""
+ACCOUNT_TABLES: Final = (
+    OwnedGame,
+    Playtime,
+    AchievementProgress,
+    GameNote,
+    PrivateApp,
+    IgnoredApp,
+    WishlistCategory,
+    WishlistItemCategory,
+)
+"""The tables only a signed-in account's answers fill."""
+
+
+def put_items(archive: Archive, kind: Kind, name: str, field: str) -> None:
+    """
+    Archive a recorded answer one item at a time, keyed by appid, as the sync archives it.
+
+    :param archive: The archive.
+    :param kind: What each item is.
+    :param name: The recorded answer, under ``account/``.
+    :param field: The list in its response object.
+    """
+    for item in json.loads(recorded(f"account/{name}.json"))["response"][field]:
+        put(archive, kind, str(item["appid"]), "", json.dumps(item))
+
+
+def signed_in(archive: Archive) -> None:
+    """
+    Archive every recorded answer of a signed-in account, and its wishlist.
+
+    :param archive: The archive.
+    """
+    put(archive, Kind.WISHLIST, STEAMID, "", recorded("wishlist.json"))
+    for kind in (
+        Kind.OWNED_GAMES,
+        Kind.LAST_PLAYED_TIMES,
+        Kind.PRIVATE_APPS,
+        Kind.STORE_USERDATA,
+        Kind.WISHLIST_CATEGORIES,
+        Kind.GAMES_WITH_NOTES,
+    ):
+        put(archive, kind, STEAMID, "", recorded(f"account/{kind}.json"))
+    put_items(archive, Kind.WISHLIST_ITEM_CATEGORIES, "wishlist_sorted_filtered", "items")
+    put_items(archive, Kind.ACHIEVEMENT_PROGRESS, "achievement_progress", "achievement_progress")
+    put(archive, Kind.GAME_NOTES, "620", "", recorded("account/game_notes.json"))
+
+
+def sorted_values(engine: Engine, values: InstrumentedAttribute[object]) -> list[object]:
+    """
+    Read one column of a table, sorted.
+
+    :param engine: The profile database.
+    :param values: The column.
+    :return: Its values, in order.
+    """
+    with engine.connect() as connection:
+        return list(connection.scalars(select(values).order_by(values)))
+
+
+def account_rows(engine: Engine) -> dict[str, list[tuple[object, ...]]]:
+    """
+    Read every row of the signed-in account's tables.
+
+    :param engine: The profile database.
+    :return: Each table's rows, sorted.
+    """
+    with engine.connect() as connection:
+        return {
+            table.__tablename__: sorted(
+                tuple(row) for row in connection.execute(select(table)).all()
+            )
+            for table in ACCOUNT_TABLES
+        }
+
+
+def test_a_signed_in_account_loads_with_nothing_unknown(archive: Archive, engine: Engine) -> None:
+    """Every recorded answer of a signed-in account loads, and nothing is left unknown."""
+    signed_in(archive)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert report.unknown == Counter()
+    assert not +report.mismatches
+    assert not report.malformed
+    assert {name: len(rows) for name, rows in account_rows(engine).items()} == {
+        "owned_game": 3,
+        "playtime": 3,
+        "achievement_progress": 2,
+        "game_note": 1,
+        "private_app": 1,
+        "ignored_app": 3,
+        "wishlist_category": 2,
+        "wishlist_item_category": 3,
+    }
+
+
+def test_a_rebuild_gives_the_same_rows(archive: Archive, engine: Engine) -> None:
+    """Loading the signed-in account's answers again from scratch changes nothing."""
+    signed_in(archive)
+    load(archive, engine, countries=COUNTRIES)
+    loaded = account_rows(engine)
+    assert all(loaded.values())
+
+    rebuild(archive, engine, countries=COUNTRIES)
+
+    assert account_rows(engine) == loaded
+
+
+LATER: Final = AT + timedelta(hours=1)
+"""When a newer answer arrived."""
+
+
+@pytest.mark.parametrize(
+    ("kind", "key", "newer", "values", "before", "after"),
+    [
+        (
+            Kind.OWNED_GAMES,
+            STEAMID,
+            '{"response": {"game_count": 1, "games": [{"appid": 570}]}}',
+            OwnedGame.appid,
+            [570, 620, 108600],
+            [570],
+        ),
+        (
+            Kind.LAST_PLAYED_TIMES,
+            STEAMID,
+            '{"response": {"games": [{"appid": 1172470, "playtime_forever": 50}]}}',
+            Playtime.playtime_forever,
+            [30, 45, 1260],
+            [30, 50, 1260],
+        ),
+        (
+            Kind.PRIVATE_APPS,
+            STEAMID,
+            '{"response": {"private_apps": {"appids": [570]}}}',
+            PrivateApp.appid,
+            [108600],
+            [570],
+        ),
+        (
+            Kind.STORE_USERDATA,
+            STEAMID,
+            '{"rgOwnedApps": [570], "rgIgnoredApps": {"70": 0}}',
+            IgnoredApp.appid,
+            [492140, 1172470, 2073850],
+            [70],
+        ),
+        (
+            Kind.WISHLIST_CATEGORIES,
+            STEAMID,
+            '{"response": {"categories": [{"categoryid": "100001", "name": "Renamed"}]}}',
+            WishlistCategory.name,
+            ["Category 1", "Category 2"],
+            ["Renamed"],
+        ),
+        (
+            Kind.WISHLIST_ITEM_CATEGORIES,
+            "400",
+            '{"appid": 400, "category_ids": ["100002"]}',
+            WishlistItemCategory.categoryid,
+            [100001, 100001, 100002],
+            [100001, 100002, 100002],
+        ),
+        (
+            Kind.ACHIEVEMENT_PROGRESS,
+            "620",
+            '{"appid": 620, "unlocked": 31, "total": 51}',
+            AchievementProgress.unlocked,
+            [0, 30],
+            [0, 31],
+        ),
+        (
+            Kind.GAME_NOTES,
+            "620",
+            '{"response": {"notes": [{"id": "note-1", "appid": 620, "title": "Renamed"}]}}',
+            GameNote.title,
+            ["A note"],
+            ["Renamed"],
+        ),
+    ],
+)
+@pytest.mark.parametrize("malformed", [False, True], ids=["replaced", "malformed"])
+def test_a_newer_answer_replaces_its_rows_and_a_malformed_one_keeps_them(
+    archive: Archive,
+    engine: Engine,
+    *,
+    kind: Kind,
+    key: str,
+    newer: str,
+    values: InstrumentedAttribute[object],
+    before: list[object],
+    after: list[object],
+    malformed: bool,
+) -> None:
+    """A signed-in list follows its latest answer; one that can't be read changes nothing."""
+    signed_in(archive)
+    load(archive, engine, countries=COUNTRIES)
+    assert sorted_values(engine, values) == before
+    put(archive, kind, key, "", "{" if malformed else newer, at=LATER)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert sorted_values(engine, values) == (before if malformed else after)
+    assert [problem.kind for problem in report.malformed] == ([str(kind)] if malformed else [])
+
+
+def test_an_app_leaving_the_library_loses_its_achievements(
+    archive: Archive, engine: Engine
+) -> None:
+    """Achievement progress counts only while the latest library lists its app."""
+    signed_in(archive)
+    load(archive, engine, countries=COUNTRIES)
+    fewer = '{"response": {"game_count": 1, "games": [{"appid": 620}]}}'
+    put(archive, Kind.OWNED_GAMES, STEAMID, "", fewer, at=LATER)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert sorted_values(engine, AchievementProgress.appid) == [620]
+
+
+def test_a_game_whose_notes_were_deleted_loses_them(archive: Archive, engine: Engine) -> None:
+    """A game the latest notes list leaves out has no notes, though its old answer stays."""
+    signed_in(archive)
+    load(archive, engine, countries=COUNTRIES)
+    assert sorted_values(engine, GameNote.note_id) == ["note-1"]
+    put(archive, Kind.GAMES_WITH_NOTES, STEAMID, "", '{"response": {}}', at=LATER)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert not sorted_values(engine, GameNote.note_id)
+
+
+def test_memberships_follow_the_wishlist(archive: Archive, engine: Engine) -> None:
+    """An app leaving the wishlist leaves its categories too, so no reference dangles."""
+    signed_in(archive)
+    load(archive, engine, countries=COUNTRIES)
+    fewer = '{"response": {"items": [{"appid": 400}, {"appid": 70}]}}'
+    put(archive, Kind.WISHLIST, STEAMID, "", fewer, at=LATER)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert sorted_values(engine, WishlistItemCategory.appid) == [400]
+    assert report.mismatches["wishlist_item_categories.on_wishlist"] == 1
+
+
+def test_a_malformed_category_list_keeps_the_categories_but_follows_the_wishlist(
+    archive: Archive, engine: Engine
+) -> None:
+    """With the categories unreadable, an app leaving the wishlist still leaves its categories."""
+    signed_in(archive)
+    load(archive, engine, countries=COUNTRIES)
+    put(archive, Kind.WISHLIST_CATEGORIES, STEAMID, "", "{", at=LATER)
+    put(archive, Kind.WISHLIST, STEAMID, "", '{"response": {"items": [{"appid": 400}]}}', at=LATER)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert sorted_values(engine, WishlistCategory.categoryid) == [100001, 100002]
+    assert sorted_values(engine, WishlistItemCategory.appid) == [400]
+
+
+def test_a_signed_in_answer_without_its_list_loads_alone(archive: Archive, engine: Engine) -> None:
+    """Play dates load without a library; a game's answers without their list load nothing."""
+    put(archive, Kind.LAST_PLAYED_TIMES, STEAMID, "", recorded("account/last_played_times.json"))
+    put_items(archive, Kind.WISHLIST_ITEM_CATEGORIES, "wishlist_sorted_filtered", "items")
+    put_items(archive, Kind.ACHIEVEMENT_PROGRESS, "achievement_progress", "achievement_progress")
+    put(archive, Kind.GAME_NOTES, "620", "", recorded("account/game_notes.json"))
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert {name: len(rows) for name, rows in account_rows(engine).items() if rows} == {
+        "playtime": 2
+    }
+    assert not report.malformed
+
+
+def test_a_library_game_the_loader_cant_store_is_malformed(
+    archive: Archive, engine: Engine
+) -> None:
+    """A game without its appid makes the library malformed, and the tables stay as they were."""
+    signed_in(archive)
+    load(archive, engine, countries=COUNTRIES)
+    nameless = '{"response": {"games": [{"name": "No appid"}]}}'
+    put(archive, Kind.OWNED_GAMES, STEAMID, "", nameless, at=LATER)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert [(problem.kind, problem.reason) for problem in report.malformed] == [
+        ("owned_games", "owned_game needs appid")
+    ]
+    assert sorted_values(engine, OwnedGame.appid) == [570, 620, 108600]

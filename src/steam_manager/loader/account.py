@@ -1,13 +1,33 @@
-"""Turn an account's public lists, its wishlist and the apps it follows, into rows."""
+"""Turn an account's lists into rows: the public ones, and those only a sign-in reads."""
 
-from typing import TYPE_CHECKING
+from collections import Counter
+from typing import TYPE_CHECKING, Final
 
-from steam_manager.db.schema.account import FollowedApp, WishlistItem
+from steam_manager.db.schema.account import (
+    FollowedApp,
+    IgnoredApp,
+    WishlistCategory,
+    WishlistItem,
+    WishlistItemCategory,
+)
 from steam_manager.loader.rows import iso
+from steam_manager.steam.models.account import StoreUserdataAnswer
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Iterable
+
     from steam_manager.loader.rows import Findings, Rows
-    from steam_manager.steam.models.account import FollowedAppsAnswer, WishlistAnswer
+    from steam_manager.steam.models.account import (
+        FollowedAppsAnswer,
+        WishlistAnswer,
+        WishlistCategoriesAnswer,
+        WishlistMembership,
+    )
+
+__all__ = ["IGNORED_REASONS", "categories", "followed", "ignored", "wishlist"]
+
+IGNORED_REASONS: Final = {0: "not interested", 2: "owned elsewhere"}
+"""What an ignored app's reason means, as Augmented Steam documents it; others keep a number."""
 
 
 def wishlist(answer: WishlistAnswer, rows: Rows, findings: Findings) -> None:
@@ -46,3 +66,73 @@ def followed(answer: FollowedAppsAnswer, rows: Rows, findings: Findings) -> None
     findings.rest(response, "followed_apps.response", {"appids"})
     for appid in response.appids if response else ():
         rows.add(FollowedApp, appid=appid)
+
+
+def ignored(answer: StoreUserdataAnswer, rows: Rows, findings: Findings) -> None:
+    """
+    Turn the store's userdata into a row per ignored app, with its reason.
+
+    :param answer: The answer.
+    :param rows: Where the rows go.
+    :param findings: Where fields nothing declares are counted: of the declared ones, only the
+        ignored apps are stored, and the rest are owed to a later milestone.
+    """
+    findings.rest(answer, "store_userdata", StoreUserdataAnswer.model_fields.keys())
+    for appid, reason in dict(answer.rgIgnoredApps or {}).items():
+        rows.add(IgnoredApp, appid=appid, reason=IGNORED_REASONS.get(reason, str(reason)))
+
+
+def categories(
+    answer: WishlistCategoriesAnswer,
+    rows: Rows,
+    findings: Findings,
+    *,
+    memberships: Iterable[WishlistMembership],
+    wishlisted: Collection[int],
+) -> None:
+    """
+    Turn the wishlist's categories into rows, and each wishlisted app's place in them.
+
+    :param answer: The ``GetWishlistCategories`` answer.
+    :param rows: Where the rows go.
+    :param findings: Where fields nothing stores, and memberships that can't be stored, are
+        counted; so is a category whose count its memberships don't give.
+    :param memberships: Each app's categories, as ``GetWishlistSortedFiltered`` sent them.
+    :param wishlisted: The apps the wishlist holds: only theirs are stored.
+    """
+    response = answer.response
+    findings.rest(answer, "wishlist_categories", {"response"})
+    findings.rest(response, "wishlist_categories.response", {"categories"})
+    counts: dict[int | None, int | None] = {}
+    for category in response.categories if response else ():
+        findings.rest(
+            category,
+            "wishlist_categories.response.categories[]",
+            {"categoryid", "name", "item_count", "notification_opt_in"},
+        )
+        rows.add(
+            WishlistCategory,
+            categoryid=category.categoryid,
+            name=category.name,
+            notification_opt_in=category.notification_opt_in,
+        )
+        counts[category.categoryid] = category.item_count
+    found: Counter[int | None] = Counter()
+    for item in memberships:
+        # priority and date_added: the wishlist holds them; store_item: the app's full entry.
+        findings.rest(
+            item,
+            "wishlist_item_categories",
+            {"appid", "category_ids", "priority", "date_added", "store_item"},
+        )
+        on_wishlist = item.appid in wishlisted
+        findings.same("wishlist_item_categories.on_wishlist", stored=True, derived=on_wishlist)
+        for categoryid in item.category_ids if on_wishlist else ():
+            listed = categoryid in counts
+            findings.same("wishlist_item_categories.category_ids", stored=True, derived=listed)
+            if listed:
+                rows.add(WishlistItemCategory, appid=item.appid, categoryid=categoryid)
+                found[categoryid] += 1
+    for key, item_count in counts.items():
+        if item_count is not None:
+            findings.same("wishlist_categories.item_count", item_count, found[key])
