@@ -7,11 +7,11 @@ database and its **raw archive**. You can keep several, one per Steam account.
 
 Profiles live in a data folder of their own, never beside the program:
 
-| System  | Data folder                                                                  |
-| ------- | ---------------------------------------------------------------------------- |
-| Windows | `%LOCALAPPDATA%\steam-manager`                                               |
-| macOS   | `~/Library/Application Support/steam-manager`                                |
-| Linux   | `$XDG_DATA_HOME/steam-manager`, or `~/.local/share/steam-manager` without it |
+| System  | Data folder                                                                   |
+| ------- | ----------------------------------------------------------------------------- |
+| Windows | `%LOCALAPPDATA%\steam-manager`, or `~\AppData\Local\steam-manager` without it |
+| macOS   | `~/Library/Application Support/steam-manager`                                 |
+| Linux   | `$XDG_DATA_HOME/steam-manager`, or `~/.local/share/steam-manager` without it  |
 
 Set `STEAM_MANAGER_HOME` to use another folder. Each profile is a folder named by the account's
 SteamID64, holding three files:
@@ -68,7 +68,7 @@ editor, and the next command reads it. A typical file:
 ```
 
 A mistake in it stops that profile's commands, with a line naming the file and each setting
-that is wrong. The other profiles' commands still run, and `profile list` lists them before that
+that is wrong, or saying it isn't UTF-8 text (as Windows PowerShell 5.1's `>` writes UTF-16). The other profiles' commands still run, and `profile list` lists them before that
 line.
 
 `home_country`

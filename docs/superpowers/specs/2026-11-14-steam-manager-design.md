@@ -102,7 +102,8 @@ plus the archive, rather than rebuilding everything on each run.
 The builder's calls (2026-11-28):
 
 - **Data folder:** `STEAM_MANAGER_HOME` when set. Otherwise `%LOCALAPPDATA%\steam-manager` on
-  Windows (local rather than roaming: an archive reaches gigabytes),
+  Windows (local rather than roaming: an archive reaches gigabytes; without `LOCALAPPDATA`, as
+  under some services, `~\AppData\Local\steam-manager`),
   `~/Library/Application Support/steam-manager` on macOS, and elsewhere
   `$XDG_DATA_HOME/steam-manager`, falling back to `~/.local/share/steam-manager`.
 - **Profile folder:** `<data folder>/<steamid>/`, holding `settings.json`, `steam.sqlite` and
@@ -353,7 +354,9 @@ The builder's calls:
 - **Choosing a profile:** `--profile` takes the SteamID, the profile folder's name. It wins
   over `STEAM_MANAGER_PROFILE`. The choices are the folders holding a settings file, by name;
   none is read to choose, so a file broken by hand stops only its own profile's commands, with
-  a line naming the file and each problem, and code 1. No profile, several and no choice, or an
+  a line naming the file and each problem, and code 1. One that isn't UTF-8 text, or can't be
+  read at all, is named the same way. `profile list` lists the readable profiles, then names
+  each broken file, and exits 1. No profile, several and no choice, or an
   unknown one ends the command with a line naming the profiles there are, and code 1.
 - **`profile add`** reads a SteamID64 or a profile URL; `--fallback` repeats for more
   countries, in order. A settings error names the setting.

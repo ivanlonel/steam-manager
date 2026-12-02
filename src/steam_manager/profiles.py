@@ -242,11 +242,18 @@ def read_settings(folder: Path) -> Settings:
 
     :param folder: The profile's folder.
     :return: Its settings.
-    :raise SettingsError: When the file isn't valid; the message names it and each problem.
+    :raise SettingsError: When the file can't be read or isn't valid; the message names it and
+        each problem.
     """
     path = folder / SETTINGS_FILE
     try:
         return Settings.model_validate_json(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        message = f"{path}: isn't UTF-8 text"
+        raise SettingsError(message) from None
+    except OSError as error:
+        message = f"{path}: can't be read: {error.strerror}"
+        raise SettingsError(message) from error
     except ValidationError as error:
         problems = "; ".join(
             f"{'.'.join(map(str, problem['loc'])) or 'file'}: {problem['msg']}"
