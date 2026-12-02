@@ -194,16 +194,19 @@ async def game_notes(transport: Transport, token: str, game: Mapping[str, object
         game's ``shortcutid`` and ``shortcut_name``.
     :return: The answer, keyed by the appid, or ``shortcut-<id>`` for a non-Steam game.
     """
+    # A non-Steam game can come with appid 0, and the list's other fields aren't the method's.
+    appid = game.get("appid")
+    shortcut = {name: game[name] for name in ("shortcutid", "shortcut_name") if name in game}
     response = await call(
         transport,
         "IUserGameNotesService",
         "GetNotesForGame",
         interval=ACCOUNT_INTERVAL,
-        input_json={**game, "include_content": True},
+        input_json=({"appid": appid} if appid else shortcut) | {"include_content": True},
         params={"access_token": token},
         post=True,
     )
-    key = str(game["appid"]) if "appid" in game else f"shortcut-{game['shortcutid']}"
+    key = str(appid) if appid else f"shortcut-{game['shortcutid']}"
     return response_answer(Kind.GAME_NOTES, response, key=key)
 
 
