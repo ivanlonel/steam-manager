@@ -25,11 +25,14 @@ profile's earlier sign-in first.
 
 ## By pasting a token
 
-Where the mobile app isn't at hand, a browser signed in to the Steam store can give a token that
-lasts a day and isn't renewed:
+Where the mobile app isn't at hand, a browser signed in to the Steam store holds a token that
+lasts at most a day and isn't renewed, in its `steamLoginSecure` cookie:
 
-1. Open <https://store.steampowered.com/pointssummary/ajaxgetasyncconfig> in that browser.
-1. Copy the value of `webapi_token`, without its quotes.
+1. On <https://store.steampowered.com>, open the browser's developer tools (F12).
+1. Open **Application** (Chrome, Edge) or **Storage** (Firefox), then **Cookies**, then
+   `https://store.steampowered.com`.
+1. Copy the whole value of `steamLoginSecure`. It begins with the account's SteamID, which
+   steam-manager drops.
 1. Run `steam-manager signin --token` and paste it when asked. It isn't shown as you type.
 
 To pass it from a file instead, pipe it in. In PowerShell:
