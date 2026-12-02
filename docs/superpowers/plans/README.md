@@ -369,6 +369,29 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - `profile list` fails for every profile when one `settings.json` is broken (`list_profiles`
   reads them all); the profiles page documents it.
 
+**Milestone 2, part 1, sign-in (pull request A)**
+
+- Windows' `pywintypes.error` (1312, no logon session: OpenSSH, scheduled tasks) escapes
+  `_using` as a traceback. It turns important with scheduled syncs: carry it into Task 13's
+  review focus.
+- A malformed credential entry raises `JSONDecodeError` or `KeyError` in `recall`, so
+  `signout` can't clear it; `profile show` lets `token_claims`' `SignInError` escape, and
+  says "until <past time>" for an expired pasted token.
+- When another account approves and its revocation fails, only the revocation's error shows,
+  not that another account approved.
+- A credential-store write failing after approval leaves the new sign-in live at Steam; a
+  best-effort revoke would end it.
+- `revoke()` reads any renewal `x-eresult` but 1 (rate limit 84 and unavailable 20 too) as
+  "already over", so `signout` may forget a working sign-in; record the trade-off in the spec.
+- Stale docs: `profiles.md` doesn't mention the sign-in line or `remove` signing out; the
+  spec's `profile show` sentence omits "Signed in: unknown, …"; `README.md` line 5 says
+  signing in comes in later milestones.
+- Cookies Steam sets (`Set-Cookie`) persist in the client's jar: check at Task 12's userdata
+  request, or give the client a jar that keeps nothing.
+- The QR code's "black on white" is ANSI 30;47, which themes remap (Campbell's white is
+  #CCCCCC); #000000 on #FFFFFF is closer. It scanned in the owner's PowerShell on 2026-12-02.
+  Retry warnings on stderr shift the cursor-up redraw a line each.
+
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository
