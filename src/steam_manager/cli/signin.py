@@ -1,12 +1,12 @@
 """The ``signin`` and ``signout`` commands: keep a profile's sign-in, and end it."""
 
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING, Final
 from urllib.parse import unquote
 
 import segno
 from rich.console import Console
-from rich.control import Control
+from rich.live import Live
 from rich.text import Text
 
 from steam_manager.cli.common import fail
@@ -24,12 +24,14 @@ from steam_manager.steam.signin import SignInError, begin_qr, poll_qr, revoke, t
 from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Generator
+
     from cyclopts import App
 
     from steam_manager.cli.common import Context
     from steam_manager.transport import Transport
 
-__all__ = ["code_lines", "register", "show_code", "sign_out"]
+__all__ = ["code_display", "code_lines", "register", "sign_out"]
 
 SCAN: Final = (
     "Scan this code with the Steam Mobile App (Steam Guard, then the QR icon) and approve."
@@ -56,24 +58,42 @@ def code_lines(url: str) -> list[str]:
     ]
 
 
-def show_code(console: Console, url: str, *, replacing: bool) -> None:
+def _code(url: str) -> Text:
     """
-    Show a QR code, black on white whatever the terminal's colors, as scanners want.
+    Draw a QR code pure black on pure white, which no terminal theme remaps, as scanners want.
 
-    :param console: Where it shows.
     :param url: What the code holds.
-    :param replacing: Whether it replaces the code shown last, which Steam renewed: drawn over
-        it on a terminal, after it elsewhere.
+    :return: The code.
     """
-    lines = code_lines(url)
-    if replacing:
-        # rich calls a pipe a terminal when FORCE_COLOR is set; a pipe can't move back up.
-        if console.is_terminal and console.file.isatty():
-            console.control(Control.move(0, -len(lines)))
-        else:
+    return Text("\n".join(code_lines(url)), style="#000000 on #FFFFFF")
+
+
+@contextmanager
+def code_display(console: Console) -> Generator[Callable[[str], None]]:
+    """
+    Show QR codes, each one Steam renews in place of the last.
+
+    On a terminal the code is redrawn in place, and lines written to standard error meanwhile,
+    such as a retry's warning, show above it. Elsewhere each code follows the last.
+
+    :param console: Where the codes show.
+    :yield: Shows a code, given what it holds.
+    """
+    # rich calls a pipe a terminal when FORCE_COLOR is set; a pipe can't move back up.
+    if console.is_terminal and console.file.isatty():
+        with Live(console=console, auto_refresh=False, redirect_stderr=True) as live:
+            yield lambda url: live.update(_code(url), refresh=True)
+        return
+    shown = False
+
+    def show(url: str) -> None:
+        nonlocal shown
+        if shown:
             console.print("Steam renewed the code; scan this one:", highlight=False)
-    for line in lines:
-        console.print(Text(line, style="black on white"))
+        shown = True
+        console.print(_code(url))
+
+    yield show
 
 
 async def _scanned(transport: Transport, steamid: int, console: Console) -> str:
@@ -88,14 +108,15 @@ async def _scanned(transport: Transport, steamid: int, console: Console) -> str:
     """
     challenge = await begin_qr(transport)
     print(SCAN)
-    show_code(console, challenge.url, replacing=False)
-    refresh = None
-    while refresh is None:
-        approval = await poll_qr(transport, challenge)
-        refresh = approval.refresh_token
-        if approval.challenge is not None:
-            challenge = approval.challenge
-            show_code(console, challenge.url, replacing=True)
+    with code_display(console) as show:
+        show(challenge.url)
+        refresh = None
+        while refresh is None:
+            approval = await poll_qr(transport, challenge)
+            refresh = approval.refresh_token
+            if approval.challenge is not None:
+                challenge = approval.challenge
+                show(challenge.url)
     owner = token_claims(refresh).steamid
     if owner != steamid:
         wrong = f"the account that approved is {owner}, not this profile's {steamid}"

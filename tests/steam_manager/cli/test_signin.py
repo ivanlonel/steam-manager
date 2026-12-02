@@ -1,5 +1,6 @@
 """Tests for signing a profile in, by QR code or pasted token, and signing it out."""
 
+import sys
 from datetime import timedelta
 from io import StringIO
 from typing import TYPE_CHECKING, Final, NoReturn, override
@@ -8,7 +9,7 @@ import pytest
 import segno
 from rich.console import Console
 
-from steam_manager.cli.signin import code_lines, show_code
+from steam_manager.cli.signin import code_display, code_lines
 from steam_manager.credentials import SERVICE, SignIn, recall, remember
 from tests._fakes import MemoryStore
 from tests.steam_manager._steam import FakeSteam
@@ -50,35 +51,61 @@ def test_a_code_is_drawn_two_rows_per_line() -> None:
     assert [[char >> 1 for char in line] for line in drawn] == rows[1::2]
 
 
-def test_a_code_is_dark_on_light_whatever_the_terminals_colors() -> None:
-    """A scanner wants dark modules on light: the colors are set, not left to the theme."""
+def test_the_code_is_pure_black_on_pure_white() -> None:
+    """A scanner wants dark modules on light: pure colors, which no terminal theme remaps."""
     screen = Terminal()
-    console = Console(file=screen, force_terminal=True, color_system="standard")
+    console = Console(file=screen, force_terminal=True, color_system="truecolor")
 
-    show_code(console, URL, replacing=False)
+    with code_display(console) as show:
+        show(URL)
 
-    assert "\x1b[30;47m" in screen.getvalue()
+    assert "38;2;0;0;0" in screen.getvalue()
+    assert "48;2;255;255;255" in screen.getvalue()
 
 
 def test_a_renewed_code_is_drawn_over_the_old_one_on_a_terminal() -> None:
-    """The cursor goes back up the old code's lines, so only the code to scan shows."""
+    """The cursor goes back up over the old code, so only the code to scan shows."""
     screen = Terminal()
-    console = Console(file=screen, force_terminal=True, color_system="standard")
+    console = Console(file=screen, force_terminal=True, color_system="truecolor")
 
-    show_code(console, RENEWED, replacing=True)
+    with code_display(console) as show:
+        show(URL)
+        show(RENEWED)
 
-    assert f"\x1b[{len(code_lines(URL))}A" in screen.getvalue()
+    output = screen.getvalue()
+    assert "\x1b[1A" in output
+    assert code_lines(RENEWED)[0] in output
+    assert "Steam renewed" not in output
+
+
+def test_a_line_on_stderr_shows_above_the_new_code() -> None:
+    """A warning written while the code shows, as a retry's, goes above it, not into it."""
+    screen = Terminal()
+    console = Console(file=screen, force_terminal=True, color_system="truecolor")
+
+    with code_display(console) as show:
+        show(URL)
+        sys.stderr.write("warning: retrying\n")
+        show(RENEWED)
+
+    output = screen.getvalue()
+    assert output.count("warning: retrying") == 1
+    assert output.index("warning: retrying") < output.rindex(code_lines(RENEWED)[0])
 
 
 def test_a_renewed_code_is_printed_after_the_old_one_elsewhere() -> None:
     """Output that isn't a terminal can't move up, so the new code follows the old one."""
     page = StringIO()
 
-    show_code(Console(file=page), RENEWED, replacing=True)
+    with code_display(Console(file=page)) as show:
+        show(URL)
+        show(RENEWED)
 
     output = page.getvalue()
     assert "\x1b[" not in output
-    assert output.startswith("Steam renewed the code; scan this one:\n")
+    first, renewed = output.split("Steam renewed the code; scan this one:\n")
+    assert code_lines(URL)[0] in first
+    assert code_lines(RENEWED)[0] in renewed
 
 
 def test_signin_shows_a_qr_code_and_keeps_the_refresh_token(
