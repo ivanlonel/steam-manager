@@ -155,7 +155,11 @@ class _Profiles:
                     f"removing {folder} deletes its archive, which takes hours to fetch again; "
                     "confirm with --yes"
                 )
-            answer = input(f"Remove {folder}, its archive and its database? [y/N] ")
+            try:
+                answer = input(f"Remove {folder}, its archive and its database? [y/N] ")
+            except EOFError:  # input ended, as with Ctrl-D: no answer is a no
+                print()
+                answer = ""
             if answer.strip().lower() not in {"y", "yes"}:
                 print(f"Kept {folder}.")
                 return 0

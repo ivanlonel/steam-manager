@@ -76,6 +76,26 @@ def test_an_unknown_profile_is_refused(home: Path) -> None:
     assert str(OTHER) in str(caught.value)
 
 
+def test_an_unknown_profile_from_the_environment_names_the_variable(home: Path) -> None:
+    """A SteamID the environment chose, with no profile, is named as the variable's."""
+    add_profile(home)
+
+    with pytest.raises(ProfileChoiceError, match=f"{OTHER} \\(from {PROFILE_ENV}\\)") as caught:
+        context(home, {PROFILE_ENV: str(OTHER)}).profile(None)
+
+    assert str(GABEN) in str(caught.value)
+
+
+def test_an_unknown_profile_from_the_option_names_no_variable(home: Path) -> None:
+    """A SteamID given with --profile isn't blamed on the environment."""
+    add_profile(home)
+
+    with pytest.raises(ProfileChoiceError) as caught:
+        context(home, {PROFILE_ENV: str(GABEN)}).profile(str(OTHER))
+
+    assert PROFILE_ENV not in str(caught.value)
+
+
 def test_the_environment_chooses_the_profile(home: Path) -> None:
     """STEAM_MANAGER_PROFILE chooses when --profile doesn't, and --profile wins."""
     add_profile(home)

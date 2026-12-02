@@ -203,12 +203,14 @@ def default_home(environ: Mapping[str, str], *, platform: str = sys.platform) ->
     :param environ: The environment, such as :data:`os.environ`.
     :param platform: The platform, as :data:`sys.platform` names it.
     :return: ``STEAM_MANAGER_HOME`` when set, else the platform's local user-data folder:
-        local rather than roaming on Windows, since an archive reaches gigabytes.
+        local rather than roaming on Windows, since an archive reaches gigabytes. Without
+        ``LOCALAPPDATA``, as under some services, Windows' usual place for it is used.
     """
     if home := environ.get("STEAM_MANAGER_HOME"):
         return Path(home)
     if platform == "win32":
-        return Path(environ["LOCALAPPDATA"]) / _APP
+        local = environ.get("LOCALAPPDATA")
+        return (Path(local) if local else Path.home() / "AppData" / "Local") / _APP
     if platform == "darwin":
         return Path.home() / "Library" / "Application Support" / _APP
     data = environ.get("XDG_DATA_HOME")

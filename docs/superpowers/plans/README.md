@@ -294,7 +294,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   batch (about 2,000 on a full catalog); a shared `reported` set would log it once.
 - Apps of a home batch that failed have no row yet, so each fallback asks them in the same run.
 - `Settings` is frozen but `max_ages` is a `dict`: `hash()` raises and it can be mutated.
-- `default_home` raises a bare `KeyError` when `LOCALAPPDATA` is unset on Windows.
 - No test passes `sync`'s `now`; its wiring is tested only through `stale()`.
 - `sync()` and `FakeSteam.__init__` keep a reason comment whose `noqa` ruff removed as unused.
 
@@ -315,9 +314,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - `_invalid`'s docstring says it never echoes what was typed; the validators' messages do.
 - `LoadedArchive.writes`'s docstring says the count was taken when the load read its stamps;
   it is read before them, which is the point.
-- An unknown `STEAM_MANAGER_PROFILE` isn't named as where the choice came from, and no test
-  drives the variable with an unknown SteamID.
-- End of input at `profile remove`'s question raises `EOFError` instead of keeping the profile.
 
 **Part 10, CLI (pull request B)**
 
