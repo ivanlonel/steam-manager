@@ -20,6 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - HTTP transport: no cookie a server sets is kept and sent again.
 - Credential store: an error a backend raises that keyring doesn't wrap, such as Windows' with no logon session under OpenSSH or a scheduled task, is a one-line error, not a traceback.
+- Command line: an unknown command lists every command, not only `profile`, and the help no longer shows negative flags that only restate a default (`--no-yes`, `--no-full`, `--empty-steps`).
+- Command line: an unknown SteamID in `STEAM_MANAGER_PROFILE` names the variable; without `LOCALAPPDATA` the data folder is found in the user's `AppData\Local`; end of input at `profile remove`'s question keeps the profile.
+- Command line: `profile add` checks its settings before asking Steam, a failed lookup is an error line, and a lookup answered with a page that isn't the profile's, such as a rate limit, is retried instead of read as "no profile".
+- Command line: `profile list` shows the readable profiles when one `settings.json` is broken, names it, and exits 1.
+- Command line: `db check` on a file that isn't SQLite is an error line, not a traceback.
 
 ## [0.1.0] - 2026-12-01
 
