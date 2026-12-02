@@ -208,8 +208,9 @@ def notes_key(game: Mapping[str, object]) -> str | None:
     """
     if appid := game.get("appid"):
         return str(appid)
-    shortcut = game.get("shortcutid")
-    return None if shortcut is None else f"shortcut-{shortcut}"
+    if shortcut := game.get("shortcutid"):
+        return f"shortcut-{shortcut}"
+    return None
 
 
 async def game_notes(transport: Transport, token: str, game: Mapping[str, object]) -> Answer:

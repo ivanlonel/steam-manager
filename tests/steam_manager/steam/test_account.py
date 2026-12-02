@@ -222,9 +222,12 @@ def test_game_notes_are_keyed_by_appid_or_shortcut(
     assert (answer.kind, answer.key, answer.country) == (Kind.GAME_NOTES, key, "")
 
 
-def test_notes_key_of_an_entry_without_an_id_is_none() -> None:
-    """A game listed with appid 0 and no shortcut has no key to archive its notes under."""
-    assert notes_key({"appid": 0, "note_count": 1}) is None
+@pytest.mark.parametrize(
+    "game", [{"appid": 0, "note_count": 1}, {"appid": 0, "shortcutid": 0}], ids=["none", "zero"]
+)
+def test_notes_key_of_an_entry_without_an_id_is_none(game: dict[str, object]) -> None:
+    """A game with neither an appid nor a shortcut id, missing or 0, has no key to fetch by."""
+    assert notes_key(game) is None
 
 
 def test_notes_of_a_game_without_an_id_are_refused() -> None:
