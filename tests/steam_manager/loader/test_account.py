@@ -138,8 +138,13 @@ def test_a_category_count_that_disagrees_is_reported() -> None:
     assert +findings.mismatches == Counter({"wishlist_categories.item_count": 2})
 
 
-def test_memberships_off_the_wishlist_are_counted_and_left_out() -> None:
-    """An app the wishlist no longer holds, or a category Steam no longer lists, gets no row."""
+def test_memberships_off_the_wishlist_are_left_out_uncounted() -> None:
+    """
+    An app the wishlist no longer holds, or a category Steam no longer lists, gets no row.
+
+    The archive keeps an app's last answer after it leaves the wishlist, so only the category
+    contradicts anything.
+    """
     rows, findings = Rows(), Findings()
     stray = WishlistMembership(appid=400, category_ids=(100003,))
 
@@ -152,5 +157,5 @@ def test_memberships_off_the_wishlist_are_counted_and_left_out() -> None:
     )
 
     assert rows.tables["wishlist_item_category"] == [{"appid": 400, "categoryid": 100001}]
-    assert findings.mismatches["wishlist_item_categories.on_wishlist"] == 1
+    assert findings.mismatches["wishlist_item_categories.on_wishlist"] == 0
     assert findings.mismatches["wishlist_item_categories.category_ids"] == 1

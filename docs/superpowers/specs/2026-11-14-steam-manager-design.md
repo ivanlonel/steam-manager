@@ -713,8 +713,10 @@ The builder's calls (2026-11-28):
   they lack; where both list an app, the library's figures are checked against theirs. A game's
   own answer (its achievement progress, its notes) counts only while the latest library, or list
   of games with notes, names it, so an app leaving the library loses its row. Only an app the
-  wishlist holds keeps a membership, and only in a category the latest list holds; any other is
-  counted, and each category's `item_count` is checked against its memberships. A malformed
+  wishlist holds keeps a membership, and only in a category the latest list holds. The archive
+  keeps the last answer of an app that left the wishlist, so its membership is left out
+  uncounted; one in a category the list lacks is counted, and each category's `item_count` is
+  checked against its memberships. A malformed
   answer keeps its rows, a list's table or a game's, but memberships always follow the wishlist
   and the categories, so no reference dangles.
 - **Malformed answers:** an answer lacking a value its rows need is skipped and reported, named

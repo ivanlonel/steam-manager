@@ -125,9 +125,8 @@ def categories(
             "wishlist_item_categories",
             {"appid", "category_ids", "priority", "date_added", "store_item"},
         )
-        on_wishlist = item.appid in wishlisted
-        findings.same("wishlist_item_categories.on_wishlist", stored=True, derived=on_wishlist)
-        for categoryid in item.category_ids if on_wishlist else ():
+        # The archive keeps the last answer of an app off the wishlist: it contradicts nothing.
+        for categoryid in item.category_ids if item.appid in wishlisted else ():
             listed = categoryid in counts
             findings.same("wishlist_item_categories.category_ids", stored=True, derived=listed)
             if listed:
