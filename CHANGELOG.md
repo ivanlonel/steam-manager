@@ -25,6 +25,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Command line: `profile add` checks its settings before asking Steam, a failed lookup is an error line, and a lookup answered with a page that isn't the profile's, such as a rate limit, is retried instead of read as "no profile".
 - Command line: `profile list` shows the readable profiles when one `settings.json` is broken, names it, and exits 1.
 - Command line: `db check` on a file that isn't SQLite is an error line, not a traceback.
+- Sync: a part that failed says so (", failed" on a pipe, "(failed)" on a bar); a part without a total shows its count; ended bars are whole. An unreadable listing no longer stops the summary, `catalog fetch --full` on a profile never listed says to list first, Ctrl-C during a load waits for it, and the sign-in renewal shows as a part.
+- Sign-in: a damaged credential entry is named, `signout` clears it and `profile show` no longer crashes. A store that fails after an approval ends the sign-in at Steam; another account's approval whose revocation failed names both accounts; a failed store's summary no longer advises `signin`. A game note with neither an appid nor a shortcut id is skipped instead of ending the sync.
+- Sign-in: the QR code is pure black on white, redrawn in place, with warnings printed above it.
+- Export: `--output` naming a folder, a missing extra and a full disk are error lines checked before the profile loads; two exports to one file no longer share a part file; one row reads "1 row".
+- Kaggle import: a raw file dated in the future, one that isn't gzip and a file that can't be opened are refused; the summary counts the answers the archive took, so importing again says none, and counts the review totals for apps the raw file lacks.
 
 ## [0.1.0] - 2026-12-01
 
