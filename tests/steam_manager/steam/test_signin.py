@@ -28,9 +28,7 @@ STEAMID: Final = 76561197960287930
 """Steam's documented example SteamID64."""
 EXPIRES: Final = datetime(2027, 6, 1, tzinfo=UTC)
 """When the refresh token expires."""
-REFRESH: Final = fake_token(
-    STEAMID, EXPIRES, audience=("web", "renew", "derive", "mobile"), jti="refresh-1"
-)
+REFRESH: Final = fake_token(STEAMID, EXPIRES, audience=("web", "renew", "derive", "mobile"))
 """A refresh token, as an approved sign-in gives one."""
 ACCESS: Final = fake_token(STEAMID, datetime(2026, 12, 2, tzinfo=UTC), audience=("web", "mobile"))
 """An access token."""
@@ -195,20 +193,16 @@ def test_a_refused_refresh_token_raises_sign_in_error_at_once() -> None:
 
 
 def test_revoke_ends_the_sign_in() -> None:
-    """Sign-out revokes the refresh token by its id, with an access token it renews first."""
+    """Sign-out revokes the refresh token itself, with an access token it renews first."""
     handler, requests = steam(signin_answer("renewal"), signin_answer("refused"))
 
     asyncio.run(
         revoke(transport_for(handler, FakeClock()), refresh_token=REFRESH, steamid=STEAMID)
     )
 
-    assert requests[1].url.path == "/IAuthenticationService/RevokeRefreshToken/v1/"
+    assert requests[1].url.path == "/IAuthenticationService/RevokeToken/v1/"
     assert requests[1].url.params["access_token"] == ACCESS
-    assert posted(requests[1]) == {
-        "token_id": "refresh-1",
-        "steamid": str(STEAMID),
-        "revoke_action": 1,
-    }
+    assert posted(requests[1]) == {"token": REFRESH, "revoke_action": 1}
 
 
 def test_revoking_a_sign_in_steam_no_longer_accepts_asks_nothing_more() -> None:
@@ -223,25 +217,27 @@ def test_revoking_a_sign_in_steam_no_longer_accepts_asks_nothing_more() -> None:
 
 
 def test_a_refused_revocation_raises() -> None:
-    """A sign-out Steam didn't carry out is an error, so the user doesn't think it ended."""
-    eresults = iter(["1", "2"])
+    """A sign-out Steam didn't carry out is an error naming Steam's result, never the token."""
+    eresults = iter(["1", "8"])
 
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200, text=signin_answer("renewal"), headers={"x-eresult": next(eresults)}
         )
 
-    with pytest.raises(SignInError, match="didn't revoke"):
+    with pytest.raises(SignInError, match=r"didn't revoke the sign-in \(EResult 8\)") as caught:
         asyncio.run(
             revoke(transport_for(handler, FakeClock()), refresh_token=REFRESH, steamid=STEAMID)
         )
 
+    assert REFRESH not in str(caught.value)
+
 
 def test_token_claims_reads_the_account_and_expiry() -> None:
-    """A token says whose it is, when it expires, and its id."""
+    """A token says whose it is and when it expires."""
     claims = token_claims(REFRESH)
 
-    assert (claims.steamid, claims.expires, claims.token_id) == (STEAMID, EXPIRES, "refresh-1")
+    assert (claims.steamid, claims.expires) == (STEAMID, EXPIRES)
 
 
 @pytest.mark.parametrize(

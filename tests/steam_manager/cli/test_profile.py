@@ -189,7 +189,7 @@ def test_profile_remove_signs_out(run: Run, home: Path, store: MemoryStore) -> N
     assert run("profile", "remove", "--yes", steam=FakeSteam(fail=auth)) == 0
 
     assert recall(store, GABEN) is None
-    assert auth.revoked == ["refresh-1"]
+    assert auth.revoked == [auth.refresh]
 
 
 def test_profile_remove_without_a_credential_store_still_removes(run: Run, home: Path) -> None:
