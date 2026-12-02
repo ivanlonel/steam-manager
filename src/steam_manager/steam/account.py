@@ -1,0 +1,280 @@
+"""Ask Steam what only a signed-in account can read: its library, play times and own lists."""
+
+from typing import TYPE_CHECKING, Any, Final
+
+from steam_manager.answers import Kind
+from steam_manager.steam.webapi import STORE, call, item_answer, response_answer
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    import httpx
+
+    from steam_manager.answers import Answer
+    from steam_manager.transport import Transport
+
+__all__ = [
+    "ACCOUNT_INTERVAL",
+    "ACHIEVEMENTS_BATCH",
+    "achievement_progress",
+    "game_notes",
+    "games_with_notes",
+    "last_played_times",
+    "owned_games",
+    "private_apps",
+    "store_userdata",
+    "wishlist_categories",
+    "wishlist_memberships",
+]
+
+ACCOUNT_INTERVAL: Final = 1.0
+"""Seconds before each request about a signed-in account."""
+ACHIEVEMENTS_BATCH: Final = 100
+"""The most apps one ``GetAchievementsProgress`` request may ask about."""
+MEMBERSHIPS_PAGE: Final = 1000
+"""The page size asked of ``GetWishlistSortedFiltered``, which may answer every item anyway."""
+
+
+async def owned_games(transport: Transport, steamid: int, token: str, *, language: str) -> Answer:
+    """
+    Fetch an account's library, as the notebook asked for it.
+
+    :param transport: Sends the request.
+    :param steamid: The account's SteamID64.
+    :param token: Its access token.
+    :param language: Steam's name for the language of the answer, such as ``english``.
+    :return: The answer, keyed by *steamid*.
+    """
+    response = await call(
+        transport,
+        "IPlayerService",
+        "GetOwnedGames",
+        interval=ACCOUNT_INTERVAL,
+        input_json={
+            "steamid": str(steamid),
+            "language": language,
+            "include_appinfo": True,
+            "include_extended_appinfo": True,
+            "include_played_free_games": True,
+            "include_free_sub": True,
+            "include_family_licenses": True,
+            "skip_unvetted_apps": False,
+        },
+        params={"access_token": token},
+    )
+    return response_answer(Kind.OWNED_GAMES, response, key=str(steamid))
+
+
+async def last_played_times(transport: Transport, steamid: int, token: str) -> Answer:
+    """
+    Fetch when an account first and last played each app, the library's or not.
+
+    :param transport: Sends the request.
+    :param steamid: The account's SteamID64, which keys the answer.
+    :param token: Its access token, which names the account to Steam.
+    :return: The answer, keyed by *steamid*.
+    """
+    response = await call(
+        transport,
+        "IPlayerService",
+        "ClientGetLastPlayedTimes",
+        interval=ACCOUNT_INTERVAL,
+        input_json={"min_last_played": 0},
+        params={"access_token": token},
+    )
+    return response_answer(Kind.LAST_PLAYED_TIMES, response, key=str(steamid))
+
+
+async def private_apps(transport: Transport, steamid: int, token: str) -> Answer:
+    """
+    Fetch the apps an account marked private.
+
+    :param transport: Sends the request.
+    :param steamid: The account's SteamID64, which keys the answer.
+    :param token: Its access token, which names the account to Steam.
+    :return: The answer, keyed by *steamid*.
+    """
+    response = await call(
+        transport,
+        "IAccountPrivateAppsService",
+        "GetPrivateAppList",
+        interval=ACCOUNT_INTERVAL,
+        params={"access_token": token},
+    )
+    return response_answer(Kind.PRIVATE_APPS, response, key=str(steamid))
+
+
+async def wishlist_categories(transport: Transport, steamid: int, token: str) -> Answer:
+    """
+    Fetch the categories an account sorts its wishlist into.
+
+    :param transport: Sends the request.
+    :param steamid: The account's SteamID64, which keys the answer.
+    :param token: Its access token, which names the account to Steam.
+    :return: The answer, keyed by *steamid*.
+    """
+    response = await call(
+        transport,
+        "IWishlistService",
+        "GetWishlistCategories",
+        interval=ACCOUNT_INTERVAL,
+        params={"access_token": token},
+    )
+    return response_answer(Kind.WISHLIST_CATEGORIES, response, key=str(steamid))
+
+
+async def wishlist_memberships(
+    transport: Transport, steamid: int, token: str, *, language: str, country: str
+) -> list[Answer]:
+    """
+    Fetch the categories of each wishlisted app, which only the sorted wishlist carries.
+
+    :param transport: Sends the requests.
+    :param steamid: The account's SteamID64.
+    :param token: Its access token.
+    :param language: Steam's name for the language of the store items, such as ``english``.
+    :param country: The store country of the store items, such as ``BR``.
+    :return: One answer per wishlisted app, keyed by its appid, asked in no country: the
+        categories don't depend on one.
+    """
+    items: dict[int, dict[str, Any]] = {}
+    # Paged until a page adds nothing, as the notebook did: one page held every item checked.
+    while True:
+        response = await call(
+            transport,
+            "IWishlistService",
+            "GetWishlistSortedFiltered",
+            interval=ACCOUNT_INTERVAL,
+            input_json={
+                "steamid": str(steamid),
+                "context": {"language": language, "country_code": country},
+                "start_index": len(items),
+                "page_size": MEMBERSHIPS_PAGE,
+            },
+            params={"access_token": token},
+        )
+        page: list[dict[str, Any]] = response.json()["response"].get("items", [])
+        new = {item["appid"]: item for item in page if item["appid"] not in items}
+        if not new:
+            break
+        items |= new
+    return [
+        item_answer(Kind.WISHLIST_ITEM_CATEGORIES, item, key=str(appid), country="")
+        for appid, item in items.items()
+    ]
+
+
+async def games_with_notes(transport: Transport, steamid: int, token: str) -> Answer:
+    """
+    Fetch the games an account wrote notes about, Steam's and others.
+
+    :param transport: Sends the request.
+    :param steamid: The account's SteamID64, which keys the answer.
+    :param token: Its access token, which names the account to Steam.
+    :return: The answer, keyed by *steamid*.
+    """
+    response = await call(
+        transport,
+        "IUserGameNotesService",
+        "GetGamesWithNotes",
+        interval=ACCOUNT_INTERVAL,
+        params={"access_token": token},
+        post=True,
+    )
+    return response_answer(Kind.GAMES_WITH_NOTES, response, key=str(steamid))
+
+
+async def game_notes(transport: Transport, token: str, game: Mapping[str, object]) -> Answer:
+    """
+    Fetch an account's notes about one game, with their content.
+
+    :param transport: Sends the request.
+    :param token: The account's access token, which names the account to Steam.
+    :param game: The game as ``GetGamesWithNotes`` lists it: an ``appid``, or a non-Steam
+        game's ``shortcutid`` and ``shortcut_name``.
+    :return: The answer, keyed by the appid, or ``shortcut-<id>`` for a non-Steam game.
+    """
+    response = await call(
+        transport,
+        "IUserGameNotesService",
+        "GetNotesForGame",
+        interval=ACCOUNT_INTERVAL,
+        input_json={**game, "include_content": True},
+        params={"access_token": token},
+        post=True,
+    )
+    key = str(game["appid"]) if "appid" in game else f"shortcut-{game['shortcutid']}"
+    return response_answer(Kind.GAME_NOTES, response, key=key)
+
+
+async def achievement_progress(
+    transport: Transport, steamid: int, token: str, appids: Sequence[int], *, language: str
+) -> list[Answer]:
+    """
+    Fetch how many achievements an account unlocked in each of up to 100 apps.
+
+    :param transport: Sends the request.
+    :param steamid: The account's SteamID64.
+    :param token: Its access token.
+    :param appids: The apps, :data:`ACHIEVEMENTS_BATCH` at most.
+    :param language: Steam's name for the language of the answer, such as ``english``.
+    :return: One answer per app Steam answered for, keyed by its appid.
+    :raise ValueError: When more than :data:`ACHIEVEMENTS_BATCH` apps are asked.
+    """
+    if len(appids) > ACHIEVEMENTS_BATCH:
+        message = f"GetAchievementsProgress takes {ACHIEVEMENTS_BATCH} apps at most"
+        raise ValueError(message)
+    response = await call(
+        transport,
+        "IPlayerService",
+        "GetAchievementsProgress",
+        interval=ACCOUNT_INTERVAL,
+        input_json={
+            "steamid": str(steamid),
+            "language": language,
+            "appids": list(appids),
+            "include_unvetted_apps": True,
+        },
+        params={"access_token": token},
+        post=True,
+    )
+    items: list[dict[str, Any]] = response.json()["response"].get("achievement_progress", [])
+    return [
+        item_answer(Kind.ACHIEVEMENT_PROGRESS, item, key=str(item["appid"]), country="")
+        for item in items
+    ]
+
+
+def _signed_in(response: httpx.Response) -> str | None:
+    """
+    Tell a signed-in userdata answer from a refusal, which comes back as a 200 with empty lists.
+
+    :param response: The answer.
+    :return: ``None`` when it holds owned apps, else what is wrong with it.
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        return "not JSON"
+    # ponytail: an account that owns no app reads as refused, so can't load its ignored apps.
+    if isinstance(body, dict) and body.get("rgOwnedApps"):
+        return None
+    return "no owned apps: the token was refused"
+
+
+async def store_userdata(transport: Transport, steamid: int, token: str) -> Answer:
+    """
+    Fetch what the store knows of an account, its ignored apps among it.
+
+    :param transport: Sends the request.
+    :param steamid: The account's SteamID64.
+    :param token: Its access token, sent in the login cookie.
+    :return: The answer, keyed by *steamid*.
+    """
+    response = await transport.get(
+        f"{STORE}/dynamicstore/userdata/",
+        interval=ACCOUNT_INTERVAL,
+        headers={"Cookie": f"steamLoginSecure={steamid}%7C%7C{token}"},
+        check=_signed_in,
+    )
+    return response_answer(Kind.STORE_USERDATA, response, key=str(steamid))

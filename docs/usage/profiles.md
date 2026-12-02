@@ -101,21 +101,30 @@ brings.
 
 Each age is an ISO 8601 duration: `PT30M` is 30 minutes, `PT12H` 12 hours, `P3D` 3 days.
 
-| Kind               | Default | What it is                                                 |
-| ------------------ | ------- | ---------------------------------------------------------- |
-| `store_categories` | `P7D`   | The store categories                                       |
-| `tags`             | `P7D`   | The store's tags                                           |
-| `wishlist`         | `PT1H`  | The wishlist                                               |
-| `followed_apps`    | `PT1H`  | The apps the account follows                               |
-| `listing`          | `P7D`   | The apps a country's store lists, with their light entries |
-| `store_item`       | `P1D`   | An app's full entry                                        |
-| `current_players`  | `P1D`   | An app's current player count                              |
-| `app_reviews`      | `P7D`   | An app's exact review totals                               |
-| `review_histogram` | `P7D`   | An app's review history                                    |
-| `augmented_app`    | `P14D`  | An app's figures from Augmented Steam                      |
+| Kind                       | Default | What it is                                                 |
+| -------------------------- | ------- | ---------------------------------------------------------- |
+| `store_categories`         | `P7D`   | The store categories                                       |
+| `tags`                     | `P7D`   | The store's tags                                           |
+| `wishlist`                 | `PT1H`  | The wishlist                                               |
+| `followed_apps`            | `PT1H`  | The apps the account follows                               |
+| `owned_games`              | `PT1H`  | The library, signed in                                     |
+| `last_played_times`        | `PT1H`  | When each app was first and last played, signed in         |
+| `private_apps`             | `PT1H`  | The apps marked private, signed in                         |
+| `store_userdata`           | `PT1H`  | The store's userdata, with the ignored apps, signed in     |
+| `wishlist_categories`      | `PT1H`  | The wishlist's categories, signed in                       |
+| `wishlist_item_categories` | `PT1H`  | A wishlisted app's categories, signed in                   |
+| `games_with_notes`         | `PT1H`  | The games with notes, signed in                            |
+| `achievement_progress`     | `P1D`   | An app's achievement progress, signed in                   |
+| `game_notes`               | `P1D`   | A game's notes, signed in                                  |
+| `listing`                  | `P7D`   | The apps a country's store lists, with their light entries |
+| `store_item`               | `P1D`   | An app's full entry                                        |
+| `current_players`          | `P1D`   | An app's current player count                              |
+| `app_reviews`              | `P7D`   | An app's exact review totals                               |
+| `review_histogram`         | `P7D`   | An app's review history                                    |
+| `augmented_app`            | `P14D`  | An app's figures from Augmented Steam                      |
 
-The wishlist and the followed apps are one request each, so their hour mostly means that a sync
-run again right after an interruption skips them.
+The wishlist, the followed apps and the signed-in lists are one request each, so their hour
+mostly means that a sync run again right after an interruption skips them.
 
 ## Augmented Steam
 

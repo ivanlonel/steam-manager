@@ -24,6 +24,15 @@ def test_kinds_are_the_archive_names() -> None:
         "followed_apps",
         "review_totals",
         "augmented_app",
+        "owned_games",
+        "last_played_times",
+        "private_apps",
+        "store_userdata",
+        "wishlist_categories",
+        "wishlist_item_categories",
+        "achievement_progress",
+        "games_with_notes",
+        "game_notes",
     ]
 
 

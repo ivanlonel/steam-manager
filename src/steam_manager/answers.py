@@ -37,6 +37,24 @@ class Kind(StrEnum):
     One app's figures as Augmented Steam's server gathers them: HowLongToBeat's times, player
     peaks, critic and user scores, widescreen grades.
     """
+    OWNED_GAMES = "owned_games"
+    """A signed-in account's library, with each app's playtime."""
+    LAST_PLAYED_TIMES = "last_played_times"
+    """When a signed-in account first and last played each app, per platform."""
+    PRIVATE_APPS = "private_apps"
+    """The apps a signed-in account marked private."""
+    STORE_USERDATA = "store_userdata"
+    """What the store knows of a signed-in account, its ignored apps among it."""
+    WISHLIST_CATEGORIES = "wishlist_categories"
+    """The categories a signed-in account sorts its wishlist into."""
+    WISHLIST_ITEM_CATEGORIES = "wishlist_item_categories"
+    """The wishlist categories one app belongs to, beside a partial store item."""
+    ACHIEVEMENT_PROGRESS = "achievement_progress"
+    """How many of one app's achievements a signed-in account unlocked."""
+    GAMES_WITH_NOTES = "games_with_notes"
+    """The games a signed-in account wrote notes about."""
+    GAME_NOTES = "game_notes"
+    """A signed-in account's notes about one game, Steam's or not."""
 
 
 @dataclass(frozen=True, slots=True)
