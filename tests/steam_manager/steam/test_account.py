@@ -190,20 +190,33 @@ def test_an_account_list_is_keyed_by_steamid(
     assert (sent_input(requests[0]) if sent is not None else None) == sent
 
 
+SHORTCUT: Final = {"shortcutid": 3000000001, "shortcut_name": "A non-Steam game"}
+"""A non-Steam game, as ``GetNotesForGame`` asks for one."""
+
+
 @pytest.mark.parametrize(
-    ("game", "key"),
+    ("game", "sent", "key"),
     [
-        ({"appid": 620}, "620"),
-        ({"shortcutid": 3000000001, "shortcut_name": "A non-Steam game"}, "shortcut-3000000001"),
+        ({"appid": 620, "last_modified": 1700000000, "note_count": 1}, {"appid": 620}, "620"),
+        (SHORTCUT, SHORTCUT, "shortcut-3000000001"),
+        ({"appid": 0, **SHORTCUT, "note_count": 1}, SHORTCUT, "shortcut-3000000001"),
     ],
+    ids=["steam", "shortcut", "shortcut-with-appid-0"],
 )
-def test_game_notes_are_keyed_by_appid_or_shortcut(game: dict[str, object], key: str) -> None:
-    """A Steam game's notes are keyed by its appid, a non-Steam game's by its shortcut."""
+def test_game_notes_are_keyed_by_appid_or_shortcut(
+    game: dict[str, object], sent: dict[str, object], key: str
+) -> None:
+    """
+    A game is asked by the fields ``GetNotesForGame`` takes, whatever the list sent with it.
+
+    A Steam game's notes are keyed by its appid, a non-Steam game's by its shortcut, as the
+    loader reads them.
+    """
     handler, requests = recorder(json=fixture("game_notes"))
 
     answer = asyncio.run(game_notes(transport_for(handler, FakeClock()), TOKEN, game))
 
-    assert sent_input(requests[0]) == game | {"include_content": True}
+    assert sent_input(requests[0]) == sent | {"include_content": True}
     assert (answer.kind, answer.key, answer.country) == (Kind.GAME_NOTES, key, "")
 
 
