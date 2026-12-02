@@ -364,8 +364,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - `install.md` pins the wheel's URL to v0.1.0: a MyST substitution built from `release` in
   `docs/conf.py` would follow each release.
 - The usage pages never link to the generated Commands reference.
-- `profile list` fails for every profile when one `settings.json` is broken (`list_profiles`
-  reads them all); the profiles page documents it.
 
 **Milestone 2, part 1, sign-in (pull request A)**
 

@@ -149,14 +149,27 @@ def test_a_profile_round_trips(tmp_path: Path) -> None:
 
     assert folder == home / str(STEAMID)
     assert read_settings(folder) == first
-    assert list_profiles(home) == [second, first]
+    assert list_profiles(home) == ([second, first], [])
     with pytest.raises(FileExistsError):
         create_profile(home, first)
 
 
 def test_list_profiles_of_a_missing_home_is_empty(tmp_path: Path) -> None:
     """A data folder that doesn't exist yet holds no profile."""
-    assert list_profiles(tmp_path / "missing") == []
+    assert list_profiles(tmp_path / "missing") == ([], [])
+
+
+def test_list_profiles_reports_a_broken_one_beside_the_others(tmp_path: Path) -> None:
+    """A settings file broken by hand is reported, and the other profiles are still listed."""
+    good = Settings(steamid=STEAMID, home_country="BR")
+    create_profile(tmp_path, good)
+    broken = create_profile(tmp_path, Settings(steamid=STEAMID + 1, home_country="BR"))
+    (broken / SETTINGS_FILE).write_text("{}", encoding="utf-8")
+
+    found, errors = list_profiles(tmp_path)
+
+    assert found == [good]
+    assert [str(broken) in str(error) for error in errors] == [True]
 
 
 def test_opening_loads_what_was_archived(tmp_path: Path) -> None:

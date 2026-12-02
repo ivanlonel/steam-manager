@@ -122,6 +122,21 @@ def test_profile_list_shows_each_profile(
     assert lines == [f"{GABEN}  BR  fallback US  english", f"{OTHER}  BR  fallback US  english"]
 
 
+def test_list_shows_the_good_profiles_when_one_is_broken(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A broken settings file is an error of its own; the readable profiles are still listed."""
+    add_profile(home)
+    broken = add_profile(home, OTHER)
+    (broken / SETTINGS_FILE).write_text("{}", encoding="utf-8")
+
+    assert run("profile", "list") == 1
+
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [f"{GABEN}  BR  fallback US  english"]
+    assert captured.err.startswith(f"error: {broken / SETTINGS_FILE}: ")
+
+
 def test_profile_list_without_profiles_says_how_to_add_one(
     run: Run, capsys: pytest.CaptureFixture[str]
 ) -> None:

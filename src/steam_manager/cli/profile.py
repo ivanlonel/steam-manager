@@ -116,10 +116,10 @@ class _Profiles:
         """
         List the profiles: SteamID, home country, fallback countries and language.
 
-        :return: The exit code.
+        :return: The exit code: 1 when a profile's settings can't be read.
         """
-        found = list_profiles(self._context.home)
-        if not found:
+        found, errors = list_profiles(self._context.home)
+        if not (found or errors):
             print("No profiles yet: add one with `steam-manager profile add`.")
         for settings in found:
             fallbacks = ",".join(settings.fallback_countries) or "-"
@@ -127,7 +127,9 @@ class _Profiles:
                 f"{settings.steamid}  {settings.home_country}  fallback {fallbacks}  "
                 f"{settings.language}"
             )
-        return 0
+        for error in errors:
+            fail(str(error))
+        return 1 if errors else 0
 
     def show(self, *, profile: str | None = None) -> int:
         """

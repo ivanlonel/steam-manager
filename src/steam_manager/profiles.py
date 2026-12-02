@@ -256,15 +256,22 @@ def read_settings(folder: Path) -> Settings:
         raise SettingsError(message) from error
 
 
-def list_profiles(home: Path) -> list[Settings]:
+def list_profiles(home: Path) -> tuple[list[Settings], list[SettingsError]]:
     """
-    Read every profile's settings.
+    Read every profile's settings, so that one broken by hand hides none of the others.
 
     :param home: The data folder.
-    :return: The settings, by SteamID; none when the folder doesn't exist yet.
+    :return: The readable settings, by SteamID, and each broken file's error; both empty when
+        the folder doesn't exist yet.
     """
-    found = (read_settings(path.parent) for path in home.glob(f"*/{SETTINGS_FILE}"))
-    return sorted(found, key=attrgetter("steamid"))
+    found: list[Settings] = []
+    errors: list[SettingsError] = []
+    for path in sorted(home.glob(f"*/{SETTINGS_FILE}")):
+        try:
+            found.append(read_settings(path.parent))
+        except SettingsError as error:
+            errors.append(error)
+    return sorted(found, key=attrgetter("steamid")), errors
 
 
 @dataclass(frozen=True, slots=True)
