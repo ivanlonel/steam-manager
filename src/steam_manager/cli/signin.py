@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING, Final
 from urllib.parse import unquote
 
 import segno
-from cyclopts import App
 from rich.console import Console
 from rich.control import Control
 from rich.text import Text
@@ -23,10 +22,12 @@ from steam_manager.steam.signin import SignInError, begin_qr, poll_qr, revoke, t
 from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
+    from cyclopts import App
+
     from steam_manager.cli.common import Context
     from steam_manager.transport import Transport
 
-__all__ = ["code_lines", "commands", "show_code", "sign_out"]
+__all__ = ["code_lines", "register", "show_code", "sign_out"]
 
 SCAN: Final = (
     "Scan this code with the Steam Mobile App (Steam Guard, then the QR icon) and approve."
@@ -197,15 +198,13 @@ class _Account:
         return 0
 
 
-def commands(context: Context) -> App:
+def register(app: App, context: Context) -> None:
     """
-    Build ``signin`` and ``signout``.
+    Add ``signin`` and ``signout`` to the command line.
 
+    :param app: The command line.
     :param context: What they run with.
-    :return: An app holding them, to flatten into the command line.
     """
     account = _Account(context)
-    app = App(name="signin")
     app.command(account.signin)
     app.command(account.signout)
-    return app

@@ -106,6 +106,36 @@ def test_ask_secret_reads_a_line_piped_in(monkeypatch: pytest.MonkeyPatch) -> No
     assert ask_secret("Token: ") == "the token"
 
 
+def test_an_unknown_command_lists_every_command(
+    monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unknown command is answered with every command, not only the profile commands."""
+    monkeypatch.setenv("COLUMNS", "200")
+    assert run_main(monkeypatch, home, "nope") == 1
+    error = capsys.readouterr().err
+    # cyclopts names the first eight and an ellipsis.
+    for name in ("profile", "rebuild", "status", "db", "signin", "signout", "sync", "catalog"):
+        assert name in error
+
+
+@pytest.mark.parametrize(
+    "command", [("profile", "remove"), ("profile", "add"), ("sync",), ("catalog", "fetch")]
+)
+def test_help_shows_no_negative_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: tuple[str, ...],
+) -> None:
+    """No option offers a negative form, which would read as a second option doing the same."""
+    monkeypatch.setenv("COLUMNS", "200")
+    assert run_main(monkeypatch, home, *command, "--help") in {0, None}
+    shown = capsys.readouterr().out
+    assert "--no-" not in shown
+    assert "--empty-steps" not in shown
+    assert "[default: ()]" not in shown
+
+
 def test_main_exits_1_on_a_command_line_it_cant_parse(
     monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
