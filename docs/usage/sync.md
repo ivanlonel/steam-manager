@@ -59,8 +59,9 @@ Sign-in: Steam no longer accepts this sign-in, which expired or was revoked: sig
 ```
 
 and the sync exits 1, so a scheduled sync shows it. The library and the ignored apps stay as the
-last sync loaded them. Naming `ignored` or `library` for a profile that isn't signed in exits 1
-before asking anything. On a system with no credential store, which can't keep a sign-in, the
+last sync loaded them. When Steam doesn't answer the renewal at all, the summary names the
+request that failed instead, and the sync also exits 1; the next sync tries again. Naming
+`ignored` or `library` for a profile that isn't signed in exits 1 before asking anything. On a system with no credential store, which can't keep a sign-in, the
 summary ends `Sign-in: …` with the reason and the sync exits 0.
 
 ## What is stale
