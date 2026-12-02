@@ -417,6 +417,12 @@ All on `api.steampowered.com` unless a host is given. None needs a credential.
 | Game notes           | `IUserGameNotesService/GetGamesWithNotes`, `GetNotesForGame` | POST only. The account checked had none, so their fixtures follow the notebook's columns.                                                                                                                  |
 | Ignored apps         | `store.steampowered.com/dynamicstore/userdata/`              | The login cookie. `rgIgnoredApps` maps an appid to a reason: 0 is "not interested", 2 "owned elsewhere" (Augmented Steam's docs).                                                                          |
 
+The builder's calls (2026-12-02): a userdata answer with no owned app is a refused token, and
+fails as an error answer does, retried; an account that owns no app at all therefore can't load
+its ignored apps. Memberships are asked again from the number of items received until a page
+adds none, as the notebook did, and each item is archived as its own answer. Signed in, the
+`wishlist` step sends the token to `GetWishlist` too, so a private profile's wishlist reads.
+
 The full `data_request` for store data sets every `include_*` flag the notebooks set
 (`include_all_purchase_options`, `include_assets`, `include_assets_without_overrides`,
 `include_basic_info`, `include_extra_details`, `include_full_description`,
@@ -428,8 +434,8 @@ The full `data_request` for store data sets every `include_*` flag the notebooks
 The builder's calls, where the owner set no value:
 
 - **Pacing:** `Query` 0.5 s between pages, `GetItems` 1 s between batches, and lookups,
-  wishlist, followed apps and vanity URLs 1 s; Augmented Steam's server 1 s between apps. The
-  table's values hold for the rest.
+  wishlist, followed apps, vanity URLs and every signed-in request 1 s; Augmented Steam's server
+  1 s between apps. The table's values hold for the rest.
 - **Light and full entries:** the light catalog comes from `Query` only, with
   `data_request={"include_reviews": true}`. Full entries come from `GetItems` only, 100 at a
   time, so a full catalog resumes batch by batch.
@@ -440,7 +446,12 @@ The builder's calls, where the owner set no value:
   - `app_reviews` (one per purchase type), `review_histogram` and `current_players`;
   - `wishlist` and `followed_apps`;
   - `review_totals`, an app's exact totals as a Kaggle import carries them;
-  - `augmented_app`, source `augmented_steam`: what Augmented Steam's server says about an app.
+  - `augmented_app`, source `augmented_steam`: what Augmented Steam's server says about an app;
+  - signed in (milestone 2): `owned_games`, `last_played_times`, `private_apps`,
+    `store_userdata`, `wishlist_categories` and `games_with_notes`, keyed by SteamID;
+    `wishlist_item_categories` (one wishlisted app's share of `GetWishlistSortedFiltered`) and
+    `achievement_progress` (one app's share of a request for up to 100), keyed by appid, in no
+    country; and `game_notes`, keyed by appid, or `shortcut-<id>` for a non-Steam game.
 - **Profiles:** a person's SteamID64 is 76561197960265728 plus a 32-bit account id. A vanity
   URL, or its bare name (letters, digits, `_` and `-`, not digits alone), resolves through
   `steamcommunity.com/id/<name>?xml=1`; a missing one answers 200 with an `<error>` element.
@@ -573,6 +584,19 @@ The builder's calls:
   `wishlist_item` and `followed_app` come from archived answers, so they are Steam tables. Tables
   for data that needs sign-in arrive in milestone 2.
 
+- Milestone 2's first part adds the signed-in account's tables, as the notebook has them:
+  `owned_game` (the library, family-shared apps flagged), `playtime`, `achievement_progress`,
+  `game_note`, `private_app`, `ignored_app` (its reason "not interested" for 0, "owned
+  elsewhere" for 2, else Steam's number), `wishlist_category` and `wishlist_item_category`.
+  Left out, and named so the loader doesn't report them (builder's calls): the library's
+  `content_descriptorids` (the full entry's are stored); `GetAchievementsProgress`'
+  `percentage` and `all_unlocked`, derived and checked; a membership's partial `store_item`
+  (the full entry), `priority` and `date_added` (the wishlist holds them); the notes list's
+  `last_modified` and `note_count`; and every userdata field but `rgIgnoredApps`, owed to the
+  owner: its wishlist, owned and followed apps, packages, cart, recommended tags and apps,
+  curators and their curations, creators followed and ignored, excluded tags and content
+  descriptors, hardware used, preferred platforms, languages and display preferences.
+
 - Steam tables are never migrated: when their schema changes they are dropped and rebuilt from
   the archive. Tables holding the user's own data are migrated with Alembic, whose baseline
   arrives with the first such table in milestone 2 (builder's call: milestone 1 has none).
@@ -682,6 +706,17 @@ The builder's calls (2026-11-28):
 - **The rest:** lookups come from the latest list of each kind, whatever its language; language
   names are Steam's fixed list; `is_listed` follows the latest listing of each of the profile's
   countries; the wishlist and the followed apps are replaced whole.
+- **Signed-in answers** (2026-12-02): each table is replaced whole when one of its latest answers
+  changed: the private and the ignored apps from theirs; `owned_game` and `playtime` from the
+  library and the play dates; the wishlist categories and memberships from theirs, or when the
+  wishlist changed. Play dates win over the library's playtime, which fills only the played apps
+  they lack; where both list an app, the library's figures are checked against theirs. A game's
+  own answer (its achievement progress, its notes) counts only while the latest library, or list
+  of games with notes, names it, so an app leaving the library loses its row. Only an app the
+  wishlist holds keeps a membership, and only in a category the latest list holds; any other is
+  counted, and each category's `item_count` is checked against its memberships. A malformed
+  answer keeps its rows, a list's table or a game's, but memberships always follow the wishlist
+  and the categories, so no reference dangles.
 - **Malformed answers:** an answer lacking a value its rows need is skipped and reported, named
   without a word of what it holds; any other error is a loader bug and stops the load.
 
@@ -740,8 +775,10 @@ The builder's calls (2026-11-28):
   followed apps 1 hour (one request each, so a sync run again within the hour, after an
   interruption, skips them); listings 7 days; full entries 1 day; current players 1 day; exact
   review totals 7 days; histograms 7 days (1 s per app); Augmented Steam's answers 14 days
-  (1 s per app, or 18 s with `--augmented-all`; the owner, 2026-11-30). Light entries go stale
-  with their listing, and genre names are asked only for a genre without one.
+  (1 s per app, or 18 s with `--augmented-all`; the owner, 2026-11-30); signed in, the library,
+  play times, private apps, userdata, wishlist categories and their memberships, and the list of
+  games with notes 1 hour, achievement progress and each game's notes 1 day. Light entries go
+  stale with their listing, and genre names are asked only for a genre without one.
 - **Failures:** a request that fails after its retries skips its unit (one batch of 100, one
   app, one listing, one lookup), is reported by its endpoint alone, and the step goes on. A
   listing that strays from Steam's total is reported and its `listing` answer isn't archived.
