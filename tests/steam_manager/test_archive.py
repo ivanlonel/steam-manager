@@ -417,12 +417,12 @@ def test_a_damaged_row_is_skipped_by_the_stream(archive: Archive, path: Path) ->
 def test_an_unknown_kind_is_reported_like_damage(archive: Archive, path: Path) -> None:
     """A kind this release doesn't know, written by a newer one, is skipped rather than fatal."""
     archive.put([answer("1"), answer("2")])
-    damage(path, "1", {"kind": "owned_games"})
+    damage(path, "1", {"kind": "from_a_newer_release"})
 
     found = list(archive.answers())
 
     assert [type(each) for each in found] == [CorruptAnswerError, Answer]
-    assert "owned_games" in str(found[0])
+    assert "from_a_newer_release" in str(found[0])
 
 
 def test_a_changed_byte_inside_a_body_is_detected(archive: Archive, path: Path) -> None:

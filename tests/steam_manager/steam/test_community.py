@@ -1,6 +1,7 @@
 """Tests for the community endpoints: profiles, and an account's public lists."""
 
 import asyncio
+from datetime import UTC, datetime
 
 import pytest
 
@@ -12,6 +13,7 @@ from steam_manager.steam.community import (
     wishlist,
 )
 from tests._fakes import FakeClock, recorder, transport_for
+from tests.steam_manager._tokens import fake_token
 
 GABEN = 76561197960287930
 """A public SteamID64, of Steam's best-known account."""
@@ -133,6 +135,17 @@ def test_the_wishlist_is_asked_by_steamid() -> None:
     assert requests[0].url.path == "/IWishlistService/GetWishlist/v1/"
     assert dict(requests[0].url.params) == {"steamid": str(GABEN)}
     assert (answer.kind, answer.key, answer.country) == (Kind.WISHLIST, str(GABEN), "")
+
+
+def test_a_signed_in_wishlist_sends_the_token() -> None:
+    """Signed in, GetWishlist reads a private profile's wishlist too."""
+    handler, requests = recorder(json={"response": {"items": []}})
+
+    token = fake_token(GABEN, datetime(2030, 1, 1, tzinfo=UTC))
+
+    asyncio.run(wishlist(transport_for(handler, FakeClock()), GABEN, token=token))
+
+    assert dict(requests[0].url.params) == {"steamid": str(GABEN), "access_token": token}
 
 
 def test_followed_apps_are_asked_by_steamid() -> None:

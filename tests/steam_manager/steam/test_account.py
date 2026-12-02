@@ -1,0 +1,340 @@
+"""Tests for what only a signed-in account can read: its library, play times and lists."""
+
+import asyncio
+import json
+import string
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from steam_manager.answers import Kind
+from steam_manager.steam.account import (
+    achievement_progress,
+    game_notes,
+    games_with_notes,
+    last_played_times,
+    owned_games,
+    private_apps,
+    store_userdata,
+    wishlist_categories,
+    wishlist_memberships,
+)
+from steam_manager.transport import RequestFailedError
+from tests._fakes import FakeClock, recorder, transport_for
+from tests.steam_manager._tokens import fake_token
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from steam_manager.answers import Answer
+    from steam_manager.transport import Transport
+
+FIXTURES: Final = Path(__file__).parents[2] / "fixtures" / "steam" / "account"
+GABEN: Final = 76561197960287930
+"""A public SteamID64, the one every fixture is sanitized to."""
+TOKEN: Final = fake_token(GABEN, datetime(2030, 1, 1, tzinfo=UTC))
+"""Stands in for an access token."""
+
+
+def fixture(name: str) -> object:
+    """
+    Read a recorded answer.
+
+    :param name: The fixture's name, without ``.json``.
+    :return: Its JSON.
+    """
+    return json.loads((FIXTURES / f"{name}.json").read_bytes())
+
+
+def sent_input(request: httpx.Request) -> dict[str, object]:
+    """
+    Read the ``input_json`` a request carried, in its query string or its form body.
+
+    :param request: The request.
+    :return: The input.
+    """
+    fields = dict(request.url.params) | {
+        key: values[0] for key, values in parse_qs(request.content.decode()).items()
+    }
+    found: dict[str, object] = json.loads(fields["input_json"])
+    return found
+
+
+type Fetch = Callable[[Transport], Awaitable[object]]
+"""One endpoint's function, its arguments filled in."""
+
+WEB_API_FETCHES: Final[dict[str, tuple[Fetch, str]]] = {
+    "owned_games": (
+        lambda transport: owned_games(transport, GABEN, TOKEN, language="english"),
+        "/IPlayerService/GetOwnedGames/v1/",
+    ),
+    "last_played_times": (
+        lambda transport: last_played_times(transport, GABEN, TOKEN),
+        "/IPlayerService/ClientGetLastPlayedTimes/v1/",
+    ),
+    "private_apps": (
+        lambda transport: private_apps(transport, GABEN, TOKEN),
+        "/IAccountPrivateAppsService/GetPrivateAppList/v1/",
+    ),
+    "wishlist_categories": (
+        lambda transport: wishlist_categories(transport, GABEN, TOKEN),
+        "/IWishlistService/GetWishlistCategories/v1/",
+    ),
+    "wishlist_memberships": (
+        lambda transport: wishlist_memberships(
+            transport, GABEN, TOKEN, language="english", country="BR"
+        ),
+        "/IWishlistService/GetWishlistSortedFiltered/v1/",
+    ),
+    "games_with_notes": (
+        lambda transport: games_with_notes(transport, GABEN, TOKEN),
+        "/IUserGameNotesService/GetGamesWithNotes/v1/",
+    ),
+    "game_notes": (
+        lambda transport: game_notes(transport, TOKEN, {"appid": 620}),
+        "/IUserGameNotesService/GetNotesForGame/v1/",
+    ),
+    "achievement_progress": (
+        lambda transport: achievement_progress(
+            transport, GABEN, TOKEN, [620, 570], language="english"
+        ),
+        "/IPlayerService/GetAchievementsProgress/v1/",
+    ),
+}
+"""Every Web API method a signed-in account reads, with its path."""
+POSTED: Final = ("games_with_notes", "game_notes", "achievement_progress")
+"""The methods that answer nothing but a POST."""
+
+
+@pytest.mark.parametrize("name", WEB_API_FETCHES)
+def test_each_endpoint_sends_the_token_as_access_token(name: str) -> None:
+    """The access token travels as the ``access_token`` parameter, never in the path."""
+    fetch, path = WEB_API_FETCHES[name]
+    handler, requests = recorder(json={"response": {}})
+
+    asyncio.run(fetch(transport_for(handler, FakeClock())))
+
+    assert requests[0].url.path == path
+    assert requests[0].url.params["access_token"] == TOKEN
+    assert TOKEN not in requests[0].url.path
+
+
+@pytest.mark.parametrize("name", WEB_API_FETCHES)
+def test_post_methods_are_posted(name: str) -> None:
+    """GetGamesWithNotes, GetNotesForGame and GetAchievementsProgress answer only a POST."""
+    fetch, _ = WEB_API_FETCHES[name]
+    handler, requests = recorder(json={"response": {}})
+
+    asyncio.run(fetch(transport_for(handler, FakeClock())))
+
+    assert requests[0].method == ("POST" if name in POSTED else "GET")
+
+
+def test_owned_games_asks_as_the_notebook_did() -> None:
+    """The library holds app info, free games and family licences, unvetted apps too."""
+    handler, requests = recorder(json=fixture("owned_games"))
+
+    answer = asyncio.run(
+        owned_games(transport_for(handler, FakeClock()), GABEN, TOKEN, language="english")
+    )
+
+    sent = sent_input(requests[0])
+    assert sent.pop("skip_unvetted_apps") is False
+    flags = (
+        "include_appinfo",
+        "include_extended_appinfo",
+        "include_played_free_games",
+        "include_free_sub",
+        "include_family_licenses",
+    )
+    assert sent == {"steamid": str(GABEN), "language": "english"} | dict.fromkeys(flags, True)
+    assert (answer.kind, answer.key, answer.country) == (Kind.OWNED_GAMES, str(GABEN), "")
+
+
+@pytest.mark.parametrize(
+    ("fetch", "kind", "sent"),
+    [
+        (
+            lambda transport: last_played_times(transport, GABEN, TOKEN),
+            Kind.LAST_PLAYED_TIMES,
+            {"min_last_played": 0},
+        ),
+        (lambda transport: private_apps(transport, GABEN, TOKEN), Kind.PRIVATE_APPS, None),
+        (
+            lambda transport: wishlist_categories(transport, GABEN, TOKEN),
+            Kind.WISHLIST_CATEGORIES,
+            None,
+        ),
+        (
+            lambda transport: games_with_notes(transport, GABEN, TOKEN),
+            Kind.GAMES_WITH_NOTES,
+            None,
+        ),
+    ],
+)
+def test_an_account_list_is_keyed_by_steamid(
+    fetch: Callable[[Transport], Awaitable[Answer]], kind: Kind, sent: object
+) -> None:
+    """Each one-request list is the account's, whatever input it needs."""
+    handler, requests = recorder(json={"response": {}})
+
+    answer = asyncio.run(fetch(transport_for(handler, FakeClock())))
+
+    assert (answer.kind, answer.key, answer.country) == (kind, str(GABEN), "")
+    assert (sent_input(requests[0]) if sent is not None else None) == sent
+
+
+@pytest.mark.parametrize(
+    ("game", "key"),
+    [
+        ({"appid": 620}, "620"),
+        ({"shortcutid": 3000000001, "shortcut_name": "A non-Steam game"}, "shortcut-3000000001"),
+    ],
+)
+def test_game_notes_are_keyed_by_appid_or_shortcut(game: dict[str, object], key: str) -> None:
+    """A Steam game's notes are keyed by its appid, a non-Steam game's by its shortcut."""
+    handler, requests = recorder(json=fixture("game_notes"))
+
+    answer = asyncio.run(game_notes(transport_for(handler, FakeClock()), TOKEN, game))
+
+    assert sent_input(requests[0]) == game | {"include_content": True}
+    assert (answer.kind, answer.key, answer.country) == (Kind.GAME_NOTES, key, "")
+
+
+def test_achievement_progress_is_archived_one_answer_per_app() -> None:
+    """One request asks for many apps; each app's progress is its own answer."""
+    handler, requests = recorder(json=fixture("achievement_progress"))
+
+    found = asyncio.run(
+        achievement_progress(
+            transport_for(handler, FakeClock()), GABEN, TOKEN, [620, 570], language="english"
+        )
+    )
+
+    assert sent_input(requests[0]) == {
+        "steamid": str(GABEN),
+        "language": "english",
+        "appids": [620, 570],
+        "include_unvetted_apps": True,
+    }
+    assert [(answer.kind, answer.key, answer.country) for answer in found] == [
+        (Kind.ACHIEVEMENT_PROGRESS, "620", ""),
+        (Kind.ACHIEVEMENT_PROGRESS, "570", ""),
+    ]
+    items = fixture("achievement_progress")["response"]["achievement_progress"]  # type: ignore[index]  # ty: ignore[not-subscriptable]  # the fixture's shape is known
+    assert [json.loads(answer.body) for answer in found] == items
+
+
+def test_more_than_100_apps_in_one_achievement_request_is_refused() -> None:
+    """GetAchievementsProgress takes 100 apps at most, so more is the caller's mistake."""
+    handler, requests = recorder(json=fixture("achievement_progress"))
+
+    with pytest.raises(ValueError, match="100"):
+        asyncio.run(
+            achievement_progress(
+                transport_for(handler, FakeClock()),
+                GABEN,
+                TOKEN,
+                range(101),
+                language="english",
+            )
+        )
+
+    assert not requests
+
+
+def test_memberships_are_archived_one_answer_per_item() -> None:
+    """Each wishlisted app's categories are their own answer, asked until a page adds nothing."""
+    handler, requests = recorder(json=fixture("wishlist_sorted_filtered"))
+
+    found = asyncio.run(
+        wishlist_memberships(
+            transport_for(handler, FakeClock()), GABEN, TOKEN, language="english", country="BR"
+        )
+    )
+
+    assert [sent_input(request) for request in requests] == [
+        {
+            "steamid": str(GABEN),
+            "context": {"language": "english", "country_code": "BR"},
+            "start_index": start,
+            "page_size": 1000,
+        }
+        for start in (0, 3)
+    ]
+    assert [(answer.kind, answer.key, answer.country) for answer in found] == [
+        (Kind.WISHLIST_ITEM_CATEGORIES, appid, "") for appid in ("620", "400", "70")
+    ]
+    items = fixture("wishlist_sorted_filtered")["response"]["items"]  # type: ignore[index]  # ty: ignore[not-subscriptable]  # the fixture's shape is known
+    assert [json.loads(answer.body) for answer in found] == items
+
+
+def test_userdata_sends_the_login_cookie() -> None:
+    """The store's userdata reads the access token from the login cookie, not the URL."""
+    handler, requests = recorder(json=fixture("store_userdata"))
+
+    answer = asyncio.run(store_userdata(transport_for(handler, FakeClock()), GABEN, TOKEN))
+
+    assert str(requests[0].url) == "https://store.steampowered.com/dynamicstore/userdata/"
+    assert requests[0].headers["Cookie"] == f"steamLoginSecure={GABEN}%7C%7C{TOKEN}"
+    assert (answer.kind, answer.key, answer.country) == (Kind.STORE_USERDATA, str(GABEN), "")
+
+
+def refused(request: httpx.Request) -> httpx.Response:
+    """
+    Answer as Steam answers a token it refuses.
+
+    :param request: The request.
+    :return: The Web API's 401 page, or the store's userdata with every list empty.
+    """
+    if request.url.host == "store.steampowered.com":
+        return httpx.Response(200, content=(FIXTURES / "store_userdata_refused.json").read_bytes())
+    return httpx.Response(401, html="<html><head><title>401 Unauthorized</title></head></html>")
+
+
+@pytest.mark.parametrize(
+    "fetch",
+    [
+        lambda transport: owned_games(transport, GABEN, TOKEN, language="english"),
+        lambda transport: store_userdata(transport, GABEN, TOKEN),
+    ],
+    ids=["web api", "userdata"],
+)
+def test_an_answer_to_a_refused_token_is_a_failure(fetch: Fetch) -> None:
+    """A refused token is never read as an empty library or an empty ignored list."""
+    with pytest.raises(RequestFailedError):
+        asyncio.run(fetch(transport_for(refused, FakeClock())))
+
+
+def test_a_userdata_page_that_isnt_json_is_a_failure() -> None:
+    """The store answers some failures with a page, which is no userdata."""
+    handler, _ = recorder(text="<html>Steam is down</html>")
+
+    with pytest.raises(RequestFailedError, match="not JSON"):
+        asyncio.run(store_userdata(transport_for(handler, FakeClock()), GABEN, TOKEN))
+
+
+SECRETS: Final = st.text(
+    alphabet=string.ascii_letters + string.digits + string.punctuation, min_size=16
+).map(lambda text: f"secret-{text}")
+"""Stand-ins for a token, which no message can contain by chance."""
+
+
+@settings(deadline=None)
+@given(token=SECRETS)
+def test_no_token_in_a_failure(token: str) -> None:
+    """A refused token's failure, on either host, never shows the token."""
+    for fetch in (
+        owned_games(transport_for(refused, FakeClock()), GABEN, token, language="english"),
+        store_userdata(transport_for(refused, FakeClock()), GABEN, token),
+    ):
+        with pytest.raises(RequestFailedError) as caught:
+            asyncio.run(fetch)
+
+        assert token not in str(caught.value) + repr(caught.value)

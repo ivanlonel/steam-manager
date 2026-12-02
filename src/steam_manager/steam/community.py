@@ -90,20 +90,18 @@ async def resolve_steamid(transport: Transport, profile: str) -> int:
     return steamid
 
 
-async def wishlist(transport: Transport, steamid: int) -> Answer:
+async def wishlist(transport: Transport, steamid: int, *, token: str | None = None) -> Answer:
     """
     Fetch an account's wishlist, which needs no login when the profile is public.
 
     :param transport: Sends the request.
     :param steamid: The account's SteamID64.
+    :param token: The account's access token, which reads a private profile's wishlist too.
     :return: The answer, keyed by *steamid*.
     """
+    params = {"steamid": str(steamid)} | ({} if token is None else {"access_token": token})
     response = await call(
-        transport,
-        "IWishlistService",
-        "GetWishlist",
-        interval=LIST_INTERVAL,
-        params={"steamid": str(steamid)},
+        transport, "IWishlistService", "GetWishlist", interval=LIST_INTERVAL, params=params
     )
     return response_answer(Kind.WISHLIST, response, key=str(steamid))
 
