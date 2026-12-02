@@ -159,6 +159,19 @@ def test_a_figure_one_answer_leaves_out_counts_as_zero() -> None:
     assert not +findings.mismatches
 
 
+def test_the_game_count_leaves_out_family_shared_games() -> None:
+    """Steam's ``game_count`` counts the account's own games, not those a family shares."""
+    games = [{"appid": 570}, {"appid": 620, "family_shared": True}]
+    library_answer = OwnedGamesAnswer.model_validate(
+        {"response": {"game_count": 1, "games": games}}
+    )
+    findings = Findings()
+
+    library(library_answer, None, Rows(), findings)
+
+    assert not +findings.mismatches
+
+
 def test_a_played_app_outside_the_library_keeps_its_playtime() -> None:
     """Play dates list apps the library doesn't hold, such as one since refunded."""
     rows = Rows()
