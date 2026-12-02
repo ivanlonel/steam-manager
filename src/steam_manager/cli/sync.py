@@ -22,9 +22,11 @@ from rich.progress import Progress as Bars
 from steam_manager.answers import Kind
 from steam_manager.cli.common import fail
 from steam_manager.cli.output import import_summary, sync_summary
+from steam_manager.credentials import CredentialStoreError, NoCredentialStoreError, access_token
 from steam_manager.kaggle import ImportInputError, import_catalog
 from steam_manager.profiles import SETTINGS_FILE, open_profile, read_settings
 from steam_manager.steam.models.listing import ListingAnswer
+from steam_manager.steam.signin import SignInError
 from steam_manager.steam.webapi import STEAM
 from steam_manager.sync import Part, Progress, Step, fetch_full_catalog
 from steam_manager.sync import sync as sync_profile
@@ -33,10 +35,15 @@ if TYPE_CHECKING:
     from steam_manager.cli.common import Context
     from steam_manager.profiles import OpenProfile
     from steam_manager.sync import SyncReport
+    from steam_manager.transport import Transport
 
 __all__ = ["PlainProgress", "RichProgress", "commands", "progress_for"]
 
 _LOADING: Final = "loading (Ctrl-C waits for the load to finish)"
+_SIGNED_IN: Final = (Step.IGNORED, Step.LIBRARY)
+"""The steps that need a sign-in."""
+_TOKENED: Final = frozenset({Step.WISHLIST, *_SIGNED_IN})
+"""The steps that use an access token: the wishlist reads more with one."""
 
 
 def _described(part: str) -> str:
@@ -219,13 +226,19 @@ def _empty_listings(profile: OpenProfile) -> list[str]:
     return empty
 
 
-def _finish(report: SyncReport, empty: Sequence[str]) -> int:
+def _finish(
+    report: SyncReport,
+    empty: Sequence[str],
+    sign_in: SignInError | CredentialStoreError | None = None,
+) -> int:
     """
     Print what a sync did, after a warning per country that listed nothing.
 
     :param report: What it did and found.
     :param empty: The countries whose listing holds no app.
-    :return: The exit code: 1 when a host kept failing.
+    :param sign_in: Why the profile's sign-in couldn't serve, or ``None``.
+    :return: The exit code: 1 when a host kept failing, or when a sign-in kept in a working
+        credential store couldn't serve.
     """
     for country in empty:
         print(
@@ -234,6 +247,12 @@ def _finish(report: SyncReport, empty: Sequence[str]) -> int:
             file=sys.stderr,
         )
     print("\n".join(sync_summary(report)))
+    # With no store, no sign-in can have been kept: a public profile's sync, which is fine.
+    if isinstance(sign_in, NoCredentialStoreError):
+        print(f"Sign-in: {sign_in}.")
+    elif sign_in is not None:
+        print(f"Sign-in: {sign_in}; run steam-manager signin.")
+        return 1
     return 1 if report.stopped else 0
 
 
@@ -248,6 +267,23 @@ class _Steam:
         """
         self._context = context
 
+    async def _access(
+        self, transport: Transport, steamid: int
+    ) -> tuple[str | None, SignInError | CredentialStoreError | None]:
+        """
+        Get an access token from the profile's sign-in, renewing it if it renews.
+
+        :param transport: Sends the renewal.
+        :param steamid: The profile's SteamID64.
+        :return: The token, or ``None``; and why the sign-in couldn't serve, or ``None`` when it
+            served or there is none.
+        """
+        try:
+            store = self._context.credentials()
+            return await access_token(transport, store, steamid, now=self._context.now()), None
+        except (SignInError, CredentialStoreError) as error:
+            return None, error
+
     def _progress(self) -> Progress:
         """
         Make the progress of a run: bars on standard error when it is a terminal.
@@ -256,7 +292,7 @@ class _Steam:
         """
         return progress_for(Console(stderr=True, _environ=self._context.environ))
 
-    async def sync(
+    async def sync(  # pylint: disable=too-many-locals  # the command's options, then its run
         self,
         steps: Sequence[Step] = (),
         *,
@@ -277,8 +313,9 @@ class _Steam:
             its hourly limit holds; the sync waits for it. It runs ``augmented`` whatever other
             steps are named.
         :return: The exit code: 1 when a host kept failing and the later steps went on without
-            it, or when ``augmented`` or ``--augmented-all`` is named for a profile that hasn't
-            opted in.
+            it, when ``augmented`` or ``--augmented-all`` is named for a profile that hasn't
+            opted in, when the profile's sign-in couldn't serve, or when ``ignored`` or
+            ``library`` is named for a profile that isn't signed in.
         """
         folder = self._context.profile(profile)
         if augmented_all and steps:
@@ -290,8 +327,15 @@ class _Steam:
                 f"{folder / SETTINGS_FILE}"
             )
         progress = self._progress()
-        with open_profile(folder) as opened:
-            async with self._context.connect() as transport:
+        async with self._context.connect() as transport:
+            token, sign_in = None, None
+            if not steps or _TOKENED & set(steps):
+                token, sign_in = await self._access(transport, read_settings(folder).steamid)
+            named = [str(step) for step in _SIGNED_IN if step in steps]
+            if named and token is None and sign_in is None:
+                needs = "needs" if len(named) == 1 else "need"
+                return fail(f"{' and '.join(named)} {needs} a sign-in: run steam-manager signin")
+            with open_profile(folder) as opened:
                 report = await sync_profile(
                     opened,
                     transport,
@@ -301,11 +345,12 @@ class _Steam:
                     augmented_all=augmented_all,
                     now=self._context.now,
                     progress=progress,
+                    access_token=token,
                 )
-            # Opening loaded what an interrupted sync archived: its findings are reported too.
-            report.load.merge(opened.report)
-            empty = _empty_listings(opened)
-        return _finish(report, empty)
+                # Opening loaded what an interrupted sync archived: its findings are reported too.
+                report.load.merge(opened.report)
+                empty = _empty_listings(opened)
+        return _finish(report, empty, sign_in)
 
     async def fetch(
         self, *, full: bool = False, profile: str | None = None, force: bool = False

@@ -2,6 +2,7 @@
 
 import io
 import json
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from rich.console import Console
@@ -10,10 +11,20 @@ lazy import pytest
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.cli.sync import PlainProgress, RichProgress, progress_for
+from steam_manager.credentials import SignIn, remember
 from steam_manager.kaggle import RAW_FILE
 from steam_manager.profiles import ARCHIVE_FILE
 from tests.steam_manager._steam import FakeSteam
-from tests.steam_manager.cli.conftest import GABEN, Terminal, add_profile
+from tests.steam_manager._tokens import fake_token
+from tests.steam_manager.cli.conftest import (
+    ACCESS,
+    GABEN,
+    NO_STORE,
+    NOW,
+    Auth,
+    Terminal,
+    add_profile,
+)
 from tests.steam_manager.loader._archive import put, recorded
 from tests.steam_manager.test_kaggle import write_notebook
 
@@ -22,6 +33,7 @@ if TYPE_CHECKING:
 
     import httpx
 
+    from tests._fakes import MemoryStore
     from tests.steam_manager.cli.conftest import Run
 
 
@@ -283,3 +295,75 @@ def test_forced_color_on_a_pipe_still_gets_lines() -> None:
     console = Console(file=io.StringIO(), _environ={"FORCE_COLOR": "1"})
 
     assert isinstance(progress_for(console), PlainProgress)
+
+
+def test_a_signed_in_profile_syncs_its_library(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A sync renews the profile's sign-in, then runs the steps that need it."""
+    add_profile(home)
+    auth = Auth()
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    steam = FakeSteam(fail=auth, token=ACCESS)
+
+    assert run("sync", "ignored", "library", steam=steam) == 0
+
+    assert {"GenerateAccessTokenForApp", "userdata", "GetOwnedGames"} <= set(steam.methods())
+    assert "Sign-in" not in capsys.readouterr().out
+
+
+def test_an_expired_sign_in_still_syncs_the_public_steps(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A sign-in that can't serve leaves the public steps to run; the summary says why, exit 1."""
+    add_profile(home)
+    remember(store, GABEN, SignIn(fake_token(GABEN, NOW - timedelta(hours=1)), renewable=False))
+    steam = FakeSteam()
+
+    assert run("sync", "wishlist", "library", steam=steam) == 1
+
+    assert steam.methods() == ["GetWishlist"]
+    assert not any("access_token" in params for _, params in steam.asked)
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last.startswith("Sign-in: the token expired at ")
+    assert last.endswith("; run steam-manager signin.")
+
+
+def test_sync_without_a_credential_store_runs_the_public_steps(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With no store, no sign-in can have been kept: the public steps run, and the sync ends 0."""
+    add_profile(home)
+    steam = FakeSteam()
+
+    assert run("sync", "wishlist", steam=steam, credentials=NO_STORE) == 0
+
+    assert steam.methods() == ["GetWishlist"]
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Sign-in: this system has no credential store steam-manager can use, so it can't keep "
+        "a sign-in."
+    )
+
+
+def test_naming_a_signed_in_step_needs_a_sign_in(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A step that needs a sign-in, named on a profile without one, ends 1 before any request."""
+    add_profile(home)
+    steam = FakeSteam()
+
+    assert run("sync", "wishlist", "library", steam=steam) == 1
+
+    assert not steam.asked
+    assert capsys.readouterr().err == "error: library needs a sign-in: run steam-manager signin\n"
+
+
+def test_a_sync_that_reads_no_account_list_doesnt_sign_in(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Steps that use no token leave the sign-in alone: an expired one doesn't fail them."""
+    add_profile(home)
+    remember(store, GABEN, SignIn(fake_token(GABEN, NOW - timedelta(hours=1)), renewable=False))
+
+    assert run("sync", "lookups", steam=FakeSteam()) == 0
+    assert "Sign-in" not in capsys.readouterr().out

@@ -82,7 +82,7 @@ def sold(appid: int, **fields: object) -> Item:
 class FakeSteam:  # pylint: disable=too-many-instance-attributes
     """Answers every endpoint the sync asks, and keeps what it was asked."""
 
-    def __init__(  # each argument shapes one endpoint's answers
+    def __init__(  # noqa: PLR0913  # each argument shapes one endpoint's answers
         self,
         *,
         wishlist: Sequence[int] | None = None,
@@ -94,6 +94,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         owned: Sequence[int] | None = None,
         ignored: Sequence[int] | None = None,
         private: Sequence[int] | None = None,
+        token: str = TOKEN,
         fail: Callable[[httpx.Request], int | httpx.Response | None] | None = None,
     ) -> None:
         """
@@ -109,6 +110,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         :param owned: The library's apps; the recorded library when ``None``.
         :param ignored: The ignored apps; the recorded ones when ``None``.
         :param private: The private apps; the recorded ones when ``None``.
+        :param token: The access token it accepts.
         :param fail: Gives a status, or a whole answer, to answer a request with instead, or
             ``None``.
         """
@@ -130,6 +132,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """The ignored apps; the recorded ones when ``None``."""
         self.private = private
         """The private apps; the recorded ones when ``None``."""
+        self.token = token
+        """The access token it accepts; any other is refused."""
         self.fail: Callable[[httpx.Request], int | httpx.Response | None] = fail or (
             lambda _request: None
         )
@@ -141,7 +145,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """
         Answer a request, unless :attr:`fail` gives a status or an answer for it.
 
-        A token other than :data:`TOKEN` is refused as Steam refuses it: a 401 from the Web API,
+        A token other than :attr:`token` is refused as Steam refuses it: a 401 from the Web API,
         and userdata with every list empty from the store.
 
         :param request: The request.
@@ -159,9 +163,9 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         if status is not None:
             return httpx.Response(status, json={"response": {}})
         if path == "/dynamicstore/userdata/":
-            if not request.headers.get("Cookie", "").endswith(f"%7C%7C{TOKEN}"):
+            if not request.headers.get("Cookie", "").endswith(f"%7C%7C{self.token}"):
                 return httpx.Response(200, json=recorded("account/store_userdata_refused.json"))
-        elif params.get("access_token", TOKEN) != TOKEN:
+        elif params.get("access_token", self.token) != self.token:
             return httpx.Response(
                 401, html="<html><head><title>401 Unauthorized</title></head></html>"
             )
