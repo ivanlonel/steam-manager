@@ -6,8 +6,9 @@ from sqlalchemy import and_, case, exists, func, select
 from sqlalchemy.orm import aliased
 
 from steam_manager.db.reports.scores import labelled, scores
-from steam_manager.db.schema.account import FollowedApp, WishlistItem
+from steam_manager.db.schema.account import FollowedApp, IgnoredApp, WishlistItem
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.library import OwnedGame
 from steam_manager.db.schema.offers import AppOffer, OfferPrice
 from steam_manager.db.schema.reviews import AppReviewSummary, AppReviewTotal
 
@@ -22,8 +23,8 @@ def games(home_country: str) -> Report:
     Build the games report: one row per app with review totals, ordered by appid.
 
     The price shows only for apps the home store described, in its currency, as the notebook
-    showed only Brazilian prices. The account's columns arrive with sign-in: owned, ignored and
-    the tracking status.
+    showed only Brazilian prices. The library and ignored apps are known only to a sync signed
+    in; the tracking status arrives with the user's own data.
 
     :param home_country: The profile's home country.
     :return: The query behind ``v_games``.
@@ -47,6 +48,8 @@ def games(home_country: str) -> Report:
         "price": func.coalesce(price.original_price_in_cents, price.final_price_in_cents) / 100.0,
         "steam_release_date": func.substr(app.steam_release_date, 1, 10),
         "wishlist": exists().where(WishlistItem.appid == totals.appid),
+        "owned": exists().where(OwnedGame.appid == totals.appid),
+        "ignored": exists().where(IgnoredApp.appid == totals.appid),
         "followed": exists().where(FollowedApp.appid == totals.appid),
     }
     return (

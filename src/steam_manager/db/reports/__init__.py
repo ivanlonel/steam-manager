@@ -11,7 +11,15 @@ from typing import TYPE_CHECKING
 from sqlalchemy import text
 from sqlalchemy.schema import CreateView, DropView
 
-from steam_manager.db.reports import followed, games, scores, store_columns, wishlist
+from steam_manager.db.reports import (
+    followed,
+    games,
+    ignored,
+    library,
+    scores,
+    store_columns,
+    wishlist,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy import Engine
@@ -22,6 +30,8 @@ __all__ = [
     "create_views",
     "followed",
     "games",
+    "ignored",
+    "library",
     "reports",
     "scores",
     "store_columns",
@@ -40,6 +50,10 @@ def reports(*, home_country: str) -> dict[str, Report]:
         "v_app_scores": scores.app_scores(),
         "v_games": games.games(home_country),
         "v_wishlist": wishlist.wishlist(home_country),
+        "v_wishlist_category_size": wishlist.wishlist_category_size(),
+        "v_owned": library.owned(home_country),
+        "v_achievement_status": library.achievement_status(),
+        "v_ignored": ignored.ignored(home_country),
         "v_followed": followed.followed(home_country),
     }
 

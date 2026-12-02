@@ -1,5 +1,5 @@
 """
-The store columns the wishlist and followed reports share, as the notebook's sheet tabs have them.
+The store columns the account's lists share, as the notebook's sheet tabs have them.
 
 Each column keeps its tab's name, dotted ones such as ``vr_support.vrhmd`` included, and lists
 are JSON, blank when empty, as the CSVs the tabs came from had them. Prices show only for apps
@@ -34,7 +34,8 @@ if TYPE_CHECKING:
     from sqlalchemy import ColumnElement, FromClause, SQLColumnExpression
 
     from steam_manager.db.reports.scores import Columns, Report
-    from steam_manager.db.schema.account import FollowedApp, WishlistItem
+    from steam_manager.db.schema.account import FollowedApp, IgnoredApp, WishlistItem
+    from steam_manager.db.schema.library import OwnedGame
 
 __all__ = [
     "Store",
@@ -96,7 +97,7 @@ class Store:  # pylint: disable=too-many-instance-attributes
     def report(
         self,
         columns: Columns,
-        listed: type[WishlistItem | FollowedApp],
+        listed: type[WishlistItem | FollowedApp | IgnoredApp | OwnedGame],
         home_country: str,
     ) -> Report:
         """

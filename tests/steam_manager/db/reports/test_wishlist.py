@@ -38,10 +38,11 @@ WISHLIST: Final[Sample] = {
 
 
 def test_wishlist_has_the_notebooks_columns_with_the_owners_changes(tmp_path: Path) -> None:
-    """No recommended order, the describing store after visible, store categories as a list."""
+    """No recommended order, the describing store after visible, both kinds of category lists."""
     expected = list(notebook_view("v_wishlist", {}).columns)
     expected.remove("recommended_sort_order")
     expected.insert(expected.index("visible") + 1, "store_country")
+    expected.insert(expected.index("name") + 1, "wishlist_categories")
     expected.insert(expected.index("extra.season_pass.appid") + 1, "store_categories")
 
     assert report_view(tmp_path, "v_wishlist", {}).columns == expected
@@ -54,6 +55,52 @@ def test_wishlist_matches_the_notebook_on_the_same_rows(tmp_path: Path) -> None:
     assert mismatches(expected, report_view(tmp_path, "v_wishlist", WISHLIST).rows) == []
     assert [(row["appid"], row["original_sort_order"]) for row in expected] == [(70, 2), (620, 1)]
     assert expected[1]["hist_positive"] == 90
+
+
+def test_v_wishlist_lists_each_items_categories(tmp_path: Path) -> None:
+    """An item's wishlist categories are one list of names, by category; blank with none."""
+    categorized: Sample = {
+        **WISHLIST,
+        "wishlist_category": [
+            {"categoryid": 2, "name": "Later"},
+            {"categoryid": 1, "name": "Most Wanted"},
+        ],
+        "wishlist_item_category": [
+            {"appid": 620, "categoryid": 2},
+            {"appid": 620, "categoryid": 1},
+        ],
+    }
+
+    rows = report_view(tmp_path, "v_wishlist", categorized).rows
+
+    assert {row["appid"]: row["wishlist_categories"] for row in rows} == {
+        70: None,
+        620: '["Most Wanted","Later"]',
+    }
+
+
+def test_wishlist_category_size_matches_the_notebook(tmp_path: Path) -> None:
+    """Each category counts its items, an empty one 0, as the notebook's view does."""
+    sample: Sample = {
+        **WISHLIST,
+        "wishlist_category": [{"categoryid": 1, "name": "Most Wanted"}, {"categoryid": 2}],
+        "wishlist_item_category": [
+            {"appid": 70, "categoryid": 1},
+            {"appid": 620, "categoryid": 1},
+        ],
+    }
+    expected = notebook_view("v_wishlist_category_size", sample)
+
+    found = report_view(tmp_path, "v_wishlist_category_size", sample)
+    assert found.columns == expected.columns
+    assert (
+        found.rows
+        == expected.rows
+        == [
+            {"categoryid": 1, "item_count": 2},
+            {"categoryid": 2, "item_count": 0},
+        ]
+    )
 
 
 def test_a_fallback_app_shows_its_store_but_no_price(tmp_path: Path) -> None:

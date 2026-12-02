@@ -640,10 +640,16 @@ The owner's decisions (2026-11-16):
 - `v_wishlist` has no `recommended_sort_order`: it ranked by the owner's own wishlist
   category, and milestone 6's saved rankings replace it.
 - `v_games` gains `owned`, `ignored` and the tracking status with their data in milestone 2,
-  and never `on_notion`, which names the owner's personal Notion database.
+  and never `on_notion`, which names the owner's personal Notion database. `owned` and
+  `ignored` came with the signed-in sync (milestone 2, part 1).
 
 The builder's calls:
 
+- Milestone 2, part 1 (2026-12-02) adds the notebook's `v_owned`, `v_ignored`,
+  `v_achievement_status` and `v_wishlist_category_size`. `v_owned` takes `v_wishlist`'s changes:
+  `store_country` after `visible`, the store categories as one list. `v_wishlist` lists each
+  item's wishlist categories as one column, `wishlist_categories`, a JSON array of names in
+  category order, after `name`, where the notebook made a column per category of the owner's.
 - Each open compares every view with its report and rewrites only those that differ, after an
   upgrade or a change of home country. A current view is only read, so opening the database
   while a sync writes never waits for the sync's lock. Views of other names are left alone.
