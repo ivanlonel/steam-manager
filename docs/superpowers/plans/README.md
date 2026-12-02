@@ -361,9 +361,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - Stale docs: `profiles.md` doesn't mention the sign-in line or `remove` signing out; the
   spec's `profile show` sentence omits "Signed in: unknown, …"; `README.md` line 5 says
   signing in comes in later milestones.
-- The QR code's "black on white" is ANSI 30;47, which themes remap (Campbell's white is
-  #CCCCCC); #000000 on #FFFFFF is closer. It scanned in the owner's PowerShell on 2026-12-02.
-  Retry warnings on stderr shift the cursor-up redraw a line each.
 
 **Milestone 2, part 1, account data (pull request B)**
 

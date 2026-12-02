@@ -337,8 +337,9 @@ The builder's calls:
 
 - **`signin`** (milestone 2, part 1, 2026-12-01) reads the credential store before asking Steam
   anything, so a system without one never leaves an authorized device behind. It shows the QR
-  code black on white, whatever the terminal's colors, and draws a renewed code over the old one
-  on a terminal, after it elsewhere. An approval by another account is revoked at Steam, and
+  code pure black (#000000) on pure white (#FFFFFF), whatever the terminal's theme, and draws a
+  renewed code over the old one on a terminal, with any warning written meanwhile above it; after
+  it elsewhere. An approval by another account is revoked at Steam, and
   nothing is kept; when that revocation fails, the error names both accounts and says to remove
   steam-manager from the other account's authorized devices. An approved sign-in the credential
   store then fails to keep is revoked at Steam, as best it can, and the error says whether it
