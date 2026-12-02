@@ -119,8 +119,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 - `_Load._augmented` repeats `_histograms`; share a helper if a third kind loads that way.
 - `Transport._stopped` keeps each host's first `FailureStreakError`, its traceback included,
   for the transport's life; its count and reason would do.
-- The step asks the account apps. Milestone 2, part 1 widens them to the library and ignored
-  apps, private ones included: the owner's decision of 2026-12-01, so nothing is pinned.
 - Offline, each host now runs its own streak of retries, about 45 minutes each, before it
   stops, so a sync with no network takes hours. A streak of connection errors with no answer
   could stop every host.
@@ -130,8 +128,7 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 - IGDB's time-to-beat (the user's own Twitch client ID and secret; free for non-commercial use)
   and IsThereAnyDeal's prices at other stores and historical lows (the user's own key): the
   owner's choice of 2026-11-30, since HowLongToBeat forbids automated access.
-- `v_owned`, `v_ignored`; wishlist categories as one list column, like `store_categories`;
-  `owned`, `ignored` and the tracking status in `v_games` (never `on_notion`).
+- The tracking status in `v_games` (never `on_notion`), with part 3.
 - Alembic's baseline with the first table of the user's own data. A stale view blocks SQLite
   renaming the tables it reads, so a release that retires a report drops its view by name.
 - `wishlist_item_category` will reference a Steam table that gets recreated; a table moving
@@ -380,9 +377,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 2, part 1, sign-in (pull request A)**
 
-- Windows' `pywintypes.error` (1312, no logon session: OpenSSH, scheduled tasks) escapes
-  `_using` as a traceback. It turns important with scheduled syncs: carry it into Task 13's
-  review focus.
 - A malformed credential entry raises `JSONDecodeError` or `KeyError` in `recall`, so
   `signout` can't clear it; `profile show` lets `token_claims`' `SignInError` escape, and
   says "until <past time>" for an expired pasted token.
@@ -395,8 +389,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - Stale docs: `profiles.md` doesn't mention the sign-in line or `remove` signing out; the
   spec's `profile show` sentence omits "Signed in: unknown, …"; `README.md` line 5 says
   signing in comes in later milestones.
-- Cookies Steam sets (`Set-Cookie`) persist in the client's jar: check at Task 12's userdata
-  request, or give the client a jar that keeps nothing.
 - The QR code's "black on white" is ANSI 30;47, which themes remap (Campbell's white is
   #CCCCCC); #000000 on #FFFFFF is closer. It scanned in the owner's PowerShell on 2026-12-02.
   Retry warnings on stderr shift the cursor-up redraw a line each.
@@ -410,7 +402,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - When the library's rows can't be built (`MalformedAnswerError`), `owned_game` keeps its
   rows, but `_achievements` still prunes against the rejected answer. The next good answer
   heals it.
-- `MEMBERSHIPS_PAGE` has a docstring but is missing from `steam/account.py`'s `__all__`.
 - A pasted sign-in (audience `web:store`) was checked live only against `GetOwnedGames`:
   carry into Task 15's review focus a check of all eight signed-in methods with a pasted token,
   and whether `GetOwnedGames` always sends `game_count`.
