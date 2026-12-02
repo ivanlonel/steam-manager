@@ -3,7 +3,13 @@
 from typing import TYPE_CHECKING, Any, Final
 
 from steam_manager.answers import Kind
-from steam_manager.steam.webapi import STORE, call, item_answer, response_answer
+from steam_manager.steam.webapi import (
+    STORE,
+    call,
+    item_answer,
+    report_unknown,
+    response_answer,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -138,6 +144,7 @@ async def wishlist_memberships(
         categories don't depend on one.
     """
     items: dict[int, dict[str, Any]] = {}
+    reported: set[str] = set()
     # Paged until a page adds nothing, as the notebook did: one page held every item checked.
     while True:
         response = await call(
@@ -153,7 +160,9 @@ async def wishlist_memberships(
             },
             params={"access_token": token},
         )
-        page: list[dict[str, Any]] = response.json()["response"].get("items", [])
+        found = response.json()["response"]
+        report_unknown("GetWishlistSortedFiltered", found, {"items"}, reported)
+        page: list[dict[str, Any]] = found.get("items", [])
         new = {item["appid"]: item for item in page if item["appid"] not in items}
         if not new:
             break
@@ -241,7 +250,10 @@ async def achievement_progress(
         params={"access_token": token},
         post=True,
     )
-    items: list[dict[str, Any]] = response.json()["response"].get("achievement_progress", [])
+    found = response.json()["response"]
+    # ponytail: reported once per batch; a caller asking many batches can pass one set later.
+    report_unknown("GetAchievementsProgress", found, {"achievement_progress"}, set())
+    items: list[dict[str, Any]] = found.get("achievement_progress", [])
     return [
         item_answer(Kind.ACHIEVEMENT_PROGRESS, item, key=str(item["appid"]), country="")
         for item in items

@@ -244,6 +244,34 @@ def test_achievement_progress_is_archived_one_answer_per_app() -> None:
     assert [json.loads(answer.body) for answer in found] == items
 
 
+def test_a_field_beside_the_memberships_is_reported(caplog: pytest.LogCaptureFixture) -> None:
+    """Only the items are archived, so a field Steam adds around them is logged."""
+    handler, _ = recorder(json={"response": {"items": [{"appid": 620}], "next_index": 1}})
+
+    asyncio.run(
+        wishlist_memberships(
+            transport_for(handler, FakeClock()), GABEN, TOKEN, language="english", country="BR"
+        )
+    )
+
+    reports = [record.getMessage() for record in caplog.records]
+    assert reports == ["GetWishlistSortedFiltered sent fields nothing stores: next_index"]
+
+
+def test_a_field_beside_the_achievements_is_reported(caplog: pytest.LogCaptureFixture) -> None:
+    """Only each app's progress is archived, so a field Steam adds around it is logged."""
+    found = {"achievement_progress": [{"appid": 620}], "new_field": 1}
+    handler, _ = recorder(json={"response": found})
+
+    asyncio.run(
+        achievement_progress(
+            transport_for(handler, FakeClock()), GABEN, TOKEN, [620], language="english"
+        )
+    )
+
+    assert "GetAchievementsProgress sent fields nothing stores: new_field" in caplog.text
+
+
 def test_more_than_100_apps_in_one_achievement_request_is_refused() -> None:
     """GetAchievementsProgress takes 100 apps at most, so more is the caller's mistake."""
     handler, requests = recorder(json=fixture("achievement_progress"))
