@@ -382,7 +382,7 @@ The builder's calls:
 - **An archive from a newer release** ends any command with the error's line and code 1.
 - **`sync`** runs the steps named, or all of them, in their own order. Its progress goes to
   standard error: on a terminal (a tty, whatever `FORCE_COLOR` says) a bar per part, with its count and time left, left on screen
-  when the part ends; otherwise one plain ASCII line per part as it ends, `<part>: <done> of <total>` (`done` for a load), with no escape code. The summary goes to standard output: the
+  when the part ends; otherwise one plain ASCII line per part as it ends, with no escape code: `<part>: <done> of <total>`, `<part>: <done>` for a part without a total, or `<part>: done` for one that counted nothing, as a load. A part that failed adds `, failed` to its count, reads `<part>: failed` when it has no total, and its bar says `(failed)`; a bar ends finished, one without a total taking its count as its total. Renewing the sign-in is a part of its own, `sign-in`. The summary goes to standard output: the
   answers fetched by kind, each failed request by its endpoint, why each host stopped, then what
   its loads found, as `rebuild` prints it, the load on opening the profile included: it loads
   what an interrupted sync archived. A load's bar says that Ctrl-C waits for it to
@@ -400,7 +400,8 @@ The builder's calls:
   is named in a warning on standard error, with a hint that the United Kingdom's code is `GB`,
   not `UK`: a country Steam doesn't know lists nothing, rather than failing.
 - **`catalog fetch`** without `--full` asks nothing and exits 1, pointing at `sync catalog`:
-  the full catalog takes hours.
+  the full catalog takes hours. With `--full`, on a profile none of whose countries has a
+  listing archived, it also asks nothing and exits 1: `the catalog isn't listed yet: run steam-manager sync catalog first`.
 
 ### Steam endpoints
 

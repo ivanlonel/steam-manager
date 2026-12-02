@@ -284,6 +284,129 @@ def test_overlapping_parts_print_their_own_lines() -> None:
     assert stream.getvalue().splitlines() == ["a: 2 of 2", "b: 3 of 3"]
 
 
+def test_a_load_on_a_pipe_says_done() -> None:
+    """A part that counts nothing, as a load, says it is done."""
+    stream = io.StringIO()
+
+    PlainProgress(stream).begin("loading", None).end()
+
+    assert stream.getvalue().splitlines() == ["loading: done"]
+
+
+def test_a_part_without_a_total_shows_its_count() -> None:
+    """A part that counts without a total, as an import's raw file, shows its count."""
+    stream = io.StringIO()
+    part = PlainProgress(stream).begin("Kaggle store items", None)
+
+    part.advance(3)
+    part.end()
+
+    assert stream.getvalue().splitlines() == ["Kaggle store items: 3"]
+
+
+def test_a_failed_part_says_how_far_it_got() -> None:
+    """A part that failed says so, after its count when it has a total."""
+    stream = io.StringIO()
+    progress = PlainProgress(stream)
+    counted = progress.begin("full entries BR", 5)
+    uncounted = progress.begin("catalog BR", None)
+
+    counted.advance(2)
+    for part in (counted, uncounted):
+        part.fail()
+        part.end()
+
+    assert stream.getvalue().splitlines() == [
+        "full entries BR: 2 of 5, failed",
+        "catalog BR: failed",
+    ]
+
+
+def test_ended_bars_are_finished() -> None:
+    """A bar with nothing to do, or without a total, as a load's, ends finished."""
+    screen = io.StringIO()
+    progress = RichProgress(Console(file=screen, force_terminal=True, width=100))
+
+    progress.begin("wishlist", 0).end()
+    progress.begin("catalog BR", None).end()
+    loading = progress.begin("loading", None)
+    other = progress.begin("players", 1)
+    loading.end()
+    other.advance(1)
+    other.end()
+
+    lines = screen.getvalue().splitlines()
+    for name in ("wishlist", "catalog BR", "loading", "players"):
+        last = next(line for line in reversed(lines) if name in line)
+        assert "0:00:00" in last, name
+
+
+def test_a_failed_bar_says_so() -> None:
+    """A bar whose part failed is left on screen marked failed."""
+    screen = io.StringIO()
+    part = RichProgress(Console(file=screen, force_terminal=True, width=100)).begin("a", None)
+
+    part.fail()
+    part.end()
+
+    assert "a (failed)" in screen.getvalue()
+
+
+def test_a_listing_that_failed_says_so_on_a_pipe(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A listing whose first page failed says so on its line, beside the summary's failures."""
+    add_profile(home)
+
+    def fail(request: httpx.Request) -> int | None:
+        return 500 if request.url.path.endswith("/Query/v1/") else None
+
+    run("sync", "catalog", steam=FakeSteam(fail=fail))
+
+    output = capsys.readouterr()
+    assert "catalog BR: failed" in output.err.splitlines()
+    assert "Failed: " in output.out
+
+
+def test_an_unreadable_listing_still_gets_the_summary(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A listing that isn't valid, which the load reports, doesn't stop the sync's summary."""
+    folder = add_profile(home)
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.LISTING, "", "BR", '{"appids": "not a list"}')
+
+    assert run("sync", "lookups") == 0
+    assert capsys.readouterr().out
+
+
+def test_fetch_full_on_a_never_listed_profile_says_to_list_first(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A catalog fetch before any listing would fetch nothing: it says what to run first."""
+    add_profile(home)
+    steam = FakeSteam()
+
+    assert run("catalog", "fetch", "--full", steam=steam) == 1
+
+    error = "error: the catalog isn't listed yet: run steam-manager sync catalog first\n"
+    assert capsys.readouterr().err == error
+    assert not steam.asked
+
+
+def test_the_renewal_shows_as_a_part(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Renewing the sign-in, a request of its own, shows as a part."""
+    add_profile(home)
+    auth = Auth()
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+
+    assert run("sync", "library", steam=FakeSteam(fail=auth, token=ACCESS)) == 0
+
+    assert "sign-in: done" in capsys.readouterr().err.splitlines()
+
+
 def test_a_terminal_gets_bars_and_a_pipe_lines() -> None:
     """The progress follows where the output goes."""
     assert isinstance(progress_for(Console(file=Terminal())), RichProgress)
@@ -344,7 +467,9 @@ def test_a_renewal_steam_doesnt_answer_still_syncs_the_public_steps(
     assert run("sync", "wishlist", "library", steam=steam) == 1
 
     assert "GetWishlist" in steam.methods()
-    last = capsys.readouterr().out.splitlines()[-1]
+    output = capsys.readouterr()
+    assert "sign-in: failed" in output.err.splitlines()
+    last = output.out.splitlines()[-1]
     assert last.startswith("Sign-in: POST ")
     assert "GenerateAccessTokenForApp" in last
 

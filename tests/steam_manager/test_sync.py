@@ -7,10 +7,11 @@ import gc
 import itertools
 import json
 import math
+import threading
 from collections import Counter
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NoReturn
 
 import httpx
 import pytest
@@ -28,6 +29,7 @@ from steam_manager.db.schema.account import (
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.library import AchievementProgress, GameNote, OwnedGame, PrivateApp
+from steam_manager.loader import LoadReport
 from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
@@ -893,6 +895,69 @@ def test_a_part_a_stop_cuts_short_still_ends(tmp_path: Path) -> None:
     begun = [event.startswith("begin") for event in progress.events if event[0] in "be"]
     assert begun == [True, False] * (len(begun) // 2)
     assert progress.done["full entries BR"] < (progress.totals["full entries BR"] or 0)
+
+
+def test_a_failed_listing_fails_its_part(profile: OpenProfile) -> None:
+    """A listing whose pages fail marks its part failed before it ends."""
+
+    def fail(request: httpx.Request) -> int | None:
+        return 500 if request.url.path.endswith("/Query/v1/") else None
+
+    progress = Recorder()
+
+    run(profile, FakeSteam(fail=fail), steps={Step.CATALOG}, progress=progress)
+
+    start = progress.events.index("begin catalog BR: None")
+    assert progress.events[start + 1 : start + 3] == ["fail", "end"]
+
+
+def test_a_part_whose_block_raised_fails(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A part whose work raised is marked failed, then ended."""
+
+    def broken(*_args: object, **_kwargs: object) -> NoReturn:
+        raise RuntimeError
+
+    monkeypatch.setattr("steam_manager.sync.load", broken)
+    progress = Recorder()
+
+    with pytest.raises(RuntimeError):
+        run(profile, FakeSteam(), steps={Step.WISHLIST}, progress=progress)
+
+    assert progress.events[-3:] == ["begin loading: None", "fail", "end"]
+
+
+def test_ctrl_c_during_a_load_waits_for_it(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ctrl-C during a load waits for its thread, which can't stop halfway, before it ends."""
+    progress = Recorder()
+    entered, release = threading.Event(), threading.Event()
+
+    def slow(*_args: object, **_kwargs: object) -> LoadReport:
+        entered.set()
+        release.wait(5)
+        progress.events.append("load returned")
+        return LoadReport()
+
+    monkeypatch.setattr("steam_manager.sync.load", slow)
+
+    async def interrupt() -> None:
+        transport = transport_for(FakeSteam(), FakeClock())
+        task = asyncio.create_task(
+            sync(profile, transport, steps={Step.WISHLIST}, progress=progress)
+        )
+        await asyncio.to_thread(entered.wait, 5)
+        task.cancel()
+        await asyncio.sleep(0.05)
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(interrupt())
+
+    assert progress.events[-2:] == ["load returned", "end"]
 
 
 def test_a_part_with_nothing_stale_still_shows(profile: OpenProfile) -> None:

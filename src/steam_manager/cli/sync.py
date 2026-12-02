@@ -8,6 +8,7 @@ lazy from collections.abc import Sequence
 lazy from pathlib import Path  # cyclopts reads the annotations of a command
 
 from cyclopts import App, Parameter
+from pydantic import ValidationError
 from rich.console import Console
 from rich.progress import (
     BarColumn,
@@ -28,7 +29,7 @@ from steam_manager.profiles import SETTINGS_FILE, open_profile, read_settings
 from steam_manager.steam.models.listing import ListingAnswer
 from steam_manager.steam.signin import SignInError
 from steam_manager.steam.webapi import STEAM
-from steam_manager.sync import Part, Progress, Step, fetch_full_catalog
+from steam_manager.sync import Part, Progress, Step, fetch_full_catalog, showing
 from steam_manager.sync import sync as sync_profile
 from steam_manager.transport import FetchError
 
@@ -69,6 +70,7 @@ class _Bar(Part):
         """
         self._bars = bars
         self._task = task
+        self._failed = False
 
     @override
     def resize(self, total: int) -> None:
@@ -89,13 +91,25 @@ class _Bar(Part):
         self._bars.advance(self._task, done)
 
     @override
+    def fail(self) -> None:
+        """Mark the bar failed, which its description says when it ends."""
+        self._failed = True
+
+    @override
     def end(self) -> None:
-        """Leave the bar as it ended, above the bars still open."""
+        """Leave the bar as it ended, above the bars still open: finished, unless it failed."""
         bars = self._bars
+        task = next(task for task in bars.tasks if task.id == self._task)
+        # A part without a total, as a load, is whole once it ends: its count becomes its total.
+        bars.update(
+            self._task,
+            total=task.completed if task.total is None else task.total,
+            description=f"{task.description} (failed)" if self._failed else task.description,
+            refresh=True,
+        )
         if len(bars.task_ids) > 1:
             # Printed above the live display, which keeps only the open bars: a full sync's
             # twenty-odd bars would overflow the terminal.
-            task = next(task for task in bars.tasks if task.id == self._task)
             bars.console.print(bars.make_tasks_table([task]))
         else:
             bars.stop()
@@ -111,12 +125,15 @@ class RichProgress(Progress):
 
         :param console: The terminal to draw on.
         """
+        remaining = TimeRemainingColumn()
+        # Its half-second cache keeps a bar with nothing done at -:--:-- once it has ended.
+        remaining.max_refresh = 0
         self._bars = Bars(
             SpinnerColumn(),
             TextColumn("{task.description}"),
             BarColumn(),
             MofNCompleteColumn(),
-            TimeRemainingColumn(),
+            remaining,
             console=console,
         )
 
@@ -149,6 +166,7 @@ class _Line(Part):
         self._part = part
         self._total = total
         self._done = 0
+        self._failed = False
 
     @override
     def resize(self, total: int) -> None:
@@ -169,9 +187,19 @@ class _Line(Part):
         self._done += done
 
     @override
+    def fail(self) -> None:
+        """Mark the part failed, which its line says."""
+        self._failed = True
+
+    @override
     def end(self) -> None:
-        """Print the part's line."""
-        counted = "done" if self._total is None else f"{self._done} of {self._total}"
+        """Print the part's line: its count, and whether it failed."""
+        if self._total is not None:
+            counted = f"{self._done} of {self._total}" + (", failed" if self._failed else "")
+        elif self._failed:
+            counted = "failed"
+        else:
+            counted = str(self._done) if self._done else "done"
         print(f"{self._part}: {counted}", file=self._stream)
 
 
@@ -198,7 +226,7 @@ class PlainProgress(Progress):
         return _Line(self._stream, part, total)
 
 
-def progress_for(console: Console) -> Progress:
+def progress_for(console: Console) -> RichProgress | PlainProgress:
     """
     Pick how to show a sync's progress, by where the output goes.
 
@@ -219,10 +247,16 @@ def _empty_listings(profile: OpenProfile) -> list[str]:
     :param profile: The open profile.
     :return: The countries, in the profile's order.
     """
-    empty = []
+    empty: list[str] = []
     for country in profile.settings.countries:
         answer = profile.archive.get(STEAM, Kind.LISTING, "", country)
-        if answer is not None and not ListingAnswer.model_validate_json(answer.body).appids:
+        if answer is None:
+            continue
+        try:
+            listing = ListingAnswer.model_validate_json(answer.body)
+        except ValidationError:
+            continue  # the load reports it
+        if not listing.appids:
             empty.append(country)
     return empty
 
@@ -272,21 +306,29 @@ class _Steam:
         self._context = context
 
     async def _access(
-        self, transport: Transport, steamid: int
+        self, transport: Transport, steamid: int, progress: Progress
     ) -> tuple[str | None, SignInError | CredentialStoreError | FetchError | None]:
         """
         Get an access token from the profile's sign-in, renewing it if it renews.
 
         :param transport: Sends the renewal.
         :param steamid: The profile's SteamID64.
+        :param progress: Shows the renewal, a part named ``sign-in``.
         :return: The token, or ``None``; and why the sign-in couldn't serve, or ``None`` when it
             served or there is none.
         """
         try:
             store = self._context.credentials()
-            return await access_token(transport, store, steamid, now=self._context.now()), None
+            token = await access_token(
+                transport,
+                store,
+                steamid,
+                now=self._context.now(),
+                renewing=lambda: showing(progress, "sign-in", None),
+            )
         except (SignInError, CredentialStoreError, FetchError) as error:
             return None, error
+        return token, None
 
     def _progress(self) -> Progress:
         """
@@ -334,7 +376,8 @@ class _Steam:
         async with self._context.connect() as transport:
             token, sign_in = None, None
             if not steps or _TOKENED & set(steps):
-                token, sign_in = await self._access(transport, read_settings(folder).steamid)
+                steamid = read_settings(folder).steamid
+                token, sign_in = await self._access(transport, steamid, progress)
             named = [str(step) for step in _SIGNED_IN if step in steps]
             if (
                 named
@@ -382,6 +425,9 @@ class _Steam:
         folder = self._context.profile(profile)
         progress = self._progress()
         with open_profile(folder) as opened:
+            archive, countries = opened.archive, opened.settings.countries
+            if all(archive.get(STEAM, Kind.LISTING, "", country) is None for country in countries):
+                return fail("the catalog isn't listed yet: run steam-manager sync catalog first")
             async with self._context.connect() as transport:
                 report = await fetch_full_catalog(
                     opened, transport, force=force, now=self._context.now, progress=progress

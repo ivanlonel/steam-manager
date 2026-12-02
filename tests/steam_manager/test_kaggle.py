@@ -263,6 +263,18 @@ def test_a_cut_short_file_is_an_error(
     assert profile.archive.get(KAGGLE, Kind.STORE_ITEM, "620", "BR") is not None
 
 
+def test_a_cut_short_file_fails_its_part(profile: OpenProfile, folder: Path) -> None:
+    """The part reading a cut-short raw file is marked failed before it ends."""
+    raw = folder / RAW_FILE
+    raw.write_bytes(raw.read_bytes()[:-100])
+    progress = Recorder()
+
+    with pytest.raises(ImportInputError):
+        import_catalog(profile, folder, progress=progress)
+
+    assert progress.events[-2:] == ["fail", "end"]
+
+
 def test_a_raw_file_without_its_time_is_refused(profile: OpenProfile, folder: Path) -> None:
     """A raw file whose header holds no time can't be dated, so nothing is archived."""
     write_raw(folder, map(json.dumps, LINES), at=datetime(1970, 1, 1, tzinfo=UTC))

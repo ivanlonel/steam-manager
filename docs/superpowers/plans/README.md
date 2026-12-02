@@ -311,17 +311,7 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Part 10, CLI (pull request B)**
 
-- A part without a total prints `done` on a pipe: a listing whose first page failed says
-  `catalog US: done`, beside a `Failed:` line that names only the endpoint.
-- Bars left on screen look unfinished: a 0/0 part keeps a frozen spinner and `-:--:--`, and
-  each load leaves its `0/?` bar; `update` before `stop` marks 0/0 finished.
 - No command-line test passes `--force`, `--catalog-reviews` or `catalog fetch --full --force`.
-- The empty-listing check runs before the summary prints: a listing that can't be read would
-  end the command after its work, with no summary.
-- `catalog fetch --full` on a profile never listed fetches nothing and says only `0 of 0`.
-- Ctrl-C during a load stops its bar at once, while the load's thread finishes.
-- `progress_for` returns `Progress`, not `RichProgress | PlainProgress`; `_empty_listings`'
-  list isn't annotated.
 - The live smoke saw the account's parts (full entries, referenced apps, players, genres,
   histograms) only on a pipe: the account used has an empty wishlist.
 
@@ -407,7 +397,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   store; the expired-sign-in line says to sign in twice.
 - A games-with-notes entry with appid 0 and no `shortcutid` raises `KeyError` in `notes_key` and
   ends the sync.
-- The renewal shows no progress while it retries.
 - The usage docs don't warn that the first signed-in sync asks players and full entries for the
   library's and ignored apps too (about 6,000 more for a large library).
 - The catalog part counts one past its total (`catalog BR: 205838 of 205837`).
