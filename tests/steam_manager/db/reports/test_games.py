@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 
     from tests.steam_manager.db.reports._parity import Sample
 
-ACCOUNT_COLUMNS: Final = ("owned", "ignored", "status", "on_notion")
-"""The notebook's columns that need sign-in or are the owner's own; they come later or never."""
+ACCOUNT_COLUMNS: Final = ("status", "on_notion")
+"""The notebook's columns that are the owner's own: tracking status comes later, Notion never."""
 
 
 def _priced(appid: int, store_country: str, prices: dict[str, tuple[int, int]]) -> Sample:
@@ -124,12 +124,14 @@ GAMES: Final[Sample] = {
     ],
     "wishlist_item": [{"appid": 70, "position": 1}],
     "followed_app": [{"appid": 620}],
+    "owned_game": [{"appid": 400}],
+    "ignored_app": [{"appid": 70, "reason": "not interested"}],
 }
 """Three apps the Brazilian store described: one on sale, one free, one at full price."""
 
 
-def test_games_has_the_notebooks_columns_less_the_account_ones(tmp_path: Path) -> None:
-    """The notebook's columns, in order, except those that need sign-in or are the owner's."""
+def test_games_has_the_notebooks_columns_less_the_owners_own(tmp_path: Path) -> None:
+    """The notebook's columns, in order, except the tracking status and Notion's flag."""
     notebooks = notebook_view("v_games", {}).columns
 
     assert report_view(tmp_path, "v_games", {}).columns == [
@@ -143,6 +145,17 @@ def test_games_matches_the_notebook_on_the_same_rows(tmp_path: Path) -> None:
 
     assert mismatches(expected, report_view(tmp_path, "v_games", GAMES).rows) == []
     assert [row["price"] for row in expected] == [29.99, None, 36.99]
+
+
+def test_v_games_says_owned_and_ignored(tmp_path: Path) -> None:
+    """The library's and the ignored apps are flagged, each app by its own lists."""
+    rows = report_view(tmp_path, "v_games", GAMES).rows
+
+    assert [(row["appid"], row["owned"], row["ignored"]) for row in rows] == [
+        (70, 0, 1),
+        (400, 1, 0),
+        (620, 0, 0),
+    ]
 
 
 def test_a_free_app_has_no_price(tmp_path: Path) -> None:

@@ -27,7 +27,7 @@ TOLERANCE: Final = 1e-9
 
 
 class View(NamedTuple):
-    """What a view shows: its columns, in order, and its rows, ordered by appid."""
+    """What a view shows: its columns, in order, and its rows, ordered by its first column."""
 
     columns: list[str]
     """The column names."""
@@ -70,7 +70,7 @@ def _read(connection: sqlite3.Connection, view: str) -> View:
     :return: What it shows.
     """
     columns = [name for _, name, *_ in connection.execute(f"PRAGMA table_info({view})")]
-    cursor = connection.execute(f'SELECT * FROM "{view}" ORDER BY appid')  # noqa: S608  # the tests' view names
+    cursor = connection.execute(f'SELECT * FROM "{view}" ORDER BY 1')  # noqa: S608  # the tests' view names
     names = [description[0] for description in cursor.description]
     return View(columns, [dict(zip(names, row, strict=True)) for row in cursor])
 

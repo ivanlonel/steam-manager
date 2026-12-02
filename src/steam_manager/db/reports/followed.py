@@ -20,7 +20,7 @@ from steam_manager.db.reports.store_columns import (
     related_ids,
     store_columns,
 )
-from steam_manager.db.schema.account import FollowedApp
+from steam_manager.db.schema.account import FollowedApp, IgnoredApp
 from steam_manager.db.schema.classification import AppRatingDescriptor
 from steam_manager.db.schema.offers import OfferDiscount
 
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     from steam_manager.db.reports.scores import Columns, Report
 
-__all__ = ["catalog_columns", "followed"]
+__all__ = ["catalog_columns", "catalog_report", "followed"]
 
 
 def catalog_columns(store: Store, home_country: str) -> dict[str, SQLColumnExpression[Any]]:
@@ -108,19 +108,23 @@ def catalog_columns(store: Store, home_country: str) -> dict[str, SQLColumnExpre
     }
 
 
-def followed(home_country: str) -> Report:
+def catalog_report(
+    listed: type[FollowedApp | IgnoredApp], home_country: str, after_name: Columns
+) -> Report:
     """
-    Build the followed apps report.
+    Build a report of a list's apps with the catalog columns, then the other store columns.
 
+    :param listed: The list's alias (``w``).
     :param home_country: The profile's home country.
-    :return: The query behind ``v_followed``.
+    :param after_name: The list's own columns, shown after the app's name.
+    :return: The report's query.
     """
-    listed = aliased(FollowedApp, name="w")
     store = Store.aliases()
     catalog = catalog_columns(store, home_country)
     columns: Columns = {
         "appid": listed.appid,
         "name": store.listed.name,
+        **after_name,
         **catalog,
         **{
             name: column
@@ -129,3 +133,13 @@ def followed(home_country: str) -> Report:
         },
     }
     return store.report(columns, listed, home_country)
+
+
+def followed(home_country: str) -> Report:
+    """
+    Build the followed apps report.
+
+    :param home_country: The profile's home country.
+    :return: The query behind ``v_followed``.
+    """
+    return catalog_report(aliased(FollowedApp, name="w"), home_country, {})
