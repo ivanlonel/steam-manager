@@ -73,6 +73,42 @@ def test_profile_add_refuses_what_isnt_a_profile(
     assert "not a profile" in capsys.readouterr().err
 
 
+def test_add_refuses_bad_settings_before_asking_steam(
+    run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Settings are checked before the vanity lookup, so a typo costs no request."""
+    steam = FakeSteam()
+
+    assert run("profile", "add", "somebody", "--country", "BRA", steam=steam) == 1
+
+    assert "home_country" in capsys.readouterr().err
+    assert not steam.asked
+
+
+def test_add_reports_a_failed_lookup(run: Run, capsys: pytest.CaptureFixture[str]) -> None:
+    """A lookup Steam keeps failing is an error naming the page, not a traceback."""
+    steam = FakeSteam(fail=lambda _request: 500)
+
+    assert run("profile", "add", "somebody", "--country", "BR", steam=steam) == 1
+
+    error = capsys.readouterr().err
+    assert error.startswith("error: GET https://steamcommunity.com/id/somebody failed: ")
+    assert "Traceback" not in error
+
+
+def test_a_failed_lookup_never_shows_the_query_string(
+    run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A pasted URL can carry a token: a failed lookup's message leaves its query string out."""
+    steam = FakeSteam(fail=lambda _request: 500)
+    url = "https://steamcommunity.com/id/somebody?token=secret-x"
+
+    assert run("profile", "add", url, "--country", "BR", steam=steam) == 1
+
+    captured = capsys.readouterr()
+    assert "secret-x" not in captured.out + captured.err
+
+
 def test_profile_list_shows_each_profile(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -196,8 +196,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - A `Query` page past the total (the catalog shrinking mid-listing) is rejected for 270 s, then
   the listing fails.
 - `models/offers.py` and `media.py` have no test module of their own.
-- A vanity lookup that gets an HTML or rate-limit page reports `ProfileNotFoundError` instead
-  of retrying.
 - The missing-items warning gives a count, not the appids.
 - `fetched_at` is taken when the consumer pulls an item, not when the answer arrived.
 - A store item without `id`, or a non-dict item, raises `KeyError` or `ValidationError` naming
@@ -308,10 +306,7 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Part 10, CLI (pull request A)**
 
-- `profile add`: a `FetchError` while resolving a vanity URL ends in a traceback, and the
-  settings are checked only after that request, so `--country BRA` still asks Steam.
 - `db check` on a file that isn't SQLite ends in a SQLAlchemy traceback, not a failed check.
-- `_invalid`'s docstring says it never echoes what was typed; the validators' messages do.
 - `LoadedArchive.writes`'s docstring says the count was taken when the load read its stamps;
   it is read before them, which is the point.
 

@@ -7,6 +7,8 @@ from steam_manager.answers import Answer, Kind
 from steam_manager.steam.webapi import call, response_answer
 
 if TYPE_CHECKING:
+    import httpx
+
     from steam_manager.transport import Transport
 
 COMMUNITY: Final = "https://steamcommunity.com"
@@ -57,6 +59,18 @@ class ProfileNotFoundError(ValueError):
         """The SteamID64, profile URL or vanity name given."""
 
 
+def _profile_xml(response: httpx.Response) -> str | None:
+    """
+    Tell why an answer to a profile lookup isn't the profile's XML, such as a rate-limit page.
+
+    :param response: The answer.
+    :return: Why it is a failure, or ``None`` when it holds a SteamID or Steam's error element.
+    """
+    if "<steamID64>" in response.text or "<error>" in response.text:
+        return None
+    return "not a profile's XML"
+
+
 async def resolve_steamid(transport: Transport, profile: str) -> int:
     """
     Find the SteamID64 of a profile, given that ID, the profile's URL or its vanity name.
@@ -66,6 +80,7 @@ async def resolve_steamid(transport: Transport, profile: str) -> int:
         ``steamcommunity.com/id/<name>`` vanity URL, or its bare name.
     :return: The SteamID64.
     :raise ProfileNotFoundError: When *profile* is none of those, or no profile has the vanity.
+    :raise FetchError: When the lookup gets no answer, or only pages that aren't the XML.
     """
     text = profile.strip()
     if (steamid := _steamid(text)) is not None:
@@ -81,7 +96,10 @@ async def resolve_steamid(transport: Transport, profile: str) -> int:
             return steamid
         raise ProfileNotFoundError(profile)
     response = await transport.get(
-        f"{COMMUNITY}/id/{name}", interval=PROFILE_INTERVAL, params={"xml": "1"}
+        f"{COMMUNITY}/id/{name}",
+        interval=PROFILE_INTERVAL,
+        params={"xml": "1"},
+        check=_profile_xml,
     )
     # A vanity nobody has comes back as a 200 holding an <error> element.
     found = _STEAMID_ELEMENT.search(response.text)
