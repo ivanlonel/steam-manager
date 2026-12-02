@@ -59,10 +59,12 @@ def test_a_profiles_url_is_read_without_a_request(profile: str) -> None:
         "https://steamcommunity.com/id/gabelogannewell",
         "https://steamcommunity.com/id/gabelogannewell/",
         "steamcommunity.com/id/gabelogannewell",
+        "gabelogannewell",
+        "  gabelogannewell\n",
     ],
 )
 def test_a_vanity_url_is_resolved_through_the_xml_profile(profile: str) -> None:
-    """A vanity URL is looked up in the profile's XML, which needs no key."""
+    """A vanity URL, or its bare name, is looked up in the profile's XML, which needs no key."""
     handler, requests = recorder(text=PROFILE_XML)
 
     found = asyncio.run(resolve_steamid(transport_for(handler, FakeClock()), profile))
@@ -109,6 +111,7 @@ def test_the_error_never_shows_a_query_string() -> None:
         "https://steamcommunity.com/groups/valve",
         "https://steamcommunity.com/id/",
         "https://steamcommunity.com/id/name with spaces",
+        "name with spaces",
     ],
 )
 def test_anything_else_is_not_a_profile(profile: str) -> None:

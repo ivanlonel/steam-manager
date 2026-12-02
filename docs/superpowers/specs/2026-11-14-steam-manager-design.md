@@ -439,8 +439,8 @@ The builder's calls, where the owner set no value:
   - `review_totals`, an app's exact totals as a Kaggle import carries them;
   - `augmented_app`, source `augmented_steam`: what Augmented Steam's server says about an app.
 - **Profiles:** a person's SteamID64 is 76561197960265728 plus a 32-bit account id. A vanity
-  URL resolves through `steamcommunity.com/id/<name>?xml=1`; a missing one answers 200 with an
-  `<error>` element.
+  URL, or its bare name (letters, digits, `_` and `-`, not digits alone), resolves through
+  `steamcommunity.com/id/<name>?xml=1`; a missing one answers 200 with an `<error>` element.
 - **New fields:** fields the notebooks' loader never had, and where the loader puts them:
   - seen on 2026-11-15:
     - `extra_details.hardware_compatibility` goes to the table `app_compatibility_test`;

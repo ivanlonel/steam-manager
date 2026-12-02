@@ -20,7 +20,8 @@ steam-manager sync wishlist followed --force
 ## Add a profile
 
 A **profile** holds everything steam-manager gathers about one Steam account. Create one from
-your SteamID64 or your profile's address, and name your **home country**, the store whose prices
+your SteamID64, your profile's address, or the name your custom profile URL ends in, and name
+your **home country**, the store whose prices
 the reports show:
 
 ```text
