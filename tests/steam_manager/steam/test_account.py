@@ -136,8 +136,8 @@ def test_post_methods_are_posted(name: str) -> None:
     assert requests[0].method == ("POST" if name in POSTED else "GET")
 
 
-def test_owned_games_asks_as_the_notebook_did() -> None:
-    """The library holds app info, free games and family licences, unvetted apps too."""
+def test_owned_games_asks_for_every_game_the_account_has() -> None:
+    """App info, every free game, played or not, family licences, and unvetted apps too."""
     handler, requests = recorder(json=fixture("owned_games"))
 
     answer = asyncio.run(
@@ -152,6 +152,7 @@ def test_owned_games_asks_as_the_notebook_did() -> None:
         "include_played_free_games",
         "include_free_sub",
         "include_family_licenses",
+        "include_all_free_games",
     )
     assert sent == {"steamid": str(GABEN), "language": "english"} | dict.fromkeys(flags, True)
     assert (answer.kind, answer.key, answer.country) == (Kind.OWNED_GAMES, str(GABEN), "")

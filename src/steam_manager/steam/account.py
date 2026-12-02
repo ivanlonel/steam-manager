@@ -45,7 +45,7 @@ MEMBERSHIPS_PAGE: Final = 1000
 
 async def owned_games(transport: Transport, steamid: int, token: str, *, language: str) -> Answer:
     """
-    Fetch an account's library, as the notebook asked for it.
+    Fetch an account's library: every game, free ones never played included.
 
     :param transport: Sends the request.
     :param steamid: The account's SteamID64.
@@ -66,6 +66,9 @@ async def owned_games(transport: Transport, steamid: int, token: str, *, languag
             "include_played_free_games": True,
             "include_free_sub": True,
             "include_family_licenses": True,
+            # Free games never played too, as the community's games page counts them; the
+            # notebook's input left them out (checked live, 2026-12-02).
+            "include_all_free_games": True,
             "skip_unvetted_apps": False,
         },
         params={"access_token": token},
