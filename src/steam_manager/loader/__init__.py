@@ -7,6 +7,8 @@ what they change: each app they describe is replaced in place, from its most com
 and every other kind of answer fills the tables it owns.
 """
 
+# pylint: disable=too-many-lines  # the load's steps share one transaction and what it learned
+
 import itertools
 from collections import Counter
 from dataclasses import dataclass, field
@@ -25,6 +27,7 @@ from sqlalchemy import (
     bindparam,
     delete,
     insert,
+    or_,
     select,
     update,
 )
@@ -34,9 +37,22 @@ from steam_manager.answers import Kind
 from steam_manager.archive import CorruptAnswerError
 from steam_manager.augmented_steam import AugmentedAppAnswer
 from steam_manager.db.schema import SteamBase
-from steam_manager.db.schema.account import FollowedApp, WishlistItem
+from steam_manager.db.schema.account import (
+    FollowedApp,
+    IgnoredApp,
+    WishlistCategory,
+    WishlistItem,
+    WishlistItemCategory,
+)
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
+from steam_manager.db.schema.library import (
+    AchievementProgress,
+    GameNote,
+    OwnedGame,
+    Playtime,
+    PrivateApp,
+)
 from steam_manager.db.schema.lookups import StoreCategory
 from steam_manager.db.schema.progress import LoadedAnswer, LoadedArchive, LoadedCountry
 from steam_manager.db.schema.reviews import (
@@ -50,6 +66,7 @@ from steam_manager.loader import (
     account,
     augmented,
     details,
+    library,
     lookups,
     media,
     offers,
@@ -58,13 +75,26 @@ from steam_manager.loader import (
     store_item,
     write,
 )
-from steam_manager.loader.account import followed, wishlist
+from steam_manager.loader.account import followed, ignored, wishlist
+from steam_manager.loader.library import achievements, noted, notes, private
 from steam_manager.loader.lookups import genres, languages, store_categories, tags
 from steam_manager.loader.reviews import exact_totals, histogram, players, review_total
 from steam_manager.loader.rows import Findings, MalformedAnswerError, Rows
 from steam_manager.loader.store_item import describe
 from steam_manager.loader.write import ForeignKeyViolationError, Writer, check_foreign_keys
-from steam_manager.steam.models.account import FollowedAppsAnswer, WishlistAnswer
+from steam_manager.steam.models.account import (
+    AchievementProgressItem,
+    FollowedAppsAnswer,
+    GameNotesAnswer,
+    GamesWithNotesAnswer,
+    LastPlayedTimesAnswer,
+    OwnedGamesAnswer,
+    PrivateAppsAnswer,
+    StoreUserdataAnswer,
+    WishlistAnswer,
+    WishlistCategoriesAnswer,
+    WishlistMembership,
+)
 from steam_manager.steam.models.listing import ListingAnswer
 from steam_manager.steam.models.lookups import (
     AppDetailsGenresAnswer,
@@ -86,7 +116,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Sequence
 
     from pydantic import BaseModel
-    from sqlalchemy import Connection, Engine, Row, Select
+    from sqlalchemy import ColumnElement, Connection, Engine, Row, Select
 
     from steam_manager.archive import Archive
     from steam_manager.loader.store_item import Described
@@ -102,6 +132,7 @@ __all__ = [
     "account",
     "augmented",
     "details",
+    "library",
     "load",
     "lookups",
     "media",
@@ -425,6 +456,12 @@ class _Load:
         self._augmented()
         self._replace_list(Kind.WISHLIST, WishlistAnswer, wishlist, WishlistItem)
         self._replace_list(Kind.FOLLOWED_APPS, FollowedAppsAnswer, followed, FollowedApp)
+        self._library()
+        self._replace_list(Kind.PRIVATE_APPS, PrivateAppsAnswer, private, PrivateApp)
+        self._replace_list(Kind.STORE_USERDATA, StoreUserdataAnswer, ignored, IgnoredApp)
+        self._categories()
+        self._achievements()
+        self._notes()
         check_foreign_keys(self._connection)
         statement = upsert(_LOADED).from_select([*_IDENTITY, "fetched_at"], _changed())
         statement = statement.on_conflict_do_update(
@@ -523,11 +560,11 @@ class _Load:
         Report an answer the load skips.
 
         :param stamp: Its stamp.
-        :param reason: Why it is skipped.
+        :param reason: Why it is skipped; an answer two steps read is reported once.
         """
-        self._report.malformed.append(
-            Malformed(stamp.source, stamp.kind, stamp.key, stamp.country, reason)
-        )
+        problem = Malformed(stamp.source, stamp.kind, stamp.key, stamp.country, reason)
+        if problem not in self._report.malformed:
+            self._report.malformed.append(problem)
 
     def _lookups(self) -> None:
         """Name languages, store categories, tags and genres, from the latest lists."""
@@ -930,3 +967,172 @@ class _Load:
         if new is not None:
             self._writer.clear([table], None)  # positions are unique: delete before inserting
             self._writer.write(new, home=True)
+
+    def _library(self) -> None:
+        """Replace the library and the play times when the latest answer of either changed."""
+        owned = _latest(self._stamps(Kind.OWNED_GAMES))
+        played = _latest(self._stamps(Kind.LAST_PLAYED_TIMES))
+        changed = self._stamps(Kind.OWNED_GAMES, changed=True)
+        changed += self._stamps(Kind.LAST_PLAYED_TIMES, changed=True)
+        if owned not in changed and played not in changed:
+            return
+        library_answer = None if owned is None else self._parse(owned, OwnedGamesAnswer)
+        dates = None if played is None else self._parse(played, LastPlayedTimesAnswer)
+        if (owned is None) != (library_answer is None) or (played is None) != (dates is None):
+            return  # an unreadable answer leaves both tables as they were
+        new, findings = Rows(), Findings()
+        try:
+            library.library(library_answer, dates, new, findings)
+        except MalformedAnswerError as error:
+            self._malformed(cast("StampRow", owned or played), str(error))
+            return
+        self._report.add(findings)
+        self._writer.clear([OwnedGame, Playtime], None)
+        self._writer.write(new, home=True)
+
+    def _categories(self) -> None:
+        """
+        Replace the wishlist's categories and memberships when they or the wishlist changed.
+
+        Only apps the wishlist holds keep a membership.
+        """
+        latest = _latest(self._stamps(Kind.WISHLIST_CATEGORIES))
+        kinds = (Kind.WISHLIST, Kind.WISHLIST_CATEGORIES, Kind.WISHLIST_ITEM_CATEGORIES)
+        if latest is None or not any(self._stamps(kind, changed=True) for kind in kinds):
+            return
+        memberships: list[WishlistMembership] = []
+        kept: list[int] = []  # apps whose answer is unreadable keep their memberships
+        for stamp in self._stamps(Kind.WISHLIST_ITEM_CATEGORIES):
+            found = self._parse(stamp, WishlistMembership)
+            if found is None:
+                kept.append(int(stamp.key))
+            else:
+                memberships.append(found)
+        wishlisted = set(self._connection.scalars(select(WishlistItem.appid)))
+        turn = partial(account.categories, memberships=memberships, wishlisted=wishlisted)
+        new = self._turn(latest, WishlistCategoriesAnswer, turn)
+        if new is not None:
+            self._writer.clear([WishlistCategory], None)
+            self._connection.execute(
+                delete(WishlistItemCategory).where(WishlistItemCategory.appid.not_in(kept))
+            )
+            self._writer.write(new, home=True)
+        # Whatever stayed follows the wishlist and the categories, so no reference dangles.
+        self._connection.execute(
+            delete(WishlistItemCategory).where(
+                or_(
+                    WishlistItemCategory.appid.not_in(select(WishlistItem.appid)),
+                    WishlistItemCategory.categoryid.not_in(select(WishlistCategory.categoryid)),
+                )
+            )
+        )
+
+    def _achievements(self) -> None:
+        """Replace the achievement progress of the apps the latest library lists."""
+        listed = self._listed(
+            Kind.OWNED_GAMES,
+            Kind.ACHIEVEMENT_PROGRESS,
+            OwnedGamesAnswer,
+            lambda answer: (
+                {str(game.appid) for game in answer.response.games} if answer.response else set()
+            ),
+        )
+        if listed is not None:
+            self._games(
+                Kind.ACHIEVEMENT_PROGRESS,
+                AchievementProgressItem,
+                achievements,
+                listed=listed,
+                table=AchievementProgress,
+                kept_rows=lambda kept: AchievementProgress.appid.in_([int(key) for key in kept]),
+            )
+
+    def _notes(self) -> None:
+        """Replace the notes of the games the latest list of games with notes names."""
+        findings = Findings()
+        listed = self._listed(
+            Kind.GAMES_WITH_NOTES,
+            Kind.GAME_NOTES,
+            GamesWithNotesAnswer,
+            partial(noted, findings=findings),
+        )
+        self._report.add(findings)
+        if listed is None:
+            return
+        shortcut = "shortcut-"
+
+        def kept_notes(kept: Sequence[str]) -> ColumnElement[bool]:
+            appids = [int(key) for key in kept if not key.startswith(shortcut)]
+            shortcuts = [
+                int(key.removeprefix(shortcut)) for key in kept if key.startswith(shortcut)
+            ]
+            return or_(GameNote.appid.in_(appids), GameNote.shortcutid.in_(shortcuts))
+
+        self._games(
+            Kind.GAME_NOTES,
+            GameNotesAnswer,
+            notes,
+            listed=listed,
+            table=GameNote,
+            kept_rows=kept_notes,
+        )
+
+    def _listed[M: BaseModel](
+        self,
+        kind: Kind,
+        per_game: Kind,
+        model: type[M],
+        keys: Callable[[M], set[str]],
+    ) -> set[str] | None:
+        """
+        Read which games a list names, when it or one of its games' answers changed.
+
+        :param kind: The list's kind, such as the library's.
+        :param per_game: The kind of its games' own answers, keyed as *keys* gives them.
+        :param model: The list's payload model.
+        :param keys: What reads the games' keys from the list.
+        :return: The keys; or ``None`` when there is no list (its games' rows only come with
+            one), nothing changed, or the list can't be read and the rows stay as they were.
+        """
+        latest = _latest(self._stamps(kind))
+        changed = latest in self._stamps(kind, changed=True) or self._stamps(
+            per_game, changed=True
+        )
+        if latest is None or not changed:
+            return None
+        answer = self._parse(latest, model)
+        return None if answer is None else keys(answer)
+
+    def _games[M: BaseModel](
+        self,
+        kind: Kind,
+        model: type[M],
+        turn: Callable[[M, Rows, Findings], None],
+        *,
+        listed: Collection[str],
+        table: type[SteamBase],
+        kept_rows: Callable[[Sequence[str]], ColumnElement[bool]],
+    ) -> None:
+        """
+        Replace a table of games' rows from the latest answer of each game a list names.
+
+        :param kind: The games' kind of answer, keyed by game.
+        :param model: Its payload model.
+        :param turn: What turns one game's answer into rows.
+        :param listed: The keys of the games the list names; the others lose their rows.
+        :param table: The table.
+        :param kept_rows: Selects the rows of some games, by key: those whose answer can't be
+            read keep them.
+        """
+        latest: dict[str, StampRow] = {}
+        for stamp in sorted(self._stamps(kind), key=attrgetter("fetched_at")):
+            latest[stamp.key] = stamp
+        new, kept = Rows(), []
+        for key in sorted(latest.keys() & set(listed)):
+            found = self._turn(latest[key], model, turn)
+            if found is None:
+                kept.append(key)
+            else:
+                new.extend(found)
+        self._connection.execute(delete(table).where(kept_rows(kept).is_not(True)))
+        self._writer.write(new, home=True)
