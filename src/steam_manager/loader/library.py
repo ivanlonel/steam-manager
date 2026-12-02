@@ -99,10 +99,15 @@ def library(
             **{name: getattr(game, name) for name in _LIBRARY},
         )
         if (dated := dates.get(game.appid)) is not None:
+            # Either answer can leave out a zero the other sends.
             for name in MINUTES:
-                findings.same(f"owned_games.{name}", getattr(game, name), getattr(dated, name))
+                findings.same(
+                    f"owned_games.{name}", getattr(game, name) or 0, getattr(dated, name) or 0
+                )
             findings.same(
-                "owned_games.rtime_last_played", game.rtime_last_played, dated.last_playtime
+                "owned_games.rtime_last_played",
+                game.rtime_last_played or 0,
+                dated.last_playtime or 0,
             )
         elif game.playtime_forever or game.rtime_last_played:
             rows.add(

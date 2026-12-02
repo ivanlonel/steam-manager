@@ -145,6 +145,20 @@ def test_play_dates_win_over_the_library_playtime() -> None:
     )
 
 
+def test_a_figure_one_answer_leaves_out_counts_as_zero() -> None:
+    """The library leaves out a zero the play dates send, such as ``playtime_2weeks``."""
+    library_answer = OwnedGamesAnswer.model_validate(
+        {"response": {"game_count": 1, "games": [{"appid": 570, "playtime_forever": 30}]}}
+    )
+    dated = {"appid": 570, "playtime_forever": 30, "playtime_2weeks": 0, "last_playtime": 0}
+    dates = LastPlayedTimesAnswer.model_validate({"response": {"games": [dated]}})
+    findings = Findings()
+
+    library(library_answer, dates, Rows(), findings)
+
+    assert not +findings.mismatches
+
+
 def test_a_played_app_outside_the_library_keeps_its_playtime() -> None:
     """Play dates list apps the library doesn't hold, such as one since refunded."""
     rows = Rows()

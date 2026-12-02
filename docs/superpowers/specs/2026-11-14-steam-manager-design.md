@@ -710,7 +710,8 @@ The builder's calls (2026-11-28):
   changed: the private and the ignored apps from theirs; `owned_game` and `playtime` from the
   library and the play dates; the wishlist categories and memberships from theirs, or when the
   wishlist changed. Play dates win over the library's playtime, which fills only the played apps
-  they lack; where both list an app, the library's figures are checked against theirs. A game's
+  they lack; where both list an app, the library's figures are checked against theirs, a figure one leaves
+  out counting as 0. A game's
   own answer (its achievement progress, its notes) counts only while the latest library, or list
   of games with notes, names it, so an app leaving the library loses its row. Only an app the
   wishlist holds keeps a membership, and only in a category the latest list holds. The archive
