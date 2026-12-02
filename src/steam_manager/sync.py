@@ -20,21 +20,35 @@ from typing import TYPE_CHECKING, Final, Protocol, override
 
 from sqlalchemy import select, union
 
-from steam_manager.answers import Kind
+from steam_manager.answers import Answer, Kind
 from steam_manager.augmented_steam import (
     AUGMENTED_ALL_INTERVAL,
     AUGMENTED_INTERVAL,
     AUGMENTED_STEAM,
     augmented_app,
 )
-from steam_manager.db.schema.account import FollowedApp, WishlistItem
+from steam_manager.db.schema.account import FollowedApp, IgnoredApp, WishlistItem
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppGenre
+from steam_manager.db.schema.library import OwnedGame
 from steam_manager.db.schema.lookups import Genre
 from steam_manager.db.schema.relations import AppDlc, AppRelated
 from steam_manager.db.schema.reviews import AppReviewSummary
 from steam_manager.loader import LoadReport, load
 from steam_manager.loader.reviews import EXACT_UP_TO
+from steam_manager.steam.account import (
+    ACHIEVEMENTS_BATCH,
+    achievement_progress,
+    game_notes,
+    games_with_notes,
+    last_played_times,
+    notes_key,
+    owned_games,
+    private_apps,
+    store_userdata,
+    wishlist_categories,
+    wishlist_memberships,
+)
 from steam_manager.steam.community import followed_apps, wishlist
 from steam_manager.steam.models.listing import ListingAnswer
 from steam_manager.steam.reviews import exact_review_answers, review_histogram
@@ -60,7 +74,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy import CompoundSelect, Select
 
-    from steam_manager.answers import Answer
     from steam_manager.archive import Archive
     from steam_manager.profiles import OpenProfile
     from steam_manager.transport import Transport
@@ -83,7 +96,12 @@ ARCHIVE_CHUNK: Final = 100
 _NEVER: Final = datetime.min.replace(tzinfo=UTC)
 """When an answer never archived was fetched, for ordering: before any other."""
 
-_ACCOUNT: Final = union(select(WishlistItem.appid), select(FollowedApp.appid))
+_ACCOUNT: Final = union(
+    select(WishlistItem.appid),
+    select(FollowedApp.appid),
+    select(OwnedGame.appid),
+    select(IgnoredApp.appid),
+)
 # The apps the account apps point at, one level deep: an included app comes with its short
 # record, and bundles are out. The parent game sits on the app's own row.
 _REFERENCES: Final[CompoundSelect[int]] = union(
@@ -104,6 +122,13 @@ class Step(StrEnum):
     """The account's wishlist."""
     FOLLOWED = "followed"
     """The apps the account follows."""
+    IGNORED = "ignored"
+    """The apps the account ignores in the store; only when signed in."""
+    LIBRARY = "library"
+    """
+    The library, play times, private apps and the games with notes, then each owned app's
+    achievement progress and each game's notes; only when signed in.
+    """
     AUGMENTED = "augmented"
     """
     HowLongToBeat's times, player peaks, critic and user scores and widescreen grades for the
@@ -401,30 +426,42 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             )
         self.report.load.merge(found)
 
-    async def _one(self, request: Awaitable[Answer]) -> None:
+    async def _one(self, request: Awaitable[Answer | Sequence[Answer]]) -> bool:
         """
-        Archive the answer of one request, or report its failure.
+        Archive the answer of one request, or its answers, or report its failure.
 
         :param request: The request.
+        :return: Whether it was answered.
         """
         try:
-            self._add([await request])
+            found = await request
         except RequestFailedError as error:
             self._failed(error)
+            return False
+        self._add([found] if isinstance(found, Answer) else found)
+        return True
 
     async def _ask_each(
-        self, part: str, requests: Sequence[Callable[[], Awaitable[Answer]]]
-    ) -> None:
+        self,
+        part: str,
+        requests: Sequence[Callable[[], Awaitable[Answer | Sequence[Answer]]]],
+        *,
+        stop: bool = False,
+    ) -> bool:
         """
         Ask requests one at a time as one part, archiving each answer or reporting its failure.
 
         :param part: The part's name.
         :param requests: Each request, made when its turn comes.
+        :param stop: Whether a failure ends the part, leaving the requests after it unasked.
+        :return: Whether every request was answered.
         """
         with self._part(part, len(requests)) as shown:
             for request in requests:
-                await self._one(request())
+                if not await self._one(request()) and stop:
+                    return False
                 shown.advance(1)
+        return True
 
     async def lookups(self) -> None:
         """Fetch the names of the store categories and of the tags, in the profile's language."""
@@ -437,10 +474,37 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             requests.append(partial(tag_list, self._transport, language=language))
         await self._ask_each("lookups", requests)
 
-    async def wishlist(self) -> None:
-        """Fetch the account's wishlist."""
-        keys = self._stale(Kind.WISHLIST, [str(self._profile.settings.steamid)])
-        requests = [partial(wishlist, self._transport, int(key)) for key in keys]
+    async def wishlist(self, token: str | None) -> None:
+        """
+        Fetch the account's wishlist, and signed in, its categories and each app's.
+
+        :param token: The account's access token, which reads a private profile's wishlist too,
+            or ``None``.
+        """
+        settings = self._profile.settings
+        steamid = settings.steamid
+        listed = self._stale(Kind.WISHLIST, [str(steamid)])
+        requests: list[Callable[[], Awaitable[Answer | Sequence[Answer]]]] = [
+            partial(wishlist, self._transport, steamid, token=token) for _ in listed
+        ]
+        if token is not None:
+            requests += [
+                partial(wishlist_categories, self._transport, steamid, token)
+                for _ in self._stale(Kind.WISHLIST_CATEGORIES, [str(steamid)])
+            ]
+            # One request answers every app: asked with the wishlist, or when an app's is stale.
+            apps = map(str, sorted(self._appids(select(WishlistItem.appid))))
+            if listed or self._stale(Kind.WISHLIST_ITEM_CATEGORIES, apps):
+                requests.append(
+                    partial(
+                        wishlist_memberships,
+                        self._transport,
+                        steamid,
+                        token,
+                        language=settings.language,
+                        country=settings.home_country,
+                    )
+                )
         await self._ask_each("wishlist", requests)
 
     async def followed(self) -> None:
@@ -448,6 +512,83 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         keys = self._stale(Kind.FOLLOWED_APPS, [str(self._profile.settings.steamid)])
         requests = [partial(followed_apps, self._transport, int(key)) for key in keys]
         await self._ask_each("followed", requests)
+
+    async def ignored(self, token: str) -> None:
+        """
+        Fetch the apps the account ignores in the store, from its userdata.
+
+        :param token: The account's access token.
+        """
+        keys = self._stale(Kind.STORE_USERDATA, [str(self._profile.settings.steamid)])
+        requests = [partial(store_userdata, self._transport, int(key), token) for key in keys]
+        await self._ask_each("ignored", requests)
+
+    async def library(self, token: str) -> None:
+        """
+        Fetch the library and the lists beside it, then achievement progress and notes.
+
+        :param token: The account's access token.
+        """
+        steamid = self._profile.settings.steamid
+        language = self._profile.settings.language
+        lists: dict[Kind, Callable[[], Awaitable[Answer]]] = {
+            Kind.OWNED_GAMES: partial(
+                owned_games, self._transport, steamid, token, language=language
+            ),
+            Kind.LAST_PLAYED_TIMES: partial(last_played_times, self._transport, steamid, token),
+            Kind.PRIVATE_APPS: partial(private_apps, self._transport, steamid, token),
+            Kind.GAMES_WITH_NOTES: partial(games_with_notes, self._transport, steamid, token),
+        }
+        requests = [
+            request for kind, request in lists.items() if self._stale(kind, [str(steamid)])
+        ]
+        # A refused token fails every request alike: stop at the first, so that the run of
+        # failures never reaches a streak that would stop the host for the later steps.
+        if not await self._ask_each("library", requests, stop=True):
+            return
+        await self._load()
+        await self._achievements(token)
+        await self._notes(token)
+
+    async def _achievements(self, token: str) -> None:
+        """
+        Fetch each owned app's achievement progress, a batch of apps at a time.
+
+        :param token: The account's access token.
+        """
+        steamid = self._profile.settings.steamid
+        language = self._profile.settings.language
+        owned = map(str, sorted(self._appids(select(OwnedGame.appid))))
+        keys = self._stale(Kind.ACHIEVEMENT_PROGRESS, owned)
+        reported: set[str] = set()
+        with self._part("achievements", len(keys)) as part:
+            for batch in itertools.batched(map(int, keys), ACHIEVEMENTS_BATCH, strict=False):
+                await self._one(
+                    achievement_progress(
+                        self._transport,
+                        steamid,
+                        token,
+                        batch,
+                        language=language,
+                        reported=reported,
+                    )
+                )
+                part.advance(len(batch))
+
+    async def _notes(self, token: str) -> None:
+        """
+        Fetch the notes of each game the latest list of games with notes names.
+
+        :param token: The account's access token.
+        """
+        steamid = str(self._profile.settings.steamid)
+        answer = self._profile.archive.get(STEAM, Kind.GAMES_WITH_NOTES, steamid)
+        body = {} if answer is None else json.loads(answer.body)
+        listed = body.get("response", {}).get("games_with_notes", [])
+        games = {notes_key(game): game for game in listed}
+        keys = self._stale(Kind.GAME_NOTES, games)
+        requests = [partial(game_notes, self._transport, token, games[key]) for key in keys]
+        await self._ask_each("notes", requests)
 
     async def catalog(self) -> None:
         """List each country whose listing is stale, the home country first."""
@@ -738,6 +879,7 @@ async def sync(  # the command line's options, each a keyword
     now: Callable[[], datetime] = _now,
     progress: Progress = QUIET,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    access_token: str | None = None,
 ) -> SyncReport:
     """
     Fetch what is stale, archiving it as it arrives and loading it after each step.
@@ -745,7 +887,8 @@ async def sync(  # the command line's options, each a keyword
     :param profile: The open profile.
     :param transport: Sends the requests.
     :param steps: The steps to run; they run in :class:`Step`'s order, whatever order this is.
-        ``augmented`` runs only when the profile opted in.
+        ``augmented`` runs only when the profile opted in, ``ignored`` and ``library`` only
+        with *access_token*.
     :param force: Whether to fetch fresh answers too.
     :param catalog_reviews: Whether to fetch exact review totals for every app with enough
         reviews, not only for the account apps.
@@ -754,6 +897,8 @@ async def sync(  # the command line's options, each a keyword
     :param now: Tells the time staleness is measured from.
     :param progress: Shows each part of the sync as it runs.
     :param sleep: Waits out Augmented Steam's hour.
+    :param access_token: The account's access token, which adds the steps that need a sign-in
+        and the wishlist's categories; ``None`` leaves them out.
     :return: What the sync fetched, what failed, what its loads found, why it stopped, and how
         many apps wait for Augmented Steam.
     """
@@ -766,10 +911,19 @@ async def sync(  # the command line's options, each a keyword
         augmented_all=augmented_all,
         sleep=sleep,
     )
+    signed_in: dict[Step, Callable[[], Awaitable[None]]] = (
+        {}
+        if access_token is None
+        else {
+            Step.IGNORED: partial(run.ignored, access_token),
+            Step.LIBRARY: partial(run.library, access_token),
+        }
+    )
     actions: dict[Step, Callable[[], Awaitable[None]]] = {
         Step.LOOKUPS: run.lookups,
-        Step.WISHLIST: run.wishlist,
+        Step.WISHLIST: partial(run.wishlist, access_token),
         Step.FOLLOWED: run.followed,
+        **signed_in,
         Step.AUGMENTED: run.augmented,
         Step.CATALOG: run.catalog,
         Step.APPS: run.apps,

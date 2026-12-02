@@ -748,11 +748,20 @@ The builder's calls (2026-11-28):
 The builder's calls (2026-11-28):
 
 - **Steps** run in this order, whatever order they are given in, with a load after each:
-  `lookups`, `wishlist`, `followed`, `augmented`, `catalog`, `apps`, `reviews`. The loader
+  `lookups`, `wishlist`, `followed`, `ignored`, `library`, `augmented`, `catalog`, `apps`,
+  `reviews`. The loader
   checks store categories while it reads apps, the apps step reads the account lists from the
   database, and the reviews step reads review summaries from it. A load runs only when the step
   archived something. `augmented` starts once the account lists are loaded and runs alongside
   the later steps (2026-11-30): its answers load with the next load, and once more at the end.
+- **Signed in** (builder's calls, 2026-12-02): `ignored` and `library` run only with an access
+  token. `wishlist` sends it to `GetWishlist` too, and asks the categories, and each wishlisted
+  app's categories with the wishlist or when one of them is stale. `ignored` asks the userdata.
+  `library` asks the library, play times, private apps and the list of games with notes, and the
+  first of them that fails ends the step: a refused token fails each alike, and a run of failures
+  would stop the host for the later steps. Then it asks the achievement progress of every owned
+  app, 100 apps a request, and the notes of each game the latest list names. The account apps
+  are the wishlist's, the followed, the library's and the ignored ones.
 - **Country passes:** full entries are asked a country at a time. The home country is asked
   for every stale app; fallback country *n* for the stale apps no earlier country sells. An
   earlier country's answer in the same run decides; for an app no earlier pass asked, the
@@ -801,8 +810,9 @@ The builder's calls (2026-11-28):
 - **Progress:** a sync tells a `Progress` what it does, a part at a time; parts may overlap,
   since `augmented` runs alongside the later steps. The command line draws it, leaving each
   finished bar above the open ones, and the library's default shows nothing. The parts, each
-  beginning even when nothing in it is stale: `lookups`, `wishlist`, `followed`, `players`,
-  `genres`, `histograms` and `augmented`, counting requests; `catalog <CC>`, counting the light
+  beginning even when nothing in it is stale: `lookups`, `wishlist` (its category requests included), `followed`,
+  `ignored`, `library`, `notes`, `players`, `genres`, `histograms` and `augmented`, counting
+  requests; `achievements`, counting apps; `catalog <CC>`, counting the light
   entries Steam sends against the total its first page reports; `full entries <CC>` and `referenced apps <CC>`,
   counting the apps of that country's pass, a failed batch's included; `review totals`,
   counting apps, since one app's totals can take several pages; and `loading`, with no total.

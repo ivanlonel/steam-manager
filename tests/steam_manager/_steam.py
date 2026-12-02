@@ -1,12 +1,15 @@
 """A fake Steam for the sync's tests: recorded answers, and made-up ones, routed by path."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
+from urllib.parse import parse_qsl
 
 import httpx
 
 from tests._fakes import FakeClock, transport_for
+from tests.steam_manager._tokens import fake_token
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -19,6 +22,8 @@ AUGMENTED: Final = (
     Path(__file__).parents[1] / "fixtures" / "augmented_steam" / "augmented_app-620.json"
 )
 """The answer Augmented Steam's server gives about any app: the one recorded for 620."""
+TOKEN: Final = fake_token(76561197960265729, datetime(2030, 1, 1, tzinfo=UTC))
+"""The access token the fake Steam accepts; it refuses any other as Steam does."""
 
 type Item = dict[str, object]
 """A store item, as ``GetItems`` or ``Query`` sends it."""
@@ -86,6 +91,9 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         totals: Mapping[str, int] | None = None,
         items: Mapping[tuple[int, str], Item] | None = None,
         reviews: Mapping[int, tuple[int, int]] | None = None,
+        owned: Sequence[int] | None = None,
+        ignored: Sequence[int] | None = None,
+        private: Sequence[int] | None = None,
         fail: Callable[[httpx.Request], int | httpx.Response | None] | None = None,
     ) -> None:
         """
@@ -98,6 +106,9 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         :param items: Full entries by app and country, before the recorded ones; an app with
             neither isn't sold there.
         :param reviews: Each app's exact positive and negative totals; zero when missing.
+        :param owned: The library's apps; the recorded library when ``None``.
+        :param ignored: The ignored apps; the recorded ones when ``None``.
+        :param private: The private apps; the recorded ones when ``None``.
         :param fail: Gives a status, or a whole answer, to answer a request with instead, or
             ``None``.
         """
@@ -113,6 +124,12 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """Full entries by app and country, before the recorded ones."""
         self.reviews: dict[int, tuple[int, int]] = dict(reviews or {})
         """Each app's exact positive and negative totals."""
+        self.owned = owned
+        """The library's apps; the recorded library when ``None``."""
+        self.ignored = ignored
+        """The ignored apps; the recorded ones when ``None``."""
+        self.private = private
+        """The private apps; the recorded ones when ``None``."""
         self.fail: Callable[[httpx.Request], int | httpx.Response | None] = fail or (
             lambda _request: None
         )
@@ -124,10 +141,15 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """
         Answer a request, unless :attr:`fail` gives a status or an answer for it.
 
+        A token other than :data:`TOKEN` is refused as Steam refuses it: a 401 from the Web API,
+        and userdata with every list empty from the store.
+
         :param request: The request.
         :return: The answer.
         """
         params: dict[str, Any] = dict(request.url.params)
+        if request.method == "POST":
+            params |= dict(parse_qsl(request.content.decode()))
         if "input_json" in params:
             params["input_json"] = json.loads(params["input_json"])
         path = request.url.path
@@ -136,6 +158,13 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             return status
         if status is not None:
             return httpx.Response(status, json={"response": {}})
+        if path == "/dynamicstore/userdata/":
+            if not request.headers.get("Cookie", "").endswith(f"%7C%7C{TOKEN}"):
+                return httpx.Response(200, json=recorded("account/store_userdata_refused.json"))
+        elif params.get("access_token", TOKEN) != TOKEN:
+            return httpx.Response(
+                401, html="<html><head><title>401 Unauthorized</title></head></html>"
+            )
         return httpx.Response(200, json=self._answer(path, params))
 
     def methods(self) -> list[str]:
@@ -196,8 +225,89 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             "/ISteamUserStats/GetNumberOfCurrentPlayers/v1/": lambda: {
                 "response": {"player_count": 7, "result": 1}
             },
+            "/IPlayerService/GetOwnedGames/v1/": self._owned,
+            "/IPlayerService/ClientGetLastPlayedTimes/v1/": lambda: recorded(
+                "account/last_played_times.json"
+            ),
+            "/IAccountPrivateAppsService/GetPrivateAppList/v1/": self._private,
+            "/IWishlistService/GetWishlistCategories/v1/": lambda: recorded(
+                "account/wishlist_categories.json"
+            ),
+            "/IWishlistService/GetWishlistSortedFiltered/v1/": lambda: recorded(
+                "account/wishlist_sorted_filtered.json"
+            ),
+            "/IUserGameNotesService/GetGamesWithNotes/v1/": lambda: recorded(
+                "account/games_with_notes.json"
+            ),
+            "/IUserGameNotesService/GetNotesForGame/v1/": lambda: self._notes(
+                params["input_json"]
+            ),
+            "/IPlayerService/GetAchievementsProgress/v1/": lambda: self._achievements(
+                params["input_json"]
+            ),
+            "/dynamicstore/userdata/": self._userdata,
         }
         return routes[path]()
+
+    def _owned(self) -> object:
+        """
+        Make the library's answer.
+
+        :return: The recorded library, or one of :attr:`owned`'s apps, never played.
+        """
+        if self.owned is None:
+            return recorded("account/owned_games.json")
+        games = [
+            {"appid": appid, "name": f"App {appid}", "playtime_forever": 0} for appid in self.owned
+        ]
+        return {"response": {"game_count": len(games), "games": games}}
+
+    def _private(self) -> object:
+        """
+        Make the private apps' answer.
+
+        :return: The recorded one, or one of :attr:`private`'s apps.
+        """
+        if self.private is None:
+            return recorded("account/private_apps.json")
+        return {"response": {"private_apps": {"appids": list(self.private)}}}
+
+    def _userdata(self) -> object:
+        """
+        Make the store's userdata.
+
+        :return: The recorded one, with :attr:`ignored`'s apps as not interested when given.
+        """
+        found = dict(recorded("account/store_userdata.json") or {})
+        if self.ignored is not None:
+            found["rgIgnoredApps"] = {str(appid): 0 for appid in self.ignored}
+        return found
+
+    @staticmethod
+    def _notes(asked: Mapping[str, Any]) -> object:
+        """
+        Make a game's notes.
+
+        :param asked: The request's ``input_json``.
+        :return: The recorded notes for 620, and none for any other game.
+        """
+        if asked.get("appid") == 620:  # the app the notes were recorded for
+            return recorded("account/game_notes.json")
+        return {"response": {"notes": []}}
+
+    @staticmethod
+    def _achievements(asked: Mapping[str, Any]) -> object:
+        """
+        Make a ``GetAchievementsProgress`` answer.
+
+        :param asked: The request's ``input_json``.
+        :return: Every app asked, with no achievement.
+        """
+        found = [
+            {"appid": appid, "unlocked": 0, "total": 0, "percentage": 0, "all_unlocked": False}
+            for appid in asked["appids"]
+        ]
+        return {"response": {"achievement_progress": found}}
 
     def _wishlist(self) -> object:
         """
