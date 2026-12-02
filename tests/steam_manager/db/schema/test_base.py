@@ -26,6 +26,7 @@ from tests.steam_manager.db.schema.test_account import ACCOUNT_TABLES
 from tests.steam_manager.db.schema.test_apps import APP_TABLES
 from tests.steam_manager.db.schema.test_classification import CLASSIFICATION_TABLES
 from tests.steam_manager.db.schema.test_creators import CREDIT_TABLES
+from tests.steam_manager.db.schema.test_library import LIBRARY_TABLES
 from tests.steam_manager.db.schema.test_lookups import LOOKUPS
 from tests.steam_manager.db.schema.test_media import MEDIA_TABLES
 from tests.steam_manager.db.schema.test_offers import OFFER_TABLES
@@ -47,6 +48,7 @@ STEAM_TABLES: Final = frozenset(
         *REQUIREMENT_TABLES,
         *REVIEW_TABLES,
         *ACCOUNT_TABLES,
+        *LIBRARY_TABLES,
         # The notebook has no such tables, so nothing compares them.
         "app_compatibility_test",
         "app_dlc",

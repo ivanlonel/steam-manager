@@ -12,8 +12,14 @@ from tests.steam_manager.db.schema._notebook import differences
 if TYPE_CHECKING:
     from sqlalchemy import Engine
 
-ACCOUNT_TABLES: Final = ("wishlist_item", "followed_app")
-"""The account's lists that anyone can see on a public profile."""
+ACCOUNT_TABLES: Final = (
+    "wishlist_item",
+    "followed_app",
+    "ignored_app",
+    "wishlist_category",
+    "wishlist_item_category",
+)
+"""The account's lists: those anyone can see on a public profile, and those only it can."""
 
 
 @pytest.mark.parametrize("table", ACCOUNT_TABLES)
