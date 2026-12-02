@@ -412,6 +412,14 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   library's and ignored apps too (about 6,000 more for a large library).
 - The catalog part counts one past its total (`catalog BR: 205838 of 205837`).
 
+**Milestone 2, part 1b, the command line (pull request 1a)**
+
+- The test that a failed lookup never shows the query string passes without the lookup being
+  sent: if `profile add` stopped accepting a query string, it would refuse the account unasked
+  and still pass. Assert the request was sent.
+- No test pins `--empty-fallback`, the only way to ask for no fallback country, and no usage
+  page mentions it.
+
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository
