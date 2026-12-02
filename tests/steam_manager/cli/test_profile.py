@@ -121,6 +121,18 @@ def test_profile_remove_asks_first(run: Run, home: Path, monkeypatch: pytest.Mon
     assert not folder.exists()
 
 
+def test_remove_at_end_of_input_keeps_the_profile(
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Input that ends before an answer, such as Ctrl-Z or Ctrl-D, keeps the profile."""
+    folder = add_profile(home)
+    monkeypatch.setattr("sys.stdin", Terminal(""))
+
+    assert run("profile", "remove") == 0
+    assert folder.exists()
+    assert f"Kept {folder}." in capsys.readouterr().out
+
+
 def test_profile_remove_yes_skips_the_question(run: Run, home: Path) -> None:
     """--yes removes the profile without asking."""
     folder = add_profile(home)

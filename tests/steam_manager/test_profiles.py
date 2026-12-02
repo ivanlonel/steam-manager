@@ -112,6 +112,13 @@ def test_a_steamid_must_be_an_individual_one(steamid: int) -> None:
         Settings(steamid=steamid, home_country="BR")
 
 
+def test_windows_without_localappdata_uses_the_user_folder() -> None:
+    """Without LOCALAPPDATA, as under some services, Windows' usual place is under the user."""
+    expected = Path.home() / "AppData" / "Local" / "steam-manager"
+
+    assert default_home({}, platform="win32") == expected
+
+
 @pytest.mark.parametrize(
     ("platform", "environ", "expected"),
     [

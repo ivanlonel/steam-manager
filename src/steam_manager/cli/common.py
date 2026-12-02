@@ -64,7 +64,9 @@ class Context:
         if chosen:
             if chosen in found:
                 return self.home / chosen
-            message = f"no profile {chosen}; the profiles are: {', '.join(found) or 'none'}"
+            source = "" if name else f" (from {PROFILE_ENV})"
+            listed = ", ".join(found) or "none"
+            message = f"no profile {chosen}{source}; the profiles are: {listed}"
             raise ProfileChoiceError(message)
         if len(found) == 1:
             return self.home / found[0]
