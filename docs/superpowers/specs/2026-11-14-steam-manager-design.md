@@ -154,6 +154,9 @@ The builder's calls (2026-11-28):
   - Opt-in per profile, since each request tells that server an account app's id: the setting
     `augmented_steam`, or `profile add --augmented-steam`. A plain `sync` skips the step while
     it is off; `sync augmented` exits 1 and names the setting.
+  - The account apps include the library and the ignored apps once signed in, private ones too
+    (the owner, 2026-12-01): a profile that opted in before signing in asks about them from its
+    first signed-in sync. Which apps are private never leaves the profile's folder unasked.
   - Stored, one row per app in `augmented_app` (the owner, 2026-11-30): HowLongToBeat's times,
     in whole minutes as the server floors HLTB's seconds, and its page; the day's and the
     all-time peak of players; Metacritic users' and OpenCritic's score, verdict and page; the

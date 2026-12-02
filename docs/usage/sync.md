@@ -11,11 +11,21 @@ A sync runs these steps, always in this order, loading what each one fetched bef
 : The store's tags and store categories.
 
 `wishlist`, `followed`
-: The account's wishlist and the apps it follows: the **account apps**.
+: The account's wishlist and the apps it follows. Signed in ([Signing in](signin.md)), the
+wishlist step reads a private profile's wishlist too, and also the wishlist's categories.
+
+`ignored`
+: Signed in only: the apps the account ignores in the store, and why.
+
+`library`
+: Signed in only: the library with its play times, the apps marked private and the games with
+notes; then each owned app's achievement progress and each game's notes.
+
+The wishlist's, the followed, the library's and the ignored apps are the **account apps**.
 
 `augmented`
-: Augmented Steam's figures for the account apps, when the profile turned it on
-([Profiles](profiles.md#augmented-steam)). It runs alongside the steps after it.
+: Augmented Steam's figures for the account apps, private ones included, when the profile turned
+it on ([Profiles](profiles.md#augmented-steam)). It runs alongside the steps after it.
 
 `catalog`
 : The apps each of the profile's stores lists, with a **light entry** for each.
@@ -31,11 +41,27 @@ genres the store hasn't named yet.
 most reviewed first, then the account apps' review history. Up to 100 reviews, the store's own
 figures give the totals exactly already.
 
-`steam-manager sync` runs every step. Name steps to run only those, still in their order:
+`steam-manager sync` runs every step, the signed-in ones only when the profile is signed in.
+Name steps to run only those, still in their order:
 
 ```text
 steam-manager sync wishlist apps
 ```
+
+## Signed in
+
+A sync that runs `wishlist`, `ignored` or `library` first renews the profile's sign-in. When the
+sign-in no longer works (it expired, or was ended at Steam, or a pasted token's day is over), the
+steps that need none still run, and the summary ends with why:
+
+```text
+Sign-in: Steam no longer accepts this sign-in, which expired or was revoked: sign in again; run steam-manager signin.
+```
+
+and the sync exits 1, so a scheduled sync shows it. The library and the ignored apps stay as the
+last sync loaded them. Naming `ignored` or `library` for a profile that isn't signed in exits 1
+before asking anything. On a system with no credential store, which can't keep a sign-in, the
+summary ends `Sign-in: …` with the reason and the sync exits 0.
 
 ## What is stale
 
@@ -89,11 +115,13 @@ It can also hold:
   [issue](https://github.com/ivanlonel/steam-manager/issues).
 - `Skipped <kind> <key> <country>: <reason>`: an answer that can't be loaded, which the sync asks
   for again once it is stale.
+- `Sign-in: <reason>…`: see [above](#signed-in).
 
 A sync exits with code 0 when it ran to the end, even when some requests failed. It exits 1
-when a host stopped, and when it couldn't start: a command line it can't read, no profile it
-can choose, a `settings.json` with a mistake, or `augmented` or `--augmented-all` asked of a
-profile that hasn't turned Augmented Steam on.
+when a host stopped, when the profile's sign-in no longer works, and when it couldn't start: a
+command line it can't read, no profile it can choose, a `settings.json` with a mistake,
+`augmented` or `--augmented-all` asked of a profile that hasn't turned Augmented Steam on, or
+`ignored` or `library` asked of a profile that isn't signed in.
 
 A store that lists no app at all is warned about after the sync: Steam answers a country code it
 doesn't know, such as `UK` (the United Kingdom is `GB`), with an empty store rather than an error.
@@ -166,5 +194,7 @@ again, asking Steam nothing. It prints what the load found, as a sync's summary 
 ## What leaves your computer
 
 Only requests: to `store.steampowered.com`, `api.steampowered.com` and `steamcommunity.com`, and,
-when the profile turned it on, to `api.augmentedsteam.com`. None carries a password, an API key
-or a sign-in cookie; the only cookies sent are those these servers set during the sync. The profile's files stay in its folder; an export is written only where you ask.
+when the profile turned it on, to `api.augmentedsteam.com`. None carries a password or an API
+key, and no cookie a server set is kept. Signed in, the requests that read the account carry its
+access token, to Steam alone: the store's userdata page in its login cookie, the others as a
+parameter. The profile's files stay in its folder; an export is written only where you ask.

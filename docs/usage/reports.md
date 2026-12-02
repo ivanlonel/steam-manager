@@ -8,13 +8,28 @@ database as a view of the same name, so any SQLite tool sees it.
 `v_wishlist`
 : Every app on the wishlist, in Steam's order, with its store data: reviews, price and discount,
 release dates, developers and publishers, platforms and Steam Deck support, age ratings and more.
+Signed in, `wishlist_categories` lists the wishlist categories each app is in.
+
+`v_wishlist_category_size`
+: How many apps each wishlist category holds. Signed in.
+
+`v_owned`
+: Every app in the library, family-shared ones included, with the same store data, its play times
+in minutes, when it was last played, and whether it is private. Signed in.
+
+`v_achievement_status`
+: Each owned app's achievements: how many are unlocked, the share, and whether all are. Signed in.
+
+`v_ignored`
+: Every app the account ignores in the store, why (`not interested` or `owned elsewhere`), and the
+same store data. Signed in.
 
 `v_followed`
 : Every app the account follows, with the same store data.
 
 `v_games`
 : Every app with review totals: its type, whether the store lists it, its reviews and scores,
-its price, its release date, and whether it is on the wishlist or followed.
+its price, its release date, and whether it is on the wishlist, owned, ignored or followed.
 
 `v_app_scores`
 : Every app's review summary, totals and scores.
@@ -23,7 +38,7 @@ its price, its release date, and whether it is on the wishlist or followed.
 
 The reports show the home country's prices only, in its currency. `price` in `v_games` is the
 price before any discount. An app the home store doesn't sell shows no price, and in
-`v_wishlist` and `v_followed` the store that described it, in `store_country`: prices from the fallback stores are in the database
+the lists' reports the store that described it, in `store_country`: prices from the fallback stores are in the database
 (`offer_price`), never in a report.
 
 ### Scores

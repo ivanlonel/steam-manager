@@ -12,6 +12,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - HTTP transport: POST requests, and headers given to one request alone.
 - Command line: `profile add` also takes the bare name a custom profile URL ends in, such as `gabelogannewell`.
 - Database schema: the tables of what only a signed-in account can read, as the notebooks have them: `owned_game`, `playtime`, `achievement_progress`, `game_note`, `private_app`, `ignored_app`, `wishlist_category` and `wishlist_item_category`. The schema changes, so the first open of this release rebuilds the database once.
+- Sync: signed in, the `ignored` and `library` steps fetch the ignored apps, the library with its play times, private apps, achievement progress and game notes, and the `wishlist` step a private profile's wishlist and the wishlist's categories. `sync` renews the profile's sign-in on its own; one that no longer works leaves the other steps to run, and the summary says so with code 1.
+- Sync: the library and the ignored apps are account apps, so they get full entries, review histograms and, for a profile that turned Augmented Steam on, its figures, private apps included. A profile that already turned it on asks about these apps too from its first signed-in sync.
+- Reports: `v_owned`, `v_ignored`, `v_achievement_status` and `v_wishlist_category_size`; `v_games` says whether each app is owned or ignored, and `v_wishlist` lists each app's wishlist categories.
+
+### Fixed
+
+- HTTP transport: no cookie a server sets is kept and sent again.
+- Credential store: an error a backend raises that keyring doesn't wrap, such as Windows' with no logon session under OpenSSH or a scheduled task, is a one-line error, not a traceback.
 
 ## [0.1.0] - 2026-12-01
 

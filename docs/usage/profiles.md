@@ -132,7 +132,9 @@ mostly means that a sync run again right after an interruption skips them.
 IsThereAnyDeal, answers for any app: HowLongToBeat's times to beat it, the day's and all-time
 peaks of players, Metacritic users' and OpenCritic's scores, and the Widescreen Gaming Forum's
 grades. With `augmented_steam` on, each sync asks it about each account app whose answer is
-stale, and the database keeps them in the `augmented_app` table.
+stale, and the database keeps them in the `augmented_app` table. Signed in, the account apps
+include the library and the ignored apps, private ones too: a profile that turned it on before
+signing in asks about them from its first signed-in sync.
 
 It is off by default because each request tells that server one of your account apps' ids, from
 your address. Turn it on when you add the profile:
