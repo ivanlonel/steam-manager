@@ -505,6 +505,9 @@ The builder's calls, where the owner set no value:
   Steam's requests do, since its limit is an hour that ends (builder's call, 2026-11-30).
 - Redirects are never followed: a retired Steam endpoint redirects to the store front, and that
   page is not an answer.
+- The client keeps no cookie a server sets (builder's call, 2026-12-02): the store's answers set
+  some, a renewed login cookie could be one, and a kept one would go with every later request to
+  that host. The userdata's login cookie is the request's own header.
 - POST sends a form body, and is retried like GET: every POST the application sends reads, or does
   what repeating it would do again, such as a sign-in poll or a token renewal. Headers can be
   given per request, such as the store's login cookie, and never outlive it (milestone 2, part 1).
