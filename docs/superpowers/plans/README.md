@@ -413,6 +413,23 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   carry into Task 15's review focus a check of all eight signed-in methods with a pasted token,
   and whether `GetOwnedGames` always sends `game_count`.
 
+**Milestone 2, part 1, the signed-in sync (pull request C)**
+
+- The live sync of 2026-12-02 reported two fields Steam added to store items,
+  `extra_details.dlc_for_purchase.dependencies` (115) and `.packageid` (114), and one
+  `included_offer.package_group` mismatch: store them, or name them unused, and explain the
+  mismatch.
+- No CLI test covers a refresh token Steam refuses (`x-eresult` 15); the expired-sign-in test uses
+  a pasted token.
+- A failed credential store's summary advises `run steam-manager signin`, which fails on the same
+  store; the expired-sign-in line says to sign in twice.
+- A games-with-notes entry with appid 0 and no `shortcutid` raises `KeyError` in `notes_key` and
+  ends the sync.
+- The renewal shows no progress while it retries.
+- The usage docs don't warn that the first signed-in sync asks players and full entries for the
+  library's and ignored apps too (about 6,000 more for a large library).
+- The catalog part counts one past its total (`catalog BR: 205838 of 205837`).
+
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository
