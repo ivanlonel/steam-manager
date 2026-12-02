@@ -7,7 +7,6 @@ import json
 import re
 import zlib
 from collections import Counter
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
@@ -16,7 +15,7 @@ from steam_manager.answers import Answer, Kind
 from steam_manager.loader import LoadReport, load
 from steam_manager.loader.reviews import EXACT_UP_TO
 from steam_manager.steam.models.base import SteamModel
-from steam_manager.sync import QUIET
+from steam_manager.sync import QUIET, showing
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Mapping, MutableSequence
@@ -104,37 +103,20 @@ def import_catalog(
     report = ImportReport(csv=games.is_file())
     totals = _totals(games, written, report.skipped) if report.csv else []
     unknown: Counter[str] = Counter()
-    with _part(progress, "Kaggle store items", None) as part:
+    with showing(progress, "Kaggle store items", None) as part:
         try:
             _put(profile, _items(raw, written, report.skipped, unknown), report, part)
         except (EOFError, OSError, zlib.error) as error:
             message = f"{RAW_FILE} is damaged or cut short: {error}"
             raise ImportInputError(message) from error
     if report.csv:
-        with _part(progress, "Kaggle review totals", len(totals)) as part:
+        with showing(progress, "Kaggle review totals", len(totals)) as part:
             _put(profile, totals, report, part)
-    with _part(progress, "loading", None):
+    with showing(progress, "loading", None):
         report.load = load(profile.archive, profile.engine, countries=profile.settings.countries)
     prefix = RAW_FILE.removesuffix(".jsonl.gz")
     report.load.unknown.update({f"{prefix}.{name}": n for name, n in unknown.items()})
     return report
-
-
-@contextmanager
-def _part(progress: Progress, name: str, total: int | None) -> Generator[Part]:
-    """
-    Show a part of the import while the block runs.
-
-    :param progress: The import's progress.
-    :param name: The part's name.
-    :param total: How much it has to do, or ``None``.
-    :yield: The part; it ends with the block, however the block ends.
-    """
-    part = progress.begin(name, total)
-    try:
-        yield part
-    finally:
-        part.end()
 
 
 def _put(

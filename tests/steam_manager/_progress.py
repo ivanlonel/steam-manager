@@ -36,6 +36,10 @@ class _RecordedPart:
         self._recorder.events.append(f"advance {done}")
         self._recorder.done[self._part] += done
 
+    def fail(self) -> None:
+        """Record the part failing."""
+        self._recorder.events.append("fail")
+
     def end(self) -> None:
         """Record the part ending."""
         self._recorder.events.append("end")
@@ -47,7 +51,9 @@ class Recorder:
     def __init__(self) -> None:
         """Start with no event."""
         self.events: list[str] = []
-        """Each event: ``begin <part>: <total>``, ``resize <n>``, ``advance <n>`` or ``end``."""
+        """
+        Events: ``begin <part>: <total>``, ``resize <n>``, ``advance <n>``, ``fail``, ``end``.
+        """
         self.totals: dict[str, int | None] = {}
         """Each part's last total."""
         self.done: Counter[str] = Counter()

@@ -70,6 +70,7 @@ from steam_manager.transport import FailureStreakError, RequestFailedError, Thro
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Generator, Iterable, Sequence
     from collections.abc import Set as AbstractSet
+    from contextlib import AbstractContextManager
     from datetime import timedelta
 
     from sqlalchemy import CompoundSelect, Select
@@ -87,6 +88,7 @@ __all__ = [
     "Step",
     "SyncReport",
     "fetch_full_catalog",
+    "showing",
     "stale",
     "sync",
 ]
@@ -160,6 +162,9 @@ class Part(Protocol):
         :param done: How much more is done.
         """
 
+    def fail(self) -> None:
+        """Mark the part failed; it still ends."""
+
     def end(self) -> None:
         """End the part."""
 
@@ -200,12 +205,38 @@ class _Quiet(Progress, Part):
         """Show nothing."""
 
     @override
+    def fail(self) -> None:
+        """Show nothing."""
+
+    @override
     def end(self) -> None:
         """Show nothing."""
 
 
 QUIET: Final[Progress] = _Quiet()
 """The progress a sync shows by default: none."""
+
+
+@contextmanager
+def showing(progress: Progress, name: str, total: int | None) -> Generator[Part]:
+    """
+    Show a part of a run while the block runs.
+
+    :param progress: The run's progress.
+    :param name: The part's name.
+    :param total: How much it has to do, or ``None``.
+    :yield: The part; it ends with the block, however the block ends, failed when the block
+        raised an error.
+    :raise Exception: What the block raised, once the part is marked failed.
+    """
+    part = progress.begin(name, total)
+    try:
+        yield part
+    except Exception:
+        part.fail()
+        raise
+    finally:
+        part.end()
 
 
 @dataclass
@@ -345,20 +376,15 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             if str(error) not in self.report.stopped:
                 self.report.stopped.append(str(error))
 
-    @contextmanager
-    def _part(self, name: str, total: int | None) -> Generator[Part]:
+    def _part(self, name: str, total: int | None) -> AbstractContextManager[Part]:
         """
         Show a part of the run while the block runs.
 
         :param name: The part's name.
         :param total: How much it has to do, or ``None``.
-        :yield: The part; it ends with the block, however the block ends.
+        :return: What :func:`showing` returns.
         """
-        part = self._progress.begin(name, total)
-        try:
-            yield part
-        finally:
-            part.end()
+        return showing(self._progress, name, total)
 
     def _stale(
         self, kind: Kind, keys: Iterable[str], country: str = "", *, source: str = STEAM
@@ -418,12 +444,19 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             return
         self._unloaded = False
         with self._part("loading", None):
-            found = await asyncio.to_thread(
-                load,
-                self._profile.archive,
-                self._profile.engine,
-                countries=self._profile.settings.countries,
+            task = asyncio.ensure_future(
+                asyncio.to_thread(
+                    load,
+                    self._profile.archive,
+                    self._profile.engine,
+                    countries=self._profile.settings.countries,
+                )
             )
+            try:
+                found = await asyncio.shield(task)
+            except asyncio.CancelledError:
+                await task  # the thread can't stop halfway: the part ends once the load has
+                raise
         self.report.load.merge(found)
 
     async def _one(self, request: Awaitable[Answer | Sequence[Answer]]) -> bool:
@@ -632,6 +665,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 if answer.kind is Kind.LISTING or int(answer.key) not in earlier:
                     self._add([answer], chunk=PAGE_SIZE)
         except (RequestFailedError, ListingMismatchError) as error:
+            part.fail()
             self._failed(error)
         self._flush()
 

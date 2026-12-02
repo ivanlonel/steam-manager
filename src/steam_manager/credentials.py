@@ -1,6 +1,7 @@
 """Keep a profile's sign-in in the system's credential store, and nowhere else."""
 
 import json
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -10,6 +11,7 @@ from steam_manager.steam.signin import SignInError, renew_access, token_claims
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from contextlib import AbstractContextManager
     from datetime import datetime
 
     from steam_manager.transport import Transport
@@ -166,7 +168,12 @@ def check_token(token: str, steamid: int, *, now: datetime) -> None:
 
 
 async def access_token(
-    transport: Transport, store: Credentials, steamid: int, *, now: datetime
+    transport: Transport,
+    store: Credentials,
+    steamid: int,
+    *,
+    now: datetime,
+    renewing: Callable[[], AbstractContextManager[object]] = nullcontext,
 ) -> str | None:
     """
     Get an access token for a profile's sync, from its sign-in.
@@ -175,6 +182,7 @@ async def access_token(
     :param store: The credential store.
     :param steamid: The profile's SteamID64.
     :param now: The current time, in UTC.
+    :param renewing: Gives the block the renewal runs in, as a progress shows it.
     :return: The access token, or ``None`` when the profile isn't signed in.
     :raise CredentialStoreError: When the store is missing or failed.
     :raise SignInError: When Steam no longer accepts the sign-in, or a pasted token can't serve.
@@ -183,6 +191,7 @@ async def access_token(
     if sign_in is None:
         return None
     if sign_in.renewable:
-        return await renew_access(transport, refresh_token=sign_in.token, steamid=steamid)
+        with renewing():
+            return await renew_access(transport, refresh_token=sign_in.token, steamid=steamid)
     check_token(sign_in.token, steamid, now=now)
     return sign_in.token
