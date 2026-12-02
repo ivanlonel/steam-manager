@@ -82,11 +82,14 @@ def test_import_summary_caps_the_skipped_lines() -> None:
     """What was imported, ten skipped lines and how many more, then what the load found."""
     skipped = [f"steam_games_raw.jsonl.gz line {n}: not JSON" for n in range(1, 13)]
     report = ImportReport(
-        imported=Counter({"store_item BR": 2, "review_totals": 1}), skipped=skipped, csv=True
+        imported=Counter({"store_item BR": 2, "review_totals": 1}),
+        archived=3,
+        skipped=skipped,
+        csv=True,
     )
 
     assert import_summary(report) == [
-        "Imported 3 answers: review_totals 1, store_item BR 2.",
+        "Imported 3 of 3 answers: review_totals 1, store_item BR 2.",
         *(f"Skipped {line}" for line in skipped[:10]),
         "...and 2 more skipped",
         "Loaded 0 rows into 0 tables.",
@@ -96,11 +99,34 @@ def test_import_summary_caps_the_skipped_lines() -> None:
 
 def test_import_summary_says_the_table_was_missing() -> None:
     """Without the notebook's table, no exact totals came in, and the summary says so."""
-    report = ImportReport(imported=Counter({"store_item BR": 1}))
+    report = ImportReport(imported=Counter({"store_item BR": 1}), archived=1)
 
     assert import_summary(report) == [
-        "Imported 1 answers: store_item BR 1.",
+        "Imported 1 of 1 answers: store_item BR 1.",
         "No steam_games.csv: no exact review totals imported.",
         "Loaded 0 rows into 0 tables.",
         HEALTHY,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("nameless", "line"),
+    [
+        (1, "1 review total is for apps steam_games_raw.jsonl.gz lacks"),
+        (2, "2 review totals are for apps steam_games_raw.jsonl.gz lacks"),
+    ],
+)
+def test_import_summary_says_what_the_archive_kept(nameless: int, line: str) -> None:
+    """Answers the archive held newer, and totals for apps without a store item, are said."""
+    report = ImportReport(
+        imported=Counter({"store_item BR": 2, "review_totals": 2}),
+        archived=1,
+        nameless=nameless,
+        csv=True,
+    )
+
+    assert import_summary(report)[:3] == [
+        "Imported 1 of 4 answers: review_totals 2, store_item BR 2.",
+        "The archive held answers as new or newer for the rest.",
+        f"{line}: they show without a name until a sync fetches them.",
     ]

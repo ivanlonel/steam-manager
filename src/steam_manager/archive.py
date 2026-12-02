@@ -287,13 +287,14 @@ class Archive:
         """Close the archive's connections."""
         self._engine.dispose()
 
-    def put(self, answers: Iterable[Answer]) -> None:
+    def put(self, answers: Iterable[Answer]) -> int:
         """
         Store answers, keeping for each key the one fetched last, in one transaction.
 
         A batch that holds an answer counts as one write in the marker, in the same transaction.
 
         :param answers: The answers; all of them are written, or none.
+        :return: The answers inserted or replaced: one no newer than the answer kept counts 0.
         :raise ValueError: When an answer's time has no zone.
         """
         rows = [
@@ -307,18 +308,21 @@ class Archive:
             }
             for answer in answers
         ]
-        if rows:
-            # Latest means fetched last, not written last: an older answer, such as a Kaggle
-            # import dated by its file, never replaces a newer one. A tie keeps the first.
-            upsert = insert(_ArchivedAnswer)
-            upsert = upsert.on_conflict_do_update(
-                index_elements=["source", "kind", "key", "country"],
-                set_={"fetched_at": upsert.excluded.fetched_at, "body": upsert.excluded.body},
-                where=upsert.excluded.fetched_at > _ArchivedAnswer.fetched_at,
-            )
-            with self._engine.begin() as connection:
-                connection.execute(upsert, rows)
-                connection.execute(update(_ArchiveMarker).values(writes=_ArchiveMarker.writes + 1))
+        if not rows:
+            return 0
+        # Latest means fetched last, not written last: an older answer, such as a Kaggle
+        # import dated by its file, never replaces a newer one. A tie keeps the first.
+        upsert = insert(_ArchivedAnswer)
+        upsert = upsert.on_conflict_do_update(
+            index_elements=["source", "kind", "key", "country"],
+            set_={"fetched_at": upsert.excluded.fetched_at, "body": upsert.excluded.body},
+            where=upsert.excluded.fetched_at > _ArchivedAnswer.fetched_at,
+        )
+        with self._engine.begin() as connection:
+            # pysqlite sums an executemany's changes; an upsert its WHERE refused changes none.
+            written = connection.execute(upsert, rows).rowcount
+            connection.execute(update(_ArchiveMarker).values(writes=_ArchiveMarker.writes + 1))
+        return written
 
     def marker(self) -> Marker:
         """

@@ -323,16 +323,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Part 11, Kaggle import (pull request B)**
 
-- A raw file whose gzip header holds a time in the future imports, and its answers outrank every
-  fetch until then.
-- An error opening either file, such as a permission error, ends in a traceback, not `error:`.
-- A table row for an app the raw file lacks makes a nameless app with exact totals, and the
-  summary doesn't say so.
-- `Imported N answers` counts the answers handed to the archive, so importing the same files
-  again prints the same count.
-- The spec and docstrings say the header time is when the notebook wrote the file; it is when it
-  began writing, before the fetches, which is why the dating errs old.
-- No test pins a raw file that isn't gzip (a cut-short one takes the same branch).
 - `tests/steam_manager/cli/test_sync.py` imports `write_notebook` from a test module, not an
   `_*.py` helper.
 

@@ -18,7 +18,7 @@ from steam_manager.steam.models.base import SteamModel
 from steam_manager.sync import QUIET, showing
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Mapping, MutableSequence
+    from collections.abc import Callable, Generator, Iterable, Mapping, MutableSequence, MutableSet
     from pathlib import Path
 
     from steam_manager.profiles import OpenProfile
@@ -69,7 +69,11 @@ class ImportReport:
     """What an import archived, what it skipped, and what its load found."""
 
     imported: Counter[str] = field(default_factory=Counter)
-    """Answers put in the archive, by kind and country: ``store_item BR``, ``review_totals``."""
+    """Answers read and handed to the archive, by kind and country: ``store_item BR``, …"""
+    archived: int = 0
+    """The answers the archive took: one no newer than the answer it holds is left out."""
+    nameless: int = 0
+    """Review totals for apps the raw file holds no store item of, which show without a name."""
     skipped: list[str] = field(default_factory=list)
     """Lines that aren't the notebook's, each named by its file and line, with the reason."""
     csv: bool = False
@@ -78,38 +82,56 @@ class ImportReport:
     """What the load after the import did and found."""
 
 
+def _now() -> datetime:
+    """
+    Tell the time.
+
+    :return: The current time, in UTC.
+    """
+    return datetime.now(UTC)
+
+
 def import_catalog(
-    profile: OpenProfile, folder: Path, *, progress: Progress = QUIET
+    profile: OpenProfile,
+    folder: Path,
+    *,
+    progress: Progress = QUIET,
+    now: Callable[[], datetime] = _now,
 ) -> ImportReport:
     """
     Archive the notebook's store items and exact review totals, then load them.
 
-    Every answer is dated when the notebook wrote the raw file, as its gzip header records:
-    a download sets the files' own times to the download.
+    Every answer is dated by the time the raw file's gzip header records, since a download sets
+    the files' own times to the download. The notebook writes that header when it begins the
+    file, before its fetches, so the dating errs old: a fetch made since always outranks it.
 
     :param profile: The profile.
     :param folder: The folder that holds the notebook's files.
     :param progress: What the import tells of its progress.
-    :return: What it archived, skipped and loaded.
-    :raise ImportInputError: When the raw file is missing, undated, damaged or cut short, or
-        the table can't be read or lacks a column; the table is read before anything is
-        archived, and the raw file's batches put before damage stay.
+    :param now: Tells the time, in UTC: a raw file dated after it is refused.
+    :return: What it read, archived, skipped and loaded.
+    :raise ImportInputError: When either file can't be opened, the raw file is missing,
+        undated, dated in the future, not gzip, damaged or cut short, or the table can't be
+        read or lacks a column; the table is read before anything is archived, and the raw
+        file's batches put before damage stay.
     """
     raw, games = folder / RAW_FILE, folder / GAMES_FILE
     if not raw.is_file():
         message = f"{folder} holds no {RAW_FILE}"
         raise ImportInputError(message)
-    written = _written(raw)
+    written = _written(raw, now())
     report = ImportReport(csv=games.is_file())
     totals = _totals(games, written, report.skipped) if report.csv else []
     unknown: Counter[str] = Counter()
+    named: set[str] = set()
     with showing(progress, "Kaggle store items", None) as part:
         try:
-            _put(profile, _items(raw, written, report.skipped, unknown), report, part)
+            _put(profile, _items(raw, written, report.skipped, unknown, named), report, part)
         except (EOFError, OSError, zlib.error) as error:
             message = f"{RAW_FILE} is damaged or cut short: {error}"
             raise ImportInputError(message) from error
     if report.csv:
+        report.nameless = sum(answer.key not in named for answer in totals)
         with showing(progress, "Kaggle review totals", len(totals)) as part:
             _put(profile, totals, report, part)
     with showing(progress, "loading", None):
@@ -132,30 +154,48 @@ def _put(
     :param part: Where each batch is shown.
     """
     for batch in itertools.batched(answers, IMPORT_BATCH, strict=False):
-        profile.archive.put(batch)
+        report.archived += profile.archive.put(batch)
         report.imported.update(f"{answer.kind} {answer.country}".rstrip() for answer in batch)
         part.advance(len(batch))
 
 
-def _written(path: Path) -> datetime:
+def _written(path: Path, now: datetime) -> datetime:
     """
-    Read when the notebook wrote a gzip file, from the time its header records.
+    Read when the notebook began writing a gzip file, from the time its header records.
 
     :param path: The file.
+    :param now: The current time, in UTC.
     :return: The time, in UTC.
-    :raise ImportInputError: When the header records none, as ``gzip -n`` writes it.
+    :raise ImportInputError: When the file can't be opened or isn't gzip, or its header
+        records no time, as ``gzip -n`` writes it, or a time after *now*, which would outrank
+        every fetch to come.
     """
-    with path.open("rb") as file:
-        header = file.read(8)
+    try:
+        with path.open("rb") as file:
+            header = file.read(8)
+    except OSError as error:
+        message = f"can't read {path.name}: {error.strerror}"
+        raise ImportInputError(message) from error
+    if header[:2] != b"\x1f\x8b":  # RFC 1952: ID1 and ID2
+        message = f"{path.name} isn't gzip"
+        raise ImportInputError(message)
     seconds = int.from_bytes(header[4:8], "little")  # RFC 1952: MTIME, after ID1 ID2 CM FLG
     if not seconds:
         message = f"{path.name} doesn't record when it was written"
         raise ImportInputError(message)
-    return datetime.fromtimestamp(seconds, tz=UTC)
+    when = datetime.fromtimestamp(seconds, tz=UTC)
+    if when > now:
+        message = f"{path.name} records a time in the future ({when:%Y-%m-%d %H:%M} UTC)"
+        raise ImportInputError(message)
+    return when
 
 
 def _items(
-    path: Path, written: datetime, skipped: MutableSequence[str], unknown: Counter[str]
+    path: Path,
+    written: datetime,
+    skipped: MutableSequence[str],
+    unknown: Counter[str],
+    named: MutableSet[str],
 ) -> Generator[Answer]:
     """
     Read the raw file's lines as store item answers, skipping those the notebook doesn't write.
@@ -164,6 +204,7 @@ def _items(
     :param written: When the notebook wrote it.
     :param skipped: Where each skipped line is named.
     :param unknown: Where the fields of a line nothing reads are counted.
+    :param named: Where the appid of each store item read is kept.
     :yield: Each line's store item, as Steam sent it.
     """
     with gzip.open(path) as lines:
@@ -180,6 +221,7 @@ def _items(
             unknown.update(set(data) - _FIELDS)
             body = json.dumps(data["store_item"], ensure_ascii=False)
             country = data["store_country"]
+            named.add(str(data["appid"]))
             yield Answer(KAGGLE, Kind.STORE_ITEM, str(data["appid"]), country, body, written)
 
 
@@ -213,7 +255,12 @@ def _totals(path: Path, written: datetime, skipped: MutableSequence[str]) -> lis
     """
     answers: list[Answer] = []
     try:
-        with path.open(encoding="utf-8", newline="") as file:
+        file = path.open(encoding="utf-8", newline="")
+    except OSError as error:
+        message = f"can't read {path.name}: {error.strerror}"
+        raise ImportInputError(message) from error
+    try:
+        with file:
             rows = csv.DictReader(file)
             missing = [name for name in _COLUMNS if name not in (rows.fieldnames or ())]
             if missing:

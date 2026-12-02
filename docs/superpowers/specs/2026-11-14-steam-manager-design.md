@@ -187,10 +187,12 @@ The builder's calls (2026-11-28):
     two requests, and its `genres` step the genres the imported apps reference (the owner,
     2026-11-29).
   - **Dating:** the lines carry no fetch time, so every imported answer is dated by the time
-    the raw file's gzip header records, when the notebook wrote it. A download sets the files'
-    own times to the download, which would date answers weeks old after a fresh sync. A raw
-    file whose header holds no time is refused; one cut short ends the import, and the batches
-    already archived stay (builder's calls).
+    the raw file's gzip header records. The notebook writes that header when it begins the
+    file, before its fetches, so the dating errs old and a fetch made since always outranks the
+    import. A download sets the files' own times to the download, which would date answers
+    weeks old after a fresh sync. A raw file whose header holds no time, or a time in the
+    future, which would outrank every fetch to come, is refused; one cut short ends the import,
+    and the batches already archived stay (builder's calls; part 1b, 2026-12-02).
   - Answers are archived 1,000 at a time, then loaded. Importing the same files again replaces
     no answer.
 - **Steam client protocol** (milestone 5), implemented in-house.
@@ -331,10 +333,13 @@ Decided with the owner (2026-11-28):
 
 Builder's calls (2026-11-29):
 
-- **`catalog import`** prints the answers it archived by kind and country, the first ten lines
-  it skipped and how many more, a line when `steam_games.csv` was missing, then the load's
-  summary. It exits 1 when the raw file is missing, undated, damaged or cut short, or the table
-  can't be read. `status` counts an import's answers with the sync's, by kind and country.
+- **`catalog import`** prints how many answers the archive took of those it read, by kind and
+  country (`Imported <archived> of <read> answers: …`), a line when the archive held answers as
+  new or newer for the rest, a line counting the review totals for apps the raw file lacks,
+  which show without a name until a sync fetches them, the first ten lines it skipped and how
+  many more, a line when `steam_games.csv` was missing, then the load's summary. It exits 1
+  when either file can't be opened, the raw file is missing, undated, dated in the future, not
+  gzip, damaged or cut short, or the table can't be read. `status` counts an import's answers with the sync's, by kind and country.
 
 The builder's calls:
 

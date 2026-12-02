@@ -181,7 +181,9 @@ def test_catalog_import_imports_and_summarizes(
 
     output = capsys.readouterr()
     lines = output.out.splitlines()
-    assert lines[0] == "Imported 4 answers: review_totals 1, store_item BR 2, store_item US 1."
+    assert (
+        lines[0] == "Imported 4 of 4 answers: review_totals 1, store_item BR 2, store_item US 1."
+    )
     assert lines[1].startswith("Loaded ")
     assert "Kaggle" not in output.out
     assert "Kaggle store items" in output.err

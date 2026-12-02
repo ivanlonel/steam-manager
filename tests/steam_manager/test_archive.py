@@ -245,6 +245,16 @@ def test_an_older_answer_never_replaces_a_newer(archive: Archive) -> None:
     assert found.body == '{"v":2}'
 
 
+def test_put_counts_what_it_wrote(archive: Archive) -> None:
+    """A put says how many answers it inserted or replaced: none for one no newer than kept."""
+    assert archive.put([answer()]) == 1
+    assert archive.put([answer(at=LATER)]) == 1
+    assert archive.put([answer()]) == 0
+    assert archive.put([answer(at=LATER)]) == 0
+    assert archive.put([answer("400"), answer("400", at=LATER)]) == 2
+    assert archive.put([]) == 0
+
+
 def test_the_country_and_the_kind_keep_answers_apart(archive: Archive) -> None:
     """One app's BR entry, US entry and light entry are three answers."""
     archive.put(

@@ -1,12 +1,14 @@
 """Tests for the Kaggle import."""
 
+import errno
 import gzip
 import json
 import os
 import re
 from collections import Counter
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Final
+from pathlib import Path
+from typing import IO, TYPE_CHECKING, Any, Final
 
 import pytest
 from sqlalchemy import select
@@ -32,7 +34,6 @@ from tests.steam_manager.loader._archive import recorded
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable
-    from pathlib import Path
 
     from steam_manager.profiles import OpenProfile
 
@@ -192,6 +193,67 @@ def test_the_import_loads_the_profile(profile: OpenProfile, folder: Path) -> Non
         ).one()  # fmt: skip
     assert tuple(totals) == (300000, 4000, True)
     assert report.load.loaded
+
+
+def test_importing_again_archives_nothing(profile: OpenProfile, folder: Path) -> None:
+    """An import counts what the archive took: everything once, nothing the second time."""
+    first = import_catalog(profile, folder)
+
+    again = import_catalog(profile, folder)
+
+    assert (first.archived, again.archived) == (4, 0)
+    assert again.imported == first.imported
+
+
+def test_a_header_time_in_the_future_is_refused(profile: OpenProfile, folder: Path) -> None:
+    """A raw file dated after now would outrank every fetch to come: it is refused."""
+    write_raw(folder, map(json.dumps, LINES), at=WRITTEN + timedelta(days=1))
+
+    with pytest.raises(ImportInputError, match=r"in the future \(2026-11-07 22:19 UTC\)"):
+        import_catalog(profile, folder, now=lambda: WRITTEN)
+
+    assert profile.archive.get(KAGGLE, Kind.STORE_ITEM, "620", "BR") is None
+
+
+@pytest.mark.parametrize("name", [RAW_FILE, GAMES_FILE])
+def test_a_file_that_cant_be_opened_is_an_input_error(
+    profile: OpenProfile, folder: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """A file the import can't open, as one another program locks, names the file and why."""
+    opened = Path.open
+
+    def locked(
+        path: Path, mode: str = "r", encoding: str | None = None, newline: str | None = None
+    ) -> IO[Any]:
+        if path.name == name:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return opened(path, mode, encoding=encoding, newline=newline)
+
+    monkeypatch.setattr(Path, "open", locked)
+
+    with pytest.raises(
+        ImportInputError, match=f"^can't read {re.escape(name)}: Permission denied$"
+    ):
+        import_catalog(profile, folder)
+
+
+def test_a_raw_file_that_isnt_gzip_is_an_input_error(profile: OpenProfile, folder: Path) -> None:
+    """A raw file that isn't gzip, as one saved unpacked, is refused by name."""
+    (folder / RAW_FILE).write_bytes(b"not gzip at all, just text\n")
+
+    with pytest.raises(ImportInputError, match=f"^{re.escape(RAW_FILE)} isn't gzip"):
+        import_catalog(profile, folder)
+
+
+def test_totals_for_apps_the_raw_file_lacks_are_counted(
+    profile: OpenProfile, folder: Path
+) -> None:
+    """Exact totals for an app with no store item make a nameless app: the report counts them."""
+    write_games(folder, (PORTAL, "30,C,5000,90,4600,400,True"))
+
+    report = import_catalog(profile, folder)
+
+    assert report.nameless == 1
 
 
 def test_importing_again_changes_nothing(profile: OpenProfile, folder: Path) -> None:

@@ -173,8 +173,11 @@ review totals) into one folder, then:
 steam-manager catalog import path/to/folder
 ```
 
-Each imported answer is dated by the time the notebook wrote the file. Where the database has
-both an imported answer and one your syncs fetched, it shows the newer one. A sync never counts
+Each imported answer is dated by the time the notebook began writing the file, before its
+fetches, so it errs old. Where the database has both an imported answer and one your syncs
+fetched, it shows the newer one. The summary says how many answers the archive took of those
+read: importing the same files again takes none. Review totals for apps the raw file lacks show
+without a name until a sync fetches them, and the summary counts them. A sync never counts
 an imported answer as fresh: it fetches the account apps as usual, and `catalog fetch --full`
 after an import fetches every app again, which takes hours. Prices are kept under the country
 the notebook asked; the reports show only your home country's.
