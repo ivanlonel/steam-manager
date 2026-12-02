@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Command line: `signin` keeps a profile's sign-in, by a QR code the Steam Mobile App approves or by a pasted token, in the system's credential store; `signout` ends it at Steam and forgets it. `profile show` says until when a profile is signed in, and `profile remove` signs it out first.
 - HTTP transport: POST requests, and headers given to one request alone.
+- Command line: `profile add` also takes the bare name a custom profile URL ends in, such as `gabelogannewell`.
 
 ## [0.1.0] - 2026-12-01
 

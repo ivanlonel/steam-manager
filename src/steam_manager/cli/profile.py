@@ -77,7 +77,8 @@ class _Profiles:
         """
         Add a profile for a Steam account, whose profile must be public.
 
-        :param account: The account's SteamID64, or its profile URL.
+        :param account: The account's SteamID64, its profile URL, or the name its custom URL ends
+            in.
         :param country: The store country whose prices the reports show, such as BR.
         :param fallback: A country asked for the apps the earlier ones don't sell; repeat it for
             more, in order.

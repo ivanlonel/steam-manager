@@ -23,6 +23,7 @@ _PROFILE_URL: Final = re.compile(
     r"(?:https?://)?(?:www\.)?steamcommunity\.com/(profiles|id)/([A-Za-z0-9_-]+)(?:[/?#].*)?",
     re.IGNORECASE,
 )
+_VANITY_NAME: Final = re.compile(r"(?!\d+$)[A-Za-z0-9_-]+")  # digits alone are a bad SteamID
 # Read with a regular expression, not an XML parser: the answer comes from the network.
 _STEAMID_ELEMENT: Final = re.compile(r"<steamID64>(\d{17})</steamID64>")
 
@@ -47,32 +48,34 @@ class ProfileNotFoundError(ValueError):
         """
         Name the text that matched no profile.
 
-        :param profile: The SteamID64 or profile URL given.
+        :param profile: The SteamID64, profile URL or vanity name given.
         """
         # The message never shows a query string or fragment: a pasted URL can carry a token.
         shown = re.split(r"[?#]", profile, maxsplit=1)[0]
         super().__init__(f"no Steam profile matches {shown!r}")
         self.profile: str = profile
-        """The SteamID64 or profile URL given."""
+        """The SteamID64, profile URL or vanity name given."""
 
 
 async def resolve_steamid(transport: Transport, profile: str) -> int:
     """
-    Find the SteamID64 of a profile, given that ID or the profile's URL.
+    Find the SteamID64 of a profile, given that ID, the profile's URL or its vanity name.
 
     :param transport: Sends the lookup a vanity URL needs.
-    :param profile: A SteamID64, a ``steamcommunity.com/profiles/<id>`` URL, or a
-        ``steamcommunity.com/id/<name>`` vanity URL.
+    :param profile: A SteamID64, a ``steamcommunity.com/profiles/<id>`` URL, a
+        ``steamcommunity.com/id/<name>`` vanity URL, or its bare name.
     :return: The SteamID64.
     :raise ProfileNotFoundError: When *profile* is none of those, or no profile has the vanity.
     """
     text = profile.strip()
     if (steamid := _steamid(text)) is not None:
         return steamid
-    url = _PROFILE_URL.fullmatch(text)
-    if url is None:
+    if (url := _PROFILE_URL.fullmatch(text)) is not None:
+        kind, name = url.groups()
+    elif _VANITY_NAME.fullmatch(text):
+        kind, name = "id", text
+    else:
         raise ProfileNotFoundError(profile)
-    kind, name = url.groups()
     if kind.lower() == "profiles":
         if (steamid := _steamid(name)) is not None:
             return steamid
