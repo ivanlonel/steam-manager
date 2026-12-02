@@ -115,12 +115,12 @@ def test_signin_again_ends_the_previous_sign_in(run: Run, home: Path, store: Mem
     """A new sign-in replaces the old one, which is revoked first, not left working unreachable."""
     add_profile(home)
     auth = Auth()
-    old = fake_token(GABEN, NOW + timedelta(days=100), audience=("web", "renew"), jti="old-1")
+    old = fake_token(GABEN, NOW + timedelta(days=100), audience=("web", "renew"))
     remember(store, GABEN, SignIn(old, renewable=True))
 
     assert run("signin", steam=FakeSteam(fail=auth)) == 0
 
-    assert auth.revoked == ["old-1"]
+    assert auth.revoked == [old]
     assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
 
 
@@ -151,7 +151,7 @@ def test_signin_refuses_another_account(
         "nothing was kept\n"
     )
     assert recall(store, GABEN) is None
-    assert auth.revoked == ["refresh-1"]
+    assert auth.revoked == [auth.refresh]
 
 
 def test_signin_token_keeps_a_pasted_token(
@@ -263,7 +263,7 @@ def test_signout_forgets_and_revokes(
     assert run("signout", steam=FakeSteam(fail=auth)) == 0
 
     assert capsys.readouterr().out == "Signed out.\nNot signed in.\n"
-    assert auth.revoked == ["refresh-1"]
+    assert auth.revoked == [auth.refresh]
     assert recall(store, GABEN) is None
 
 
@@ -293,7 +293,7 @@ def test_signout_keeps_a_sign_in_steam_didnt_revoke(
     assert run("signout", steam=FakeSteam(fail=auth)) == 1
 
     assert capsys.readouterr().err == (
-        "error: Steam didn't revoke the sign-in, so it is still kept: try again, or remove "
-        "steam-manager from the account's authorized devices on Steam\n"
+        "error: Steam didn't revoke the sign-in (EResult 2), so it is still kept: try again, or "
+        "remove steam-manager from the account's authorized devices on Steam\n"
     )
     assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)

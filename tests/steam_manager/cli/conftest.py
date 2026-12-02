@@ -55,13 +55,12 @@ class Auth:
             account,
             NOW + timedelta(days=200),
             audience=("web", "renew", "derive", "mobile"),
-            jti="refresh-1",
         )
         """The refresh token an approval gives."""
         self.polled: list[str] = []
         """The client id of each poll, in order."""
         self.revoked: list[str] = []
-        """The id of each token revoked, in order."""
+        """Each token revoked, in order."""
         self.revocation = "1"
         """The ``x-eresult`` a revocation gets."""
 
@@ -82,7 +81,7 @@ class Auth:
             {
                 "BeginAuthSessionViaQR": "begin_qr",
                 "GenerateAccessTokenForApp": "renewal",
-                "RevokeRefreshToken": "refused",
+                "RevokeToken": "refused",
             }.get(method, ""),
         )
         if method == "PollAuthSessionStatus":
@@ -92,8 +91,8 @@ class Auth:
                 raise KeyboardInterrupt
             if name == "expired":
                 eresult, name = "9", "refused"
-        if method == "RevokeRefreshToken":
-            self.revoked.append(posted["token_id"])
+        if method == "RevokeToken":
+            self.revoked.append(posted["token"])
             eresult = self.revocation
         text = json.dumps(recorded(f"signin/{name}.json"))
         text = text.replace("REFRESH_TOKEN", self.refresh).replace("ACCESS_TOKEN", ACCESS)

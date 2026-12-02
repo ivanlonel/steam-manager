@@ -225,8 +225,12 @@ Verified live on 2026-12-01 (milestone 2, part 1's spike):
   tokens over HTTPS (DoctorMcKay/node-steam-session), which is why the session is a mobile app's.
   `GenerateAccessTokenForApp` (POST, `refresh_token`, `steamid`, `renewal_type` 0) answers a new
   access token; a refused refresh token gets 200, an empty `response` and `x-eresult` 15.
-- **Sign-out:** `RevokeRefreshToken` (POST with the access token; `token_id` the refresh token's
-  `jti`, `steamid`, `revoke_action` 1) ends the sign-in, and renewing then fails.
+- **Sign-out** (checked again on 2026-12-02): `RevokeToken` (POST with the access token; `token`
+  the refresh token itself, `revoke_action` 1) answers `x-eresult` 1, and renewing then gets 15.
+  `RevokeRefreshToken` wants a numeric `token_id` (fixed64), which a token's `jti`
+  (`9999_9999AA9A_99999`) isn't: sent the `jti`, it answers 8 and the sign-in goes on. It worked
+  once in the spike, and not again. `EnumerateTokens` lists the account's sign-ins with numeric
+  ids, the caller's as `requesting_token`.
 - **Reading:** the access token reads every method in *Signed in* below as the `access_token`
   parameter, and the store's userdata as the cookie `steamLoginSecure=<steamid>%7C%7C<access token>`.
   A refused token gets a 401 from the Web API, but a 200 with empty lists from the userdata.

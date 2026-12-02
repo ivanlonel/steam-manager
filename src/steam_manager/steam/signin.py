@@ -77,8 +77,6 @@ class Claims:
     """The SteamID64 of the account it belongs to."""
     expires: datetime
     """When it stops working, in UTC."""
-    token_id: str
-    """Its id, by which a refresh token is revoked."""
 
 
 def _carried_out(response: httpx.Response) -> bool:
@@ -190,21 +188,18 @@ async def revoke(transport: Transport, *, refresh_token: str, steamid: int) -> N
         access = await renew_access(transport, refresh_token=refresh_token, steamid=steamid)
     except SignInError:
         return  # Steam accepts it no more: there is nothing left to revoke
+    # RevokeRefreshToken would want the token's numeric id, which its jti isn't (EResult 8).
     response = await call(
         transport,
         AUTH,
-        "RevokeRefreshToken",
+        "RevokeToken",
         interval=INTERVAL,
         post=True,
         params={"access_token": access},
-        input_json={
-            "token_id": token_claims(refresh_token).token_id,
-            "steamid": str(steamid),
-            "revoke_action": 1,
-        },
+        input_json={"token": refresh_token, "revoke_action": 1},  # 1: permanently
     )
     if not _carried_out(response):
-        message = "Steam didn't revoke the sign-in"
+        message = f"Steam didn't revoke the sign-in (EResult {response.headers.get('x-eresult')})"
         raise SignInError(message)
 
 
@@ -214,7 +209,7 @@ def token_claims(token: str) -> Claims:
 
     :param token: A token, as Steam issues them: a JWT.
     :return: Its claims.
-    :raise SignInError: When it isn't a JWT naming an account, an expiry and an id.
+    :raise SignInError: When it isn't a JWT naming an account and an expiry.
     """
     try:
         _, payload, _ = token.split(".")
@@ -222,7 +217,6 @@ def token_claims(token: str) -> Claims:
         return Claims(
             steamid=int(claims["sub"]),
             expires=datetime.fromtimestamp(claims["exp"], UTC),
-            token_id=str(claims["jti"]),
         )
     except ValueError, KeyError, TypeError, OverflowError, OSError:
         # The cause is dropped: its message could quote the text, which may be a token.

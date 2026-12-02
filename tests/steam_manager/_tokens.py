@@ -21,7 +21,6 @@ def fake_token(
     expires: datetime,
     *,
     audience: Sequence[str] = ("web",),
-    jti: str = "token-1",
 ) -> str:
     """
     Make an unsigned JWT shaped like Steam's.
@@ -32,7 +31,6 @@ def fake_token(
     :param steamid: The account the token belongs to, its ``sub``.
     :param expires: When it expires, its ``exp``.
     :param audience: Its ``aud``.
-    :param jti: Its id, ``jti``.
     :return: The token.
     """
     claims = {
@@ -40,6 +38,5 @@ def fake_token(
         "sub": str(steamid),
         "aud": list(audience),
         "exp": int(expires.timestamp()),
-        "jti": jti,
     }
     return f"{_part({'typ': 'JWT', 'alg': 'EdDSA'})}.{_part(claims)}.secret-signature"
