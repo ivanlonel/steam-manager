@@ -66,6 +66,7 @@ prek only checks tracked files: `git add` new files before running it.
 
 ## Known constraints
 
+- A spike that passes once proves little against Steam's undocumented endpoints. `RevokeRefreshToken` once accepted a JWT's `jti` as its `token_id`, then refused it with EResult 8: the field is a fixed64. Before relying on a method, read its fields and their types on <https://steamapi.xpaw.me>, and check the spike's findings against them.
 - pylint runs with `jobs = 1`: its parallel mode pickles with dill, and dill 0.4.1 fails on Python 3.15.
 - Never install the `hook` dependency group into the project environment (`uv sync --group hook`, `uv run --group hook`). pydoclint needs `docstring-parser-fork` and cyclopts needs `docstring-parser`; both provide the module `docstring_parser`, and whichever is installed last breaks the other. That is also why flake8 and its plugins run as a hook with their own environment instead of through `uv run`.
 - Hypothesis seeds `st.text` with the string literals of the imported source modules (not the test files). A property such as "a secret never appears in a message" therefore needs secrets that can't match source text: prefix them, as `tests/steam_manager/test_transport.py` does with `.map(lambda text: f"secret-{text}")`. Without it, a secret can be `api.steampowered.com`, which every error names.
