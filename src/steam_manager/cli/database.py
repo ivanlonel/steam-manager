@@ -4,6 +4,7 @@ from collections import Counter
 from typing import TYPE_CHECKING, Final
 
 from cyclopts import App
+from sqlalchemy.exc import DatabaseError
 
 from steam_manager.archive import Archive
 from steam_manager.cli.common import fail
@@ -127,6 +128,7 @@ class _Database:
             return fail(f"no database yet at {path}: rebuild creates it")
         engine = open_database(path)
         try:
+            # The first statement reads the file's header: a file that isn't SQLite fails there.
             with engine.connect() as connection:
                 rows = connection.exec_driver_sql("PRAGMA integrity_check")
                 integrity = "; ".join(row[0] for row in rows)
@@ -136,6 +138,8 @@ class _Database:
                 except ForeignKeyViolationError as error:
                     broken = sorted(error.violations.items())
                     references = "broken in " + ", ".join(f"{t} ({n})" for t, n in broken)
+        except DatabaseError as error:
+            return fail(f"can't read {path} as a SQLite database: {error.orig}")
         finally:
             engine.dispose()
         print(f"integrity_check: {integrity}")
