@@ -1,7 +1,10 @@
 """Tests for the sync: what it asks Steam, what it archives, and what it loads."""
 
+# pylint: disable=too-many-lines  # one module per source module; the sync has many behaviours
+
 import asyncio
 import gc
+import itertools
 import json
 import math
 from collections import Counter
@@ -13,12 +16,18 @@ import httpx
 import pytest
 from sqlalchemy import func, select
 
-from steam_manager.answers import Kind
+from steam_manager.answers import Answer, Kind
 from steam_manager.archive import Archive
 from steam_manager.augmented_steam import AUGMENTED_STEAM
-from steam_manager.db.schema.account import WishlistItem
+from steam_manager.db.schema.account import (
+    IgnoredApp,
+    WishlistCategory,
+    WishlistItem,
+    WishlistItemCategory,
+)
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
+from steam_manager.db.schema.library import AchievementProgress, GameNote, OwnedGame, PrivateApp
 from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
@@ -26,12 +35,14 @@ from steam_manager.sync import Step, fetch_full_catalog, stale, sync
 from steam_manager.transport import MAX_RETRIES, MAX_RETRY_AFTER_SECONDS
 from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._progress import Recorder
-from tests.steam_manager._steam import AUGMENTED, FakeSteam, fake_transport, sold
+from tests.steam_manager._steam import AUGMENTED, TOKEN, FakeSteam, fake_transport, sold
 from tests.steam_manager.loader._archive import put
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
     from pathlib import Path
+
+    from sqlalchemy.orm import InstrumentedAttribute
 
     from steam_manager.profiles import OpenProfile
     from steam_manager.sync import SyncReport
@@ -954,3 +965,157 @@ def test_the_full_catalog_reports_its_progress(profile: OpenProfile) -> None:
     asyncio.run(fetch_full_catalog(profile, fake_transport(FakeSteam()), progress=progress))
 
     assert (progress.totals["full entries BR"], progress.done["full entries BR"]) == (2, 2)
+
+
+LIST_METHODS: Final = frozenset({
+    "GetOwnedGames", "ClientGetLastPlayedTimes", "GetPrivateAppList", "GetGamesWithNotes",
+    "userdata", "GetWishlistCategories", "GetWishlistSortedFiltered",
+})  # fmt: skip
+"""The account's lists that a sign-in reads, one request each."""
+SIGNED_IN_METHODS: Final = LIST_METHODS | {"GetAchievementsProgress", "GetNotesForGame"}
+"""Every method only a sign-in reads."""
+
+
+def signed_in_steps() -> set[Step]:
+    """
+    Name the steps that read the account's lists.
+
+    :return: The wishlist, the followed apps, and the two that need a sign-in.
+    """
+    return {Step.WISHLIST, Step.FOLLOWED, Step.IGNORED, Step.LIBRARY}
+
+
+def appids_in(profile: OpenProfile, column: InstrumentedAttribute[int]) -> set[int]:
+    """
+    Read one column of a table.
+
+    :param profile: The profile.
+    :param column: The column, such as ``OwnedGame.appid``.
+    :return: Its values.
+    """
+    with profile.engine.connect() as connection:
+        return set(connection.scalars(select(column)))
+
+
+def test_without_a_sign_in_no_signed_in_endpoint_is_asked(profile: OpenProfile) -> None:
+    """A sync without an access token asks only what a public profile shows."""
+    steam = FakeSteam(listings={"BR": [620]})
+
+    run(profile, steam)
+
+    assert not set(steam.methods()) & SIGNED_IN_METHODS
+    assert not any("access_token" in params for _, params in steam.asked)
+
+
+def test_a_signed_in_sync_fills_the_library_and_ignored_apps(profile: OpenProfile) -> None:
+    """Signed in, the lists fill the library, ignored and private apps, notes and categories."""
+    report = run(profile, FakeSteam(), steps=signed_in_steps(), access_token=TOKEN)
+
+    assert (report.failed, report.stopped) == ([], [])
+    assert appids_in(profile, OwnedGame.appid) == {620, 570, 108600}
+    assert appids_in(profile, IgnoredApp.appid) == {492140, 1172470, 2073850}
+    assert appids_in(profile, PrivateApp.appid) == {108600}
+    assert appids_in(profile, AchievementProgress.appid) == {620, 570, 108600}
+    assert appids_in(profile, WishlistCategory.categoryid) == {100001, 100002}
+    assert appids_in(profile, WishlistItemCategory.appid) == {620, 400}
+    with profile.engine.connect() as connection:
+        assert connection.scalar(select(func.count()).select_from(GameNote)) == 1
+
+
+def test_library_and_ignored_apps_get_full_entries_and_histograms(tmp_path: Path) -> None:
+    """Owned and ignored apps are account apps: they get full entries and review histograms."""
+    steam = FakeSteam(wishlist=[], followed=[], owned=[10], ignored=[20])
+    with opened(tmp_path, ["BR"]) as profile:
+        steps = signed_in_steps() | {Step.APPS, Step.REVIEWS}
+        run(profile, steam, steps=steps, access_token=TOKEN)
+
+    assert {10, 20} <= set(steam.items_asked("BR"))
+    histograms = {
+        int(path.rsplit("/", 1)[1])
+        for path, _ in steam.asked
+        if path.startswith("/appreviewhistogram/")
+    }
+    assert {10, 20} <= histograms
+
+
+def test_achievements_are_asked_for_owned_apps_100_at_a_time(profile: OpenProfile) -> None:
+    """Each owned app's progress is asked, 100 apps to a request."""
+    steam = FakeSteam(owned=range(1, 251))
+
+    run(profile, steam, steps={Step.LIBRARY}, access_token=TOKEN)
+
+    batches = [
+        params["input_json"]["appids"]
+        for path, params in steam.asked
+        if path.endswith("/GetAchievementsProgress/v1/")
+    ]
+    assert [len(batch) for batch in batches] == [100, 100, 50]
+    assert sorted(itertools.chain.from_iterable(batches)) == list(range(1, 251))
+
+
+def test_augmented_asks_every_account_app_private_ones_included(tmp_path: Path) -> None:
+    """The library and ignored apps join the augmented step, private ones too (owner's call)."""
+    steam = FakeSteam(wishlist=[1], followed=[2], owned=[3, 4], ignored=[5], private=[4])
+    with opened(tmp_path, ["BR"], augmented=True) as profile:
+        steps = signed_in_steps() | {Step.AUGMENTED}
+        run(profile, steam, steps=steps, access_token=TOKEN)
+
+    assert set(steam.augmented_asked()) == {1, 2, 3, 4, 5}
+
+
+def test_a_refused_token_never_empties_a_table(profile: OpenProfile) -> None:
+    """A token Steam refuses fails its requests, and every table stays as it was loaded."""
+    run(profile, FakeSteam(), steps=signed_in_steps(), access_token=TOKEN)
+
+    report = run(
+        profile, FakeSteam(), steps=signed_in_steps(), access_token=f"{TOKEN}-refused", force=True
+    )
+
+    assert report.failed
+    assert appids_in(profile, OwnedGame.appid) == {620, 570, 108600}
+    assert appids_in(profile, IgnoredApp.appid) == {492140, 1172470, 2073850}
+    assert appids_in(profile, PrivateApp.appid) == {108600}
+    assert appids_in(profile, AchievementProgress.appid) == {620, 570, 108600}
+    assert appids_in(profile, WishlistCategory.categoryid) == {100001, 100002}
+
+
+def test_a_refused_library_request_ends_the_library_step(profile: OpenProfile) -> None:
+    """A refused token fails each request alike: one is asked, not enough to stop the host."""
+    run(profile, FakeSteam(), steps={Step.LIBRARY}, access_token=TOKEN)
+    steam = FakeSteam()
+
+    refused = f"{TOKEN}-refused"
+    report = run(profile, steam, steps={Step.LIBRARY}, access_token=refused, force=True)
+
+    assert steam.methods() == ["GetOwnedGames"]
+    assert len(report.failed) == 1
+
+
+def test_the_archive_never_holds_a_token(profile: OpenProfile) -> None:
+    """No archived answer, its key or its body, holds the access token."""
+    run(profile, FakeSteam(), steps=signed_in_steps(), access_token=TOKEN)
+
+    answers = [answer for answer in profile.archive.answers() if isinstance(answer, Answer)]
+    assert {answer.kind for answer in answers} >= {Kind.OWNED_GAMES, Kind.STORE_USERDATA}
+    assert not [answer for answer in answers if TOKEN in answer.key + answer.body]
+
+
+def test_a_sync_run_again_within_the_hour_asks_no_list_again(profile: OpenProfile) -> None:
+    """The signed-in lists keep an hour, and progress and notes a day."""
+    run(profile, FakeSteam(), steps=signed_in_steps(), access_token=TOKEN)
+    steam = FakeSteam()
+
+    run(profile, steam, steps=signed_in_steps(), access_token=TOKEN)
+
+    assert steam.methods() == []
+
+
+def test_the_signed_in_parts_count_their_requests(profile: OpenProfile) -> None:
+    """The wishlist counts its category requests; achievements count apps, notes games."""
+    progress = Recorder()
+
+    run(profile, FakeSteam(), steps=signed_in_steps(), access_token=TOKEN, progress=progress)
+
+    parts = ("wishlist", "ignored", "library", "achievements", "notes")
+    assert [progress.totals[part] for part in parts] == [3, 1, 4, 3, 2]
+    assert [progress.done[part] for part in parts] == [3, 1, 4, 3, 2]

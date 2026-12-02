@@ -22,10 +22,12 @@ if TYPE_CHECKING:
 __all__ = [
     "ACCOUNT_INTERVAL",
     "ACHIEVEMENTS_BATCH",
+    "MEMBERSHIPS_PAGE",
     "achievement_progress",
     "game_notes",
     "games_with_notes",
     "last_played_times",
+    "notes_key",
     "owned_games",
     "private_apps",
     "store_userdata",
@@ -193,6 +195,17 @@ async def games_with_notes(transport: Transport, steamid: int, token: str) -> An
     return response_answer(Kind.GAMES_WITH_NOTES, response, key=str(steamid))
 
 
+def notes_key(game: Mapping[str, object]) -> str:
+    """
+    Name the key a game's notes are archived under.
+
+    :param game: The game as ``GetGamesWithNotes`` lists it.
+    :return: Its appid, or ``shortcut-<id>`` for a non-Steam game, which can come with appid 0.
+    """
+    appid = game.get("appid")
+    return str(appid) if appid else f"shortcut-{game['shortcutid']}"
+
+
 async def game_notes(transport: Transport, token: str, game: Mapping[str, object]) -> Answer:
     """
     Fetch an account's notes about one game, with their content.
@@ -215,8 +228,7 @@ async def game_notes(transport: Transport, token: str, game: Mapping[str, object
         params={"access_token": token},
         post=True,
     )
-    key = str(appid) if appid else f"shortcut-{game['shortcutid']}"
-    return response_answer(Kind.GAME_NOTES, response, key=key)
+    return response_answer(Kind.GAME_NOTES, response, key=notes_key(game))
 
 
 async def achievement_progress(
