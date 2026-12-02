@@ -3,8 +3,9 @@
 import io
 import json
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn, override
 
+import httpx
 from rich.console import Console
 lazy import pytest
 
@@ -14,6 +15,7 @@ from steam_manager.cli.sync import PlainProgress, RichProgress, progress_for
 from steam_manager.credentials import SignIn, remember
 from steam_manager.kaggle import RAW_FILE
 from steam_manager.profiles import ARCHIVE_FILE
+from tests._fakes import MemoryStore
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.cli.conftest import (
@@ -31,9 +33,6 @@ from tests.steam_manager.test_kaggle import write_notebook
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import httpx
-
-    from tests._fakes import MemoryStore
     from tests.steam_manager.cli.conftest import Run
 
 
@@ -528,3 +527,50 @@ def test_a_sync_that_reads_no_account_list_doesnt_sign_in(
 
     assert run("sync", "lookups", steam=FakeSteam()) == 0
     assert "Sign-in" not in capsys.readouterr().out
+
+
+class LockedStore(MemoryStore):
+    """A credential store that fails, as a keychain locked from a remote shell does."""
+
+    @override
+    def get_password(self, service: str, username: str) -> NoReturn:
+        """
+        Fail.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        :raise RuntimeError: Always.
+        """
+        raise RuntimeError
+
+
+def test_a_failed_store_doesnt_advise_signin(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A credential store that failed is no sign-in's fault: signing in again wouldn't help."""
+    add_profile(home)
+
+    assert run("sync", "wishlist", credentials=LockedStore()) == 1
+
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last == "Sign-in: the system's credential store failed (RuntimeError)."
+
+
+def test_an_expired_sign_in_says_to_sign_in_once(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A sign-in Steam no longer renews says to sign in again, once."""
+    add_profile(home)
+    remember(store, GABEN, SignIn(Auth().refresh, renewable=True))
+
+    def refused(request: httpx.Request) -> httpx.Response | None:
+        if request.url.path.endswith("/GenerateAccessTokenForApp/v1/"):
+            return httpx.Response(200, json={"response": {}}, headers={"x-eresult": "8"})
+        return None
+
+    assert run("sync", "wishlist", steam=FakeSteam(fail=refused)) == 1
+
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Sign-in: Steam no longer accepts this sign-in, which expired or was revoked; "
+        "run steam-manager signin."
+    )

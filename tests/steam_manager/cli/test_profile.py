@@ -2,6 +2,7 @@
 
 import io
 import json
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, override
 
@@ -9,11 +10,20 @@ import keyring.errors
 import pytest
 
 from steam_manager.cli.common import ProfileChoiceError
-from steam_manager.credentials import SignIn, recall, remember
+from steam_manager.credentials import SERVICE, SignIn, recall, remember
 from steam_manager.profiles import SETTINGS_FILE
 from tests._fakes import MemoryStore
 from tests.steam_manager._steam import FakeSteam
-from tests.steam_manager.cli.conftest import GABEN, NO_STORE, OTHER, Auth, Terminal, add_profile
+from tests.steam_manager._tokens import fake_token
+from tests.steam_manager.cli.conftest import (
+    GABEN,
+    NO_STORE,
+    NOW,
+    OTHER,
+    Auth,
+    Terminal,
+    add_profile,
+)
 
 if TYPE_CHECKING:
     from tests.steam_manager.cli.conftest import Run
@@ -241,6 +251,49 @@ def test_profile_show_says_whether_signed_in(
             "so it can't keep a sign-in"
         ),
     ]
+
+
+def test_show_with_a_damaged_sign_in(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A damaged entry is shown as such, with what clears it."""
+    add_profile(home)
+    store.entries[SERVICE, str(GABEN)] = "not json"
+
+    assert run("profile", "show") == 0
+
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"Signed in: unknown, the sign-in kept for {GABEN} is damaged: run steam-manager signout"
+    )
+
+
+def test_show_with_a_kept_token_that_isnt_one(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A kept token that can't be read shows as unknown, never as a traceback or the token."""
+    add_profile(home)
+    remember(store, GABEN, SignIn("secret-not-a-token", renewable=True))
+
+    assert run("profile", "show") == 0
+
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last.startswith("Signed in: unknown, ")
+    assert "secret-" not in last
+
+
+def test_show_with_an_expired_pasted_token(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A pasted token that expired signs nothing in, and says when it expired."""
+    add_profile(home)
+    expired = NOW - timedelta(hours=1)
+    remember(store, GABEN, SignIn(fake_token(GABEN, expired), renewable=False))
+
+    assert run("profile", "show") == 0
+
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"Signed in: no, the pasted token expired at {expired:%Y-%m-%d %H:%M} UTC"
+    )
 
 
 def test_profile_remove_signs_out(run: Run, home: Path, store: MemoryStore) -> None:

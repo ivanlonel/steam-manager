@@ -7,9 +7,12 @@ running and gets no more requests, while the later steps go on. A sync run again
 what the archive holds.
 """
 
+# pylint: disable=too-many-lines  # one runner per step of a sync, sharing its state
+
 import asyncio
 import itertools
 import json
+import logging
 from collections import Counter, deque
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
@@ -92,6 +95,8 @@ __all__ = [
     "stale",
     "sync",
 ]
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 ARCHIVE_CHUNK: Final = 100
 """Answers asked one app at a time that are archived together, so a stop loses few."""
@@ -618,7 +623,12 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         answer = self._profile.archive.get(STEAM, Kind.GAMES_WITH_NOTES, steamid)
         body = {} if answer is None else json.loads(answer.body)
         listed = body.get("response", {}).get("games_with_notes", [])
-        games = {notes_key(game): game for game in listed}
+        keyed = [(notes_key(game), game) for game in listed]
+        if skipped := sum(key is None for key, _ in keyed):
+            _LOGGER.warning(
+                "games with notes but neither an appid nor a shortcutid, skipped: %d", skipped
+            )
+        games = {key: game for key, game in keyed if key is not None}
         keys = self._stale(Kind.GAME_NOTES, games)
         requests = [partial(game_notes, self._transport, token, games[key]) for key in keys]
         await self._ask_each("notes", requests)

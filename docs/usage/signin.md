@@ -63,7 +63,11 @@ so; remove **steam-manager** from the account's authorized devices on Steam, or 
 `profile remove` signs a profile out before deleting it.
 
 `steam-manager profile show` ends with `Signed in: until …` and the time the sign-in expires, in
-UTC, or `Signed in: no`.
+UTC, or `Signed in: no`, or `Signed in: no, the pasted token expired at …`.
+
+An entry in the credential store that steam-manager can't read as a sign-in, such as one edited by
+hand, is reported as `the sign-in kept for <steamid> is damaged: run steam-manager signout`.
+`signout` forgets it, and `signin` replaces it.
 
 ## Without a credential store
 

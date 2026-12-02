@@ -356,13 +356,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 2, part 1, sign-in (pull request A)**
 
-- A malformed credential entry raises `JSONDecodeError` or `KeyError` in `recall`, so
-  `signout` can't clear it; `profile show` lets `token_claims`' `SignInError` escape, and
-  says "until <past time>" for an expired pasted token.
-- When another account approves and its revocation fails, only the revocation's error shows,
-  not that another account approved.
-- A credential-store write failing after approval leaves the new sign-in live at Steam; a
-  best-effort revoke would end it.
 - `revoke()` reads any renewal `x-eresult` but 1 (rate limit 84 and unavailable 20 too) as
   "already over", so `signout` may forget a working sign-in; record the trade-off in the spec.
 - Stale docs: `profiles.md` doesn't mention the sign-in line or `remove` signing out; the
@@ -393,10 +386,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   mismatch.
 - No CLI test covers a refresh token Steam refuses (`x-eresult` 15); the expired-sign-in test uses
   a pasted token.
-- A failed credential store's summary advises `run steam-manager signin`, which fails on the same
-  store; the expired-sign-in line says to sign in twice.
-- A games-with-notes entry with appid 0 and no `shortcutid` raises `KeyError` in `notes_key` and
-  ends the sync.
 - The usage docs don't warn that the first signed-in sync asks players and full entries for the
   library's and ignored apps too (about 6,000 more for a large library).
 - The catalog part counts one past its total (`catalog BR: 205838 of 205837`).

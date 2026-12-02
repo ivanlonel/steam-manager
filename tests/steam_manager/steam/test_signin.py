@@ -181,7 +181,7 @@ def test_a_refused_refresh_token_raises_sign_in_error_at_once() -> None:
     """A revoked or expired sign-in gets 200, an empty response and eresult 15: no retry."""
     handler, requests = steam(signin_answer("refused"), eresult="15")
 
-    with pytest.raises(SignInError, match="sign in again") as caught:
+    with pytest.raises(SignInError, match=r"expired or was revoked$") as caught:
         asyncio.run(
             renew_access(
                 transport_for(handler, FakeClock()), refresh_token=REFRESH, steamid=STEAMID

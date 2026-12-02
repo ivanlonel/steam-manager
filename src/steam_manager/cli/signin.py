@@ -1,5 +1,6 @@
 """The ``signin`` and ``signout`` commands: keep a profile's sign-in, and end it."""
 
+from contextlib import suppress
 from typing import TYPE_CHECKING, Final
 from urllib.parse import unquote
 
@@ -11,6 +12,7 @@ from rich.text import Text
 from steam_manager.cli.common import fail
 from steam_manager.credentials import (
     CredentialStoreError,
+    DamagedSignInError,
     SignIn,
     check_token,
     forget,
@@ -96,12 +98,36 @@ async def _scanned(transport: Transport, steamid: int, console: Console) -> str:
             show_code(console, challenge.url, replacing=True)
     owner = token_claims(refresh).steamid
     if owner != steamid:
-        await revoke(transport, refresh_token=refresh, steamid=owner)
-        message = (
-            f"the account that approved is {owner}, not this profile's {steamid}: nothing was kept"
-        )
+        wrong = f"the account that approved is {owner}, not this profile's {steamid}"
+        try:
+            await revoke(transport, refresh_token=refresh, steamid=owner)
+        except (SignInError, FetchError) as error:
+            message = (
+                f"{wrong}, and ending its sign-in failed ({error}): remove steam-manager from "
+                "that account's authorized devices on Steam"
+            )
+            raise SignInError(message) from error
+        message = f"{wrong}: nothing was kept"
         raise SignInError(message)
     return refresh
+
+
+async def _end(transport: Transport, refresh: str, steamid: int) -> str:
+    """
+    End a sign-in at Steam as best it can, as one the credential store failed to keep.
+
+    :param transport: Talks to Steam.
+    :param refresh: The sign-in's refresh token.
+    :param steamid: The profile's SteamID64.
+    :return: What became of it, to follow the store's error.
+    """
+    try:
+        await revoke(transport, refresh_token=refresh, steamid=steamid)
+    except SignInError, FetchError:
+        return (
+            "ending it at Steam failed: remove steam-manager from the account's authorized devices"
+        )
+    return "the new sign-in was ended at Steam"
 
 
 async def sign_out(context: Context, steamid: int) -> bool:
@@ -112,13 +138,16 @@ async def sign_out(context: Context, steamid: int) -> bool:
 
     :param context: What the command runs with.
     :param steamid: The profile's SteamID64.
-    :return: Whether it was signed in.
+    :return: Whether it was signed in; a damaged sign-in, which can't be revoked, is forgotten.
     :raise CredentialStoreError: When the store is missing or failed.
     :raise SignInError: When Steam didn't revoke the sign-in, which is then kept.
     :raise FetchError: When Steam can't be reached.
     """
     store = context.credentials()
-    sign_in = recall(store, steamid)
+    try:
+        sign_in = recall(store, steamid)
+    except DamagedSignInError:
+        return forget(store, steamid)
     if sign_in is None:
         return False
     if sign_in.renewable:
@@ -164,19 +193,25 @@ class _Account:
         steamid = read_settings(self._context.profile(profile)).steamid
         store = self._context.credentials()
         try:
-            recall(store, steamid)  # a store that can't keep the sign-in fails before it begins
+            # A store that can't keep the sign-in fails before it begins; a damaged entry is
+            # replaced.
+            with suppress(DamagedSignInError):
+                recall(store, steamid)
             if token:
                 # The cookie holds "<steamid>||<token>", URL-encoded or not; a bare token passes.
                 pasted = unquote(self._context.read_secret(PROMPT).strip()).rpartition("||")[2]
                 check_token(pasted, steamid, now=self._context.now())
                 await sign_out(self._context, steamid)  # none left working out of reach
-                sign_in = SignIn(pasted, renewable=False)
+                remember(store, steamid, SignIn(pasted, renewable=False))
             else:
                 await sign_out(self._context, steamid)  # none left working out of reach
                 console = Console(_environ=self._context.environ)
                 async with self._context.connect() as transport:
-                    sign_in = SignIn(await _scanned(transport, steamid, console), renewable=True)
-            remember(store, steamid, sign_in)
+                    refresh = await _scanned(transport, steamid, console)
+                    try:
+                        remember(store, steamid, SignIn(refresh, renewable=True))
+                    except CredentialStoreError as error:
+                        return fail(f"{error}; {await _end(transport, refresh, steamid)}")
         except (CredentialStoreError, SignInError, FetchError) as error:
             return fail(str(error))
         print("Signed in; the sign-in is kept in the system's credential store.")
