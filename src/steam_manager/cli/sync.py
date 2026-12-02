@@ -448,7 +448,7 @@ class _Steam:
         progress = self._progress()
         with open_profile(chosen) as opened:
             try:
-                report = import_catalog(opened, folder, progress=progress)
+                report = import_catalog(opened, folder, progress=progress, now=self._context.now)
             except ImportInputError as error:
                 return fail(str(error))
             report.load.merge(opened.report)

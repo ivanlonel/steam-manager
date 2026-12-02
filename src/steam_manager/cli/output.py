@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING, Final
 
-from steam_manager.kaggle import GAMES_FILE
+from steam_manager.kaggle import GAMES_FILE, RAW_FILE
 
 if TYPE_CHECKING:
     from steam_manager.kaggle import ImportReport
@@ -60,13 +60,25 @@ def import_summary(report: ImportReport) -> list[str]:
     Describe an import: what it archived, the lines it skipped, then its load.
 
     :param report: What the import did and found.
-    :return: The lines: answers imported by kind and country; up to :data:`SKIPPED_SHOWN`
-        skipped lines, then how many more; that no exact totals came in without the table;
-        then :func:`load_summary` of its load.
+    :return: The lines: the answers archived of those read, by kind and country; that the
+        archive held the rest as new or newer; the review totals for apps the raw file lacks; up
+        to :data:`SKIPPED_SHOWN` skipped lines, then how many more; that no exact totals came in
+        without the table; then :func:`load_summary` of its load.
     """
+    read = report.imported.total()
     kinds = ", ".join(f"{kind} {count}" for kind, count in sorted(report.imported.items()))
-    imported = f"Imported {report.imported.total()} answers" + (f": {kinds}." if kinds else ".")
-    lines = [imported, *(f"Skipped {line}" for line in report.skipped[:SKIPPED_SHOWN])]
+    lines = [f"Imported {report.archived} of {read} answers" + (f": {kinds}." if kinds else ".")]
+    if report.archived < read:
+        lines.append("The archive held answers as new or newer for the rest.")
+    if report.nameless:
+        totals = (
+            "1 review total is" if report.nameless == 1 else f"{report.nameless} review totals are"
+        )
+        lines.append(
+            f"{totals} for apps {RAW_FILE} lacks: they show without a name until a sync fetches "
+            "them."
+        )
+    lines += [f"Skipped {line}" for line in report.skipped[:SKIPPED_SHOWN]]
     if len(report.skipped) > SKIPPED_SHOWN:
         lines.append(f"...and {len(report.skipped) - SKIPPED_SHOWN} more skipped")
     if not report.csv:
