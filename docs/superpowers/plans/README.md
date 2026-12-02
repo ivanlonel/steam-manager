@@ -33,6 +33,7 @@ The owner's order (2026-12-01):
 | ---: | -------------------------------------------------------------- | ------------ |
 |    1 | Sign-in (QR code, pasted token) and the signed-in account data | in progress  |
 |   1b | Pay down the deferred minors and the owed items                |              |
+|   1c | Keep a QR sign-in alive: take the refresh token Steam renews   |              |
 |    2 | Sign-in by username, password and Steam Guard                  |              |
 |    3 | Tracking status and custom lists                               |              |
 |    4 | IGDB's time-to-beat                                            |              |
@@ -41,6 +42,12 @@ The owner's order (2026-12-01):
 The owner's decisions of 2026-12-01: this order, and Augmented Steam asks every account app,
 private ones included, once the library and ignored apps join them; profiles that already opted
 in get the wider set, and the docs and CHANGELOG say so.
+
+The owner's decision of 2026-12-02, on ArchiSteamFarm's example: part 1c starts with a spike.
+The renewal sends `renewal_type` `None` (0), so a QR sign-in dies after about seven months
+however often it syncs. With `Allow` (1, `ETokenRenewalType` on xpaw), Steam may answer with a
+new refresh token. The spike finds when it does. The stage then keeps that token in the
+credential store during the sync, and `signout` ends whichever token is current.
 
 The owner's decision of 2026-12-02: part 1b follows part 1's last pull request and triages every
 deferred minor, and every owed item no later stage owns. The bugs a user can hit are fixed, the
