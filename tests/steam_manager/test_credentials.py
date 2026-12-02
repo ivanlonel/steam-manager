@@ -125,6 +125,34 @@ def test_a_store_that_fails_raises_credential_store_error_without_its_message() 
     assert caught.value.__suppress_context__
 
 
+class error(Exception):  # noqa: N801, N818  # named as pywintypes names it
+    """Stands for Windows' ``pywintypes.error``, which keyring lets through unwrapped."""
+
+
+class NoLogonSessionStore(MemoryStore):
+    """A store with no logon session to read, as Windows' is under OpenSSH or a scheduled task."""
+
+    @override
+    def get_password(self, service: str, username: str) -> NoReturn:
+        """
+        Refuse, as Windows' credential manager does with error 1312.
+
+        :param service: Ignored.
+        :param username: Ignored.
+        :raise error: Always, quoting what it was given.
+        """
+        raise error(1312, "CredRead", f"{service} {username} {TOKEN}")
+
+
+def test_a_store_error_keyring_doesnt_wrap_raises_credential_store_error() -> None:
+    """A backend's own error, such as Windows' with no logon session, is no traceback."""
+    with pytest.raises(CredentialStoreError) as caught:
+        recall(NoLogonSessionStore(), STEAMID)
+
+    assert str(caught.value) == "the system's credential store failed (error)"
+    assert caught.value.__cause__ is None
+
+
 def test_no_sign_in_gives_no_access_token() -> None:
     """A profile that never signed in reads public data only, and asks Steam nothing."""
     transport = transport_for(no_requests, FakeClock())

@@ -95,7 +95,9 @@ def _using[T](attempt: Callable[[], T]) -> T:
             "this system has no credential store steam-manager can use, so it can't keep a sign-in"
         )
         raise NoCredentialStoreError(message) from None
-    except keyring.errors.KeyringError as error:
+    # Any error: a backend can raise its own, unwrapped by keyring, such as Windows'
+    # pywintypes.error with no logon session (OpenSSH, a scheduled task).
+    except Exception as error:  # noqa: BLE001  # a store's failure of any kind is one error
         # Only the kind: the store's own message could quote what it was given.
         message = f"the system's credential store failed ({type(error).__name__})"
     raise CredentialStoreError(message) from None
