@@ -1,5 +1,5 @@
 """
-The account's public lists: its wishlist and the apps it follows.
+The account's lists: the wishlist and followed apps, and, signed in, ignored apps and categories.
 
 They come from archived answers like the rest of the Steam tables, so they are dropped,
 recreated and rebuilt with them.
@@ -9,7 +9,9 @@ from sqlalchemy import ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 
 from steam_manager.db.schema.apps import App
-from steam_manager.db.schema.base import STRICT, SteamBase
+from steam_manager.db.schema.base import STRICT, STRICT_WITHOUT_ROWID, SteamBase
+
+__all__ = ["FollowedApp", "IgnoredApp", "WishlistCategory", "WishlistItem", "WishlistItemCategory"]
 
 
 class WishlistItem(SteamBase):
@@ -36,3 +38,43 @@ class FollowedApp(SteamBase):
 
     appid: Mapped[int] = mapped_column(ForeignKey(App.appid), primary_key=True)
     """The app."""
+
+
+class IgnoredApp(SteamBase):
+    """An app the account ignores in the store."""
+
+    __tablename__ = "ignored_app"
+    __table_args__ = STRICT
+
+    appid: Mapped[int] = mapped_column(ForeignKey(App.appid), primary_key=True)
+    """The app."""
+    reason: Mapped[str | None]
+    """Why: ``not interested``, ``owned elsewhere``, or Steam's number for another reason."""
+
+
+class WishlistCategory(SteamBase):
+    """A category the account sorts its wishlist into."""
+
+    __tablename__ = "wishlist_category"
+    __table_args__ = STRICT
+
+    categoryid: Mapped[int] = mapped_column(primary_key=True)
+    """The category."""
+    name: Mapped[str | None]
+    """Its name."""
+    notification_opt_in: Mapped[bool | None]
+    """Whether the account is told about its apps' sales."""
+
+
+class WishlistItemCategory(SteamBase):
+    """A wishlisted app's place in a category."""
+
+    __tablename__ = "wishlist_item_category"
+    __table_args__ = STRICT_WITHOUT_ROWID
+
+    appid: Mapped[int] = mapped_column(ForeignKey(WishlistItem.appid), primary_key=True)
+    """The app."""
+    categoryid: Mapped[int] = mapped_column(
+        ForeignKey(WishlistCategory.categoryid), primary_key=True
+    )
+    """The category."""
