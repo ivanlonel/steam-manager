@@ -240,9 +240,11 @@ Verified live on 2026-12-01 (milestone 2, part 1's spike):
   refresh token; a pasted token serves until it expires. Nothing else is written anywhere, and
   no token or account name is printed. A credential store's own error message is never shown,
   only its kind, since it could quote what it was given.
-- A token pasted from `store.steampowered.com/pointssummary/ajaxgetasyncconfig` (`webapi_token`)
-  reads the same methods: the account-data notebook has used it since 2026-11-05. The spike didn't
-  check it again.
+- **Pasted token** (checked on 2026-12-02): `store.steampowered.com/pointssummary/ajaxgetasyncconfig`,
+  whose `webapi_token` the account-data notebook used from 2026-11-05, now serves the points
+  history page. The store's `steamLoginSecure` cookie, `<steamid>%7C%7C<token>`, holds a token of
+  audience `web:store` that lasts about 24 hours from when the browser got it, and
+  `GetOwnedGames` reads with it.
 
 ### Exports
 
@@ -336,8 +338,9 @@ The builder's calls:
   nothing is kept. A sign-in the profile had is ended first, as `signout` ends it (before the
   code shows, or once a pasted token is checked), so signing in again leaves none working out of
   reach. `--token` reads the token without echo at a terminal, or as the first line of
-  standard input, never as an argument; it checks the token's account and expiry and asks Steam
-  nothing. Ctrl-C while the code waits exits 130, as cyclopts ends any command, and keeps nothing.
+  standard input, never as an argument. It takes the `steamLoginSecure` cookie's value whole
+  (`<steamid>%7C%7C<token>`, or decoded) or the token alone, checks the token's account and
+  expiry, and asks Steam nothing. Ctrl-C while the code waits exits 130, as cyclopts ends any command, and keeps nothing.
 - **`signout`** revokes a QR sign-in at Steam, then forgets it; a sign-in Steam no longer renews
   is only forgotten, and a pasted token too, as it can't be revoked from here. A sign-in Steam
   didn't revoke stays kept, and the command exits 1 pointing at the account's authorized

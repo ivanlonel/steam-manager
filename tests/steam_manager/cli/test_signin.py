@@ -169,6 +169,19 @@ def test_signin_token_keeps_a_pasted_token(
     assert not steam.asked
 
 
+@pytest.mark.parametrize("separator", ["%7C%7C", "||"])
+def test_signin_token_takes_the_whole_cookie_value(
+    run: Run, home: Path, store: MemoryStore, separator: str
+) -> None:
+    """The steamLoginSecure cookie's value, the SteamID then the token, keeps the token alone."""
+    add_profile(home)
+    token = fake_token(GABEN, NOW + timedelta(hours=20))
+
+    assert run("signin", "--token", typed=f"{GABEN}{separator}{token}\n") == 0
+
+    assert recall(store, GABEN) == SignIn(token, renewable=False)
+
+
 @pytest.mark.parametrize(
     ("token", "message"),
     [

@@ -1,6 +1,7 @@
 """The ``signin`` and ``signout`` commands: keep a profile's sign-in, and end it."""
 
 from typing import TYPE_CHECKING, Final
+from urllib.parse import unquote
 
 import segno
 from cyclopts import App
@@ -31,7 +32,7 @@ SCAN: Final = (
     "Scan this code with the Steam Mobile App (Steam Guard, then the QR icon) and approve."
 )
 """What a QR sign-in asks of the user."""
-PROMPT: Final = "Token (webapi_token in store.steampowered.com/pointssummary/ajaxgetasyncconfig): "
+PROMPT: Final = "Token (the value of store.steampowered.com's steamLoginSecure cookie): "
 """What a pasted sign-in asks of the user."""
 
 
@@ -154,9 +155,9 @@ class _Account:
         first.
 
         :param profile: The profile's SteamID; the only one when there is one.
-        :param token: Paste a token instead, the ``webapi_token`` that
-            store.steampowered.com/pointssummary/ajaxgetasyncconfig shows a signed-in browser. It
-            lasts a day and isn't renewed.
+        :param token: Paste a token instead: the value of the ``steamLoginSecure`` cookie a
+            browser signed in to store.steampowered.com keeps. It lasts at most a day and isn't
+            renewed.
         :return: The exit code.
         """
         steamid = read_settings(self._context.profile(profile)).steamid
@@ -164,7 +165,8 @@ class _Account:
         try:
             recall(store, steamid)  # a store that can't keep the sign-in fails before it begins
             if token:
-                pasted = self._context.read_secret(PROMPT).strip()
+                # The cookie holds "<steamid>||<token>", URL-encoded or not; a bare token passes.
+                pasted = unquote(self._context.read_secret(PROMPT).strip()).rpartition("||")[2]
                 check_token(pasted, steamid, now=self._context.now())
                 await sign_out(self._context, steamid)  # none left working out of reach
                 sign_in = SignIn(pasted, renewable=False)
