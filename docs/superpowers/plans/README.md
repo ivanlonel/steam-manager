@@ -32,6 +32,7 @@ The owner's order (2026-12-01):
 | Part | Stage                                                          | Pull request |
 | ---: | -------------------------------------------------------------- | ------------ |
 |    1 | Sign-in (QR code, pasted token) and the signed-in account data | in progress  |
+|   1b | Pay down the deferred minors and the owed items                |              |
 |    2 | Sign-in by username, password and Steam Guard                  |              |
 |    3 | Tracking status and custom lists                               |              |
 |    4 | IGDB's time-to-beat                                            |              |
@@ -41,10 +42,18 @@ The owner's decisions of 2026-12-01: this order, and Augmented Steam asks every 
 private ones included, once the library and ignored apps join them; profiles that already opted
 in get the wider set, and the docs and CHANGELOG say so.
 
+The owner's decision of 2026-12-02: part 1b follows part 1's last pull request and triages every
+deferred minor, and every owed item no later stage owns. The bugs a user can hit are fixed, the
+one-liners go in one pull request, the obsolete ones are deleted, and repository settings move
+to the owner's to-dos. The rule in step 2 below keeps the lists from growing back.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
    go to the owner before the plan; the owner approves the plan.
+1. From part 1b on, the plan fixes or deletes every deferred minor and owed item in the code the
+   stage touches. A deferred minor still listed two stages after the stage that deferred it is
+   promoted to a fix in the next plan or deleted: the lists below are a queue, not an archive.
 1. Execute it inline with `superpowers:executing-plans` and test-driven development. The
    skill's scripts run in Git Bash and keep the ledger (`.superpowers/sdd/<plan>/progress.md`,
    git-ignored); every deviation goes in it as a `Ruling:` line. `task-done` records a task from
@@ -391,6 +400,20 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - The QR code's "black on white" is ANSI 30;47, which themes remap (Campbell's white is
   #CCCCCC); #000000 on #FFFFFF is closer. It scanned in the owner's PowerShell on 2026-12-02.
   Retry warnings on stderr shift the cursor-up redraw a line each.
+
+**Milestone 2, part 1, account data (pull request B)**
+
+- `_malformed` checks for a repeat by scanning the list of problems, which turns quadratic if a
+  model change makes a whole catalog malformed; keep a set beside the list.
+- `achievement_progress` doesn't warn when Steam leaves out apps it was asked for, as
+  `get_items` does.
+- When the library's rows can't be built (`MalformedAnswerError`), `owned_game` keeps its
+  rows, but `_achievements` still prunes against the rejected answer. The next good answer
+  heals it.
+- `MEMBERSHIPS_PAGE` has a docstring but is missing from `steam/account.py`'s `__all__`.
+- A pasted sign-in (audience `web:store`) was checked live only against `GetOwnedGames`:
+  carry into Task 15's review focus a check of all eight signed-in methods with a pasted token,
+  and whether `GetOwnedGames` always sends `game_count`.
 
 ## The owner's to-dos
 
