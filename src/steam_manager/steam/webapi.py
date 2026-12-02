@@ -1,6 +1,7 @@
 """Call Steam's Web API, and turn what Steam returns into answers for the raw archive."""
 
 import json
+import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
@@ -19,6 +20,8 @@ STORE: Final = "https://store.steampowered.com"
 """The host of the store's own pages and their JSON endpoints."""
 STEAM: Final = "steam"
 """The source name of every answer Steam gives."""
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 
 def item_answer(kind: Kind, item: Mapping[str, object], *, key: str, country: str) -> Answer:
@@ -123,3 +126,34 @@ async def call(
     return await transport.get(
         url, interval=interval, params=query | form, allow=allow, check=checked
     )
+
+
+def report_unknown(
+    method: str, found: Mapping[str, object], known: Collection[str], reported: set[str]
+) -> None:
+    """
+    Log the fields of a batched answer's envelope that nothing stores, once per run.
+
+    Only a batched answer's items reach the raw archive, so a field Steam adds around them could
+    be reported nowhere else.
+
+    :param method: The method that answered, such as ``Query``.
+    :param found: The envelope, as ``{"metadata": {...}, "ids": [...], "store_items": [...]}``.
+    :param known: The dotted paths of the envelope that the endpoint reads or knows it ignores.
+    :param reported: The paths logged so far in this run; new ones are added.
+    """
+    paths: set[str] = set()
+    for key, value in found.items():
+        if value in (None, [], {}):
+            continue
+        if isinstance(value, dict) and any(path.startswith(f"{key}.") for path in known):
+            paths.update(
+                f"{key}.{inner}"
+                for inner, inner_value in value.items()
+                if f"{key}.{inner}" not in known and inner_value not in (None, [], {})
+            )
+        elif key not in known:
+            paths.add(key)
+    if new := sorted(paths - reported):
+        reported.update(new)
+        _LOGGER.warning("%s sent fields nothing stores: %s", method, ", ".join(new))

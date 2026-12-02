@@ -8,10 +8,17 @@ from typing import TYPE_CHECKING, Final
 from pydantic import JsonValue, TypeAdapter
 
 from steam_manager.answers import Answer, Kind
-from steam_manager.steam.webapi import STORE, call, is_json, item_answer, response_answer
+from steam_manager.steam.webapi import (
+    STORE,
+    call,
+    is_json,
+    item_answer,
+    report_unknown,
+    response_answer,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Callable, Collection, Iterable, Mapping, Sequence
+    from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
 
     import httpx
 
@@ -144,37 +151,6 @@ def _requires(keys: Sequence[str]) -> Callable[[httpx.Response], str | None]:
     return check
 
 
-def _report_unknown(
-    method: str, found: Mapping[str, object], known: Collection[str], reported: set[str]
-) -> None:
-    """
-    Log the fields of a batched answer's envelope that nothing stores, once per run.
-
-    Only a batched answer's items reach the raw archive, so a field Steam adds around them could
-    be reported nowhere else.
-
-    :param method: The method that answered, such as ``Query``.
-    :param found: The envelope, as ``{"metadata": {...}, "ids": [...], "store_items": [...]}``.
-    :param known: The dotted paths of the envelope that the endpoint reads or knows it ignores.
-    :param reported: The paths logged so far in this run; new ones are added.
-    """
-    paths: set[str] = set()
-    for key, value in found.items():
-        if value in (None, [], {}):
-            continue
-        if isinstance(value, dict) and any(path.startswith(f"{key}.") for path in known):
-            paths.update(
-                f"{key}.{inner}"
-                for inner, inner_value in value.items()
-                if f"{key}.{inner}" not in known and inner_value not in (None, [], {})
-            )
-        elif key not in known:
-            paths.add(key)
-    if new := sorted(paths - reported):
-        reported.update(new)
-        _LOGGER.warning("%s sent fields nothing stores: %s", method, ", ".join(new))
-
-
 def _store_items(response: httpx.Response) -> list[dict[str, JsonValue]]:
     """
     Read the store items of an answer that the ``store_items`` check accepted.
@@ -232,7 +208,7 @@ async def list_apps(
             check=_requires(["metadata", "store_items"]),
         )
         page = response.json()["response"]
-        _report_unknown("Query", page, QUERY_FIELDS, reported)
+        report_unknown("Query", page, QUERY_FIELDS, reported)
         total = _INT.validate_python(page["metadata"]["total_matching_records"])
         if on_total is not None and start == 0:
             on_total(total)
@@ -275,7 +251,7 @@ async def get_items(
             },
             check=_requires(["store_items"]),
         )
-        _report_unknown("GetItems", response.json()["response"], ITEMS_FIELDS, reported)
+        report_unknown("GetItems", response.json()["response"], ITEMS_FIELDS, reported)
         answered: set[int] = set()
         for item in _store_items(response):
             # Never `appid`: delisted apps come back with 0 there.
