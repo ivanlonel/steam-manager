@@ -88,7 +88,9 @@ def library(
     findings.rest(response, "owned_games.response", {"game_count", "games"})
     games = response.games if response else ()
     if response is not None and response.game_count is not None:
-        findings.same("owned_games.game_count", response.game_count, len(games))
+        # Steam's count leaves out the games a family shares (checked live, 2026-12-02).
+        own = sum(not game.family_shared for game in games)
+        findings.same("owned_games.game_count", response.game_count, own)
     used = {"appid", "name", *_LIBRARY, *MINUTES, "rtime_last_played", "content_descriptorids"}
     for game in games:
         findings.rest(game, "owned_games.response.games[]", used)
