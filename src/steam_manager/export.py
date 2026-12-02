@@ -11,6 +11,7 @@ import json
 import logging
 from enum import StrEnum
 from functools import partial
+from importlib.util import find_spec
 from typing import IO, TYPE_CHECKING, Any, Final
 
 from sqlalchemy import func, select, table, text
@@ -26,6 +27,7 @@ __all__ = [
     "MissingExtraError",
     "TooManyRowsError",
     "UnknownNameError",
+    "check_extra",
     "export",
     "exportable",
 ]
@@ -83,6 +85,23 @@ class MissingExtraError(RuntimeError):
         :param extra: The extra the format needs.
         """
         super().__init__(f"this format needs the {extra} extra: install steam-manager[{extra}]")
+
+
+_EXTRAS: Final = {Format.PARQUET: ("pyarrow", "parquet"), Format.XLSX: ("xlsxwriter", "excel")}
+"""The module each format that needs an extra imports, and the extra that installs it."""
+
+
+def check_extra(fmt: Format) -> None:
+    """
+    Check that a format's extra is installed, so a command can refuse before it does anything.
+
+    :param fmt: The format.
+    :raise MissingExtraError: When the format needs an extra that isn't installed.
+    """
+    if fmt in _EXTRAS:
+        module, extra = _EXTRAS[fmt]
+        if find_spec(module) is None:
+            raise MissingExtraError(extra)
 
 
 class TooManyRowsError(ValueError):
@@ -177,14 +196,10 @@ def _parquet(columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[b
     :param rows: The rows.
     :param output: Where they go.
     :return: The rows written.
-    :raise MissingExtraError: When the ``parquet`` extra isn't installed.
     """
-    try:
-        import pyarrow as pa  # noqa: PLC0415  # the core runs without the extra
-        import pyarrow.parquet as pq  # noqa: PLC0415  # the core runs without the extra
-    except ImportError as error:
-        extra = "parquet"
-        raise MissingExtraError(extra) from error
+    import pyarrow as pa  # noqa: PLC0415  # the core runs without the extra
+    import pyarrow.parquet as pq  # noqa: PLC0415  # the core runs without the extra
+
     # ponytail: the rows are held in memory; the full catalog, about 200,000 rows, fits. Write
     # in batches with pyarrow.parquet.ParquetWriter if a table ever doesn't.
     held = list(rows)
@@ -203,13 +218,11 @@ def _xlsx(columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[byte
     :param rows: The rows.
     :param output: Where they go.
     :return: The rows written.
-    :raise MissingExtraError: When the ``excel`` extra isn't installed.
+    :raise OSError: When the workbook can't be written, as xlsxwriter's error wraps it.
     """
-    try:
-        import xlsxwriter  # noqa: PLC0415  # the core runs without the extra
-    except ImportError as error:
-        extra = "excel"
-        raise MissingExtraError(extra) from error
+    import xlsxwriter  # noqa: PLC0415  # the core runs without the extra
+    import xlsxwriter.exceptions  # noqa: PLC0415  # the core runs without the extra
+
     # Text stays text: a store name starting with "=" is no formula, and a URL is no link.
     options = {"constant_memory": True, "strings_to_formulas": False, "strings_to_urls": False}
     workbook = xlsxwriter.Workbook(output, options)
@@ -220,7 +233,10 @@ def _xlsx(columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[byte
         # A cell at a time: write_row stops at a cell it cuts, dropping the rest of the row.
         for place, value in enumerate(row):
             cut += sheet.write(written, place, value) == _CUT
-    workbook.close()
+    try:
+        workbook.close()
+    except xlsxwriter.exceptions.FileCreateError as error:
+        raise error.args[0] from None  # the OSError it wraps, which callers already handle
     if cut:
         _LOGGER.warning(
             "%d cell%s cut to Excel's 32,767 characters; CSV keeps them whole",
@@ -259,6 +275,7 @@ def export(
         written.
     :raise MissingExtraError: When the format needs an extra that isn't installed.
     """
+    check_extra(fmt)
     names = exportable(engine)
     if name not in names:
         raise UnknownNameError(name, names)

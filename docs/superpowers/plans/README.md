@@ -315,18 +315,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - The live smoke saw the account's parts (full entries, referenced apps, players, genres,
   histograms) only on a pipe: the account used has an empty wishlist.
 
-**Part 10, CLI (pull request C)**
-
-- `export --output .` (a path with no name) ends in a traceback; a named folder is refused
-  cleanly.
-- Two exports to the same file at once share its `.part` file; `tempfile.mkstemp` beside the
-  target would give each its own.
-- A missing extra is reported only after opening the profile loads, and for Excel after the
-  count; `importlib.util.find_spec` would refuse first.
-- xlsxwriter wraps a failed write at `close()`, such as a full disk, in `FileCreateError`,
-  which isn't an `OSError`: a traceback instead of `can't write`.
-- `1 rows written`.
-
 **Part 11, Kaggle import (pull request A)**
 
 - The live check ran on a profile of light entries only, so it confirmed the speed and the

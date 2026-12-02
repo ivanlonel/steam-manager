@@ -3,6 +3,7 @@
 import errno
 import os
 import sys
+import tempfile
 from typing import TYPE_CHECKING, Final
 lazy from pathlib import Path  # cyclopts reads the annotations of a command
 
@@ -13,6 +14,7 @@ from steam_manager.export import (
     MissingExtraError,
     TooManyRowsError,
     UnknownNameError,
+    check_extra,
     export,
 )
 from steam_manager.loader import LoadReport
@@ -41,6 +43,28 @@ def _format(output: Path | None) -> Format | None:
         return Format.CSV
     extension = output.suffix.removeprefix(".").lower()
     return Format(extension) if extension in Format else None
+
+
+def _chosen(output: Path | None, named: Format | None) -> Format | str:
+    """
+    Pick the export's format, or say why it is refused before the profile opens.
+
+    :param output: The file, or ``None`` for standard output.
+    :param named: The format ``--format`` named, or ``None``.
+    :return: The format, or the refusal's message.
+    """
+    if output is not None and (output.is_dir() or not output.name):
+        return f"{output} is a folder: name the file to write"
+    fmt = named or _format(output)
+    if fmt is None:
+        return f"{output} names no format: name one with --format ({', '.join(Format)})"
+    if output is None and fmt in _BINARY:
+        return f"{fmt} isn't text: name a file to write with --output"
+    try:
+        check_extra(fmt)
+    except MissingExtraError as error:
+        return str(error)
+    return fmt
 
 
 def _to_stdout(engine: Engine, name: str, fmt: Format) -> int:
@@ -96,12 +120,9 @@ def register(app: App, context: Context) -> None:
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code.
         """
-        fmt = format or _format(output)
-        if fmt is None:
-            formats = ", ".join(Format)
-            return fail(f"{output} names no format: name one with --format ({formats})")
-        if output is None and fmt in _BINARY:
-            return fail(f"{fmt} isn't text: name a file to write with --output")
+        fmt = _chosen(output, format)
+        if not isinstance(fmt, Format):
+            return fail(fmt)
         folder = context.profile(profile)
         with open_profile(folder) as opened:
             # Opening loads what the archive holds that's new; say what, apart from the rows.
@@ -111,9 +132,13 @@ def register(app: App, context: Context) -> None:
                 if output is None:
                     return _to_stdout(opened.engine, name, fmt)
                 # Written beside the file, then moved over it: a failed export keeps the old one.
-                part = output.with_name(f".{output.name}.part")
+                # Each export has its own part file, so two to one file never share one.
+                handle, part_name = tempfile.mkstemp(
+                    dir=output.parent, prefix=f".{output.name}.", suffix=".part"
+                )
+                part = Path(part_name)
                 try:
-                    with part.open("wb") as stream:
+                    with os.fdopen(handle, "wb") as stream:
                         written = export(opened.engine, name, fmt, stream)
                     part.replace(output)
                 finally:
@@ -122,5 +147,5 @@ def register(app: App, context: Context) -> None:
                 return fail(str(error))
             except OSError as error:
                 return fail(f"can't write {output}: {error.strerror}")
-        print(f"{written} rows written to {output}")
+        print(f"{written} row{'' if written == 1 else 's'} written to {output}")
         return 0
