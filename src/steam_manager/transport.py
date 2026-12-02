@@ -2,6 +2,7 @@
 
 import asyncio
 import email.utils
+import http.cookiejar
 import logging
 import time
 from datetime import UTC, datetime
@@ -405,13 +406,18 @@ def retry_wait(response: httpx.Response, attempt: int) -> float | None:
 
 def make_client() -> httpx.AsyncClient:
     """
-    Build the HTTP client the application uses: it names itself and never follows a redirect.
+    Build the HTTP client the application uses, which names itself.
+
+    It never follows a redirect, and keeps no cookie a server sets, so a login cookie goes only
+    where a request puts it.
 
     :return: A client to pass to :class:`Transport`, and to close when done.
     """
     return httpx.AsyncClient(
         timeout=TIMEOUT_SECONDS,
         follow_redirects=False,
+        # No domain is allowed: a cookie Steam sets, a renewed login among them, is dropped.
+        cookies=http.cookiejar.CookieJar(http.cookiejar.DefaultCookiePolicy(allowed_domains=())),
         headers={
             "User-Agent": f"steam-manager/{__version__} (+https://github.com/ivanlonel/steam-manager)"
         },

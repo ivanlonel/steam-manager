@@ -733,3 +733,17 @@ def test_make_client_identifies_the_application() -> None:
     assert client.timeout.read == 120.0
     assert client.follow_redirects is False
     asyncio.run(client.aclose())
+
+
+def test_make_client_keeps_no_cookie() -> None:
+    """A cookie Steam sets, such as a renewed login, is never sent with a later request."""
+    client = make_client()
+    request = httpx.Request("GET", "https://store.steampowered.com/dynamicstore/userdata/")
+    response = httpx.Response(
+        200, headers={"Set-Cookie": "steamLoginSecure=secret-renewed; Path=/"}, request=request
+    )
+
+    client.cookies.extract_cookies(response)
+
+    assert not client.cookies
+    asyncio.run(client.aclose())
