@@ -68,8 +68,8 @@ editor, and the next command reads it. A typical file:
 ```
 
 A mistake in it stops that profile's commands, with a line naming the file and each setting
-that is wrong. The other profiles' commands still run, except `profile list`, which reads every
-profile's settings.
+that is wrong. The other profiles' commands still run, and `profile list` lists them before that
+line.
 
 `home_country`
 : The store whose prices the reports show. Two letters, as Steam's store writes them: `GB` for the
