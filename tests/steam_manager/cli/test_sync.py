@@ -329,6 +329,42 @@ def test_an_expired_sign_in_still_syncs_the_public_steps(
     assert last.endswith("; run steam-manager signin.")
 
 
+def test_a_renewal_steam_doesnt_answer_still_syncs_the_public_steps(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Steam failing to renew the sign-in is the sign-in's failure: public steps run, exit 1."""
+    add_profile(home)
+    remember(store, GABEN, SignIn(Auth().refresh, renewable=True))
+
+    def unavailable(request: httpx.Request) -> int | None:
+        return 503 if request.url.path.endswith("/GenerateAccessTokenForApp/v1/") else None
+
+    steam = FakeSteam(fail=unavailable)
+
+    assert run("sync", "wishlist", "library", steam=steam) == 1
+
+    assert "GetWishlist" in steam.methods()
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last.startswith("Sign-in: POST ")
+    assert "GenerateAccessTokenForApp" in last
+
+
+def test_naming_a_signed_in_step_without_a_credential_store_fails(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With no store there is no sign-in, so a named signed-in step ends 1 before any request."""
+    add_profile(home)
+    steam = FakeSteam()
+
+    assert run("sync", "library", steam=steam, credentials=NO_STORE) == 1
+
+    assert not steam.asked
+    assert capsys.readouterr().err == (
+        "error: library needs a sign-in, and this system has no credential store "
+        "steam-manager can use, so it can't keep a sign-in\n"
+    )
+
+
 def test_sync_without_a_credential_store_runs_the_public_steps(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -30,6 +30,7 @@ from steam_manager.steam.signin import SignInError
 from steam_manager.steam.webapi import STEAM
 from steam_manager.sync import Part, Progress, Step, fetch_full_catalog
 from steam_manager.sync import sync as sync_profile
+from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
     from steam_manager.cli.common import Context
@@ -229,7 +230,7 @@ def _empty_listings(profile: OpenProfile) -> list[str]:
 def _finish(
     report: SyncReport,
     empty: Sequence[str],
-    sign_in: SignInError | CredentialStoreError | None = None,
+    sign_in: SignInError | CredentialStoreError | FetchError | None = None,
 ) -> int:
     """
     Print what a sync did, after a warning per country that listed nothing.
@@ -238,7 +239,7 @@ def _finish(
     :param empty: The countries whose listing holds no app.
     :param sign_in: Why the profile's sign-in couldn't serve, or ``None``.
     :return: The exit code: 1 when a host kept failing, or when a sign-in kept in a working
-        credential store couldn't serve.
+        credential store couldn't serve, Steam's refusal and its failing to answer alike.
     """
     for country in empty:
         print(
@@ -250,6 +251,9 @@ def _finish(
     # With no store, no sign-in can have been kept: a public profile's sync, which is fine.
     if isinstance(sign_in, NoCredentialStoreError):
         print(f"Sign-in: {sign_in}.")
+    elif isinstance(sign_in, FetchError):  # Steam's fault: signing in again won't help
+        print(f"Sign-in: {sign_in}.")
+        return 1
     elif sign_in is not None:
         print(f"Sign-in: {sign_in}; run steam-manager signin.")
         return 1
@@ -269,7 +273,7 @@ class _Steam:
 
     async def _access(
         self, transport: Transport, steamid: int
-    ) -> tuple[str | None, SignInError | CredentialStoreError | None]:
+    ) -> tuple[str | None, SignInError | CredentialStoreError | FetchError | None]:
         """
         Get an access token from the profile's sign-in, renewing it if it renews.
 
@@ -281,7 +285,7 @@ class _Steam:
         try:
             store = self._context.credentials()
             return await access_token(transport, store, steamid, now=self._context.now()), None
-        except (SignInError, CredentialStoreError) as error:
+        except (SignInError, CredentialStoreError, FetchError) as error:
             return None, error
 
     def _progress(self) -> Progress:
@@ -332,9 +336,14 @@ class _Steam:
             if not steps or _TOKENED & set(steps):
                 token, sign_in = await self._access(transport, read_settings(folder).steamid)
             named = [str(step) for step in _SIGNED_IN if step in steps]
-            if named and token is None and sign_in is None:
+            if (
+                named
+                and token is None
+                and (sign_in is None or isinstance(sign_in, NoCredentialStoreError))
+            ):
                 needs = "needs" if len(named) == 1 else "need"
-                return fail(f"{' and '.join(named)} {needs} a sign-in: run steam-manager signin")
+                why = f", and {sign_in}" if sign_in else ": run steam-manager signin"
+                return fail(f"{' and '.join(named)} {needs} a sign-in{why}")
             with open_profile(folder) as opened:
                 report = await sync_profile(
                     opened,

@@ -388,9 +388,11 @@ The builder's calls:
   `ignored` or `library` first gets an access token from the profile's sign-in, renewing it
   when it renews; other steps leave the sign-in alone. A sign-in that can't serve (expired,
   revoked, a credential store that failed) leaves the public steps to run, and the summary ends
-  `Sign-in: <why>; run steam-manager signin.` with code 1. A system with no credential store
-  can't have kept one: the summary ends `Sign-in: <why>.` and the code stays 0. Naming
-  `ignored` or `library` on a profile that isn't signed in exits 1 before any request.
+  `Sign-in: <why>; run steam-manager signin.` with code 1. Steam failing to answer the renewal
+  ends it `Sign-in: <the failed request>.`, also with code 1, since signing in again wouldn't
+  help. A system with no credential store can't have kept one: the summary ends `Sign-in: <why>.`
+  and the code stays 0. Naming `ignored` or `library` on a profile that isn't signed in, or on
+  a system with no credential store, exits 1 before any request (the final review, 2026-12-02).
 - **An empty listing:** after a sync, each country whose latest archived listing holds no app
   is named in a warning on standard error, with a hint that the United Kingdom's code is `GB`,
   not `UK`: a country Steam doesn't know lists nothing, rather than failing.
