@@ -1243,16 +1243,34 @@ def test_a_game_whose_notes_were_deleted_loses_them(archive: Archive, engine: En
 
 
 def test_memberships_follow_the_wishlist(archive: Archive, engine: Engine) -> None:
-    """An app leaving the wishlist leaves its categories too, so no reference dangles."""
+    """
+    An app leaving the wishlist leaves its categories too, so no reference dangles.
+
+    Its last membership answer stays in the archive, which contradicts nothing.
+    """
     signed_in(archive)
     load(archive, engine, countries=COUNTRIES)
     fewer = '{"response": {"items": [{"appid": 400}, {"appid": 70}]}}'
+    counts = (
+        '{"response": {"categories": [{"categoryid": "100001", "name": "Category 1",'
+        ' "item_count": 1}, {"categoryid": "100002", "name": "Category 2", "item_count": 0}]}}'
+    )
     put(archive, Kind.WISHLIST, STEAMID, "", fewer, at=LATER)
+    put(archive, Kind.WISHLIST_CATEGORIES, STEAMID, "", counts, at=LATER)
+    put(
+        archive,
+        Kind.WISHLIST_ITEM_CATEGORIES,
+        "400",
+        "",
+        '{"appid": 400, "category_ids": ["100001"]}',
+        at=LATER,
+    )
+    put(archive, Kind.WISHLIST_ITEM_CATEGORIES, "70", "", '{"appid": 70}', at=LATER)
 
     report = load(archive, engine, countries=COUNTRIES)
 
     assert sorted_values(engine, WishlistItemCategory.appid) == [400]
-    assert report.mismatches["wishlist_item_categories.on_wishlist"] == 1
+    assert not +report.mismatches
 
 
 def test_a_malformed_category_list_keeps_the_categories_but_follows_the_wishlist(
