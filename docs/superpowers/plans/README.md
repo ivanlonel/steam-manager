@@ -306,7 +306,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Part 10, CLI (pull request A)**
 
-- `db check` on a file that isn't SQLite ends in a SQLAlchemy traceback, not a failed check.
 - `LoadedArchive.writes`'s docstring says the count was taken when the load read its stamps;
   it is read before them, which is the point.
 

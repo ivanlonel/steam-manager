@@ -71,6 +71,19 @@ def test_db_check_needs_a_database(
     assert not (folder / DATABASE_FILE).exists()
 
 
+def test_check_on_a_file_that_isnt_sqlite_fails_cleanly(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A database file that isn't SQLite, such as one overwritten by hand, is an error line."""
+    path = add_profile(home) / DATABASE_FILE
+    path.write_bytes(b"not a database\n" * 20)
+
+    assert run("db", "check") == 1
+
+    error = capsys.readouterr().err
+    assert error == f"error: can't read {path} as a SQLite database: file is not a database\n"
+
+
 def test_rebuild_loads_the_archive_again_and_summarizes(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
