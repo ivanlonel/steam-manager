@@ -3,7 +3,7 @@
 import json
 from datetime import timedelta
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import pytest
 from pydantic import ValidationError
@@ -25,6 +25,9 @@ from steam_manager.profiles import (
 )
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from tests.steam_manager.loader._archive import put, recorded
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 STEAMID: Final = INDIVIDUAL_BASE + 1234
 """An individual's SteamID64."""
@@ -208,6 +211,25 @@ def test_unreadable_settings_name_their_file(tmp_path: Path) -> None:
     (folder / SETTINGS_FILE).write_text('{"steamid": 1}', encoding="utf-8")
 
     with pytest.raises(SettingsError, match=r"settings\.json: steamid: .*; home_country: "):
+        read_settings(folder)
+
+
+@pytest.mark.parametrize(
+    ("damage", "reason"),
+    [
+        (lambda path: path.write_bytes(b"\xff\xfe{\x00}\x00"), "isn't UTF-8 text"),
+        (lambda path: (path.unlink(), path.mkdir()), "can't be read: "),
+    ],
+    ids=["utf-16", "folder"],
+)
+def test_settings_that_cant_be_read_name_their_file(
+    tmp_path: Path, damage: Callable[[Path], object], reason: str
+) -> None:
+    """A settings file in another encoding, or one that is a folder, names the file too."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    damage(folder / SETTINGS_FILE)
+
+    with pytest.raises(SettingsError, match=rf"settings\.json: {reason}"):
         read_settings(folder)
 
 
