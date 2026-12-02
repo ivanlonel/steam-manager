@@ -336,9 +336,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 - `revoke()` reads any renewal `x-eresult` but 1 (rate limit 84 and unavailable 20 too) as
   "already over", so `signout` may forget a working sign-in; record the trade-off in the spec.
-- Stale docs: `profiles.md` doesn't mention the sign-in line or `remove` signing out; the
-  spec's `profile show` sentence omits "Signed in: unknown, …"; `README.md` line 5 says
-  signing in comes in later milestones.
+- Stale docs: `profiles.md` doesn't mention the sign-in line or `remove` signing out;
+  `README.md` line 5 says signing in comes in later milestones.
 
 **Milestone 2, part 1, account data (pull request B)**
 
@@ -372,6 +371,19 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   and still pass. Assert the request was sent.
 - No test pins `--empty-fallback`, the only way to ask for no fallback country, and no usage
   page mentions it.
+
+**Milestone 2, part 1b, sync, sign-in, export and import (pull request 1b)**
+
+- The import summary's "review totals for apps the raw file lacks" counts apps a sync already
+  named, since it checks only this import's raw file.
+- A second Ctrl-C during a load ends its bar while the thread runs on, and a load that fails
+  after Ctrl-C replaces the interrupt with its own error (`sync._load`); the database stays
+  whole either way.
+- An installed but broken extra (a pyarrow DLL mismatch) is now an `ImportError` traceback, not
+  the missing-extra line.
+- A killed export leaves its `mkstemp` part file behind, and nothing deletes it.
+- An `OSError` without `strerror` reads "can't read <file>: None" in the import.
+- No test pins `Archive.put` counting one key twice in a batch at the same time as 1.
 
 ## The owner's to-dos
 
