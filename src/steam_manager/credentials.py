@@ -20,6 +20,7 @@ __all__ = [
     "SERVICE",
     "CredentialStoreError",
     "Credentials",
+    "DamagedSignInError",
     "NoCredentialStoreError",
     "SignIn",
     "access_token",
@@ -69,6 +70,18 @@ class CredentialStoreError(Exception):
 
 class NoCredentialStoreError(CredentialStoreError):
     """The system has no credential store, so no sign-in can have been kept in it."""
+
+
+class DamagedSignInError(CredentialStoreError):
+    """A profile's entry in the store isn't a sign-in as this program keeps one."""
+
+    def __init__(self, steamid: int) -> None:
+        """
+        Name the profile whose entry is damaged, never quoting the entry: it can hold a token.
+
+        :param steamid: The profile's SteamID64.
+        """
+        super().__init__(f"the sign-in kept for {steamid} is damaged: run steam-manager signout")
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,13 +138,20 @@ def recall(store: Credentials, steamid: int) -> SignIn | None:
     :param store: The credential store.
     :param steamid: The profile's SteamID64.
     :return: The sign-in, or ``None`` when the profile has none.
+    :raise DamagedSignInError: When its entry isn't a sign-in as this program keeps one.
     :raise CredentialStoreError: When the store is missing or failed.
     """
     entry = _using(lambda: store.get_password(SERVICE, str(steamid)))
     if entry is None:
         return None
-    kept = json.loads(entry)
-    return SignIn(kept["token"], renewable=kept["renewable"])
+    try:
+        kept = json.loads(entry)
+        token, renewable = kept["token"], kept["renewable"]
+    except ValueError, TypeError, KeyError:
+        raise DamagedSignInError(steamid) from None
+    if not (isinstance(token, str) and isinstance(renewable, bool)):
+        raise DamagedSignInError(steamid)
+    return SignIn(token, renewable=renewable)
 
 
 def forget(store: Credentials, steamid: int) -> bool:
@@ -140,10 +160,10 @@ def forget(store: Credentials, steamid: int) -> bool:
 
     :param store: The credential store.
     :param steamid: The profile's SteamID64.
-    :return: Whether it had one.
+    :return: Whether it had one, damaged or not.
     :raise CredentialStoreError: When the store is missing or failed.
     """
-    if recall(store, steamid) is None:
+    if _using(lambda: store.get_password(SERVICE, str(steamid))) is None:
         return False
     _using(lambda: store.delete_password(SERVICE, str(steamid)))
     return True

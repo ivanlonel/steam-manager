@@ -13,6 +13,7 @@ from keyring.backends.fail import Keyring as NoStore
 from steam_manager.credentials import (
     SERVICE,
     CredentialStoreError,
+    DamagedSignInError,
     SignIn,
     access_token,
     forget,
@@ -75,6 +76,47 @@ def test_forget_says_whether_there_was_one() -> None:
 
     assert forget(store, STEAMID) is True
     assert forget(store, STEAMID) is False
+    assert recall(store, STEAMID) is None
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "not json",
+        "[]",
+        "{}",
+        '{"token": 1, "renewable": true}',
+        '{"token": "t", "renewable": "yes"}',
+    ],
+)
+def test_a_damaged_entry_is_a_damaged_sign_in(entry: str) -> None:
+    """An entry that isn't a sign-in as this program keeps one is damaged, and says so."""
+    store = MemoryStore()
+    store.entries[SERVICE, str(STEAMID)] = entry
+    message = f"the sign-in kept for {STEAMID} is damaged: run steam-manager signout"
+
+    with pytest.raises(DamagedSignInError, match=f"^{message}$"):
+        recall(store, STEAMID)
+
+
+def test_a_damaged_entry_is_never_quoted() -> None:
+    """A damaged entry can hold a token: neither the error nor its chain quotes it."""
+    store = MemoryStore()
+    store.entries[SERVICE, str(STEAMID)] = '{"token": "secret-abc", "renewable": "secret-def"'
+
+    with pytest.raises(DamagedSignInError) as caught:
+        recall(store, STEAMID)
+
+    assert "secret-" not in str(caught.value)
+    assert caught.value.__suppress_context__
+
+
+def test_forget_clears_a_damaged_entry() -> None:
+    """A damaged entry is forgotten like any other."""
+    store = MemoryStore()
+    store.entries[SERVICE, str(STEAMID)] = "not json"
+
+    assert forget(store, STEAMID) is True
     assert recall(store, STEAMID) is None
 
 

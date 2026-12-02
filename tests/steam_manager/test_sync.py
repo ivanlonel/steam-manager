@@ -6,6 +6,7 @@ import asyncio
 import gc
 import itertools
 import json
+import logging
 import math
 import threading
 from collections import Counter
@@ -1085,6 +1086,28 @@ def test_a_signed_in_sync_fills_the_library_and_ignored_apps(profile: OpenProfil
     assert appids_in(profile, WishlistItemCategory.appid) == {620, 400}
     with profile.engine.connect() as connection:
         assert connection.scalar(select(func.count()).select_from(GameNote)) == 1
+
+
+def test_notes_skip_an_entry_without_an_id(
+    profile: OpenProfile, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A game listed with notes but no id to ask them by is skipped, and the skip is logged."""
+    listed = {"response": {"games_with_notes": [{"appid": 620}, {"appid": 0, "note_count": 1}]}}
+
+    def games(request: httpx.Request) -> httpx.Response | None:
+        if request.url.path.endswith("/GetGamesWithNotes/v1/"):
+            return httpx.Response(200, json=listed)
+        return None
+
+    steam = FakeSteam(fail=games)
+    with caplog.at_level(logging.WARNING, logger="steam_manager.sync"):
+        report = run(profile, steam, steps={Step.LIBRARY}, access_token=TOKEN)
+
+    assert report.failed == []
+    asked = [params["input_json"] for path, params in steam.asked if "GetNotesForGame" in path]
+    assert asked == [{"appid": 620, "include_content": True}]
+    logged = [record.getMessage() for record in caplog.records]
+    assert logged == ["games with notes but neither an appid nor a shortcutid, skipped: 1"]
 
 
 def test_library_and_ignored_apps_get_full_entries_and_histograms(tmp_path: Path) -> None:

@@ -19,6 +19,7 @@ from steam_manager.steam.account import (
     game_notes,
     games_with_notes,
     last_played_times,
+    notes_key,
     owned_games,
     private_apps,
     store_userdata,
@@ -219,6 +220,21 @@ def test_game_notes_are_keyed_by_appid_or_shortcut(
 
     assert sent_input(requests[0]) == sent | {"include_content": True}
     assert (answer.kind, answer.key, answer.country) == (Kind.GAME_NOTES, key, "")
+
+
+def test_notes_key_of_an_entry_without_an_id_is_none() -> None:
+    """A game listed with appid 0 and no shortcut has no key to archive its notes under."""
+    assert notes_key({"appid": 0, "note_count": 1}) is None
+
+
+def test_notes_of_a_game_without_an_id_are_refused() -> None:
+    """Notes can't be asked for a game with neither an appid nor a shortcut."""
+    handler, requests = recorder(json=fixture("game_notes"))
+
+    with pytest.raises(ValueError, match="neither an appid nor a shortcutid"):
+        asyncio.run(game_notes(transport_for(handler, FakeClock()), TOKEN, {"appid": 0}))
+
+    assert not requests
 
 
 def test_achievement_progress_is_archived_one_answer_per_app() -> None:

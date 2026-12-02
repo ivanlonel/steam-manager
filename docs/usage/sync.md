@@ -55,12 +55,13 @@ sign-in no longer works (it expired, or was ended at Steam, or a pasted token's 
 steps that need none still run, and the summary ends with why:
 
 ```text
-Sign-in: Steam no longer accepts this sign-in, which expired or was revoked: sign in again; run steam-manager signin.
+Sign-in: Steam no longer accepts this sign-in, which expired or was revoked; run steam-manager signin.
 ```
 
 and the sync exits 1, so a scheduled sync shows it. The library and the ignored apps stay as the
 last sync loaded them. When Steam doesn't answer the renewal at all, the summary names the
-request that failed instead, and the sync also exits 1; the next sync tries again. Naming
+request that failed instead, and the sync also exits 1; the next sync tries again. A credential
+store that failed is named the same way, without the advice to sign in. Naming
 `ignored` or `library` for a profile that isn't signed in exits 1 before asking anything. On a system with no credential store, which can't keep a sign-in, the
 summary ends `Sign-in: …` with the reason and the sync exits 0.
 

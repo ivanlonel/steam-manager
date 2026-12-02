@@ -2,14 +2,15 @@
 
 from datetime import timedelta
 from io import StringIO
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NoReturn, override
 
 import pytest
 import segno
 from rich.console import Console
 
 from steam_manager.cli.signin import code_lines, show_code
-from steam_manager.credentials import SignIn, recall, remember
+from steam_manager.credentials import SERVICE, SignIn, recall, remember
+from tests._fakes import MemoryStore
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.cli.conftest import (
@@ -26,7 +27,6 @@ from tests.steam_manager.cli.conftest import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests._fakes import MemoryStore
     from tests.steam_manager.cli.conftest import Run
 
 URL: Final = "https://s.team/q/1/1000000000000000001"
@@ -35,6 +35,8 @@ RENEWED: Final = "https://s.team/q/1/1000000000000000002"
 """The code ``signin/poll_new_url.json`` renews it to."""
 SIGNED_IN: Final = "Signed in; the sign-in is kept in the system's credential store."
 """What a successful sign-in prints last."""
+AUTHORIZED: Final = "the account's authorized devices"
+"""Where a sign-in steam-manager couldn't end is removed by hand."""
 
 
 def test_a_code_is_drawn_two_rows_per_line() -> None:
@@ -310,3 +312,85 @@ def test_signout_keeps_a_sign_in_steam_didnt_revoke(
         "remove steam-manager from the account's authorized devices on Steam\n"
     )
     assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+
+
+class FailingWrites(MemoryStore):
+    """A credential store that reads but can't write, as a locked keychain can."""
+
+    @override
+    def set_password(self, service: str, username: str, password: str) -> NoReturn:
+        """
+        Fail.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        :param password: Its secret.
+        :raise RuntimeError: Always.
+        """
+        raise RuntimeError
+
+
+def test_signout_clears_a_damaged_sign_in(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A damaged entry has nothing Steam could revoke: signing out forgets it."""
+    add_profile(home)
+    store.entries[SERVICE, str(GABEN)] = "not json"
+    steam = FakeSteam()
+
+    assert run("signout", steam=steam) == 0
+
+    assert capsys.readouterr().out == "Signed out.\n"
+    assert recall(store, GABEN) is None
+    assert not steam.asked
+
+
+def test_signin_replaces_a_damaged_sign_in(run: Run, home: Path, store: MemoryStore) -> None:
+    """A damaged entry doesn't stop a new sign-in, which replaces it."""
+    add_profile(home)
+    store.entries[SERVICE, str(GABEN)] = "not json"
+    auth = Auth()
+
+    assert run("signin", steam=FakeSteam(fail=auth)) == 0
+
+    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+
+
+def test_another_account_whose_revocation_fails_is_named(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Another account's sign-in Steam didn't end is named, with what its owner must do."""
+    add_profile(home)
+    auth = Auth(account=OTHER)
+    auth.revocation = "2"
+
+    assert run("signin", steam=FakeSteam(fail=auth)) == 1
+
+    assert capsys.readouterr().err == (
+        f"error: the account that approved is {OTHER}, not this profile's {GABEN}, and ending "
+        "its sign-in failed (Steam didn't revoke the sign-in (EResult 2)): remove steam-manager "
+        "from that account's authorized devices on Steam\n"
+    )
+    assert recall(store, GABEN) is None
+
+
+@pytest.mark.parametrize(
+    ("revocation", "ending"),
+    [
+        ("1", "the new sign-in was ended at Steam"),
+        ("2", f"ending it at Steam failed: remove steam-manager from {AUTHORIZED}"),
+    ],
+)
+def test_a_store_that_fails_after_approval_ends_the_sign_in(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str], revocation: str, ending: str
+) -> None:
+    """An approved sign-in the store can't keep is ended at Steam, not left working unkept."""
+    add_profile(home)
+    auth = Auth()
+    auth.revocation = revocation
+
+    assert run("signin", steam=FakeSteam(fail=auth), credentials=FailingWrites()) == 1
+
+    error = f"error: the system's credential store failed (RuntimeError); {ending}\n"
+    assert capsys.readouterr().err == error
+    assert auth.revoked == [auth.refresh]

@@ -18,6 +18,8 @@ from steam_manager.steam.signin import SignInError, token_claims
 from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from steam_manager.cli.common import Context
     from steam_manager.credentials import Credentials
 
@@ -37,12 +39,13 @@ def _invalid(error: ValidationError) -> str:
     )
 
 
-def _signed_in(store: Credentials, steamid: int) -> str:
+def _signed_in(store: Credentials, steamid: int, now: datetime) -> str:
     """
     Say whether a profile is signed in, and until when.
 
     :param store: The credential store.
     :param steamid: The profile's SteamID64.
+    :param now: The current time, in UTC.
     :return: The line ``profile show`` prints.
     """
     try:
@@ -51,7 +54,13 @@ def _signed_in(store: Credentials, steamid: int) -> str:
         return f"Signed in: unknown, {error}"
     if sign_in is None:
         return "Signed in: no"
-    return f"Signed in: until {token_claims(sign_in.token).expires:%Y-%m-%d %H:%M} UTC"
+    try:
+        expires = token_claims(sign_in.token).expires
+    except SignInError as error:
+        return f"Signed in: unknown, {error}"
+    if not sign_in.renewable and expires <= now:
+        return f"Signed in: no, the pasted token expired at {expires:%Y-%m-%d %H:%M} UTC"
+    return f"Signed in: until {expires:%Y-%m-%d %H:%M} UTC"
 
 
 class _Profiles:
@@ -142,7 +151,7 @@ class _Profiles:
         settings = read_settings(folder)
         print(folder)
         print(settings.model_dump_json(indent=2))
-        print(_signed_in(self._context.credentials(), settings.steamid))
+        print(_signed_in(self._context.credentials(), settings.steamid, self._context.now()))
         return 0
 
     def remove(self, *, profile: str | None = None, yes: bool = False) -> int:

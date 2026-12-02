@@ -166,9 +166,7 @@ async def renew_access(transport: Transport, *, refresh_token: str, steamid: int
     )
     token: str | None = response.json()["response"].get("access_token")
     if not _carried_out(response) or token is None:
-        message = (
-            "Steam no longer accepts this sign-in, which expired or was revoked: sign in again"
-        )
+        message = "Steam no longer accepts this sign-in, which expired or was revoked"
         raise SignInError(message)
     return token
 

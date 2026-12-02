@@ -198,15 +198,18 @@ async def games_with_notes(transport: Transport, steamid: int, token: str) -> An
     return response_answer(Kind.GAMES_WITH_NOTES, response, key=str(steamid))
 
 
-def notes_key(game: Mapping[str, object]) -> str:
+def notes_key(game: Mapping[str, object]) -> str | None:
     """
     Name the key a game's notes are archived under.
 
     :param game: The game as ``GetGamesWithNotes`` lists it.
-    :return: Its appid, or ``shortcut-<id>`` for a non-Steam game, which can come with appid 0.
+    :return: Its appid, or ``shortcut-<id>`` for a non-Steam game, which can come with appid 0;
+        ``None`` for a game with neither.
     """
-    appid = game.get("appid")
-    return str(appid) if appid else f"shortcut-{game['shortcutid']}"
+    if appid := game.get("appid"):
+        return str(appid)
+    shortcut = game.get("shortcutid")
+    return None if shortcut is None else f"shortcut-{shortcut}"
 
 
 async def game_notes(transport: Transport, token: str, game: Mapping[str, object]) -> Answer:
@@ -218,7 +221,11 @@ async def game_notes(transport: Transport, token: str, game: Mapping[str, object
     :param game: The game as ``GetGamesWithNotes`` lists it: an ``appid``, or a non-Steam
         game's ``shortcutid`` and ``shortcut_name``.
     :return: The answer, keyed by the appid, or ``shortcut-<id>`` for a non-Steam game.
+    :raise ValueError: When the game has neither an appid nor a shortcut to ask by.
     """
+    if (key := notes_key(game)) is None:
+        message = "the game has neither an appid nor a shortcutid to ask its notes by"
+        raise ValueError(message)
     # A non-Steam game can come with appid 0, and the list's other fields aren't the method's.
     appid = game.get("appid")
     shortcut = {name: game[name] for name in ("shortcutid", "shortcut_name") if name in game}
@@ -231,7 +238,7 @@ async def game_notes(transport: Transport, token: str, game: Mapping[str, object
         params={"access_token": token},
         post=True,
     )
-    return response_answer(Kind.GAME_NOTES, response, key=notes_key(game))
+    return response_answer(Kind.GAME_NOTES, response, key=key)
 
 
 async def achievement_progress(

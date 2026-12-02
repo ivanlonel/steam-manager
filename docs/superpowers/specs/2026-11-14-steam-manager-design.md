@@ -339,7 +339,10 @@ The builder's calls:
   anything, so a system without one never leaves an authorized device behind. It shows the QR
   code black on white, whatever the terminal's colors, and draws a renewed code over the old one
   on a terminal, after it elsewhere. An approval by another account is revoked at Steam, and
-  nothing is kept. A sign-in the profile had is ended first, as `signout` ends it (before the
+  nothing is kept; when that revocation fails, the error names both accounts and says to remove
+  steam-manager from the other account's authorized devices. An approved sign-in the credential
+  store then fails to keep is revoked at Steam, as best it can, and the error says whether it
+  was. A sign-in the profile had is ended first, as `signout` ends it (before the
   code shows, or once a pasted token is checked), so signing in again leaves none working out of
   reach. `--token` reads the token without echo at a terminal, or as the first line of
   standard input, never as an argument. It takes the `steamLoginSecure` cookie's value whole
@@ -350,7 +353,11 @@ The builder's calls:
   didn't revoke stays kept, and the command exits 1 pointing at the account's authorized
   devices: a working sign-in never ends up out of reach. `profile remove` signs out first, and
   keeps the profile when that fails, except on a system with no credential store. `profile show`
-  ends with `Signed in: until <UTC time>` or `Signed in: no`.
+  ends with `Signed in: until <UTC time>`, `Signed in: no`, `Signed in: no, the pasted token expired at <UTC time>`, or `Signed in: unknown, <why>` when the store failed.
+- **A damaged sign-in** (part 1b, 2026-12-02): an entry in the store that isn't a sign-in as
+  steam-manager keeps one (not JSON, a key missing, a value of the wrong type) is an error that
+  names the profile, never the entry: `the sign-in kept for <steamid> is damaged: run steam-manager signout`. `signout` forgets it, having nothing to revoke, and `signin` replaces
+  it.
 - **Choosing a profile:** `--profile` takes the SteamID, the profile folder's name. It wins
   over `STEAM_MANAGER_PROFILE`. The choices are the folders holding a settings file, by name;
   none is read to choose, so a file broken by hand stops only its own profile's commands, with
@@ -389,11 +396,11 @@ The builder's calls:
   finish: the load runs in a thread, and its transaction ends before the program does.
 - **`sync` and the sign-in** (builder's calls, 2026-12-02): a sync that runs `wishlist`,
   `ignored` or `library` first gets an access token from the profile's sign-in, renewing it
-  when it renews; other steps leave the sign-in alone. A sign-in that can't serve (expired,
-  revoked, a credential store that failed) leaves the public steps to run, and the summary ends
-  `Sign-in: <why>; run steam-manager signin.` with code 1. Steam failing to answer the renewal
-  ends it `Sign-in: <the failed request>.`, also with code 1, since signing in again wouldn't
-  help. A system with no credential store can't have kept one: the summary ends `Sign-in: <why>.`
+  when it renews; other steps leave the sign-in alone. A sign-in that can't serve leaves the
+  public steps to run. When Steam refused it (expired, revoked), the summary ends
+  `Sign-in: <why>; run steam-manager signin.` with code 1. A credential store that failed, a
+  damaged sign-in, or Steam failing to answer the renewal ends it `Sign-in: <why>.`, also with
+  code 1, since signing in again wouldn't help. A system with no credential store can't have kept one: the summary ends `Sign-in: <why>.`
   and the code stays 0. Naming `ignored` or `library` on a profile that isn't signed in, or on
   a system with no credential store, exits 1 before any request (the final review, 2026-12-02).
 - **An empty listing:** after a sync, each country whose latest archived listing holds no app
