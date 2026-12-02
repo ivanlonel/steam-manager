@@ -220,7 +220,13 @@ async def game_notes(transport: Transport, token: str, game: Mapping[str, object
 
 
 async def achievement_progress(
-    transport: Transport, steamid: int, token: str, appids: Sequence[int], *, language: str
+    transport: Transport,
+    steamid: int,
+    token: str,
+    appids: Sequence[int],
+    *,
+    language: str,
+    reported: set[str] | None = None,
 ) -> list[Answer]:
     """
     Fetch how many achievements an account unlocked in each of up to 100 apps.
@@ -230,6 +236,8 @@ async def achievement_progress(
     :param token: Its access token.
     :param appids: The apps, :data:`ACHIEVEMENTS_BATCH` at most.
     :param language: Steam's name for the language of the answer, such as ``english``.
+    :param reported: The envelope's fields logged so far in the run, which gains new ones, so a
+        run asking batch after batch logs each once; a set of its own when ``None``.
     :return: One answer per app Steam answered for, keyed by its appid.
     :raise ValueError: When more than :data:`ACHIEVEMENTS_BATCH` apps are asked.
     """
@@ -251,8 +259,12 @@ async def achievement_progress(
         post=True,
     )
     found = response.json()["response"]
-    # ponytail: reported once per batch; a caller asking many batches can pass one set later.
-    report_unknown("GetAchievementsProgress", found, {"achievement_progress"}, set())
+    report_unknown(
+        "GetAchievementsProgress",
+        found,
+        {"achievement_progress"},
+        set() if reported is None else reported,
+    )
     items: list[dict[str, Any]] = found.get("achievement_progress", [])
     return [
         item_answer(Kind.ACHIEVEMENT_PROGRESS, item, key=str(item["appid"]), country="")

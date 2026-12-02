@@ -272,6 +272,26 @@ def test_a_field_beside_the_achievements_is_reported(caplog: pytest.LogCaptureFi
     assert "GetAchievementsProgress sent fields nothing stores: new_field" in caplog.text
 
 
+def test_a_field_beside_the_achievements_is_reported_once_per_run(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A run asks a batch after another; sharing what it reported logs a new field once."""
+    found = {"achievement_progress": [{"appid": 620}], "new_field": 1}
+    handler, _ = recorder(json={"response": found})
+    transport = transport_for(handler, FakeClock())
+    reported: set[str] = set()
+
+    async def two_batches() -> None:
+        for appid in (620, 570):
+            await achievement_progress(
+                transport, GABEN, TOKEN, [appid], language="english", reported=reported
+            )
+
+    asyncio.run(two_batches())
+
+    assert caplog.text.count("new_field") == 1
+
+
 def test_more_than_100_apps_in_one_achievement_request_is_refused() -> None:
     """GetAchievementsProgress takes 100 apps at most, so more is the caller's mistake."""
     handler, requests = recorder(json=fixture("achievement_progress"))
