@@ -78,6 +78,18 @@ def test_a_renewed_code_is_drawn_over_the_old_one_on_a_terminal() -> None:
     assert "Steam renewed" not in output
 
 
+def test_a_code_taller_than_the_terminal_shows_whole_while_it_waits() -> None:
+    """A short terminal, such as an editor's panel, still shows every line of the code to scan."""
+    screen = Terminal()
+    console = Console(file=screen, force_terminal=True, color_system="truecolor", height=15)
+
+    with code_display(console) as show:
+        show(URL)
+        waiting = screen.getvalue()
+
+    assert all(line in waiting for line in code_lines(URL))
+
+
 def test_a_line_on_stderr_shows_above_the_new_code() -> None:
     """A warning written while the code shows, as a retry's, goes above it, not into it."""
     screen = Terminal()

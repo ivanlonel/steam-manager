@@ -81,7 +81,10 @@ def code_display(console: Console) -> Generator[Callable[[str], None]]:
     """
     # rich calls a pipe a terminal when FORCE_COLOR is set; a pipe can't move back up.
     if console.is_terminal and console.file.isatty():
-        with Live(console=console, auto_refresh=False, redirect_stderr=True) as live:
+        # A code taller than the terminal is drawn whole, not cropped: cut, it can't be scanned.
+        with Live(
+            console=console, auto_refresh=False, redirect_stderr=True, vertical_overflow="visible"
+        ) as live:
             yield lambda url: live.update(_code(url), refresh=True)
         return
     shown = False
