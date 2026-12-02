@@ -18,6 +18,7 @@ from steam_manager.export import (
     MissingExtraError,
     TooManyRowsError,
     UnknownNameError,
+    check_extra,
     export,
     exportable,
 )
@@ -174,6 +175,22 @@ def test_a_missing_extra_is_named(
 
     with pytest.raises(MissingExtraError, match=rf"steam-manager\[{extra}\]"):
         exported(engine, "app_tag", fmt)
+
+
+@pytest.mark.parametrize(
+    ("fmt", "module", "extra"),
+    [(Format.PARQUET, "pyarrow", "parquet"), (Format.XLSX, "xlsxwriter", "excel")],
+)
+def test_check_extra(
+    monkeypatch: pytest.MonkeyPatch, fmt: Format, module: str, extra: str
+) -> None:
+    """A format's extra is checked before anything runs; a text format needs none."""
+    check_extra(fmt)
+    check_extra(Format.CSV)
+    monkeypatch.setitem(sys.modules, module, None)
+
+    with pytest.raises(MissingExtraError, match=rf"steam-manager\[{extra}\]"):
+        check_extra(fmt)
 
 
 def test_excel_cuts_a_long_text_and_says_so(

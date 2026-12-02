@@ -1,12 +1,15 @@
 """Tests for the export command."""
 
 import csv
+import errno
 import io
 import json
 import os
 import sys
 import zipfile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
+
+from xlsxwriter.exceptions import FileCreateError
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
@@ -124,6 +127,76 @@ def test_an_output_that_cant_be_written_is_named(
     assert run("export", "app_tag", "--output", str(output)) == 1
 
     assert f"can't write {output}" in capsys.readouterr().err
+
+
+def test_a_folder_with_a_format_is_refused(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder as the output, even with a format named, is refused before anything opens."""
+    folder = add_profile(home)
+
+    assert run("export", "app_tag", "--output", ".", "--format", "csv") == 1
+
+    assert capsys.readouterr().err == "error: . is a folder: name the file to write\n"
+    assert not (folder / DATABASE_FILE).exists()
+
+
+def test_an_export_leaves_another_exports_part_file_alone(
+    run: Run, home: Path, tmp_path: Path
+) -> None:
+    """Two exports to one file each write their own part file: neither deletes the other's."""
+    archived(home)
+    other = tmp_path / ".tags.csv.part"
+    other.write_text("another export, still running", encoding="utf-8")
+
+    assert run("export", "app_tag", "--output", str(tmp_path / "tags.csv")) == 0
+
+    assert other.read_text(encoding="utf-8") == "another export, still running"
+
+
+def test_a_missing_extra_is_refused_before_the_profile_opens(
+    run: Run, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A format whose extra isn't installed is refused first, whatever else is wrong."""
+    monkeypatch.setattr("steam_manager.export.find_spec", lambda _name: None)
+
+    assert run("export", "app_tag", "--output", str(tmp_path / "tags.xlsx")) == 1
+
+    assert "steam-manager[excel]" in capsys.readouterr().err
+
+
+def test_a_failed_workbook_write_is_cant_write(
+    run: Run,
+    home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A workbook that can't be written, as on a full disk, names the file and the reason."""
+    archived(home)
+    output = tmp_path / "tags.xlsx"
+
+    def full(_workbook: object) -> NoReturn:
+        raise FileCreateError(OSError(errno.ENOSPC, "No space left on device"))
+
+    monkeypatch.setattr("xlsxwriter.Workbook.close", full)
+
+    assert run("export", "app_tag", "--output", str(output)) == 1
+
+    error = capsys.readouterr().err.splitlines()[-1]
+    assert error == f"error: can't write {output}: No space left on device"
+
+
+def test_one_row_is_one_row(
+    run: Run, home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A table of one row says so in the singular."""
+    archived(home)
+    output = tmp_path / "apps.csv"
+
+    assert run("export", "v_games", "--output", str(output)) == 0
+
+    assert capsys.readouterr().out.splitlines()[-1] == f"1 row written to {output}"
 
 
 def test_an_extension_that_names_no_format_is_refused(
