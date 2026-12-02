@@ -13,7 +13,7 @@ from steam_manager.cli.common import fail
 from steam_manager.cli.signin import sign_out
 from steam_manager.credentials import CredentialStoreError, NoCredentialStoreError, recall
 from steam_manager.profiles import Settings, create_profile, list_profiles, read_settings
-from steam_manager.steam.community import ProfileNotFoundError, resolve_steamid
+from steam_manager.steam.community import INDIVIDUAL_BASE, ProfileNotFoundError, resolve_steamid
 from steam_manager.steam.signin import SignInError, token_claims
 from steam_manager.transport import FetchError
 
@@ -26,7 +26,7 @@ __all__ = ["commands"]
 
 def _invalid(error: ValidationError) -> str:
     """
-    Say which settings are wrong and why, never echoing what was typed back as data.
+    Say which settings are wrong and why.
 
     :param error: The validation error.
     :return: Each failure's setting and message, such as ``home_country: Value error, …``.
@@ -88,22 +88,25 @@ class _Profiles:
             times and other figures about the account apps, which tells it their ids.
         :return: The exit code.
         """
-        home = self._context.home
         try:
-            async with self._context.connect() as transport:
-                steamid = await resolve_steamid(transport, account)
+            # Checked before the lookup, with a stand-in SteamID, so a typo costs no request.
             settings = Settings(
-                steamid=steamid,
+                steamid=INDIVIDUAL_BASE + 1,
                 home_country=country,
                 fallback_countries=tuple(fallback),
                 language=language,
                 augmented_steam=augmented_steam,
             )
-            folder = create_profile(home, settings)
-        except ProfileNotFoundError as error:
-            return fail(str(error))
         except ValidationError as error:
             return fail(_invalid(error))
+        try:
+            async with self._context.connect() as transport:
+                steamid = await resolve_steamid(transport, account)
+            folder = create_profile(
+                self._context.home, settings.model_copy(update={"steamid": steamid})
+            )
+        except (ProfileNotFoundError, FetchError) as error:
+            return fail(str(error))
         except FileExistsError as error:
             return fail(f"the account has a profile already: {error.filename}")
         print(folder)

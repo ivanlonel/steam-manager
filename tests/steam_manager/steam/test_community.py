@@ -3,6 +3,7 @@
 import asyncio
 from datetime import UTC, datetime
 
+import httpx
 import pytest
 
 from steam_manager.answers import Kind
@@ -12,6 +13,7 @@ from steam_manager.steam.community import (
     resolve_steamid,
     wishlist,
 )
+from steam_manager.transport import RequestFailedError
 from tests._fakes import FakeClock, recorder, transport_for
 from tests.steam_manager._tokens import fake_token
 
@@ -99,6 +101,26 @@ def test_the_error_never_shows_a_query_string() -> None:
     assert "secret-123" not in str(caught.value)
     assert "#top" not in str(caught.value)
     assert "nobody-has-this" in str(caught.value)
+
+
+def test_a_lookup_answered_with_a_page_is_retried() -> None:
+    """A page that isn't the profile's XML, such as a rate-limit page, is retried."""
+    answers = iter([httpx.Response(200, html="<html>Too many requests</html>")])
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return next(answers, httpx.Response(200, text=PROFILE_XML))
+
+    found = asyncio.run(resolve_steamid(transport_for(handler, FakeClock()), "gabelogannewell"))
+
+    assert found == GABEN
+
+
+def test_a_lookup_never_answered_with_xml_fails() -> None:
+    """A lookup that only ever gets a page is a failed request, not a missing profile."""
+    handler, _ = recorder(text="<html>Too many requests</html>")
+
+    with pytest.raises(RequestFailedError, match="not a profile's XML"):
+        asyncio.run(resolve_steamid(transport_for(handler, FakeClock()), "gabelogannewell"))
 
 
 @pytest.mark.parametrize(
