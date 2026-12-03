@@ -448,8 +448,6 @@ class _Load:
         self._listings()
         self._apps()
         self._gaps()
-        if self._known.listing_changed:
-            self._relist()
         self._players()
         self._totals()
         self._histograms()
@@ -462,6 +460,9 @@ class _Load:
         self._categories()
         self._achievements()
         self._notes()
+        if self._known.listed is not None:
+            # Last: any step can add an app row, as a blank parent or for its player count.
+            self._relist(everything=self._known.listing_changed)
         check_foreign_keys(self._connection)
         statement = upsert(_LOADED).from_select([*_IDENTITY, "fetched_at"], _changed())
         statement = statement.on_conflict_do_update(
@@ -607,10 +608,11 @@ class _Load:
             if answer is None:  # an unreadable listing says nothing about what is listed
                 self._known.listed, self._known.listing_changed = None, False
                 return
-            findings = Findings()
-            # total_matching_records is what the sync checks the listing against.
-            findings.rest(answer, "listing", {"total_matching_records", "appids"})
-            self._report.add(findings)
+            if latest in changed:  # an unchanged one's fields were reported when it was new
+                findings = Findings()
+                # total_matching_records is what the sync checks the listing against.
+                findings.rest(answer, "listing", {"total_matching_records", "appids"})
+                self._report.add(findings)
             listed.update(answer.appids)
         self._known.listed = frozenset(listed) if found else None
 
@@ -630,13 +632,20 @@ class _Load:
             return True
         return False if kind in LISTED_TYPES else None
 
-    def _relist(self) -> None:
-        """Write again whether each app is listed, where a changed listing changed it."""
+    def _relist(self, *, everything: bool) -> None:
+        """
+        Write again whether each app is listed, where it changed.
+
+        :param everything: Whether to check every app, as after a listing changed; else only
+            those no answer describes, blank parents and rows with only a player count, which
+            any load can add.
+        """
+        query = select(App.appid, App.type, App.is_listed)
+        if not everything:
+            query = query.where(App.type.is_(None))
         changes = [
             {"b_appid": appid, "b_listed": now}
-            for appid, kind, was in self._connection.execute(
-                select(App.appid, App.type, App.is_listed)
-            ).all()
+            for appid, kind, was in self._connection.execute(query).all()
             if (now := self._is_listed(appid, kind)) != was
         ]
         if changes:
