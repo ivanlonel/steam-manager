@@ -107,11 +107,11 @@ It can also hold:
   after its retries. Its part (one app, a batch of 100 apps, a listing) is skipped, and the
   next sync asks for it again.
 - `Stopped: stopping requests to <host>: <reason> (<n> failed requests in a row)`: ten requests
-  in a row failed on that host, or it asked for a longer pause than the retries allow, so the
-  sync asked it nothing more. The steps that use other hosts still ran.
-- `Stopped: stopping requests to every host: <reason> (3 failed requests in a row)`: three
-  requests in a row got no answer from any host, so the network looks down, and the sync asked
-  nothing more. Sync again once it is back.
+  in a row failed on that host, three got no answer at all, or it asked for a longer pause than
+  the retries allow, so the sync asked it nothing more. The steps that use other hosts still ran.
+- `Stopped: stopping requests to every host: <reason> (<n> failed requests in a row)`: requests
+  in a row to more than one host got no answer at all, so the network looks down, and the sync
+  asked nothing more. Sync again once it is back.
 - `Augmented Steam: N stale apps wait for the next sync.`: see
   [below](#augmented-steams-hourly-limit).
 - `Unknown field <path>: <count>`: Steam sent a field that nothing in the database stores yet,
