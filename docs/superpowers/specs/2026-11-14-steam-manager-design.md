@@ -773,6 +773,11 @@ The builder's calls:
   empty on a healthy run. A malformed answer is reported and skipped, never fatal. An app's
   images or a review summary sent as `{}` load as missing, as the notebook's guards had them,
   and a best option that repeats a listed one is checked against it, field by field it sends
+  (milestone 2, part 1b). A short record's purchase option isn't stored with its group: it
+  sits in `subscriptions` when it renews and in `default` otherwise, in all 1,150,591 of the
+  Kaggle catalog of 2026-12-02, so the check derives it from the renewal the offer keeps,
+  whatever groups the including page lists. The nine mismatches that catalog's import reported
+  under the older check were subscriptions on pages whose own groups leave `subscriptions` out
   (milestone 2, part 1b).
 - Foreign keys are off while loading and `PRAGMA foreign_key_check` runs before the commit;
   a reference to an app nothing else describes gets a blank parent row. A load takes the write

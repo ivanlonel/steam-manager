@@ -250,11 +250,13 @@ def test_a_first_franchise_without_franchises_is_no_mismatch() -> None:
     assert app["first_franchise_creator_id"] == 9
 
 
-def grouped(group: str) -> Described:
+def grouped(group: str, *, renews: bool = False, listed: bool = True) -> Described:
     """
     Describe Portal 2 with its first included package's best option in a given group.
 
     :param group: The group the option names.
+    :param renews: Whether the option is a subscription that renews.
+    :param listed: Whether Portal 2's page lists that group among its own.
     :return: Its rows and findings.
     """
     path = FIXTURES / "store_item" / "620-BR.json"
@@ -263,15 +265,36 @@ def grouped(group: str) -> Described:
     assert isinstance(included, dict)
     packages = included["included_packages"]
     assert isinstance(packages, list)
-    packages[0]["best_purchase_option"]["package_group"] = group
+    option = packages[0]["best_purchase_option"]
+    option["package_group"] = group
+    if renews:
+        option["recurrence_info"] = {
+            "packageid": option["packageid"],
+            "billing_agreement_type": 1,
+            "renewal_time_unit": 3,
+            "renewal_time_period": 1,
+            "renewal_price_in_cents": 2999,
+            "formatted_renewal_price": "R$ 29,99",
+        }
+    if not listed:
+        page_groups = payload["package_groups"]
+        assert isinstance(page_groups, list)
+        payload["package_groups"] = [each for each in page_groups if each["name"] != group]
     return described(path, payload)
 
 
-def test_a_short_records_option_may_sit_in_a_page_group() -> None:
-    """A subscription a DLC includes sits in that DLC's own subscriptions group: no mismatch."""
-    found = grouped("subscriptions")
+def test_a_subscription_sits_in_subscriptions_whatever_the_page_lists() -> None:
+    """A renewing option sits in subscriptions, a group its page may not list: no mismatch."""
+    found = grouped("subscriptions", renews=True, listed=False)
 
     assert found.findings.mismatches["included_offer.package_group"] == 0
+
+
+def test_a_renewing_option_elsewhere_is_a_mismatch() -> None:
+    """A subscription's option outside subscriptions is reported, even in the default group."""
+    found = grouped("default", renews=True)
+
+    assert found.findings.mismatches["included_offer.package_group"] == 1
 
 
 def test_a_short_records_option_in_an_unknown_group_is_a_mismatch() -> None:
