@@ -1,7 +1,6 @@
 """Tests for opening the profile database."""
 
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -47,13 +46,9 @@ def test_the_journal_mode_is_warned_about_once(caplog: pytest.LogCaptureFixture)
     """A sync opens many connections: only opening the file warns, not each of them."""
     engine = open_database(Path(":memory:"))
 
-    def connect() -> None:
+    for _ in range(2):
         with engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
-
-    connect()
-    with ThreadPoolExecutor(1) as pool:  # in memory, each thread has a connection of its own
-        pool.submit(connect).result()
+            connection.detach()  # closed here instead of pooled, so the next one is new
     engine.dispose()
 
     assert caplog.text.count("not WAL") == 1
