@@ -180,6 +180,20 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - The Windows arm64 and Linux aarch64 wheel gaps are recorded only in a commit body, not in
   CONTRIBUTING.
 
+**Milestone 2, part 1b, the one-liners (pull request 3b)**
+
+- A third Ctrl-C during a load escapes the wait: the bar never ends and asyncio prints "Task was
+  destroyed but it is pending!" (the database stays whole). The spec says "a second Ctrl-C",
+  `sync.md` and the CHANGELOG "however often it is pressed".
+- `augmented()` reads a never-asked app as fresh under a maximum age over about 2,000 years;
+  `key not in fetched or …` would match `stale()` exactly.
+- `_Load._latest` shares its name with the module's `_latest`, with another return and tie-break.
+- `signin.md` lists three of `profile show`'s sign-in lines, not `Signed in: unknown, <why>`.
+- Getting started implies a signed-in private profile's followed apps can be read; only
+  `GetWishlist` carries the token. Verify it live, or reword.
+- The spec says an app whose home request failed "has no row to tell"; an older row could tell.
+- The import summary reads "for apps no store item names"; "that no store item names" reads better.
+
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository
