@@ -526,8 +526,14 @@ The builder's calls, where the owner set no value:
       `app.steam_deck_blog_url`, as Steam sends it;
     - `extra_details.running_time_minutes`, on videos, goes to `app.running_time_minutes`;
     - the review histogram's `past_events` go to the table `review_event`, in Steam's order, and
-      are replaced with the histogram. They are periods the store marks on the review graph:
-      their `type` was 0 on every one seen, and its meaning is unverified.
+      are replaced with the histogram. They are periods the store marks on the review graph,
+      most likely of off-topic review activity, which Steam leaves out of the review score
+      (builder's check, 2026-12-03): those seen on 2026-11-28 match two review bombs, CD
+      Projekt's games in March 2022, after it stopped selling in Russia, which Valve excluded as
+      off-topic, and Paradox's games from 2025-02-14, after a Hearts of Iron IV dev diary. Steam
+      names them nowhere, their `type` was 0 on every one, and on 2026-12-03 none of those
+      apps' histograms sent `past_events` at all, whatever the language or score preference
+      asked. Unconfirmed, then: no report reads them.
 
 ### Transport
 

@@ -85,9 +85,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
   full catalog, after each country pass. Batched commits are the upgrade path if that hurts.
 - `Archive.close()` can't release the connection of a live `answers()` stream, and the archive
   reopens after it: for the stage that first keeps an archive open across requests.
-- `review_event`'s periods look like Steam's off-topic review activity (The Witcher 3 and
-  Cyberpunk 2077 in March 2022, Paradox games from 2025-02-14): verify it before a report uses
-  them, then say so in the spec.
 - The full catalog's import reports `Mismatch included_offer.package_group: 8`: a short record's
   option sits in a group its page doesn't have. Find the eight and decide whether the group is
   stored.
