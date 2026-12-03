@@ -12,6 +12,7 @@ from steam_manager.db.schema.lookups import Anticheat
 from steam_manager.db.schema.media import AppTrack
 from steam_manager.db.schema.relations import (
     AppDlc,
+    AppDlcDependency,
     AppRelated,
     SeasonPassMilestone,
     SeasonPassMilestoneDate,
@@ -121,7 +122,7 @@ def extra_details(
         prefix="ai_generation_service_",
     )
     columns |= {name: getattr(extra, name) for name in _EXTRA_COLUMNS}
-    columns["dlc_formatted_total_price"], columns["dlc_count"] = _dlc(
+    columns |= _dlc(
         appid, extra.dlc_for_purchase, join(at, "dlc_for_purchase"), rows, findings, nested=nested
     )
     texts = read_columns(
@@ -293,7 +294,7 @@ def _dlc(
     findings: Findings,
     *,
     nested: Sequence[StoreItem],
-) -> tuple[str | None, int | None]:
+) -> Columns:
     """
     Turn the DLC an app's store page offers into rows, checking what follows from the answer.
 
@@ -304,11 +305,11 @@ def _dlc(
     :param findings: Where fields nothing stores and derived values that differ are counted.
     :param nested: The short records of other apps in the same answer, which hold the content
         descriptors of the DLC they describe.
-    :return: What all the DLC cost, as the store shows it, and how many there are: Steam lists
-        200 at most, so the count doesn't follow from the list.
+    :return: The ``app`` columns: what all the DLC cost, as the store shows it; how many there
+        are, since Steam lists 200 at most; and, on a DLC's page, the package it is sold in.
     """
     if dlc is None:
-        return None, None
+        return {"dlc_formatted_total_price": None, "dlc_count": None, "dlc_packageid": None}
     descriptors: dict[int | None, list[int]] = {
         app.id: sorted(app.content_descriptorids) for app in nested
     }
@@ -332,8 +333,23 @@ def _dlc(
                 sorted(offer.content_descriptorids),
                 descriptors[offer.appid],
             )
-    findings.rest(dlc, at, {"dlc", "dlc_count", "formatted_total_price"})
-    return dlc.formatted_total_price, dlc.dlc_count
+    for dependency in dlc.dependencies:
+        findings.rest(dependency, join(at, "dependencies[]"), {"appid", "packageid", "required"})
+        rows.add(
+            AppDlcDependency,
+            appid=appid,
+            dependency_appid=dependency.appid,
+            packageid=dependency.packageid,
+            required=dependency.required,
+        )
+    findings.rest(
+        dlc, at, {"dlc", "dlc_count", "formatted_total_price", "dependencies", "packageid"}
+    )
+    return {
+        "dlc_formatted_total_price": dlc.formatted_total_price,
+        "dlc_count": dlc.dlc_count,
+        "dlc_packageid": dlc.packageid,
+    }
 
 
 def _season_pass(

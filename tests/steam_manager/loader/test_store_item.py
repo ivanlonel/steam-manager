@@ -378,6 +378,11 @@ EVERY_SECTION: Final = {
     "extra_details": {
         "links_and_info": {"available_documents": [1], "manufacturers": ["Valve"]},
         "steam_award": [{"voteid": 7, "award_year": 2025, "localization": {"title": "Best"}}],
+        "dlc_for_purchase": {
+            "dependencies": [{"appid": 908, "packageid": 909, "required": True}],
+            "packageid": 910,
+            "formatted_total_price": "R$ 142,98",
+        },
         "season_pass": {
             "appid": 905,
             "milestones": [

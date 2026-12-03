@@ -534,6 +534,14 @@ The builder's calls, where the owner set no value:
       names them nowhere, their `type` was 0 on every one, and on 2026-12-03 none of those
       apps' histograms sent `past_events` at all, whatever the language or score preference
       asked. Unconfirmed, then: no report reads them.
+  - seen on 2026-11-30, on a DLC's own page, where `extra_details.dlc_for_purchase` is that DLC
+    with the others it requires, and its total price what they cost together. Neither field
+    follows from the DLC rows, which such a page leaves empty. The two answers recorded on
+    2026-12-03 were all there was to read: the Kaggle catalog predates both fields.
+    - `dlc_for_purchase.dependencies` goes to the table `app_dlc_dependency`: each DLC it
+      requires, the package that one is sold in, and its `required` flag, which was true on
+      every one seen;
+    - `dlc_for_purchase.packageid`, the DLC's own package, goes to `app.dlc_packageid`.
 
 ### Transport
 
@@ -639,13 +647,14 @@ The builder's calls:
 
   - the columns `store_category.show_in_search`, `app.counts_all_purchases`,
     `app.dlc_formatted_total_price`, `app.dlc_count`, `app.steam_deck_blog_url`,
-    `app.first_franchise_creator_id`, `app.running_time_minutes`, the four
+    `app.first_franchise_creator_id`, `app.running_time_minutes`, `app.dlc_packageid`, the four
     `app_text.music_album_*`, `season_pass_milestone.backfilled_release` and
     `app_review_histogram.count_all_reviews`;
   - the kind `engine` of `app_related`;
   - the tables `app_compatibility_test` (Steam's compatibility review per device, in Steam's
-    order), `app_dlc`, `app_featured_creator`, `app_track` (a soundtrack's tracks, in Steam's
-    order) and `review_event` (the periods a review histogram marks).
+    order), `app_dlc`, `app_dlc_dependency`, `app_featured_creator`, `app_track` (a
+    soundtrack's tracks, in Steam's order) and `review_event` (the periods a review histogram
+    marks).
 
   Event ids (`event_gid`) are uint64 that Steam sends as text, and stay text: they can exceed
   SQLite's INTEGER. `app.is_listed` is 1 when the latest listing of one of the profile's stores

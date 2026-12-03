@@ -198,3 +198,26 @@ def test_a_videos_running_time_is_stored() -> None:
 
     assert columns["running_time_minutes"] == 76
     assert findings.unknown == Counter()
+
+
+def test_a_dlc_keeps_what_it_requires() -> None:
+    """A DLC's page sells it with the DLC it requires: their packages and its own are stored."""
+    dlc = DlcForPurchase.model_validate(
+        {
+            "dependencies": [{"appid": 30, "packageid": 31, "required": True}],
+            "packageid": 20,
+            "formatted_total_price": "R$ 142,98",
+        }
+    )
+    rows, findings = Rows(), Findings()
+
+    columns, _ = extra_details(
+        10, ExtraDetails(dlc_for_purchase=dlc), "extra_details", rows, findings, nested=()
+    )
+
+    [dependency] = rows.tables["app_dlc_dependency"]
+    assert (dependency["appid"], dependency["dependency_appid"]) == (10, 30)
+    assert (dependency["packageid"], dependency["required"]) == (31, True)
+    assert columns["dlc_packageid"] == 20
+    assert columns["dlc_formatted_total_price"] == "R$ 142,98"
+    assert findings.unknown == Counter()

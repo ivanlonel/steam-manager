@@ -305,8 +305,23 @@ class DlcOffer(SteamModel):
     """Its content descriptors, such as violence."""
 
 
+class DlcDependency(SteamModel):
+    """Another DLC a DLC requires (seen first on 2026-11-30)."""
+
+    appid: int | None = None
+    """The DLC it requires."""
+    packageid: int | None = None
+    """The package that one is sold in."""
+    required: bool | None = None
+    """Whether it is required, which every one seen was."""
+
+
 class DlcForPurchase(SteamModel):
-    """The DLC on sale for an app (seen first on 2026-11-15)."""
+    """
+    The DLC on sale for an app (seen first on 2026-11-15).
+
+    On a DLC's own page, it is that DLC with the others it requires.
+    """
 
     dlc: tuple[DlcOffer, ...] = ()
     """The DLC."""
@@ -314,6 +329,10 @@ class DlcForPurchase(SteamModel):
     """How many there are."""
     formatted_total_price: str | None = None
     """What they all cost, as the store shows it."""
+    dependencies: tuple[DlcDependency, ...] = ()
+    """On a DLC's page, the other DLC it requires (seen first on 2026-11-30)."""
+    packageid: int | None = None
+    """On a DLC's page, the package it is sold in (seen first on 2026-11-30)."""
 
 
 class Track(SteamModel):

@@ -101,11 +101,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-**Part 9, the fields the sync found**
-
-- The live check of 2026-11-30 found `extra_details.dlc_for_purchase.dependencies` and
-  `.packageid` (4 apps each), which no model declares.
-
 **Part 10, CLI (pull request B)**
 
 - The live smoke saw the account's parts (full entries, referenced apps, players, genres,
@@ -116,12 +111,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - The live check ran on a profile of light entries only, so it confirmed the speed and the
   one-off rebuild, not the guard: the import's live run, with full entries from two countries,
   exercises it.
-
-**Milestone 2, part 1, the signed-in sync (pull request C)**
-
-- The live sync of 2026-12-02 reported two fields Steam added to store items,
-  `extra_details.dlc_for_purchase.dependencies` (115) and `.packageid` (114): store them, or
-  name them unused.
 
 **Milestone 2, part 1b, the last minors (pull request 4a)**
 
