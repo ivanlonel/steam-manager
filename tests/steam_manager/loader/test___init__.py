@@ -125,26 +125,39 @@ def test_countries_are_needed(archive: Archive, engine: Engine) -> None:
         load(archive, engine, countries=())
 
 
+@pytest.fixture(name="described")
+def described_fixture(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """
+    Note every app a load describes.
+
+    :param monkeypatch: Pytest's patcher.
+    :return: Their appids, in order, as the test's loads add them.
+    """
+    appids: list[int] = []
+    describe = store_item.describe
+
+    def noted(
+        item: StoreItem, *, country: str, category_types: Mapping[int, int], path: str = ""
+    ) -> Described:
+        appids.append(item.id)
+        return describe(item, country=country, category_types=category_types, path=path)
+
+    monkeypatch.setattr(loader, "describe", noted)
+    return appids
+
+
 def test_a_second_load_parses_nothing(
-    archive: Archive, engine: Engine, monkeypatch: pytest.MonkeyPatch
+    archive: Archive, engine: Engine, described: list[int]
 ) -> None:
     """With nothing new in the archive, a load leaves every app as it is."""
     put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
     load(archive, engine, countries=COUNTRIES)
-    calls: list[int] = []
-    describe = store_item.describe
-
-    def counted(
-        item: StoreItem, *, country: str, category_types: Mapping[int, int], path: str = ""
-    ) -> Described:
-        calls.append(1)
-        return describe(item, country=country, category_types=category_types, path=path)
-
-    monkeypatch.setattr(loader, "describe", counted)
+    assert 620 in described
+    described.clear()
 
     load(archive, engine, countries=COUNTRIES)
 
-    assert not calls
+    assert not described
 
 
 class _WriteDuringLoad(Archive):
@@ -260,8 +273,7 @@ def test_a_write_during_a_load_is_loaded_next(tmp_path: Path, engine: Engine) ->
 
 def test_full_beats_light_and_home_beats_fallback(archive: Archive, engine: Engine) -> None:
     """A fallback store's full entry beats the home store's light one, and home beats both."""
-    light = '{"id":620,"item_type":0,"success":1,"visible":true,"name":"Light Portal","type":0}'
-    put(archive, Kind.STORE_ITEM_LIGHT, "620", "BR", light)
+    put(archive, Kind.STORE_ITEM_LIGHT, "620", "BR", light("Light Portal"))
     put(archive, Kind.STORE_ITEM, "620", "US", recorded("store_item/620-US.json"))
     load(archive, engine, countries=COUNTRIES)
     assert named(engine)[620] == ("Portal 2", "US", 1)
@@ -270,6 +282,89 @@ def test_full_beats_light_and_home_beats_fallback(archive: Archive, engine: Engi
     load(archive, engine, countries=COUNTRIES)
 
     assert named(engine)[620] == ("Portal 2", "BR", 1)
+
+
+def light(name: str) -> str:
+    """
+    Write a light entry of app 620.
+
+    :param name: The app's name in it.
+    :return: Its text.
+    """
+    return json.dumps({"id": 620, "success": 1, "visible": True, "name": name, "type": 0})
+
+
+def nameless_developer(answer: dict[str, object]) -> None:
+    """
+    Leave out a developer's name, so that describing the app fails.
+
+    :param answer: The app's full entry, changed in place.
+    """
+    basic = answer["basic_info"]
+    assert isinstance(basic, dict)
+    basic["developers"] = [{"creator_clan_account_id": 4}]
+
+
+def test_a_light_entry_describes_no_app_a_full_entry_describes(
+    archive: Archive, engine: Engine, described: list[int]
+) -> None:
+    """A catalog sync's light entries cost nothing for the apps full entries describe."""
+    put(archive, Kind.STORE_ITEM, "620", "US", recorded("store_item/620-US.json"))
+    load(archive, engine, countries=COUNTRIES)
+    described.clear()
+    put(archive, Kind.STORE_ITEM_LIGHT, "620", "BR", light("Light Portal"), at=LATER)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert not described
+    assert named(engine)[620] == ("Portal 2", "US", 1)
+
+
+@pytest.mark.parametrize(
+    "full",
+    [
+        pytest.param('{"id": 620, "success": 15}', id="failed"),
+        pytest.param('{"id": "oops"}', id="malformed"),
+        pytest.param(changed("store_item/620-BR.json", nameless_developer), id="refused"),
+    ],
+)
+@pytest.mark.parametrize("first", [None, "store_item/620-BR.json"], ids=["never", "before"])
+def test_a_light_entry_describes_an_app_its_full_entry_doesnt(
+    archive: Archive, engine: Engine, full: str, first: str | None
+) -> None:
+    """A full entry that describes nothing, or no longer does, leaves newer light ones to."""
+    if first is not None:
+        put(archive, Kind.STORE_ITEM, "620", "BR", recorded(first))
+        load(archive, engine, countries=COUNTRIES)
+    put(archive, Kind.STORE_ITEM, "620", "BR", full, at=LATER)
+    put(archive, Kind.STORE_ITEM_LIGHT, "620", "BR", light("Old Portal"))
+    load(archive, engine, countries=COUNTRIES)
+    assert named(engine)[620] == ("Old Portal", "BR", 1)
+    put(archive, Kind.STORE_ITEM_LIGHT, "620", "BR", light("New Portal"), at=LATER)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert named(engine)[620] == ("New Portal", "BR", 1)
+
+
+def test_a_fallback_entry_describes_an_app_once_the_home_one_fails(
+    archive: Archive, engine: Engine, described: list[int]
+) -> None:
+    """The fallback store's entry takes over, and light entries leave the app alone again."""
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    put(archive, Kind.STORE_ITEM, "620", "US", recorded("store_item/620-US.json"))
+    load(archive, engine, countries=COUNTRIES)
+    put(archive, Kind.STORE_ITEM, "620", "BR", '{"id": 620, "success": 15}', at=LATER)
+    put(archive, Kind.STORE_ITEM_LIGHT, "620", "BR", light("Light Portal"))
+    load(archive, engine, countries=COUNTRIES)
+    assert named(engine)[620] == ("Portal 2", "US", 1)
+    described.clear()
+    put(archive, Kind.STORE_ITEM_LIGHT, "620", "BR", light("New Portal"), at=LATER)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert not described
+    assert named(engine)[620] == ("Portal 2", "US", 1)
 
 
 def test_a_newer_answer_from_another_source_wins(archive: Archive, engine: Engine) -> None:
@@ -594,12 +689,6 @@ def test_an_answer_whose_id_isnt_its_key_is_malformed(archive: Archive, engine: 
 
 def test_an_answer_describe_refuses_is_malformed(archive: Archive, engine: Engine) -> None:
     """An answer missing a value a row needs is skipped, and the next candidate loads."""
-
-    def nameless_developer(answer: dict[str, object]) -> None:
-        basic = answer["basic_info"]
-        assert isinstance(basic, dict)
-        basic["developers"] = [{"creator_clan_account_id": 4}]
-
     put(
         archive,
         Kind.STORE_ITEM,

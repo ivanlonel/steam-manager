@@ -98,9 +98,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 - The full catalog's import reports `Mismatch included_offer.package_group: 8`: a short record's
   option sits in a group its page doesn't have. Find the eight and decide whether the group is
   stored.
-- After an import, each `sync catalog` that changes a light entry describes its app again from
-  all its answers, so its load can take about as long as the import's (some 20 minutes): the
-  same as after `catalog fetch --full`, but worth a look if it hurts.
 
 **Augmented Steam**
 

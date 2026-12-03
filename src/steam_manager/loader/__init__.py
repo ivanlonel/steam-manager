@@ -27,6 +27,7 @@ from sqlalchemy import (
     bindparam,
     delete,
     insert,
+    literal,
     or_,
     select,
     update,
@@ -152,7 +153,8 @@ STAMP_CHUNK: Final = 5000
 LISTED_TYPES: Final = frozenset({0, 2, 6})
 """The app types a listing covers: games, mods and software, what ``list_apps`` asks for."""
 
-_STORE_KINDS: Final = (str(Kind.STORE_ITEM), str(Kind.STORE_ITEM_LIGHT))
+_FULL: Final = str(Kind.STORE_ITEM)
+_LIGHT: Final = str(Kind.STORE_ITEM_LIGHT)
 _NESTED: Final = "included_items.included_apps[]"
 _IDENTITY: Final = ("source", "kind", "key", "country")
 _LOADED: Final = cast("Table", LoadedAnswer.__table__)
@@ -168,6 +170,7 @@ _STAMP: Final = Table(
     prefixes=["TEMPORARY"],
     sqlite_with_rowid=False,
 )
+_SAME: Final = and_(*(_STAMP.c[name] == _LOADED.c[name] for name in _IDENTITY))
 
 type StampRow = Row[*tuple[Any, ...]]
 """An archived answer's stamp, as the load's temporary table holds it."""
@@ -362,20 +365,17 @@ def _reason(error: ValidationError) -> str:
     )
 
 
-def _changed(kinds: Iterable[str] | None = None) -> Select[*tuple[Any, ...]]:
+def _changed() -> Select[*tuple[Any, ...]]:
     """
     Select the stamps fetched since the database last reflected them.
 
-    :param kinds: Only stamps of these kinds; every kind when ``None``.
     :return: The query.
     """
-    same = and_(*(_STAMP.c[name] == _LOADED.c[name] for name in _IDENTITY))
-    query = (
+    return (
         select(*_STAMP.c)
-        .select_from(_STAMP.outerjoin(_LOADED, same))
+        .select_from(_STAMP.outerjoin(_LOADED, _SAME))
         .where(_LOADED.c.fetched_at.is_distinct_from(_STAMP.c.fetched_at))
     )
-    return query if kinds is None else query.where(_STAMP.c.kind.in_(list(kinds)))
 
 
 def _latest(stamps: Iterable[StampRow]) -> StampRow | None:
@@ -402,6 +402,8 @@ class _Known:
     """The best short record of each app, as its holder's place and stamp."""
     written: dict[int, tuple[ReviewSummary | None, bool | None]] = field(default_factory=dict)
     """Each app this load wrote, with its review summary and whether it is free."""
+    describing: list[StampRow] = field(default_factory=list)
+    """The full entries that described their apps in this load."""
 
 
 class _Load:
@@ -471,14 +473,30 @@ class _Load:
             # Last: any step can add an app row, as a blank parent or for its player count.
             self._relist(everything=self._known.listing_changed)
         check_foreign_keys(self._connection)
-        statement = upsert(_LOADED).from_select([*_IDENTITY, "fetched_at"], _changed())
-        statement = statement.on_conflict_do_update(
-            index_elements=_IDENTITY, set_={"fetched_at": statement.excluded.fetched_at}
-        )
-        self._connection.execute(statement)
+        self._record()
         self._report.add(self._writer.findings)
         self._report.loaded.update(self._writer.loaded)
         self._report.blank_parents.update(self._writer.blank_parents)
+
+    def _record(self) -> None:
+        """Record what the tables now reflect, and which full entries described their apps."""
+        statement = upsert(_LOADED).from_select(
+            [*_IDENTITY, "fetched_at", "describes"], _changed().add_columns(literal(0))
+        )
+        new = statement.excluded
+        statement = statement.on_conflict_do_update(
+            index_elements=_IDENTITY,
+            set_={"fetched_at": new.fetched_at, "describes": new.describes},
+        )
+        self._connection.execute(statement)
+        if describing := self._known.describing:
+            mark = update(_LOADED).where(
+                *(_LOADED.c[name] == bindparam(f"b_{name}") for name in _IDENTITY)
+            )
+            keys = [
+                {f"b_{name}": getattr(stamp, name) for name in _IDENTITY} for stamp in describing
+            ]
+            self._connection.execute(mark.values(describes=True), keys)
 
     def _stamps(self, kind: Kind, *, changed: bool = False) -> list[StampRow]:
         """
@@ -488,12 +506,8 @@ class _Load:
         :param changed: Only those fetched since the database last reflected them.
         :return: The stamps.
         """
-        query = (
-            _changed([str(kind)])
-            if changed
-            else select(*_STAMP.c).where(_STAMP.c.kind == str(kind))
-        )
-        return list(self._connection.execute(query))
+        query = _changed() if changed else select(*_STAMP.c)
+        return list(self._connection.execute(query.where(_STAMP.c.kind == str(kind))))
 
     def _place(self, stamp: StampRow) -> tuple[int, float]:
         """
@@ -517,7 +531,7 @@ class _Load:
         :param stamp: The answer's stamp.
         :return: Its rank; lower is better.
         """
-        return (0 if stamp.kind == str(Kind.STORE_ITEM) else 1, *self._place(stamp))
+        return (0 if stamp.kind == _FULL else 1, *self._place(stamp))
 
     def _parse[M: BaseModel](
         self, stamp: StampRow, model: type[M], *, new: bool = True
@@ -667,15 +681,29 @@ class _Load:
             self._connection.execute(statement.values(is_listed=bindparam("b_listed")), changes)
 
     def _apps(self) -> None:
-        """Replace every app whose own answers changed, from its most complete answer."""
-        changed = _changed(_STORE_KINDS).subquery()
-        keys = sorted(set(self._connection.scalars(select(changed.c.key))))
+        """
+        Replace every app whose own answers changed, from its most complete answer.
+
+        A light entry alone changes nothing about an app a full entry already described: that
+        one ranks before it, so the app is left as it is.
+        """
+        changed = _changed().with_only_columns(_STAMP.c.key)
+        described = (
+            select(_STAMP.c.key)
+            .select_from(_STAMP.join(_LOADED, _SAME))
+            .where(_LOADED.c.describes, _LOADED.c.fetched_at == _STAMP.c.fetched_at)
+        )
+        full = self._connection.scalars(changed.where(_STAMP.c.kind == _FULL))
+        light = self._connection.scalars(
+            changed.where(_STAMP.c.kind == _LIGHT, _STAMP.c.key.not_in(described))
+        )
+        keys = sorted({*full, *light})
         batch: list[tuple[Described, StampRow]] = []
         # Each chunk's stamps are read whole: no cursor stays open while the load writes.
         for chunk in itertools.batched(keys, LOAD_BATCH, strict=False):
             candidates = (
                 select(*_STAMP.c)
-                .where(_STAMP.c.kind.in_(_STORE_KINDS), _STAMP.c.key.in_(chunk))
+                .where(_STAMP.c.kind.in_((_FULL, _LIGHT)), _STAMP.c.key.in_(chunk))
                 .order_by(_STAMP.c.key)
             )
             results = self._connection.execute(candidates).all()
@@ -712,6 +740,8 @@ class _Load:
                 self._malformed(stamp, str(error))
                 continue
             if item.success == 1:
+                if stamp.kind == _FULL:
+                    self._known.describing.append(stamp)
                 return found, stamp
             fallback = fallback or (found, stamp)
         return fallback
@@ -789,9 +819,7 @@ class _Load:
                 holders.setdefault(str(holder), set()).add(appid)
         stamps: list[StampRow] = []
         for keys in itertools.batched(holders, LOAD_BATCH, strict=False):
-            query = select(*_STAMP.c).where(
-                _STAMP.c.kind == str(Kind.STORE_ITEM), _STAMP.c.key.in_(keys)
-            )
+            query = select(*_STAMP.c).where(_STAMP.c.kind == _FULL, _STAMP.c.key.in_(keys))
             stamps.extend(self._connection.execute(query))
         left = set(appids)
         for stamp in sorted(stamps, key=lambda stamp: (self._place(stamp), stamp.key)):

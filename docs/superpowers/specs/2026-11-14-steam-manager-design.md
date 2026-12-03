@@ -729,17 +729,17 @@ The builder's calls:
 - When several answers describe the same app, the most complete one wins: a full entry from the
   home country, then from a fallback country in list order, then from any other country (an
   imported Kaggle record, for a profile outside Brazil and the US), then a light entry, then the
-  short record nested inside another app, each of these two in the same country order. Within
-  one rank and country the most recently fetched answer wins, whichever source it came from
+  short record nested inside another app, each of these two in the same country order. Within one
+  rank and country the most recently fetched answer wins, whichever source it came from
   (builder's calls: the country order for light entries and short records makes an app the home
-  store describes count as described by it, so the reports show its home price). An answer
-  whose `success` isn't 1, such as a store's "not sold here", ranks after every answer that
-  succeeded (the owner's decision, 2026-11-28). A short record only fills a gap: an app with no
-  row, no name, or a failed answer's row. An app's failed answer that arrives after a short
-  record filled it still yields to that short record, as in a rebuild: the load takes the best
-  of those in the full entries of every app that includes it, whether or not it read them, and
-  two fetched at once, as an import's are, tie by the including app's key (milestone 2, part
-  1b).
+  store describes count as described by it, so the reports show its home price). An answer whose
+  `success` isn't 1, such as a store's "not sold here", ranks after every answer that succeeded
+  (the owner's decision, 2026-11-28). A short record only fills a gap: an app with no row, no
+  name, or a failed answer's row, so an app only short records describe keeps the first that
+  filled it until a rebuild. An app's failed answer that arrives after a short record filled it
+  still yields to that short record, as in a rebuild: the load takes the best of those in the
+  full entries of every app that includes it, whether or not it read them, and two fetched at
+  once, as an import's are, tie by the including app's key (milestone 2, part 1b).
 - A price is always stored under the country it was quoted in. The reports show the home
   country's prices only, so a price in another currency is never mistaken for a local one: a
   profile outside Brazil that imports the Kaggle catalog gets names, tags, reviews and
@@ -757,13 +757,19 @@ The builder's calls:
 
 The builder's calls (2026-11-28):
 
-- **What changed:** a load compares every archived answer's fetch time with `loaded_answer`,
-  the Steam table that records what the tables reflect, and loads again only what changed: an
-  app whose own answers changed, and the figures, lists and lookups whose answers changed. One
-  transaction holds the whole load, and `rebuild` empties the Steam tables first in it. A load
-  that finds other countries than the tables were ranked for (`loaded_country`) rebuilds them.
-  A load whose archive still shows the marker the tables record (`loaded_archive`), for the
-  same countries, has nothing to compare and returns at once.
+- **What changed:** a load compares every archived answer's fetch time with `loaded_answer`, the
+  Steam table that records what the tables reflect, and loads again only what changed: an app
+  whose own answers changed, and the figures, lists and lookups whose answers changed. A light
+  entry alone changes nothing about an app a full entry describes, which ranks before it:
+  `loaded_answer.describes` marks the full entries that described their app when a load read
+  them, until they are fetched again, and an app with one is left as it is. Without it, each
+  catalog sync after an import would describe every app again from its full entry. Its cost: a
+  later version that reads store items better reaches those apps only through a `rebuild`, so a
+  release with such a fix says so, unless it changes the Steam tables, which rebuilds them anyway
+  (milestone 2, part 1b). One transaction holds the whole load, and `rebuild` empties the Steam
+  tables first in it. A load that finds other countries than the tables were ranked for
+  (`loaded_country`) rebuilds them. A load whose archive still shows the marker the tables record
+  (`loaded_archive`), for the same countries, has nothing to compare and returns at once.
 - **Shared rows:** an app's own rows are replaced. A row apps share (an offer, its price in a
   country, a creator page, a trailer) keeps the newest answer's values, whatever order answers
   load in, as an import's answers, older than a sync's, load after them (the owner's decision,
