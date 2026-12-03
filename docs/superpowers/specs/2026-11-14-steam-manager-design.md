@@ -274,11 +274,12 @@ The builder's calls (2026-11-29):
   as `.xls`, needs `--format`. Parquet and Excel need a file. What opening the profile loaded
   goes to standard error, so a piped export stays clean. A reader that stops early, as `| head`
   does, ends the export with code 1 and no error.
-- A file is written beside its target, in a part file of its own export's, and moved over it
-  once whole: a refused or failed export, or Excel holding the file open, leaves an earlier
-  export in place, and two exports to one file never share a part file. A folder as the output
-  is refused, and so is a format whose extra isn't installed, or is installed but can't be
-  imported, before the profile opens (part 1b, 2026-12-02).
+- A file is written beside its target, in a part file of its own export's, and moved over it once
+  whole: a refused or failed export, or Excel holding the file open, leaves an earlier export in
+  place, and two exports to one file never share a part file. A killed export leaves its part
+  file: the next export to the same file deletes those over a day old. A folder as the output is
+  refused, and so is a format whose extra isn't installed, or is installed but can't be imported,
+  before the profile opens (part 1b, 2026-12-02).
 - Excel: an export past a sheet's 1,048,575 rows below its header is refused before anything
   is written, never cut short. Text past a cell's 32,767 characters is cut, and a warning counts
   the cells cut; text stays text, never a formula or a link.
