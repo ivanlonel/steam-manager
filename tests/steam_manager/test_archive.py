@@ -35,6 +35,7 @@ from steam_manager.archive import (
     Marker,
     Stamp,
 )
+from tests.steam_manager._locks import write_locked
 
 AT: Final = datetime(2026, 11, 15, 12, 0, 0, 123456, UTC)
 """When the test answers arrived, to the microsecond."""
@@ -163,11 +164,10 @@ def test_wal_is_on_and_the_journal_is_limited(path: Path) -> None:
 
 def test_a_journal_other_than_wal_is_a_warning(caplog: pytest.LogCaptureFixture) -> None:
     """A file that can't run in WAL mode, as one in memory or on some network shares, warns."""
-    with caplog.at_level(logging.WARNING, logger="steam_manager.archive"):
+    with caplog.at_level(logging.WARNING, logger="steam_manager"):
         Archive(Path(":memory:")).close()
 
-    assert "memory" in caplog.text
-    assert "WAL" in caplog.text
+    assert "the archive's journal mode is memory, not WAL" in caplog.text
 
 
 def test_a_new_archive_has_this_version(archive: Archive, path: Path) -> None:
@@ -194,12 +194,45 @@ def test_a_sqlite_file_with_other_tables_isnt_an_archive(path: Path) -> None:
     with closing(sqlite3.connect(path)) as connection:
         connection.execute("CREATE TABLE note (text TEXT)")
 
-    with pytest.raises(ArchiveLayoutError, match="note") as caught:
+    with pytest.raises(ArchiveLayoutError, match=r"holds note\. Move it elsewhere") as caught:
         Archive(path)
 
     assert isinstance(caught.value, ValueError)
     with closing(sqlite3.connect(path)) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["CREATE TABLE note (text TEXT)", f"PRAGMA user_version = {ARCHIVE_VERSION + 1}"],
+    ids=["another program's", "a newer release's"],
+)
+def test_a_refused_file_is_left_as_it_was(path: Path, change: str) -> None:
+    """A file this release won't use keeps its journal mode, with no file added beside it."""
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(change)
+    before = path.read_bytes()
+
+    with pytest.raises((ArchiveLayoutError, ArchiveVersionError)):
+        Archive(path)
+
+    assert path.read_bytes() == before
+    assert list(path.parent.iterdir()) == [path]
+
+
+def test_a_current_archive_opens_while_another_process_writes(path: Path) -> None:
+    """Opening an archive that needs no change never waits for a sync's write."""
+    with Archive(path) as archive:
+        marker = archive.marker()
+
+    with write_locked(path), Archive(path) as archive:
+        assert archive.marker() == marker
+
+
+def test_a_new_archive_waits_for_another_process(path: Path) -> None:
+    """Opening a file another process is creating waits for it instead of failing at once."""
+    with write_locked(path, seconds=0.3), Archive(path) as archive:
+        assert archive.marker().writes == 0
 
 
 def test_an_analyzed_version_1_archive_upgrades(path: Path) -> None:
@@ -217,14 +250,17 @@ def test_an_analyzed_version_1_archive_upgrades(path: Path) -> None:
 
 def test_two_threads_create_one_archive(path: Path) -> None:
     """Two processes creating one archive at once take turns: neither finds the other's table."""
-    with closing(sqlite3.connect(path)) as connection:
-        connection.execute("PRAGMA journal_mode=WAL")  # the switch has a race of its own
+    starting = threading.Barrier(2, timeout=10)
     creating = threading.Barrier(2, timeout=0.5)
 
     def meet(*arguments: object) -> None:
-        # Without the lock, both have checked for the tables when they meet: both create them.
-        # With it, the second waits for the first to commit, and the first meets no one.
-        if str(arguments[2]).lstrip().startswith("CREATE TABLE"):
+        # Both have read the new file's version when they go for the lock. Without it, both have
+        # checked for the tables when they meet again: both create them. With it, the second
+        # waits for the first to commit, and the first meets no one.
+        statement = str(arguments[2]).lstrip()
+        if statement.startswith("BEGIN IMMEDIATE"):
+            starting.wait()
+        elif statement.startswith("CREATE TABLE"):
             with suppress(threading.BrokenBarrierError):
                 creating.wait()
 

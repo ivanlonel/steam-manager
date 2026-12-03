@@ -26,6 +26,7 @@ from steam_manager.db.engine import open_database
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppTag
 from steam_manager.db.steam_schema import ensure_steam_schema, fingerprint
+from tests.steam_manager._locks import write_locked
 from tests.steam_manager.db.schema.test_base import STEAM_TABLES
 
 if TYPE_CHECKING:
@@ -107,6 +108,21 @@ def test_a_current_database_is_left_alone(engine: Engine) -> None:
     assert ensure_steam_schema(engine) is False
     with engine.connect() as connection:
         assert connection.scalar(select(App.name)) == "Portal 2"
+
+
+def test_a_current_database_opens_while_another_process_writes(tmp_path: Path) -> None:
+    """Opening a database that needs no change never waits for a sync's load."""
+    path = tmp_path / "steam.sqlite"
+    engine = open_database(path)
+    ensure_steam_schema(engine)
+    engine.dispose()
+
+    with write_locked(path):
+        engine = open_database(path)
+        recreated = ensure_steam_schema(engine)
+        engine.dispose()
+
+    assert not recreated
 
 
 def test_a_changed_schema_drops_and_recreates(engine: Engine) -> None:
@@ -214,12 +230,16 @@ def test_two_threads_upgrading_recreate_once(tmp_path: Path) -> None:
     with older.begin() as connection:
         _age(connection)
     older.dispose()
-    meeting = Barrier(2, timeout=0.5)
+    starting = Barrier(2, timeout=10)
+    dropping = Barrier(2, timeout=0.5)
 
     def meet(*arguments: object) -> None:
-        if str(arguments[2]).startswith("SELECT steam_schema.name"):
+        # Both have found the tables old when they go for the lock; only the first drops them.
+        if str(arguments[2]).startswith("BEGIN IMMEDIATE"):
+            starting.wait()
+        elif str(arguments[2]).lstrip().startswith("DROP TABLE"):
             with suppress(BrokenBarrierError):
-                meeting.wait()
+                dropping.wait()
 
     def upgrade(_: int) -> bool:
         engine = open_database(path)

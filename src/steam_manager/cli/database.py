@@ -22,6 +22,7 @@ from steam_manager.profiles import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from datetime import datetime, timedelta
+    from pathlib import Path
 
     from steam_manager.archive import Stamp
     from steam_manager.cli.common import Context
@@ -57,6 +58,29 @@ def _status(stamps: Iterable[Stamp], ages: Mapping[str, timedelta], now: datetim
         when = f"{newest[group]:%Y-%m-%d %H:%M} UTC"
         lines.append(_ROW.format(kind, country or "-", counts[group], when, shown))
     return lines
+
+
+def _check(path: Path) -> tuple[str, str]:
+    """
+    Run SQLite's own checks on a database file.
+
+    :param path: The file.
+    :return: What the integrity check and the foreign key check found, each ``ok`` when nothing.
+    :raise DatabaseError: When the file isn't a SQLite database.
+    """
+    engine = open_database(path)
+    try:
+        with engine.connect() as connection:
+            rows = connection.exec_driver_sql("PRAGMA integrity_check")
+            integrity = "; ".join(row[0] for row in rows)
+            try:
+                check_foreign_keys(connection)
+            except ForeignKeyViolationError as error:
+                broken = sorted(error.violations.items())
+                return integrity, "broken in " + ", ".join(f"{t} ({n})" for t, n in broken)
+    finally:
+        engine.dispose()
+    return integrity, "ok"
 
 
 class _Database:
@@ -126,22 +150,10 @@ class _Database:
         path = folder / DATABASE_FILE
         if not path.exists():
             return fail(f"no database yet at {path}: rebuild creates it")
-        engine = open_database(path)
         try:
-            # The first statement reads the file's header: a file that isn't SQLite fails there.
-            with engine.connect() as connection:
-                rows = connection.exec_driver_sql("PRAGMA integrity_check")
-                integrity = "; ".join(row[0] for row in rows)
-                try:
-                    check_foreign_keys(connection)
-                    references = "ok"
-                except ForeignKeyViolationError as error:
-                    broken = sorted(error.violations.items())
-                    references = "broken in " + ", ".join(f"{t} ({n})" for t, n in broken)
+            integrity, references = _check(path)
         except DatabaseError as error:
             return fail(f"can't read {path} as a SQLite database: {error.orig}")
-        finally:
-            engine.dispose()
         print(f"integrity_check: {integrity}")
         print(f"foreign_key_check: {references}")
         return 0 if integrity == references == "ok" else 1

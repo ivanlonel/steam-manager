@@ -1,7 +1,6 @@
 """The raw archive: the latest answer per source, kind, key and country, in one SQLite file."""
 
 import compression.zstd
-import logging
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -24,12 +23,14 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from steam_manager.answers import Answer, Kind
+from steam_manager.db.engine import use_wal
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Generator, Iterable, Mapping
     from pathlib import Path
     from types import TracebackType
 
+    from sqlalchemy import Connection
     from sqlalchemy.engine.interfaces import DBAPIConnection
     from sqlalchemy.pool import ConnectionPoolEntry
 
@@ -54,7 +55,7 @@ _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _MICROSECOND: Final = timedelta(microseconds=1)
 _WITH_CHECKSUM: Final[Mapping[int, int]] = {compression.zstd.CompressionParameter.checksum_flag: 1}
 _JOURNAL_SIZE_LIMIT: Final = 64 * 1024 * 1024
-_LOGGER: Final = logging.getLogger(__name__)
+_VERSION: Final = text("PRAGMA user_version")
 
 
 class ArchiveVersionError(RuntimeError):
@@ -87,7 +88,10 @@ class ArchiveLayoutError(ValueError):
         :param path: The file.
         :param tables: Its tables an archive doesn't have.
         """
-        super().__init__(f"{path} isn't an archive: it holds {', '.join(sorted(tables))}")
+        super().__init__(
+            f"{path} isn't an archive: it holds {', '.join(sorted(tables))}. "
+            "Move it elsewhere: the next sync starts a new archive."
+        )
         self.path: Path = path
         """The file."""
         self.tables: frozenset[str] = frozenset(tables)
@@ -249,26 +253,75 @@ def _answer(
     return Answer(source, known, key, country, text_, _moment(fetched_at))
 
 
-def _enable_wal(connection: DBAPIConnection, _record: ConnectionPoolEntry) -> None:
+def _limit_journal(connection: DBAPIConnection, _record: ConnectionPoolEntry) -> None:
     """
-    Turn on write-ahead logging on a new connection, so readers never wait for a writer.
+    Have a new connection cut the WAL back to size after a checkpoint, once it can.
 
-    A file that keeps another journal mode, as on some network shares, is used with a warning.
+    A long read lets the WAL grow past a checkpoint. SQLite keeps the limit per connection.
 
     :param connection: The SQLite connection.
     :param _record: Its pool entry, unused.
     """
     cursor = connection.cursor()
-    # pysqlite's execute returns the cursor; the DB-API types it as anything.
-    (mode,) = cursor.execute("PRAGMA journal_mode=WAL").fetchone()
-    if mode != "wal":
-        _LOGGER.warning(
-            "the archive's journal mode is %s, not WAL: a sync and a reader can block each other",
-            mode,
-        )
-    # A long read lets the WAL grow past a checkpoint; this cuts it back once it can.
     cursor.execute(f"PRAGMA journal_size_limit = {_JOURNAL_SIZE_LIMIT}")
     cursor.close()
+
+
+def _upgrade(connection: Connection, path: Path) -> int:
+    """
+    Bring a new file, or one an older release wrote, to this release's layout.
+
+    :param connection: The file's connection.
+    :param path: The file, for the error.
+    :return: The file's version afterwards: another's, when a process of another release finished
+        its own upgrade first.
+    :raise ArchiveLayoutError: When the file holds tables an archive doesn't; nothing is written.
+    """
+    # pysqlite begins no transaction before a read or DDL: this one takes the write lock first,
+    # so a second process opening the file waits, then finds it current.
+    connection.exec_driver_sql("BEGIN IMMEDIATE")
+    version = int(connection.execute(_VERSION).scalar_one())
+    if version >= ARCHIVE_VERSION:
+        return version
+    # A new file holds no table, and one of version 1 its answers only. SQLite's own tables, such
+    # as the statistics ANALYZE leaves, can be in any file.
+    tables = connection.execute(
+        text(
+            "SELECT name FROM sqlite_master"
+            " WHERE type = 'table' AND substr(name, 1, 7) != 'sqlite_'"
+        )
+    ).scalars()
+    unknown = set(tables) - _Base.metadata.tables.keys()
+    if unknown:
+        raise ArchiveLayoutError(path, unknown)
+    # A file of version 1 has its answers and gains the marker: create_all adds only the tables
+    # missing. A marker already there, as in a file stamped back by hand, is kept.
+    _Base.metadata.create_all(connection)
+    first = select(literal(uuid.uuid4().hex), literal(0)).where(
+        ~exists(select(_ArchiveMarker.archive_id))
+    )
+    connection.execute(insert(_ArchiveMarker).from_select(["archive_id", "writes"], first))
+    connection.execute(text(f"PRAGMA user_version = {ARCHIVE_VERSION}"))
+    return ARCHIVE_VERSION
+
+
+def _prepare(connection: Connection, path: Path) -> None:
+    """
+    Check a file is an archive this release can use, creating or upgrading it when needed.
+
+    :param connection: The file's connection.
+    :param path: The file, for the errors.
+    :raise ArchiveVersionError: When a newer release wrote the file.
+    :raise ArchiveLayoutError: When the file holds tables an archive doesn't.
+    """
+    # Read without a lock: a current file opens while a sync writes to it.
+    version = int(connection.execute(_VERSION).scalar_one())
+    if version < ARCHIVE_VERSION:
+        version = _upgrade(connection, path)
+        connection.commit()
+    if version > ARCHIVE_VERSION:
+        raise ArchiveVersionError(version, ARCHIVE_VERSION)
+    use_wal(connection, "the archive")  # only now: a file refused above is left as it was
 
 
 class Archive:
@@ -283,41 +336,13 @@ class Archive:
         :raise ArchiveLayoutError: When the file is a SQLite database other than an archive.
         """
         self._engine = create_engine(URL.create("sqlite", database=str(path)))
-        event.listen(self._engine, "connect", _enable_wal)
-        unknown: set[str] = set()
-        with self._engine.begin() as connection:
-            # pysqlite begins no transaction before a read or DDL: this one takes the write lock
-            # first, so a second process opening the file waits, then finds it current.
-            connection.exec_driver_sql("BEGIN IMMEDIATE")
-            version = connection.execute(text("PRAGMA user_version")).scalar_one()
-            if version < ARCHIVE_VERSION:
-                # A new file holds no table, and one of version 1 its answers only. SQLite's own
-                # tables, such as the statistics ANALYZE leaves, can be in any file.
-                tables = connection.execute(
-                    text(
-                        "SELECT name FROM sqlite_master"
-                        " WHERE type = 'table' AND substr(name, 1, 7) != 'sqlite_'"
-                    )
-                ).scalars()
-                unknown = set(tables) - _Base.metadata.tables.keys()
-            if version < ARCHIVE_VERSION and not unknown:
-                # A file of version 1 has its answers and gains the marker: create_all adds
-                # only the tables missing.
-                _Base.metadata.create_all(connection)
-                # A marker already there, as in a file stamped back by hand, is kept.
-                first = select(literal(uuid.uuid4().hex), literal(0)).where(
-                    ~exists(select(_ArchiveMarker.archive_id))
-                )
-                connection.execute(
-                    insert(_ArchiveMarker).from_select(["archive_id", "writes"], first)
-                )
-                connection.execute(text(f"PRAGMA user_version = {ARCHIVE_VERSION}"))
-        if unknown:
+        event.listen(self._engine, "connect", _limit_journal)
+        try:
+            with self._engine.connect() as connection:
+                _prepare(connection, path)
+        except BaseException:
             self._engine.dispose()
-            raise ArchiveLayoutError(path, unknown)
-        if version > ARCHIVE_VERSION:
-            self._engine.dispose()
-            raise ArchiveVersionError(version, ARCHIVE_VERSION)
+            raise
 
     def __enter__(self) -> Self:
         """
