@@ -151,14 +151,65 @@ def _requires(keys: Sequence[str]) -> Callable[[httpx.Response], str | None]:
     return check
 
 
-def _store_items(response: httpx.Response) -> list[dict[str, JsonValue]]:
+def _items_problem(found: Mapping[str, JsonValue]) -> str | None:
     """
-    Read the store items of an answer that the ``store_items`` check accepted.
+    Tell why the store items of a response object can't be read.
+
+    :param found: The response object.
+    :return: Why, or ``None`` when it holds a list of objects, each with an integer ``id``.
+    """
+    if "store_items" not in found:
+        return "no store_items"
+    items = found["store_items"]
+    if not isinstance(items, list) or not all(
+        isinstance(item, dict) and isinstance(item.get("id"), int) for item in items
+    ):
+        return "a store item without an id"
+    return None
+
+
+def _items_check(response: httpx.Response) -> str | None:
+    """
+    Reject a ``GetItems`` answer whose store items can't be read.
 
     :param response: The answer.
-    :return: The items, as Steam sent them.
+    :return: Why it is rejected, or ``None``.
     """
-    return _ITEMS.validate_python(response.json()["response"]["store_items"])
+    return _items_problem(response.json()["response"])
+
+
+def _page_check(start: int) -> Callable[[httpx.Response], str | None]:
+    """
+    Make a check for the ``Query`` page that starts at *start*.
+
+    A page past the total has no store items, and is accepted: apps left the catalog while it
+    was listed, and the listing ends there.
+
+    :param start: Where the page starts.
+    :return: The check.
+    """
+
+    def check(response: httpx.Response) -> str | None:
+        page = response.json()["response"]
+        if "metadata" not in page:
+            return "no metadata"
+        metadata = page["metadata"]
+        total = metadata.get("total_matching_records") if isinstance(metadata, dict) else None
+        if "store_items" not in page and isinstance(total, int) and total <= start:
+            return None
+        return _items_problem(page)
+
+    return check
+
+
+def _store_items(response: httpx.Response) -> list[dict[str, JsonValue]]:
+    """
+    Read the store items of an answer that its check accepted.
+
+    :param response: The answer.
+    :return: The items, as Steam sent them; none on a page past the total.
+    """
+    return _ITEMS.validate_python(response.json()["response"].get("store_items", []))
 
 
 async def list_apps(
@@ -178,6 +229,9 @@ async def list_apps(
     :yield: A light entry per app as the pages arrive, then the ``listing`` answer.
     :raise ListingMismatchError: After the last page, when the apps listed stray more than
         :data:`LISTING_TOLERANCE` from the total Steam reported.
+    :raise RequestFailedError: When a page still fails after its retries, such as one whose
+        store items lack an id.
+    :raise FailureStreakError: Instead, when the host stopped.
     """
     seen: set[int] = set()
     reported: set[str] = set()
@@ -205,7 +259,7 @@ async def list_apps(
                 "context": {"language": language, "country_code": country},
                 "data_request": LIGHT_DATA_REQUEST,
             },
-            check=_requires(["metadata", "store_items"]),
+            check=_page_check(start),
         )
         page = response.json()["response"]
         report_unknown("Query", page, QUERY_FIELDS, reported)
@@ -236,6 +290,9 @@ async def get_items(
     :param language: Steam's name for the language of the answers, such as ``english``.
     :yield: A full entry per app Steam answered for, as the batches arrive. An app the country
         doesn't sell comes back with ``success`` 15, and is an answer too.
+    :raise RequestFailedError: When a batch still fails after its retries, such as one whose
+        store items lack an id.
+    :raise FailureStreakError: Instead, when the host stopped.
     """
     reported: set[str] = set()
     for batch in itertools.batched(sorted(set(appids)), BATCH_SIZE, strict=False):
@@ -249,7 +306,7 @@ async def get_items(
                 "context": {"language": language, "country_code": country},
                 "data_request": FULL_DATA_REQUEST,
             },
-            check=_requires(["store_items"]),
+            check=_items_check,
         )
         report_unknown("GetItems", response.json()["response"], ITEMS_FIELDS, reported)
         answered: set[int] = set()

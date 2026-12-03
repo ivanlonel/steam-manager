@@ -188,13 +188,9 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 - No test spells out the full data request; it compares `data_request` with
   `FULL_DATA_REQUEST` itself.
-- A `Query` page past the total (the catalog shrinking mid-listing) is rejected for 270 s, then
-  the listing fails.
 - `models/offers.py` and `media.py` have no test module of their own.
 - The missing-items warning gives a count, not the appids.
 - `fetched_at` is taken when the consumer pulls an item, not when the answer arrived.
-- A store item without `id`, or a non-dict item, raises `KeyError` or `ValidationError` naming
-  no endpoint; the endpoint docstrings list no `:raise:` for transport errors.
 - No recorded app is sold in the US but not in BR; 12170 stands for both the delisted and the
   success-15 cases.
 - `unknown_fields` paths in a `RootModel` start with `root.`; the recorder keeps

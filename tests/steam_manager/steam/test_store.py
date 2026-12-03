@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from typing import Any
+from typing import Any, Final
 lazy from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 
 import httpx
@@ -186,6 +186,83 @@ def test_a_gap_over_a_thousandth_raises_after_yielding() -> None:
 
     assert (caught.value.unique, caught.value.total) == (990, 1000)
     assert len(found) == 990
+
+
+def test_a_page_past_a_shrunken_total_ends_the_listing() -> None:
+    """Apps leave the catalog mid-listing: a page past the new total has no items, and ends it."""
+    clock = FakeClock()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        start = json.loads(request.url.params["input_json"])["query"]["start"]
+        if start == 0:
+            items = [{"id": n} for n in range(1000)]
+            found = {"metadata": {"total_matching_records": 1001}, "store_items": items}
+        else:
+            found = {"metadata": {"total_matching_records": 1000}}
+        return httpx.Response(200, json={"response": found})
+
+    found = collect(list_apps(transport_for(handler, clock), country="BR"))
+
+    assert clock.sleeps == pytest.approx([0.5])  # the pacing only: nothing was retried
+    assert json.loads(found[-1].body)["total_matching_records"] == 1000
+    assert len(found) == 1001
+
+
+def test_a_page_short_of_the_total_without_items_is_retried() -> None:
+    """A page the total says should hold apps, but holds none, is Steam failing: it is retried."""
+    clock = FakeClock()
+    pages: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        pages.append(json.loads(request.url.params["input_json"])["query"]["start"])
+        found: dict[str, object] = {"metadata": {"total_matching_records": 1}}
+        if len(pages) > 1:
+            found["store_items"] = [{"id": 620}]
+        return httpx.Response(200, json={"response": found})
+
+    found = collect(list_apps(transport_for(handler, clock), country="BR"))
+
+    assert pages == [0, 0]
+    assert [answer.key for answer in found] == ["620", ""]
+
+
+def bad_store(method: str, item: object) -> None:
+    """
+    Ask a store whose every answer holds *item* as its only store item.
+
+    :param method: ``IStoreQueryService/Query`` to list the apps, else the full entries.
+    :param item: The store item.
+    """
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        found = {"metadata": {"total_matching_records": 1}, "store_items": [item]}
+        return httpx.Response(200, json={"response": found})
+
+    transport = transport_for(handler, FakeClock())
+    if method == "IStoreQueryService/Query":
+        collect(list_apps(transport, country="BR"))
+    else:
+        collect(get_items(transport, [620], country="BR"))
+
+
+STORE_METHODS: Final = pytest.mark.parametrize(
+    "method", ["IStoreQueryService/Query", "IStoreBrowseService/GetItems"]
+)
+"""Both methods that answer with store items."""
+
+
+@STORE_METHODS
+def test_a_store_item_without_an_id_fails_naming_the_endpoint(method: str) -> None:
+    """An item without an integer id can't be keyed: its request fails, naming the endpoint."""
+    with pytest.raises(RequestFailedError, match=f"{method}/v1/ failed: .*without an id"):
+        bad_store(method, {"name": "App 620"})
+
+
+@STORE_METHODS
+def test_a_store_item_that_isnt_an_object_fails_naming_the_endpoint(method: str) -> None:
+    """An item that isn't an object can't be read: its request fails, naming the endpoint."""
+    with pytest.raises(RequestFailedError, match=f"{method}/v1/ failed: .*without an id"):
+        bad_store(method, 620)
 
 
 def items_handler(
