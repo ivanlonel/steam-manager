@@ -64,3 +64,11 @@ allow-init-docstring = True
 arg-type-hints-in-docstring = False
 check-return-types = False
 check-yield-types = False
+# A summary-only docstring on a function with parameters is checked too.
+skip-checking-short-docstrings = False
+# Attributes are documented by their own docstrings, which DOC6xx doesn't read.
+check-class-attributes = False
+
+per-file-ignores =
+    # A test's parameters are fixtures, which its docstring doesn't list.
+    tests/*: DOC101,DOC103
