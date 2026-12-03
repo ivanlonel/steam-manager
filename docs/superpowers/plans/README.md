@@ -158,12 +158,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 - A killed export leaves its `mkstemp` part file behind, and nothing deletes it.
 
-**Milestone 2, part 1b, transport, catalog, Augmented Steam, loader and archive (pull request 2)**
-
-- A load and a rebuild can still pick different short records: when an app's failed answer
-  arrives in a load that also fetched one of the apps including it, the load takes that app's
-  short record and a rebuild the best placed one. The spec's loader text says "as in a rebuild".
-
 **Milestone 2, part 1b, the one-liners (pull request 3a)**
 
 - Every open takes the archive's and the database's write lock, so a second process waits up to
