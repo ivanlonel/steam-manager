@@ -85,9 +85,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
   full catalog, after each country pass. Batched commits are the upgrade path if that hurts.
 - `Archive.close()` can't release the connection of a live `answers()` stream, and the archive
   reopens after it: for the stage that first keeps an archive open across requests.
-- The full catalog's import reports `Mismatch included_offer.package_group: 8`: a short record's
-  option sits in a group its page doesn't have. Find the eight and decide whether the group is
-  stored.
 
 **Milestone 2**
 
@@ -108,9 +105,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 - The live check of 2026-11-30 found `extra_details.dlc_for_purchase.dependencies` and
   `.packageid` (4 apps each), which no model declares.
-- `included_offer`'s comment says the app's own offer rows hold a short record's group; for 2 of
-  the 37 seen the page doesn't list the package, so the group is checked, then dropped.
-- That check passes a membership flag as `same()`'s `stored`, documented as "what Steam sent".
 
 **Part 10, CLI (pull request B)**
 
@@ -126,9 +120,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 **Milestone 2, part 1, the signed-in sync (pull request C)**
 
 - The live sync of 2026-12-02 reported two fields Steam added to store items,
-  `extra_details.dlc_for_purchase.dependencies` (115) and `.packageid` (114), and one
-  `included_offer.package_group` mismatch: store them, or name them unused, and explain the
-  mismatch.
+  `extra_details.dlc_for_purchase.dependencies` (115) and `.packageid` (114): store them, or
+  name them unused.
 
 **Milestone 2, part 1b, the last minors (pull request 4a)**
 
