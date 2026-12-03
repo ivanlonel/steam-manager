@@ -504,6 +504,47 @@ def test_a_failed_answer_takes_the_best_placed_short_record(
     assert named(engine)[104600] == ("Portal 2 - The Final Hours", "BR", 1)
 
 
+def test_a_failed_answer_takes_the_best_placed_short_record_of_every_holder(
+    archive: Archive, engine: Engine
+) -> None:
+    """A holder's answer in the same load as the failed one doesn't hide a better holder."""
+
+    def as_621(answer: dict[str, object]) -> None:
+        answer.update(id=621, appid=621)
+
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    load(archive, engine, countries=COUNTRIES)
+    put(archive, Kind.STORE_ITEM, "621", "US", changed("store_item/620-US.json", as_621), at=LATER)
+    put(archive, Kind.STORE_ITEM, "104600", "BR", '{"id": 104600, "success": 15}', at=LATER)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    loaded = named(engine)[104600]
+    rebuild(archive, engine, countries=COUNTRIES)
+    assert loaded == named(engine)[104600] == ("Portal 2 - The Final Hours", "BR", 1)
+
+
+def test_short_records_of_one_place_tie_the_same_way_in_any_batch(
+    archive: Archive, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between two holders fetched at once, as an import's are, the batches decide nothing."""
+
+    def as_1621(answer: dict[str, object]) -> None:
+        answer.update(id=1621, appid=1621)
+
+    entry = changed("store_item/620-BR.json", as_1621)
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    put(archive, Kind.STORE_ITEM, "1621", "BR", entry.replace("The Final Hours", "Other Hours"))
+    put(archive, Kind.STORE_ITEM, "104600", "BR", '{"id": 104600, "success": 15}', at=LATER)
+    load(archive, engine, countries=COUNTRIES)
+    loaded = named(engine)[104600]
+    monkeypatch.setattr(loader, "LOAD_BATCH", 1)
+
+    rebuild(archive, engine, countries=COUNTRIES)
+
+    assert named(engine)[104600] == loaded
+
+
 def test_a_foreign_key_violation_rolls_back(
     archive: Archive, engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:

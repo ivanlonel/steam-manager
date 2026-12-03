@@ -736,8 +736,10 @@ The builder's calls:
   whose `success` isn't 1, such as a store's "not sold here", ranks after every answer that
   succeeded (the owner's decision, 2026-11-28). A short record only fills a gap: an app with no
   row, no name, or a failed answer's row. An app's failed answer that arrives after a short
-  record filled it still yields to that short record, as in a rebuild: the load reads it
-  again from the latest full entries of the apps that include it (milestone 2, part 1b).
+  record filled it still yields to that short record, as in a rebuild: the load takes the best
+  of those in the full entries of every app that includes it, whether or not it read them, and
+  two fetched at once, as an import's are, tie by the including app's key (milestone 2, part
+  1b).
 - A price is always stored under the country it was quoted in. The reports show the home
   country's prices only, so a price in another currency is never mistaken for a local one: a
   profile outside Brazil that imports the Kaggle catalog gets names, tags, reviews and

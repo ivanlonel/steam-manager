@@ -114,7 +114,7 @@ from steam_manager.steam.webapi import STEAM
 lazy from steam_manager.kaggle import ReviewTotalsAnswer
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterable, Sequence
+    from collections.abc import Callable, Collection, Generator, Iterable, Sequence
 
     from pydantic import BaseModel
     from sqlalchemy import ColumnElement, Connection, Engine, Row, Select
@@ -740,13 +740,13 @@ class _Load:
         """
         Fill gaps with short records: an app with no row, no name, or a failed answer's row.
 
-        A gap takes the best short record, by country, then the latest: of those this load read,
-        or, for an app this load wrote from a failed answer, of those its holders' latest full
-        entries hold, as a rebuild would. Ceiling: an app a holder's newer answer no longer
+        A gap takes the best short record, by country, then the latest: for an app this load wrote
+        from a failed answer, of those all its holders' full entries hold, as a rebuild would;
+        for any other, of those this load read. Ceiling: an app a holder's newer answer no longer
         holds keeps its short record until a rebuild.
         """
-        nested = self._known.nested
-        candidates = nested.keys() | self._known.written.keys()
+        nested, written = self._known.nested, set(self._known.written)
+        candidates = nested.keys() | written
         filled: set[int] = set()
         for chunk in itertools.batched(candidates, LOAD_BATCH, strict=False):
             query = select(App.appid).where(
@@ -755,9 +755,8 @@ class _Load:
             filled.update(self._connection.scalars(query))
         holders: dict[StampRow, set[int]] = {}
         for appid, (_, stamp) in nested.items():
-            if appid not in filled:
+            if appid not in filled and appid not in written:
                 holders.setdefault(stamp, set()).add(appid)
-        held = self._held(candidates - nested.keys() - filled)
         nested.clear()
         batch: list[tuple[Described, StampRow]] = []
         read = (
@@ -765,7 +764,7 @@ class _Load:
             for stamp, appids in holders.items()
             for found in self._short_records(stamp, appids)
         )
-        for found, stamp in itertools.chain(read, held):
+        for found, stamp in itertools.chain(read, self._held(written - filled)):
             batch.append((found, stamp))
             if len(batch) >= LOAD_BATCH:
                 self._write(batch)
@@ -773,12 +772,13 @@ class _Load:
         if batch:
             self._write(batch)
 
-    def _held(self, appids: Collection[int]) -> list[tuple[Described, StampRow]]:
+    def _held(self, appids: Collection[int]) -> Generator[tuple[Described, StampRow]]:
         """
-        Find the short records of apps whose holders' answers this load didn't read.
+        Find the short records of apps a failed answer describes, in all their holders' entries.
 
         :param appids: The apps, each written from a failed answer.
-        :return: Each app's best short record, by its holder's place, with the holder's stamp.
+        :yield: Each app's best short record, by its holder's place, then its key, with the
+            holder's stamp.
         """
         holders: dict[str, set[int]] = {}
         for chunk in itertools.batched(appids, LOAD_BATCH, strict=False):
@@ -793,14 +793,12 @@ class _Load:
                 _STAMP.c.kind == str(Kind.STORE_ITEM), _STAMP.c.key.in_(keys)
             )
             stamps.extend(self._connection.execute(query))
-        held: list[tuple[Described, StampRow]] = []
         left = set(appids)
-        for stamp in sorted(stamps, key=self._place):
+        for stamp in sorted(stamps, key=lambda stamp: (self._place(stamp), stamp.key)):
             if wanted := holders[stamp.key] & left:
                 for found in self._short_records(stamp, wanted):
                     left.discard(found.item.id)
-                    held.append((found, stamp))
-        return held
+                    yield found, stamp
 
     def _short_records(self, stamp: StampRow, appids: Collection[int]) -> list[Described]:
         """
