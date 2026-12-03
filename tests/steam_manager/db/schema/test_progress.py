@@ -16,6 +16,7 @@ def test_a_loaded_answer_is_keyed_as_the_archive_keys_it() -> None:
         "key",
         "country",
         "fetched_at",
+        "describes",
     ]
 
 

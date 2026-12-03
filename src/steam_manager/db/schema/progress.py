@@ -26,6 +26,13 @@ class LoadedAnswer(SteamBase):
     """The store country it was asked in, or ``""``."""
     fetched_at: Mapped[str]
     """When it was fetched, as ISO 8601 text to the microsecond: an answer fetched since is new."""
+    describes: Mapped[bool]
+    """
+    Whether it is a full entry that described its app when a load read it.
+
+    A light entry fetched later says nothing more about the app. Fetching the answer again
+    unsets it.
+    """
 
 
 class LoadedArchive(SteamBase):
