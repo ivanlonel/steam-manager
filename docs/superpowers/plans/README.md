@@ -110,12 +110,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 - No report shows `augmented_app` yet: `export augmented_app` reads the table. Add its figures
   to a report when the owner asks.
-- A 200 of `{}` loads as a row with only `appid`, reports nothing, and is fresh for 14 days:
-  every top-level field of `AugmentedAppAnswer` defaults to `None`. Making the five required
-  would turn it into a malformed answer that keeps the previous row.
-- The augmented bar shows nothing of why it stalls while it waits for the server's hour.
-- `--augmented-all` sleeps whatever `Retry-After` says, so a 429 asking for a day stalls the
-  paced sync without a word. A wait well over the server's hour could end the step instead.
 - `ThrottledError` says "a 429", but a 5xx with a `Retry-After` over 300 s becomes one too, and
   the step waits it out like the hour.
 - `test_the_step_resumes_when_the_hour_resets_during_the_sync` relies on the loads outlasting a

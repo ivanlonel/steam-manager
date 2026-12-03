@@ -136,7 +136,10 @@ doesn't know, such as `UK` (the United Kingdom is `GB`), with an empty store rat
 Augmented Steam's server answers 200 requests an hour from one address, and the extension in
 your browser spends the same 200. When it refuses twice in a row, the `augmented` step waits for
 the hour to end while the other steps run, then asks again; once the rest of the sync has ended,
-it stops waiting. The apps it didn't reach are counted in the summary:
+it stops waiting. While it waits, a line says until when:
+`augmented: waiting for the server's hour, until 14:05 UTC`. If the server asks for a pause
+much longer than its hour, the step ends at once. The apps it didn't reach are counted in the
+summary:
 
 ```text
 Augmented Steam: 2657 stale apps wait for the next sync.

@@ -494,6 +494,42 @@ def test_an_hour_that_brings_no_answer_ends_the_step(tmp_path: Path) -> None:
     assert waits.sleeps == [LONG_PAUSE]
 
 
+def test_a_wait_past_the_hour_ends_the_step(tmp_path: Path) -> None:
+    """A 429 asking for a day isn't the server's hour: even the paced mode stops, unwaiting."""
+
+    def fail(request: httpx.Request) -> httpx.Response | None:
+        if request.url.path.startswith("/app/"):
+            return httpx.Response(429, headers={"Retry-After": "86400"})
+        return None
+
+    waits = FakeClock()
+    options = {"steps": [Step.AUGMENTED], "augmented_all": True, "sleep": waits.sleep}
+    with account_apps(tmp_path) as profile:
+        report = run(profile, FakeSteam(fail=fail), clock=FakeClock(), **options)
+
+    assert not waits.sleeps
+    assert report.waiting == 3
+
+
+def test_the_wait_shows_as_a_part(tmp_path: Path) -> None:
+    """While the step waits out the server's hour, a part says so, and until when."""
+    recorder = Recorder()
+    options = {
+        "steps": [Step.AUGMENTED],
+        "augmented_all": True,
+        "sleep": FakeClock().sleep,
+        "progress": recorder,
+        "now": lambda: datetime(2026, 12, 3, 10, 0, tzinfo=UTC),
+    }
+    with account_apps(tmp_path) as profile:
+        run(profile, FakeSteam(fail=throttling([False], then=True)), clock=FakeClock(), **options)
+
+    # LONG_PAUSE is 50 minutes.
+    begin = "begin augmented: waiting for the server's hour, until 10:50 UTC: None"
+    assert begin in recorder.events
+    assert recorder.events[recorder.events.index(begin) + 1] == "end"
+
+
 def test_the_augmented_step_asks_each_account_app(tmp_path: Path) -> None:
     """Each account app is asked once, archived under its source and loaded; fresh ones wait."""
     steam = FakeSteam(wishlist=[620, 400], followed=[70, 620])
