@@ -29,13 +29,31 @@ def test_a_recorded_store_item_has_no_unknown_fields(path: Path) -> None:
 
 
 def test_every_case_is_recorded() -> None:
-    """The fixtures keep covering a free game, a DLC, Early Access and a delisted app."""
+    """The fixtures cover a free game, a DLC, Early Access, a playtest and a delisted app."""
     items = [StoreItem.model_validate_json(path.read_bytes()) for path in RECORDED]
 
     assert any(item.is_free for item in items)
     assert any(item.type == 4 for item in items)  # DLC
     assert any(item.is_early_access for item in items)
+    assert any(item.type == 12 for item in items)  # playtest
     assert any(item.success == 15 for item in items)  # not sold in the country
+
+
+def test_an_app_sold_in_the_us_alone_is_recorded_from_both_stores() -> None:
+    """One app's US entry sells it, with a price, where its Brazilian entry doesn't."""
+    items = {path.stem: StoreItem.model_validate_json(path.read_bytes()) for path in RECORDED}
+
+    us_only = [
+        stem
+        for stem, item in items.items()
+        if stem.endswith("-US")
+        and item.success == 1
+        and item.best_purchase_option is not None
+        and item.best_purchase_option.final_price_in_cents
+        and items[stem.replace("-US", "-BR")].success == 15
+    ]
+
+    assert us_only
 
 
 def test_a_new_field_deep_down_is_reported() -> None:

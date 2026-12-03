@@ -983,4 +983,8 @@ names they define:
 - Default maximum ages per kind of answer, and the exact pacing where the table above gives
   none.
 - Which recorded Steam answers become test fixtures (they must be sanitized of account data).
+  Builder's call (2026-12-03): one store item per case, named `<appid>-<country>`, an app
+  sold in the US but not in Brazil and a playtest among them. No fixture holds a tool: the
+  store has no item for one, and answered `success` 15 for every tool asked, in BR and in
+  the US, so a sync never describes one.
 - The table and chart libraries of the web interface (milestone 3).
