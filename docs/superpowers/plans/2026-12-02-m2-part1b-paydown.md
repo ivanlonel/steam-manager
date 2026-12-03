@@ -728,92 +728,236 @@ docs"; M2-1 C "the usage docs don't warn that the first signed-in sync asks more
 
 ______________________________________________________________________
 
-# PR 4: the investigations, the DLC fields, Augmented Steam in `v_games` (branch `feat/live-findings`)
+# PR 4a: the last minors (branch `fix/last-minors`)
 
-The live session: `STEAM_MANAGER_HOME` in the scratchpad; a scratch profile for a public account
-with a non-empty wishlist, which the owner names; no sign-in. The owner provides the Kaggle output
-folder or says where it is. Counts and timings go to the ledger; none names the account.
+Planned again on 2026-12-03, after pull requests 1 to 3: the fourth is split in two. 4a holds
+everything the tests alone can prove, with the 15 minors the reviews of #38 and #39 deferred, the
+race on a new archive and the two bullets kept on 2026-12-03. 4b is the live session, so its
+timings measure 4a's loader fix. Every task ends in one commit that deletes the roadmap bullets
+it closes and amends the spec. `main` is 62605b3.
 
-### Task 28: The catalog's count runs one past its total
+The owner's decisions of 2026-12-03: download the two files of the Kaggle dataset
+`steam-games` the import needs; the live account is the owner's own public one, in a scratch home
+with the credential store switched off; Augmented Steam's seven columns go in `v_games` and in the
+four lists; all 18 leftovers are fixed; the `.gitignore` line for `.claude/worktrees/` goes in.
+
+### Task 36: Short records as in a rebuild
+
+Closes: M2-1b 2 "a load and a rebuild can still pick different short records".
+
+**Files:** `loader/__init__.py`, `_gaps`. Before Task 37, which would make the bug more common.
+
+- [ ] **RED:** `test_a_failed_answer_takes_the_best_placed_short_record_of_every_holder`: 620-BR
+  loaded; later 620-US as id 621 and a failed 104600. Today `US`, a rebuild `BR`.
+- [ ] **GREEN:** for an app this load wrote, take the best short record from
+  `self._held(written.keys() - filled)`, and skip those apps in the `nested` loop. Commit.
+
+### Task 37: A light entry never describes an app again that a full entry describes
+
+Closes: Owed "after an import, each `sync catalog` … describes its app again" (4b times it).
+
+**Files:** `db/schema/progress.py`, `loader/__init__.py` (`_choose`, `_apps`, `run`).
+
+Today a catalog sync after an import describes every app again: 7 to 21 minutes by extrapolation
+from an in-memory probe, against about 7 s with the fix.
+
+- `loaded_answer.describes`: this full entry was read, succeeded and described its app. Fetching
+  the answer again resets it.
+
+- `_choose` notes each full entry that described its app. `_apps` leaves out an app with such an
+  entry unless one of its full entries changed. The end of `run` writes the marks.
+
+- [ ] **RED:** count `describe` calls, as `test_a_second_load_parses_nothing` does (today 1,
+  expected 0).
+
+- [ ] Pins for what simpler versions got wrong: a full entry that failed, is malformed or is
+  refused by `describe`, where the newer light entry wins; a full entry fetched again malformed,
+  then a light entry; the home entry fetched again as failed while the US one stands.
+
+- [ ] A randomized check in the scratchpad, not committed: random histories, the tables compared
+  with the same loader without the skip.
+
+- [ ] The spec records the cost: a later loader fix reaches these apps only through a `rebuild`,
+  so a release with such a fix must say so. Commit.
+
+### Task 38: Opening files
+
+Closes: Owed "two processes creating one new archive"; M2-1b 3a "every open takes the write lock",
+"`ArchiveLayoutError` offers no remedy", "a refused foreign file is switched to WAL", "the
+journal-mode warnings fire once per connection", "`test_main_reports_an_archive_that_isnt_one`".
+
+**Files:** `archive.py`, `db/engine.py`, `db/steam_schema.py`.
+
+- A current archive or database opens without the write lock: read the version or fingerprint, and
+  only when it is old take `BEGIN IMMEDIATE` and check again.
+
+- `use_wal(connection, what)` in `db/engine.py` switches a file to WAL once per open, after the
+  layout check. It retries for up to 5 s while SQLite reports busy, and warns once. The connect
+  hooks keep only `foreign_keys` and `journal_size_limit`.
+
+- `ArchiveLayoutError` ends with "Move it elsewhere: the next sync starts a new archive."
+
+- [ ] **RED:** a current file opens while another connection holds `BEGIN IMMEDIATE` (archive,
+  database, `open_profile`); a refused file keeps its journal mode; a new file held for 0.3 s
+  still opens; one warning for two connections. `test_two_threads_create_one_archive` loses its
+  WAL switch beforehand; `test_main_reports_an_archive_that_isnt_one` checks the table and the
+  remedy.
+
+- [ ] Probe, before and after: two processes creating, then upgrading, both files, 50 runs each.
+  If any run still fails after the change, the race stays on the roadmap with the new figure.
+  Commit.
+
+### Task 39: "database is locked" is an error line
+
+Closes: M2-1b 3a ""database is locked" ends in a traceback".
+
+**Files:** `cli/__init__.py` (`main`), `loader/__init__.py` (`_load`).
+
+- [ ] Catch SQLAlchemy's `OperationalError` only when SQLite's primary code is BUSY. Print
+  "another program is writing this profile's files: try again once it ends", never the error's
+  text, which holds SQL and its parameters.
+- [ ] A load takes `BEGIN IMMEDIATE` right after turning foreign keys off, so it waits for
+  another writer instead of failing at once. Commit.
+
+### Task 40: A killed export's part file
+
+Closes: M2-1b 1b "a killed export leaves its `mkstemp` part file behind".
+
+**Files:** `cli/export.py`.
+
+- [ ] Before making its own, an export deletes the part files of the same output that are over a
+  day old. The name goes through `glob.escape`, with eight `?` for `mkstemp`'s characters.
+  Commit.
+
+### Task 28: The catalog's count
 
 Closes: M2-1 C "the catalog part counts one past its total".
 
-- [ ] Confirm live (`sync catalog` on the scratch profile, piped) whether the total grows between
-  pages. **RED:** `test_the_total_follows_the_latest_page` (page 2 reports a higher total:
-  `on_total` is told again). **GREEN:** `list_apps` calls `on_total` whenever the total changes.
-  Commit `fix(steam): follow the listing's total page by page`.
+**Files:** `steam/store.py` (`list_apps`).
+
+- [ ] **RED:** page totals 1001 then 1002, expecting `[1001, 1002]`.
+  `test_list_apps_reports_the_total_once` is renamed and expects `[1500, 1500]`.
+- [ ] **GREEN:** after the tolerance check, tell `on_total(len(seen))`, so the part ends whole
+  whatever the cause. Telling each change of the total would start from a total of 1 and could
+  still end unequal. Commit.
+
+### Task 34: Augmented Steam's figures in the reports
+
+Closes: Owed "no report shows `augmented_app`".
+
+**Files:** `db/reports/games.py`, `store_columns.py`, `wishlist.py`, `library.py`, `followed.py`,
+their tests, `docs/usage/reports.md`, the spec's *Reports*, CHANGELOG.
+
+- Columns: `hltb_story_minutes`, `hltb_extras_minutes`, `hltb_complete_minutes`,
+  `peak_players_today`, `peak_players_all_time`, `metacritic_user_score`, `opencritic_score`, built
+  by one shared helper. After `steam_release_date` in `v_games`; last in `v_wishlist`, `v_owned`,
+  `v_followed` and `v_ignored`.
+
+- An outer join on `augmented_app`'s primary key, so no report gains rows. The lists share
+  `Store.report`'s join.
+
+- [ ] **RED:** the figures show, and are `NULL` for an app never asked. The five exact-column
+  tests gain the columns by `expected.insert` or `extend`. `augmented_app` rows go to
+  `report_view` only: the parity helper can't build a table the notebook lacks.
+
+- [ ] **GREEN**; `export` each of the five reports from a small profile. An app Augmented Steam
+  doesn't know has peaks of 0, not blank: the docs say so. Commit.
+
+### Task 41: Names and wording
+
+Closes: the rest of M2-1b 3a and 3b.
+
+- [ ] `augmented()`: `key not in fetched or now - fetched[key] >= max_age`, with a test for a huge
+  maximum age.
+- [ ] Rename the method `_Load._latest`, which shares its name with the module's function.
+- [ ] The `Transport` docstring names the two logger levels; CONTRIBUTING names the missing
+  wheels; `sync.md` and the CHANGELOG say a second Ctrl-C waits too, not "however often";
+  `signin.md` gains `Signed in: unknown, …`; Getting started says the followed apps are always
+  asked without the sign-in; the spec and `_entries` no longer say "has no row to tell"; "apps
+  that no store item names". Commit.
+
+### Task 43: Close-out of pull request 4a
+
+- [ ] CHANGELOG, `just check`, `just docs`, the size check, pull request, one fresh Opus reviewer,
+  regrade, one fix pass, merge by rebase on green CI.
+
+______________________________________________________________________
+
+# PR 4b: the live session (branch `feat/live-findings`, from `main` once 4a is merged)
+
+### Task 44: The scratch home
+
+- [ ] Check the free disk space (the download is 0.9 GB; the archive and database take several
+  more). Set `STEAM_MANAGER_HOME` to a scratch folder and
+  `PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring`: sign-ins are kept by SteamID in the
+  system's store, not under the home, so without it a sync would use the real one, and
+  `profile remove` would end it at Steam. `profile show` must say it isn't signed in before
+  anything else runs.
+- [ ] Read the SteamID from the real profile's folder name, and nothing else there. Stop and ask
+  if there are several profiles, or if the wishlist comes back empty.
+- [ ] Augmented Steam stays off. Counts and timings go to the ledger and the spec; nothing that
+  names the account or its apps does.
+
+### Task 42: The live run
+
+Closes: Owed "`PRAGMA foreign_key_check` … tens of seconds"; P10B "the live smoke saw the account's
+parts only on a pipe"; P11A "the live check … confirmed the speed, not the guard"; and confirms
+Task 37's. In this order, because the import's guard only matters when older answers load after
+newer ones:
+
+- [ ] `profile add … --country BR --fallback US`, then `sync` under `conhost.exe --headless`, a
+  pseudo-terminal that draws the bars. Watch the account's parts draw and finish.
+- [ ] Note each shared row's `fetched_at` (offers, prices, creators, trailers).
+- [ ] `catalog import`, timed. No `fetched_at` may have gone backwards.
+- [ ] `sync catalog --force`, timed. If its load passes a minute, find out why before closing the
+  bullet.
+- [ ] Time `PRAGMA foreign_key_check` on the database on disk. Checking only some tables can't be
+  made exact cheaply. Record the figure, and raise it with the owner if it passes a minute.
 
 ### Task 29: `included_offer.package_group`
 
 Closes: Owed "`Mismatch included_offer.package_group: 8`"; P9f "`included_offer`'s comment",
 "that check passes a membership flag as `same()`'s `stored`"; M2-1 C's mismatch.
 
-- [ ] With the import loaded, list the apps behind the mismatch (a throwaway query in the
-  scratchpad) and compare each short record's group with its page's. Decide: store the group (a
-  column and its test) or keep checking it. Either way fix `offers.py:266-272`'s comment and stop
-  passing a flag as `stored` (a counter of its own, or `same` given the group values). The spec's
-  *Loader* section records the finding. Commit as decided.
+- [ ] The database can't show the eight cases, because nothing stores the group: a throwaway
+  script over the archive's full entries does.
+- [ ] Default: keep checking rather than storing, as decided on 2026-11-28, and make the check
+  accept what the cases show to be normal. Correct the comment in `loader/offers.py` either way,
+  and count the mismatch directly. The spec's *Loader* section records the finding. Commit.
 
 ### Task 30: `dlc_for_purchase.dependencies` and `.packageid`
 
 Closes: P9f "the live check of 2026-11-30 found …"; M2-1 C "two fields Steam added".
 
-- [ ] Record two or three answers that carry them (sanitized fixtures). If a report could use them
-  (a DLC's required DLC; the package that sells it), declare them on `DlcForPurchase` and store
-  them (columns on `app_dlc`, tests asserting `unknown_fields == []`); otherwise name them unused
-  in the loader's `rest` set with a comment saying why. Amend the spec. Commit as decided.
+- [ ] They sit beside the DLC list, not on each DLC. Record an answer before choosing types: a
+  wrong type makes the whole item malformed. Declare both on `DlcForPurchase` in any case.
+- [ ] A value that follows from the DLC rows is checked and named; one that doesn't is stored.
+  Amend the spec. Commit.
 
 ### Task 31: Fixtures: sold in the US but not in Brazil; a tool; a playtest
 
 Closes: P3 "no recorded app is sold in the US but not in BR"; Owed "no tool or playtest".
 
-- [ ] Record each (sanitized); replace 12170's double duty at `loader/test___init__.py:271`; run
-  the loader over them. New fields go through report-don't-drop (declared and stored, or named
-  unused). Commit `test(loader): record a US-only app, a tool and a playtest`.
+- [ ] `scripts/record_steam_fixtures.py` first learns to record only the named cases, with their
+  country (`<appid>-<CC>`): any run rewrites files whose values tests pin.
+- [ ] Record a US-only app with a price, a tool and a playtest: small ones from the Kaggle file or
+  public store pages, never from the owner's lists. The US-only app replaces 12170's double duty
+  in both tests that use it. If Steam returns no app typed as a tool, say so in the spec and
+  delete that half of the bullet. Commit.
 
 ### Task 32: `review_event`'s periods
 
 Closes: Owed "`review_event`'s periods look like Steam's off-topic review activity".
 
-- [ ] Compare the events of the known cases (The Witcher 3 and Cyberpunk 2077 in March 2022;
-  Paradox titles from 2025-02-14) with Steam's off-topic review activity notices. Record what the
-  events are in the spec and the table's docstring. Commit `docs(spec): say what review events mark`.
+- [ ] Compare the known cases (The Witcher 3 and Cyberpunk 2077 in March 2022; Paradox titles from
+  2025-02-14) with Steam's off-topic review activity notices, then say in the spec and both
+  docstrings what the events are. If it can't be confirmed, say that. Commit.
 
-### Task 33: Timings, the import guard, the account's parts
+### Task 35: The end of part 1b
 
-Closes: Owed "`PRAGMA foreign_key_check` … tens of seconds", "after an import, each `sync catalog`
-… describes its app again"; P11A "the live check … confirmed the speed, not the guard"; P10B
-"the live smoke saw the account's parts only on a pipe".
-
-- [ ] Import the owner's Kaggle folder into the scratch profile; time `foreign_key_check` (a
-  throwaway script) and the `sync catalog` that follows. Fix only if either passes a minute
-  (batched commits, or describing only the changed sources); otherwise record the numbers in the
-  spec and delete the bullets. Confirm the guard keeps full entries from two countries apart.
-- [ ] Run a public `sync` on a terminal and watch the account's parts (full entries, referenced
-  apps, players, genres, histograms) draw and finish. Record it in the ledger.
-
-### Task 34: Augmented Steam's columns in `v_games`
-
-Closes: Owed "no report shows `augmented_app`".
-
-**Files:** `db/reports/games.py`, `tests/steam_manager/db/reports/test_games.py` (and the parity
-helper), `docs/usage/reports.md`, spec *Reports*, CHANGELOG.
-
-**Interfaces:** `v_games` gains, after `steam_release_date`: `hltb_story_minutes`,
-`hltb_extras_minutes`, `hltb_complete_minutes`, `peak_players_today`, `peak_players_all_time`,
-`metacritic_user_score`, `opencritic_score`, from an outer join on `augmented_app`.
-
-- [ ] **RED:** `test_games_shows_augmented_steams_figures` (parity with the table's row);
-  `test_games_leaves_them_blank_without_augmented_steam` (an app never asked: all seven `NULL`).
-- [ ] **GREEN**; the docs and CHANGELOG. Commit
-  `feat(reports): show Augmented Steam's figures in v_games`.
-
-### Task 35: End of 1b
-
-- [ ] PR 4: CHANGELOG, `just check`, `just docs`, the size check, pull request, review, one fix
-  pass, merge.
-- [ ] Roadmap: "Deferred minors" holds only what the four reviews deferred; "Owed" only what later
-  stages own, plus `Archive.close()`; part 1b's row gets its pull requests. Delete the scratch
-  profile, the ledger, and the memory note "Part 1b carries the CLAUDE.md branch" (its file and
-  its `MEMORY.md` line).
+- [ ] Pull request 4b: CHANGELOG, `just check`, `just docs`, the size check (the fixtures are the
+  risk), pull request, review, one fix pass, merge.
+- [ ] Roadmap: part 1b's row gets its pull requests. "Deferred minors" holds only what the reviews
+  of 4a and 4b defer; "Owed" only later stages' items and `Archive.close()`. Delete the scratch
+  home, the Kaggle files and, after the report, the ledger.
 - [ ] Report every ruling, with its cost if wrong, and every deferred minor to the owner.
