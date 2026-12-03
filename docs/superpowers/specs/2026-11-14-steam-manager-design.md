@@ -141,8 +141,9 @@ The builder's calls (2026-11-28):
     key. The server is IsThereAnyDeal's open-source AugmentedSteam_Server. It answers 200 even
     for an app it doesn't know: `family_sharing` true, the three player counts 0, both
     scores `null` inside `reviews`, and `wsgf` and `hltb` `null`. So each of the five
-    sections is required: an answer missing one, such as `{}`, is malformed, and the app keeps
-    its previous row (milestone 2, part 1b).
+    sections is required: an answer missing one, such as `{}`, is retried like a failed
+    request and never archived, and one archived before that is malformed, so the app keeps its
+    previous row (milestone 2, part 1b).
   - The server allows 200 requests per IP in a fixed hour from the first (its
     `IpThrottleMiddleware`), a budget the Augmented Steam extension in the user's browser
     shares, then answers 429 with `Retry-After` until the hour ends (the live check of

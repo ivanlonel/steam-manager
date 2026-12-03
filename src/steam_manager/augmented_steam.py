@@ -10,6 +10,8 @@ from steam_manager.steam.models.base import SteamModel
 from steam_manager.steam.webapi import is_json
 
 if TYPE_CHECKING:
+    import httpx
+
     from steam_manager.transport import Transport
 
 __all__ = [
@@ -123,6 +125,22 @@ class AugmentedAppAnswer(SteamModel):
     """Scores from outside Steam."""
 
 
+def _has_sections(response: httpx.Response) -> str | None:
+    """
+    Reject an answer that isn't JSON, or lacks one of the sections the server always sends.
+
+    :param response: The answer.
+    :return: Why it is rejected, or ``None``.
+    """
+    if (problem := is_json(response)) is not None:
+        return problem
+    body = response.json()
+    found = body if isinstance(body, dict) else {}
+    # pylint: disable-next=not-an-iterable  # pydantic's model_fields is a dict on the class
+    missing = [name for name in AugmentedAppAnswer.model_fields if name not in found]
+    return f"no {', '.join(missing)}" if missing else None
+
+
 async def augmented_app(
     transport: Transport, appid: int, *, interval: float = AUGMENTED_INTERVAL
 ) -> Answer:
@@ -136,7 +154,7 @@ async def augmented_app(
     :raise ThrottledError: When the server's hourly limit is spent: the caller waits it out.
     """
     response = await transport.get(
-        f"{API}/app/{appid}/v2", interval=interval, check=is_json, waits_out=True
+        f"{API}/app/{appid}/v2", interval=interval, check=_has_sections, waits_out=True
     )
     return Answer(
         AUGMENTED_STEAM, Kind.AUGMENTED_APP, str(appid), "", response.text, datetime.now(UTC)

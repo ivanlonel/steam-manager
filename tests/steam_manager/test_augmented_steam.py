@@ -57,7 +57,9 @@ def test_augmented_app_waits_out_the_servers_limit() -> None:
 
 def test_augmented_app_paces_as_asked() -> None:
     """A caller that asks every app leaves the interval it names between two requests."""
-    handler, _requests = recorder(json={})
+    handler, _requests = recorder(
+        json=json.loads((FIXTURES / "augmented_app-620.json").read_bytes())
+    )
     clock = FakeClock()
     transport = transport_for(handler, clock)
 
@@ -113,7 +115,18 @@ def test_an_answer_missing_a_section_is_malformed(section: str) -> None:
         AugmentedAppAnswer.model_validate(answer)
 
 
+def test_an_answer_missing_a_section_is_refused() -> None:
+    """A 200 without one of the five sections is retried, then reported, and never archived."""
+    handler, requests = recorder(json={})
+
+    with pytest.raises(RequestFailedError) as raised:
+        asyncio.run(augmented_app(transport_for(handler, FakeClock()), 620))
+
+    assert "no family_sharing" in raised.value.reason
+    assert len(requests) == MAX_RETRIES + 1
+
+
 def test_an_empty_answer_is_malformed() -> None:
-    """An answer of ``{}`` says nothing, so it isn't an answer to keep for 14 days."""
+    """An answer of ``{}`` archived before such answers were refused is malformed."""
     with pytest.raises(ValidationError):
         AugmentedAppAnswer.model_validate({})
