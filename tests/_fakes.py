@@ -1,6 +1,6 @@
 """Stand-ins for the network, the clock and the credential store, shared by the tests."""
 
-lazy from collections.abc import Callable, Sequence
+lazy from collections.abc import Callable, Coroutine, Sequence
 
 import httpx
 
@@ -36,12 +36,16 @@ class FakeClock:
 
 
 def transport_for(
-    handler: Callable[[httpx.Request], httpx.Response], clock: FakeClock
+    handler: (
+        Callable[[httpx.Request], httpx.Response]
+        | Callable[[httpx.Request], Coroutine[None, None, httpx.Response]]
+    ),
+    clock: FakeClock,
 ) -> Transport:
     """
     Build a transport whose answers come from *handler* and whose time comes from *clock*.
 
-    :param handler: Answers each request the transport sends.
+    :param handler: Answers each request the transport sends, at once or awaited.
     :param clock: The clock and sleep the transport uses.
     :return: A transport that never touches the network.
     """

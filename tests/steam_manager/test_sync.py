@@ -10,7 +10,7 @@ import logging
 import math
 import threading
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, NoReturn
 
@@ -194,6 +194,33 @@ def test_force_asks_again(profile: OpenProfile) -> None:
     assert report.fetched.total() == 4
 
 
+def test_sync_measures_staleness_from_now(profile: OpenProfile) -> None:
+    """An answer's age runs to the time the caller gives, not to this computer's clock."""
+    steam = FakeSteam()
+    run(profile, steam, steps=ACCOUNT_LISTS)
+    later = datetime.now(UTC) + timedelta(days=400)
+
+    run(profile, steam, steps=ACCOUNT_LISTS, now=lambda: later)
+
+    assert len(steam.asked) == 8
+
+
+def test_a_failed_home_batch_isnt_asked_of_the_fallbacks(profile: OpenProfile) -> None:
+    """Apps whose home batch failed have no row yet: no fallback asks them in the same run."""
+
+    def fail(request: httpx.Request) -> int | None:
+        asked = request.url.params.get("input_json", "")
+        home = request.url.path.endswith("/GetItems/v1/") and '"country_code":"BR"' in asked
+        return 400 if home else None
+
+    steam = FakeSteam(wishlist=[620], followed=[], fail=fail)
+
+    report = run(profile, steam, steps={Step.WISHLIST, Step.APPS})
+
+    assert (steam.items_asked("BR"), steam.items_asked("US")) == ([620], [])
+    assert len(report.failed) == 1
+
+
 def test_steps_run_in_their_own_order(profile: OpenProfile) -> None:
     """Steps run in the sync's order, whatever order they are given in."""
     steam = FakeSteam()
@@ -335,9 +362,27 @@ def test_the_step_resumes_when_the_hour_resets_during_the_sync(tmp_path: Path) -
     """Throttled twice, the step waits out the server's hour while the sync runs, then asks on."""
     clock = FakeClock()
     server = Hourly(clock, answers=1)
+    steam = FakeSteam(fail=server)
+    answered: set[str] = set()
+    every_app = asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        # The rest of the sync outlasts the waits: its players wait for every app's answer, or
+        # a few seconds, so that a step that gives up fails the test instead of hanging it.
+        if request.url.path.endswith("/GetNumberOfCurrentPlayers/v1/"):
+            with suppress(TimeoutError):
+                await asyncio.wait_for(every_app.wait(), timeout=5)
+        response = steam(request)
+        if request.url.path.startswith("/app/") and response.status_code == httpx.codes.OK:
+            answered.add(request.url.path.split("/")[2])
+            if answered == {"70", "400", "620"}:
+                every_app.set()
+        return response
+
     steps = [Step.WISHLIST, Step.FOLLOWED, Step.AUGMENTED, Step.APPS]
     with opened(tmp_path, augmented=True) as profile:
-        report = run(profile, FakeSteam(fail=server), clock=clock, steps=steps, sleep=clock.sleep)
+        transport = transport_for(handler, clock)
+        report = asyncio.run(sync(profile, transport, steps=steps, sleep=clock.sleep))
         keys = augmented_keys(profile)
 
     assert keys == {"70", "400", "620"}

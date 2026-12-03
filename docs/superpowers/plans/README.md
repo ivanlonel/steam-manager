@@ -88,7 +88,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 - Two processes creating one new archive at once can still fail one with "database is locked":
   both switch the new file to WAL, and SQLite fails one at once instead of waiting (2 in 150 runs
   of two threads, 2026-12-03). Retrying the switch would close it.
-- Whoever filters `wishlist()` filters it as a subquery: `ROW_NUMBER` runs after `WHERE`.
 - The live runs of 2026-11-28 reached games, demos, DLC, soundtracks, software, hardware, mods
   and a video, but no tool or playtest (SteamVR and Steam Audio come back as games): the first
   sync to reach one may meet fields nothing stores.
@@ -106,12 +105,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 - No report shows `augmented_app` yet: `export augmented_app` reads the table. Add its figures
   to a report when the owner asks.
-- `test_the_step_resumes_when_the_hour_resets_during_the_sync` relies on the loads outlasting a
-  few event-loop turns. An async `MockTransport` handler that holds `GetNumberOfCurrentPlayers`
-  until the server has answered every app would make it deterministic.
-- `augmented()` reads the fetch stamps twice, in `_stale` and for the order; and
-  `SyncReport.waiting` says the next sync asks those apps first, but apps never asked go first.
-- `_Load._augmented` repeats `_histograms`; share a helper if a third kind loads that way.
 
 **Milestone 2**
 
@@ -133,18 +126,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - No recorded app is sold in the US but not in BR; 12170 stands for both the delisted and the
   success-15 cases.
 
-**Part 7, reports**
-
-- `Store.listed` is the app alias `n`, while `Store.report`'s `listed` parameter and the locals
-  in `wishlist.py` and `followed.py` are the list alias `w`; rename one.
-
-**Part 9, sync**
-
-- Apps of a home batch that failed have no row yet, so each fallback asks them in the same run.
-- `Settings` is frozen but `max_ages` is a `dict`: `hash()` raises and it can be mutated.
-- No test passes `sync`'s `now`; its wiring is tested only through `stale()`.
-- `sync()` and `FakeSteam.__init__` keep a reason comment whose `noqa` ruff removed as unused.
-
 **Part 9, the fields the sync found**
 
 - The live check of 2026-11-30 found `extra_details.dlc_for_purchase.dependencies` and
@@ -155,7 +136,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Part 10, CLI (pull request B)**
 
-- No command-line test passes `--force`, `--catalog-reviews` or `catalog fetch --full --force`.
 - The live smoke saw the account's parts (full entries, referenced apps, players, genres,
   histograms) only on a pipe: the account used has an empty wishlist.
 
@@ -164,11 +144,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - The live check ran on a profile of light entries only, so it confirmed the speed and the
   one-off rebuild, not the guard: the import's live run, with full entries from two countries,
   exercises it.
-
-**Part 11, Kaggle import (pull request B)**
-
-- `tests/steam_manager/cli/test_sync.py` imports `write_notebook` from a test module, not an
-  `_*.py` helper.
 
 **Part 13, usage docs**
 
@@ -187,8 +162,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   `extra_details.dlc_for_purchase.dependencies` (115) and `.packageid` (114), and one
   `included_offer.package_group` mismatch: store them, or name them unused, and explain the
   mismatch.
-- No CLI test covers a refresh token Steam refuses (`x-eresult` 15); the expired-sign-in test uses
-  a pasted token.
 - The usage docs don't warn that the first signed-in sync asks players and full entries for the
   library's and ignored apps too (about 6,000 more for a large library).
 - The catalog part counts one past its total (`catalog BR: 205838 of 205837`).

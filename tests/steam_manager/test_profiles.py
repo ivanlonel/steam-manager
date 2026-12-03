@@ -3,7 +3,7 @@
 import json
 from datetime import timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 import pytest
 from pydantic import ValidationError
@@ -27,7 +27,7 @@ from steam_manager.steam.community import INDIVIDUAL_BASE
 from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, MutableMapping
 
 STEAMID: Final = INDIVIDUAL_BASE + 1234
 """An individual's SteamID64."""
@@ -108,6 +108,19 @@ def test_a_max_age_must_be_known_and_not_negative(ages: dict[str, str]) -> None:
         Settings.model_validate_json(text)
 
 
+def test_settings_are_hashable_and_immutable() -> None:
+    """Settings hash like any frozen value, and their maximum ages can't change in place."""
+    settings = Settings(
+        steamid=STEAMID,
+        home_country="BR",
+        max_ages=frozendict({Kind.WISHLIST: timedelta(minutes=10)}),
+    )
+
+    assert hash(settings) == hash(settings.model_copy())
+    with pytest.raises(TypeError):
+        cast("MutableMapping[Kind, timedelta]", settings.max_ages)[Kind.WISHLIST] = timedelta(0)
+
+
 @pytest.mark.parametrize("steamid", [1, INDIVIDUAL_BASE, INDIVIDUAL_BASE + 2**32])
 def test_a_steamid_must_be_an_individual_one(steamid: int) -> None:
     """A profile's SteamID64 is a person's: the base plus a 32-bit account id other than 0."""
@@ -143,7 +156,9 @@ def test_a_profile_round_trips(tmp_path: Path) -> None:
     """A profile's settings read back equal, profiles list by SteamID, and none is overwritten."""
     home = tmp_path / "home"
     first = Settings(
-        steamid=STEAMID, home_country="BR", max_ages={Kind.WISHLIST: timedelta(minutes=10)}
+        steamid=STEAMID,
+        home_country="BR",
+        max_ages=frozendict({Kind.WISHLIST: timedelta(minutes=10)}),
     )
     second = Settings(steamid=STEAMID - 1, home_country="JP", language="japanese")
 

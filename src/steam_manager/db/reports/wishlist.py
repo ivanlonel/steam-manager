@@ -72,18 +72,21 @@ def wishlist(home_country: str) -> Report:
     """
     Build the wishlist report, ordered as Steam lists the wishlist: by priority, then position.
 
+    Filter it as a subquery: ``ROW_NUMBER`` runs after ``WHERE``, so a filter added to this query
+    would number only the rows it keeps.
+
     :param home_country: The profile's home country.
     :return: The query behind ``v_wishlist``.
     """
-    listed = aliased(WishlistItem, name="w")
+    item = aliased(WishlistItem, name="w")
     store = Store.aliases()
     app, named = store.app, store.listed
     success = coalesce(app.success, 15)
-    order = (listed.priority.asc().nulls_last(), listed.position)
+    order = (item.priority.asc().nulls_last(), item.position)
     columns: Columns = {
-        "appid": listed.appid,
-        "priority": listed.priority,
-        "date_added": listed.date_added,
+        "appid": item.appid,
+        "priority": item.priority,
+        "date_added": item.date_added,
         "item_type": literal(0),
         "success": success,
         "visible": success == 1,
@@ -99,12 +102,12 @@ def wishlist(home_country: str) -> Report:
                 WishlistCategory,
                 WishlistCategory.categoryid == WishlistItemCategory.categoryid,
             ),
-            WishlistItemCategory.appid == listed.appid,
+            WishlistItemCategory.appid == item.appid,
         ),
         **scored_store_columns(store, home_country),
         **history_and_players(store),
     }
-    return store.report(columns, listed, home_country).order_by(*order)
+    return store.report(columns, item, home_country).order_by(*order)
 
 
 def wishlist_category_size() -> Report:
