@@ -145,7 +145,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   `extra_details.dlc_for_purchase.dependencies` (115) and `.packageid` (114), and one
   `included_offer.package_group` mismatch: store them, or name them unused, and explain the
   mismatch.
-- The catalog part counts one past its total (`catalog BR: 205838 of 205837`).
 
 **Milestone 2, part 1b, the one-liners (pull request 3a)**
 

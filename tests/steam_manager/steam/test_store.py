@@ -116,8 +116,8 @@ def test_list_apps_pages_until_the_total() -> None:
     assert len(found) == 2501
 
 
-def test_list_apps_reports_the_total_once() -> None:
-    """The total Steam reports reaches the caller once, before the first page's apps."""
+def test_list_apps_reports_the_total_first_and_the_count_last() -> None:
+    """The caller learns the total Steam reports before the first app, and the count at the end."""
     handler, _ = query_pages([range(1000), range(1000, 1500)], total=1500)
     totals: list[int] = []
 
@@ -131,7 +131,23 @@ def test_list_apps_reports_the_total_once() -> None:
         return before
 
     assert asyncio.run(first_then_rest()) == [1500]
-    assert totals == [1500]
+    assert totals == [1500, 1500]
+
+
+def test_list_apps_ends_at_the_apps_it_listed() -> None:
+    """A store that gains an app between two pages still ends at the count it listed."""
+    pages, asked = query_pages([range(1000)], total=1001)
+    grown, _ = query_pages([range(1000, 1002)], total=1002)
+    totals: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return grown(request) if asked else pages(request)
+
+    listed = list_apps(transport_for(handler, FakeClock()), country="BR", on_total=totals.append)
+    found = collect(listed)
+
+    assert totals == [1001, 1002]
+    assert len(found) == 1003  # with the listing itself
 
 
 def test_list_apps_yields_a_light_entry_per_app() -> None:
