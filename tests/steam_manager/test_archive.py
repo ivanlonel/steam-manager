@@ -262,6 +262,15 @@ def test_each_put_changes_the_marker(archive: Archive) -> None:
     assert archive.marker() == second
 
 
+def test_a_put_that_writes_nothing_keeps_the_marker(archive: Archive) -> None:
+    """A batch whose answers are all no newer than those kept wrote nothing: no load is due."""
+    archive.put([answer()])
+    before = archive.marker()
+
+    assert archive.put([answer()]) == 0
+    assert archive.marker() == before
+
+
 def test_copies_that_each_write_have_different_markers(archive: Archive, path: Path) -> None:
     """Two copies of a file share its id; once each has written, their markers differ anyway."""
     archive.put([answer("620")])

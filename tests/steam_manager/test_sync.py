@@ -295,21 +295,21 @@ def augmented_keys(profile: OpenProfile) -> set[str]:
 
 
 def throttling(
-    pattern: Sequence[bool], *, then: bool
+    pattern: Sequence[bool], *, then: bool, pause: int = LONG_PAUSE
 ) -> Callable[[httpx.Request], httpx.Response | None]:
     """
     Throttle Augmented Steam's requests: each as *pattern* says, in order, then as *then* says.
 
     :param pattern: Whether each of the first requests gets a 429.
     :param then: Whether the later ones do.
-    :return: A :attr:`FakeSteam.fail` that sends each 429 with a ``Retry-After`` of
-        :data:`LONG_PAUSE`.
+    :param pause: The ``Retry-After`` each 429 sends.
+    :return: A :attr:`FakeSteam.fail` that sends the 429s.
     """
     queue = iter(pattern)
 
     def fail(request: httpx.Request) -> httpx.Response | None:
         if request.url.path.startswith("/app/") and next(queue, then):
-            return httpx.Response(429, headers={"Retry-After": str(LONG_PAUSE)})
+            return httpx.Response(429, headers={"Retry-After": str(pause)})
         return None
 
     return fail
@@ -399,6 +399,20 @@ def test_the_step_stops_waiting_when_the_rest_ends(tmp_path: Path) -> None:
 
     assert keys == {"70"}
     assert (report.waiting, report.stopped) == (2, [])
+
+
+def test_a_pause_past_the_hour_ends_the_paced_step(tmp_path: Path) -> None:
+    """A pause longer than the server's hour isn't waited, even paced: the step ends, saying so."""
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    steam = FakeSteam(fail=throttling([], then=True, pause=7200))
+    with account_apps(tmp_path) as profile:
+        report = run(profile, steam, steps=[Step.AUGMENTED], augmented_all=True, sleep=sleep)
+
+    assert (report.waiting, report.paused, waits) == (3, 7200, [])
 
 
 def test_augmented_all_asks_every_app_across_hours(tmp_path: Path) -> None:

@@ -3,8 +3,9 @@ The sync: fetch what is stale, archive it as it arrives, and load it after each 
 
 Steps run in a fixed order, since each reads what the earlier ones loaded. A request that fails
 skips its unit of work and is reported; a host that keeps failing ends the step that was
-running and gets no more requests, while the later steps go on. A sync run again continues from
-what the archive holds.
+running and gets no more requests, while the later steps go on. Requests in a row that no host
+answers, as offline, stop every host: each later step then ends at its first request. A sync run
+again continues from what the archive holds.
 """
 
 # pylint: disable=too-many-lines  # one runner per step of a sync, sharing its state
@@ -272,6 +273,11 @@ class SyncReport:
     Stale account apps the augmented step didn't ask about. The next sync asks the apps never
     asked first, then those whose answers are oldest.
     """
+    paused: int = 0
+    """
+    The seconds of the pause Augmented Steam's server asked for, longer than its hour, that ended
+    the augmented step; 0 when none did.
+    """
 
 
 def _now() -> datetime:
@@ -355,7 +361,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         """
         Run steps in order, loading after each, then wait for the augmented step if it started.
 
-        A host that keeps failing ends only its step.
+        A host that keeps failing ends only its step; when every host stops, as offline, each
+        later step ends at its first request.
 
         :param steps: The steps.
         :return: The report.
@@ -390,7 +397,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         try:
             await work
         except FailureStreakError as error:
-            # The transport refuses that host from now on; the later steps go on.
+            # The transport refuses that host, or every host, from now on; the later steps go on,
+            # and one that asks a stopped host ends at once.
             if str(error) not in self.report.stopped:
                 self.report.stopped.append(str(error))
 
@@ -946,7 +954,10 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         :param seconds: The hour's remaining seconds, as the server's ``Retry-After`` says.
         :return: Whether the wait ran its course.
         """
-        if seconds > MAX_HOUR_WAIT or (not self._augmented_all and self._rest_done.is_set()):
+        if seconds > MAX_HOUR_WAIT:
+            self.report.paused = round(seconds)
+            return False
+        if not self._augmented_all and self._rest_done.is_set():
             return False
         until = (self._now() + timedelta(seconds=seconds)).astimezone(UTC)
         with self._part(
