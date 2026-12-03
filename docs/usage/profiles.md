@@ -22,7 +22,9 @@ SteamID64, holding three files:
   Steam or an import, as it was sent. The database is built from it, so `steam-manager rebuild` can fill the database again without asking Steam. It grows
   to gigabytes with a full catalog.
 
-`steam-manager profile show` prints a profile's folder and its settings.
+`steam-manager profile show` prints a profile's folder, its settings, and whether it is signed in
+([Signing in](signin.md)): `Signed in: until <date> UTC`, `Signed in: no`, `Signed in: no, the pasted token expired at <date> UTC`, or `Signed in: unknown, <reason>` when the credential store
+can't be read.
 
 ## Choosing a profile
 
@@ -49,7 +51,8 @@ export STEAM_MANAGER_PROFILE=76561197960287930
 
 `steam-manager profile remove` deletes a profile's folder after asking. Since its archive can take
 hours to fetch again, a script must confirm with `--yes`: without a terminal to ask on, the
-command refuses.
+command refuses. A signed-in profile is signed out first, its sign-in ended at Steam; when that
+fails, the profile is kept and the command says why.
 
 ## The settings file
 
@@ -145,3 +148,5 @@ steam-manager profile add 76561197960287930 --country BR --augmented-steam
 
 or later, by setting `"augmented_steam": true` in `settings.json`. The server allows 200
 requests an hour; [Sync](sync.md#augmented-steams-hourly-limit) explains how a sync shares them.
+
+[Commands](../reference/generated/commands.rst) lists every command and its options.

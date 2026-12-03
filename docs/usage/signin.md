@@ -73,3 +73,5 @@ hand, is reported as `the sign-in kept for <steamid> is damaged: run steam-manag
 
 A system with no credential store, such as a Linux server without a Secret Service, can't keep a
 sign-in. `signin` says so and asks Steam nothing; every other command works as before.
+
+[Commands](../reference/generated/commands.rst) lists every command and its options.

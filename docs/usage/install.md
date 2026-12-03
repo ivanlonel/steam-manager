@@ -6,13 +6,11 @@ steam-manager runs on Windows, macOS and Linux. It is released on
 ## With uv
 
 [uv](https://docs.astral.sh/uv/getting-started/installation/) is all you need: it fetches
-Python 3.15 for steam-manager when your computer doesn't have it. Install release 0.1.0 as a
-command of its own (a later release has its own address on the
+Python 3.15 for steam-manager when your computer doesn't have it. Install release {{ release }}
+as a command of its own (another release has its own address on the
 [releases page](https://github.com/ivanlonel/steam-manager/releases)):
 
-```text
-uv tool install https://github.com/ivanlonel/steam-manager/releases/download/v0.1.0/steam_manager-0.1.0-py3-none-any.whl
-```
+{{ install_block }}
 
 Then check that it runs:
 
@@ -27,9 +25,7 @@ If your shell can't find `steam-manager`, run `uv tool update-shell` and open a 
 CSV, TSV, JSON and JSON Lines exports need nothing more. Parquet and Excel each need an extra,
 named in brackets before the release's address:
 
-```text
-uv tool install "steam-manager[parquet,excel] @ https://github.com/ivanlonel/steam-manager/releases/download/v0.1.0/steam_manager-0.1.0-py3-none-any.whl"
-```
+{{ install_extras_block }}
 
 Keep the double quotes: without them, PowerShell and some POSIX shells read the brackets
 themselves.
@@ -53,9 +49,9 @@ want them gone.
 
 `uvx` runs a release once without installing it:
 
-```text
-uvx --from https://github.com/ivanlonel/steam-manager/releases/download/v0.1.0/steam_manager-0.1.0-py3-none-any.whl steam-manager --help
-```
+{{ uvx_block }}
 
 In a Python environment you manage yourself, install the wheel with any installer; then
 `python -m steam_manager` is the same program as `steam-manager`.
+
+[Commands](../reference/generated/commands.rst) lists every command and its options.

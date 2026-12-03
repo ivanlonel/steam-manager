@@ -145,30 +145,13 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   one-off rebuild, not the guard: the import's live run, with full entries from two countries,
   exercises it.
 
-**Part 13, usage docs**
-
-- `install.md` pins the wheel's URL to v0.1.0: a MyST substitution built from `release` in
-  `docs/conf.py` would follow each release.
-- The usage pages never link to the generated Commands reference.
-
-**Milestone 2, part 1, sign-in (pull request A)**
-
-- Stale docs: `profiles.md` doesn't mention the sign-in line or `remove` signing out;
-  `README.md` line 5 says signing in comes in later milestones.
-
 **Milestone 2, part 1, the signed-in sync (pull request C)**
 
 - The live sync of 2026-12-02 reported two fields Steam added to store items,
   `extra_details.dlc_for_purchase.dependencies` (115) and `.packageid` (114), and one
   `included_offer.package_group` mismatch: store them, or name them unused, and explain the
   mismatch.
-- The usage docs don't warn that the first signed-in sync asks players and full entries for the
-  library's and ignored apps too (about 6,000 more for a large library).
 - The catalog part counts one past its total (`catalog BR: 205838 of 205837`).
-
-**Milestone 2, part 1b, the command line (pull request 1a)**
-
-- No usage page mentions `--empty-fallback`, the only way to ask for no fallback country.
 
 **Milestone 2, part 1b, sync, sign-in, export and import (pull request 1b)**
 
