@@ -687,13 +687,32 @@ pinned `Archive.put`'s same-time duplicate).
   interrupt".
 - [ ] **GREEN**. Commit `fix: pay down pull request 1's review minors`.
 
+### Task 25c: PR 2's deferred minors
+
+Closes: the "(pull request 2)" bullets but the load-vs-rebuild short record, which stays on the
+roadmap. Each fix is test first; a pure test is seen failing by mutation.
+
+- [ ] `Transport._send` checks `EVERY_HOST in self._stopped` before each retry and reuses the
+  stored count, so the summary has one "every host" line.
+- [ ] `Archive.put` draws a marker only when it wrote something.
+- [ ] Tests: a throttle waited out resets the unanswered count; `MAX_HOUR_WAIT` ends the step
+  under `--augmented-all`.
+- [ ] The Augmented Steam step a long pause ended says so in the summary; the spec and
+  `docs/usage/sync.md` say it too.
+- [ ] `sync.py`'s module and `run` docstrings, and the `_stopping` comment, mention the stop
+  of every host.
+- [ ] An unreadable listing is reported only by the load that reads it new, as Task 15 did for
+  unknown fields. Commit `fix: pay down pull request 2's review minors`.
+
 ### Task 26: Docs
 
 Closes: P13 "`install.md` pins v0.1.0", "never link to the Commands reference"; M2-1 A "stale
 docs"; M2-1 C "the usage docs don't warn that the first signed-in sync asks more".
 
 - [ ] `install.md`: a MyST substitution of the release (`myst_substitutions` from `release` in
-  `conf.py`, the `substitution` extension); each usage page links the Commands page;
+  `conf.py`, the `substitution` extension); `conf.py`'s `intersphinx_timeout` (Sphinx 9.2
+  defaults it to `None`, and CI's docs build hung 20 minutes on a stalled inventory); each usage
+  page links the Commands page;
   `profiles.md`: `profile show`'s sign-in line, and `remove` signing out; the spec's
   `profile show` sentence gains "Signed in: unknown, …"; `README.md` line 5; `sync.md`: the first
   signed-in sync asks players and full entries for the library's and ignored apps too (about
