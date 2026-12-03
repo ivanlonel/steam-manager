@@ -45,6 +45,20 @@ def test_dlc_on_sale_keep_steams_order() -> None:
     assert findings.mismatches["dlc_for_purchase.content_descriptorids"] == 0
 
 
+def test_a_dlc_without_a_short_record_is_no_mismatch() -> None:
+    """A DLC's content descriptors are checked against its short record; with none, nothing is."""
+    dlc = DlcForPurchase.model_validate(
+        {"dlc": [{"appid": 1241930, "content_descriptorids": [1, 5]}]}
+    )
+    findings = Findings()
+
+    extra_details(
+        570, ExtraDetails(dlc_for_purchase=dlc), "extra_details", Rows(), findings, nested=()
+    )
+
+    assert findings.mismatches["dlc_for_purchase.content_descriptorids"] == 0
+
+
 def test_compatibility_results_keep_steams_order() -> None:
     """Each device's results keep the order Steam lists them in."""
     answer = json.loads((FIXTURES / "620-BR.json").read_bytes())

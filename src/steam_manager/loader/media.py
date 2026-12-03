@@ -4,6 +4,7 @@ import re
 from typing import TYPE_CHECKING, Final
 
 from steam_manager.db.schema.media import AppAsset, AppScreenshot, AppTrailer, Trailer, TrailerFile
+from steam_manager.loader.rows import join
 from steam_manager.steam.models.media import Assets
 
 if TYPE_CHECKING:
@@ -20,7 +21,13 @@ _OWNER: Final = re.compile(r"^steam/apps/(\d+)/")
 
 
 def assets(
-    appid: int, current: Assets | None, base: Assets | None, rows: Rows, findings: Findings
+    appid: int,
+    current: Assets | None,
+    base: Assets | None,
+    rows: Rows,
+    findings: Findings,
+    *,
+    path: str,
 ) -> dict[str, int | None]:
     """
     Turn an app's images into rows, each marked when a seasonal override replaces the base one.
@@ -31,28 +38,28 @@ def assets(
     :param rows: Where the rows go.
     :param findings: Where a base image without a current one, and paths that don't follow
         from the app and the time, are counted.
+    :param path: Where the item sits in its answer: ``""``, or the place of a short record.
     :return: The app's columns ``assets_last_modified`` and ``assets_appid``.
     """
     columns: dict[str, int | None] = {"assets_last_modified": None, "assets_appid": None}
     if current is not None:
-        last_modified = current.last_modified
-        columns["assets_last_modified"] = last_modified
+        columns["assets_last_modified"] = current.last_modified
         match = _OWNER.search(current.asset_url_format or "")
         owner = int(match[1]) if match else appid
         columns["assets_appid"] = owner if owner != appid else None
         findings.same(
-            "assets.asset_url_format",
+            join(path, "assets.asset_url_format"),
             current.asset_url_format,
-            f"steam/apps/{owner}/${{FILENAME}}?t={last_modified}",
+            f"steam/apps/{owner}/${{FILENAME}}?t={current.last_modified}",
         )
         findings.same(
-            "assets.page_background_path",
+            join(path, "assets.page_background_path"),
             current.page_background_path,
-            f"app/{owner}?t={last_modified}",
+            f"app/{owner}?t={current.last_modified}",
         )
     for name in ASSET_DERIVED:
         findings.same(
-            f"assets_without_overrides.{name}",
+            join(path, f"assets_without_overrides.{name}"),
             getattr(base, name, None),
             getattr(current, name, None),
         )
@@ -72,13 +79,15 @@ def assets(
             is_override=overridden,
             base_filename=original if overridden else None,
         )
-    findings.rest(current, "assets", Assets.model_fields)
+    findings.rest(current, join(path, "assets"), Assets.model_fields)
     # A base image with no current one would be lost; it hasn't happened.
-    findings.rest(base, "assets_without_overrides", [*ASSET_DERIVED, *shown])
+    findings.rest(base, join(path, "assets_without_overrides"), [*ASSET_DERIVED, *shown])
     return columns
 
 
-def screenshots(appid: int, shots: Screenshots | None, rows: Rows, findings: Findings) -> None:
+def screenshots(
+    appid: int, shots: Screenshots | None, rows: Rows, findings: Findings, *, path: str
+) -> None:
     """
     Turn an app's screenshots into rows, marking those shown only to adults who ask.
 
@@ -86,7 +95,10 @@ def screenshots(appid: int, shots: Screenshots | None, rows: Rows, findings: Fin
     :param shots: Its screenshots.
     :param rows: Where the rows go.
     :param findings: Where fields nothing stores are counted.
+    :param path: Where the item sits in its answer: ``""``, or the place of a short record.
+    :raise MalformedAnswerError: When a row lacks a value it needs.
     """
+    at = join(path, "screenshots")
     lists = (
         (
             ("all_ages_screenshots", False, shots.all_ages_screenshots),
@@ -97,9 +109,7 @@ def screenshots(appid: int, shots: Screenshots | None, rows: Rows, findings: Fin
     )
     for key, mature, listed in lists:
         for shot in listed:
-            findings.rest(
-                shot, f"screenshots.{key}[]", {"filename", "ordinal", "alt_text", "category"}
-            )
+            findings.rest(shot, f"{at}.{key}[]", {"filename", "ordinal", "alt_text", "category"})
             rows.add(
                 AppScreenshot,
                 appid=appid,
@@ -109,10 +119,12 @@ def screenshots(appid: int, shots: Screenshots | None, rows: Rows, findings: Fin
                 alt_text=shot.alt_text,
                 category=shot.category,
             )
-    findings.rest(shots, "screenshots", {"all_ages_screenshots", "mature_content_screenshots"})
+    findings.rest(shots, at, {"all_ages_screenshots", "mature_content_screenshots"})
 
 
-def trailers(appid: int, videos: Trailers | None, rows: Rows, findings: Findings) -> None:
+def trailers(
+    appid: int, videos: Trailers | None, rows: Rows, findings: Findings, *, path: str
+) -> None:
     """
     Turn an app's trailers into rows: the trailer itself, shared, and the app's place and files.
 
@@ -120,6 +132,8 @@ def trailers(appid: int, videos: Trailers | None, rows: Rows, findings: Findings
     :param videos: Its trailers.
     :param rows: Where the rows go.
     :param findings: Where fields nothing stores are counted.
+    :param path: Where the item sits in its answer: ``""``, or the place of a short record.
+    :raise MalformedAnswerError: When a row lacks a value it needs.
     """
     lists = (
         (
@@ -132,7 +146,7 @@ def trailers(appid: int, videos: Trailers | None, rows: Rows, findings: Findings
     for key, highlight, listed in lists:
         for position, trailer in enumerate(listed):
             base_id = trailer.trailer_base_id
-            path = f"trailers.{key}[]"
+            where = join(path, f"trailers.{key}[]")
             rows.add(
                 AppTrailer,
                 appid=appid,
@@ -141,7 +155,7 @@ def trailers(appid: int, videos: Trailers | None, rows: Rows, findings: Findings
                 position=position,
             )
             for file in trailer.microtrailer:
-                findings.rest(file, f"{path}.microtrailer[]", {"filename", "type"})
+                findings.rest(file, f"{where}.microtrailer[]", {"filename", "type"})
                 rows.add(
                     TrailerFile,
                     appid=appid,
@@ -151,7 +165,7 @@ def trailers(appid: int, videos: Trailers | None, rows: Rows, findings: Findings
                     format=file.type,
                 )
             for stream in trailer.adaptive_trailers:
-                findings.rest(stream, f"{path}.adaptive_trailers[]", {"cdn_path", "encoding"})
+                findings.rest(stream, f"{where}.adaptive_trailers[]", {"cdn_path", "encoding"})
                 rows.add(
                     TrailerFile,
                     appid=appid,
@@ -175,7 +189,7 @@ def trailers(appid: int, videos: Trailers | None, rows: Rows, findings: Findings
             )
             findings.rest(
                 trailer,
-                path,
+                where,
                 {
                     "trailer_base_id",
                     "trailer_id",
@@ -191,4 +205,4 @@ def trailers(appid: int, videos: Trailers | None, rows: Rows, findings: Findings
                     "adaptive_trailers",
                 },
             )
-    findings.rest(videos, "trailers", {"highlights", "other_trailers"})
+    findings.rest(videos, join(path, "trailers"), {"highlights", "other_trailers"})

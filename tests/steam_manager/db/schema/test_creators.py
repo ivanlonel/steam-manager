@@ -60,7 +60,7 @@ def test_an_unknown_role_is_refused(steam_tables: Engine) -> None:
 
 
 def test_a_featured_creator_keys_and_references() -> None:
-    """The store page features creator homes in order, each a creator."""
+    """The store page features creator pages in order, each a creator."""
     mapper = inspect(AppFeaturedCreator)
 
     assert [column.name for column in mapper.primary_key] == ["appid", "position"]

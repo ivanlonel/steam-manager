@@ -499,7 +499,8 @@ The builder's calls, where the owner set no value:
     - `extra_details.hardware_compatibility` goes to the table `app_compatibility_test`;
     - `extra_details.dlc_for_purchase` goes to the table `app_dlc`. Its total price goes to
       `app.dlc_formatted_total_price`, and its count to `app.dlc_count`, since Steam lists 200
-      DLC at most. Each DLC's content descriptors are checked against the answer;
+      DLC at most. Each DLC's content descriptors are checked against its short record, when
+      the answer holds one;
     - `reviews.counts_all_purchases` goes to `app.counts_all_purchases`;
     - the store categories' `show_in_search` goes to `store_category.show_in_search`;
   - seen on 2026-11-28:
@@ -744,7 +745,10 @@ The builder's calls:
 - Answers are validated with Pydantic at this boundary. A field no model declares is counted
   and reported ("fields Steam sent that nothing stores"); a value the schema leaves out as
   derivable is checked against its derivation and mismatches are reported. Both reports must be
-  empty on a healthy run. A malformed answer is reported and skipped, never fatal.
+  empty on a healthy run. A malformed answer is reported and skipped, never fatal. An app's
+  images or a review summary sent as `{}` load as missing, as the notebook's guards had them,
+  and a best option that repeats a listed one is checked against it, field by field it sends
+  (milestone 2, part 1b).
 - Foreign keys are off while loading and `PRAGMA foreign_key_check` runs before the commit;
   a reference to an app nothing else describes gets a blank parent row.
 
@@ -784,7 +788,9 @@ The builder's calls (2026-11-28):
   countries, for every app when a listing changed and, at every load, for the rows no answer
   describes (blank parents, rows with only a player count), which any load can add; a
   listing's unknown fields are reported by the load that reads it new; the wishlist and the
-  followed apps are replaced whole.
+  followed apps are replaced whole. A review histogram and an app's Augmented Steam figures
+  come from the latest of all their app's answers, so an older answer imported later never
+  replaces a newer one (milestone 2, part 1b).
 - **Signed-in answers** (2026-12-02): each table is replaced whole when one of its latest answers
   changed: the private and the ignored apps from theirs; `owned_game` and `playtime` from the
   library and the play dates; the wishlist categories and memberships from theirs, or when the

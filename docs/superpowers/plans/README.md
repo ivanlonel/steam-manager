@@ -138,40 +138,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - `Store.listed` is the app alias `n`, while `Store.report`'s `listed` parameter and the locals
   in `wishlist.py` and `followed.py` are the list alias `w`; rename one.
 
-**Part 8, loader**
-
-- The README listed as owed items PR #17 settled, until this stage's last pull request.
-- No test in PR #17 exercised `provides_engine_appid`; PR #18's hand-built entry does.
-- `app_featured_creator`'s docstring says "creator home" where the code and spec say "creator
-  page".
-- Commit "declare and store three fields" stores two of them; the third is checked (a reword
-  needed a force-push, which wasn't allowed).
-- The media helpers report at fixed paths (`assets`, `screenshots`, `trailers`), ignoring a
-  short record's path.
-- A DLC without a short record reads as one without content descriptors.
-- An empty `{}` part (assets, release, a review summary, `dlc_for_purchase`) isn't treated as
-  missing, unlike the notebook's `if x:` guards.
-- The table-classification and schema-fit tests don't cover `EVERY_SECTION`'s tables or the
-  short records.
-- When `best_purchase_option` repeats a listed option, its own fields are never compared.
-- "record" alone in a few docstrings and locals of `offers.py` and `store_item.py`.
-- `_included` returns `Sequence[StoreItem]`; `extra_details`, `positioned`, `screenshots` and
-  `trailers` lack a `:raise:` for `Rows.add`.
-- `_creator`'s comment doesn't say a creator's `success` isn't stored.
-- A histogram takes the latest of the changed answers only, not of all its sources' answers.
-- On a rebuild, a row several apps share takes the answer loaded last (by appid), not the
-  newest; an incremental load gets the newest.
-- The load keeps each written app's whole `ReviewSummary`, and writes every total in one go.
-- `LoadReport` counts are approximate: blank parents a batch then describes, rows ON CONFLICT
-  ignored.
-- `Archive.stamps(kinds=…)` is unused; `loaded_answer` records stamps the load ignores (other
-  sources' review counts, kinds from newer releases), which a later release would only read
-  after a rebuild.
-
 **Part 9, sync**
 
-- `LoadReport.merge` copies its five fields by hand, beside them: a field added later must be
-  added there too, or `SyncReport.load` leaves it out.
 - Apps of a home batch that failed have no row yet, so each fallback asks them in the same run.
 - `Settings` is frozen but `max_ages` is a `dict`: `hash()` raises and it can be mutated.
 - No test passes `sync`'s `now`; its wiring is tested only through `stale()`.
@@ -184,7 +152,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - `included_offer`'s comment says the app's own offer rows hold a short record's group; for 2 of
   the 37 seen the page doesn't list the package, so the group is checked, then dropped.
 - That check passes a membership flag as `same()`'s `stored`, documented as "what Steam sent".
-- `histogram()`'s summary says "periods" for both the history and the events.
 
 **Part 10, CLI (pull request B)**
 
@@ -213,11 +180,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 - Stale docs: `profiles.md` doesn't mention the sign-in line or `remove` signing out;
   `README.md` line 5 says signing in comes in later milestones.
-
-**Milestone 2, part 1, account data (pull request B)**
-
-- `_malformed` checks for a repeat by scanning the list of problems, which turns quadratic if a
-  model change makes a whole catalog malformed; keep a set beside the list.
 
 **Milestone 2, part 1, the signed-in sync (pull request C)**
 

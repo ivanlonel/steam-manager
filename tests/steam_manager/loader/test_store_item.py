@@ -125,6 +125,71 @@ def test_a_new_field_in_a_nested_record_names_its_place() -> None:
     assert found.findings.unknown == Counter({f"{NESTED}.new_field": 1})
 
 
+def test_a_short_records_media_fields_are_reported_at_its_place() -> None:
+    """A short record's images, screenshots and trailers report a new field at its own path."""
+    item = StoreItem.model_validate(
+        {
+            "id": 400,
+            "assets": {"new_image": "new.jpg"},
+            "screenshots": {"new_list": [1]},
+            "trailers": {"new_list": [1]},
+        }
+    )
+
+    found = describe(item, country="BR", category_types={}, path=NESTED)
+
+    assert found.findings.unknown == Counter(
+        {
+            f"{NESTED}.assets.new_image": 1,
+            f"{NESTED}.screenshots.new_list": 1,
+            f"{NESTED}.trailers.new_list": 1,
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("empty", "absent"),
+    [
+        ({"assets": {}}, {}),
+        ({"release": {}}, {}),
+        ({"reviews": {"summary_filtered": {}}}, {"reviews": {}}),
+        ({"reviews": {"summary_language_specific": {}}}, {"reviews": {}}),
+        ({"reviews": {"summary_unfiltered": {}}}, {"reviews": {}}),
+        ({"extra_details": {"dlc_for_purchase": {}}}, {"extra_details": {}}),
+    ],
+    ids=["assets", "release", "filtered", "language_specific", "unfiltered", "dlc_for_purchase"],
+)
+def test_an_empty_part_loads_as_an_absent_one(
+    empty: Mapping[str, object], absent: Mapping[str, object]
+) -> None:
+    """``{}`` in place of a part loads as if Steam hadn't sent it, as the notebook's guards did."""
+    bare = {"id": 900, "item_type": 0, "success": 1, "visible": True}
+
+    sent = describe(StoreItem.model_validate({**bare, **empty}), country="BR", category_types={})
+    left_out = describe(
+        StoreItem.model_validate({**bare, **absent}), country="BR", category_types={}
+    )
+
+    assert sent.rows.tables == left_out.rows.tables
+    assert sent.findings == left_out.findings
+
+
+def test_a_best_option_repeating_a_listed_one_is_compared_with_it() -> None:
+    """The best option names a listed one; where its own fields differ, that is a mismatch."""
+    option = {"packageid": 7, "final_price_in_cents": 1000}
+    item = StoreItem.model_validate(
+        {
+            "id": 900,
+            "purchase_options": [option],
+            "best_purchase_option": {**option, "final_price_in_cents": 900},
+        }
+    )
+
+    found = describe(item, country="BR", category_types={})
+
+    assert found.findings.mismatches["best_purchase_option"] == 1
+
+
 def test_portal_2_gives_the_notebooks_rows() -> None:
     """Portal 2's entry fills the app row, its best offer and its credits."""
     path = FIXTURES / "store_item" / "620-BR.json"
@@ -153,7 +218,7 @@ def test_a_free_app_counts_every_purchase() -> None:
 
 
 def test_featured_creators_are_stored() -> None:
-    """The creator homes a store page features have rows, in Steam's order."""
+    """The creator pages a store page features have rows, in Steam's order."""
     found = described(FIXTURES / "store_item" / "546560-JP.json")
 
     assert found.rows.tables["app_featured_creator"] == [
@@ -255,42 +320,6 @@ def test_a_creator_without_an_id_is_malformed() -> None:
         describe(item, country="BR", category_types={})
 
 
-def test_every_table_is_owned_or_shared() -> None:
-    """Every table a store item fills is either replaced with the app or shared with others."""
-    owned = {table.__tablename__ for table in STORE_ITEM_TABLES}
-    shared = {table.__tablename__ for table in SHARED_TABLES}
-    filled = {
-        name
-        for _, item, country, path in ENTRIES
-        for name in describe(item, country=country, category_types={}, path=path).rows.tables
-    }
-
-    assert not owned & shared
-    assert filled <= owned | shared
-
-
-@pytest.mark.parametrize("path", RECORDED, ids=lambda path: path.stem)
-def test_described_rows_fit_the_schema(path: Path) -> None:
-    """
-    An entry's rows insert into the real tables: no STRICT error, no key repeated in one answer.
-
-    A store item's own rows go in with plain inserts; shared rows replace each other, as a load
-    does.
-    """
-    owned = {table.__tablename__ for table in STORE_ITEM_TABLES}
-    engine = create_engine("sqlite://")
-    SteamBase.metadata.create_all(engine)
-    with engine.begin() as connection:
-        for name, rows in described(path).rows.tables.items():
-            table = SteamBase.metadata.tables[name]
-            columns = [column.name for column in table.columns if column.computed is None]
-            statement = insert(table)
-            if name not in owned:
-                statement = statement.prefix_with("OR REPLACE")
-            connection.execute(statement, [{c: row.get(c) for c in columns} for row in rows])
-    engine.dispose()
-
-
 EVERY_SECTION: Final = {
     "id": 900,
     "item_type": 0,
@@ -344,6 +373,52 @@ EVERY_SECTION: Final = {
     },
 }
 """A store item with every section the recordings lack."""
+EVERY_ENTRY: Final = [
+    *ENTRIES,
+    ("every_section", StoreItem.model_validate(EVERY_SECTION), "BR", ""),
+]
+"""Every recorded store item and short record, and the store item with every section."""
+
+
+def test_every_table_is_owned_or_shared() -> None:
+    """Every table a store item fills is either replaced with the app or shared with others."""
+    owned = {table.__tablename__ for table in STORE_ITEM_TABLES}
+    shared = {table.__tablename__ for table in SHARED_TABLES}
+    filled = {
+        name
+        for _, item, country, path in EVERY_ENTRY
+        for name in describe(item, country=country, category_types={}, path=path).rows.tables
+    }
+
+    assert not owned & shared
+    assert filled <= owned | shared
+
+
+@pytest.mark.parametrize(
+    ("item", "country", "path"),
+    [entry[1:] for entry in EVERY_ENTRY],
+    ids=[entry[0] for entry in EVERY_ENTRY],
+)
+def test_described_rows_fit_the_schema(item: StoreItem, country: str, path: str) -> None:
+    """
+    An entry's rows insert into the real tables: no STRICT error, no key repeated in one answer.
+
+    A store item's own rows go in with plain inserts; shared rows replace each other, as a load
+    does.
+    """
+    owned = {table.__tablename__ for table in STORE_ITEM_TABLES}
+    found = describe(item, country=country, category_types=category_types(), path=path)
+    engine = create_engine("sqlite://")
+    SteamBase.metadata.create_all(engine)
+    with engine.begin() as connection:
+        for name, rows in found.rows.tables.items():
+            table = SteamBase.metadata.tables[name]
+            columns = [column.name for column in table.columns if column.computed is None]
+            statement = insert(table)
+            if name not in owned:
+                statement = statement.prefix_with("OR REPLACE")
+            connection.execute(statement, [{c: row.get(c) for c in columns} for row in rows])
+    engine.dispose()
 
 
 def test_a_store_item_with_every_section_fills_every_table() -> None:

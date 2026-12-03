@@ -204,6 +204,7 @@ def positioned(
     :param findings: Where fields nothing stores are counted.
     :param at: Where each entry sits in the answer, such as ``links[]``.
     :param columns: Each stored field's column.
+    :raise MalformedAnswerError: When a row lacks a value it needs.
     """
     for position, entry in enumerate(entries):
         findings.rest(entry, at, columns.keys())

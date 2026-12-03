@@ -5,6 +5,7 @@
 import json
 import shutil
 from collections import Counter
+from dataclasses import fields
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final, override
 
@@ -43,12 +44,19 @@ from steam_manager.db.schema.reviews import (
     ReviewHistory,
 )
 from steam_manager.kaggle import KAGGLE
-from steam_manager.loader import ForeignKeyViolationError, Malformed, load, rebuild, store_item
+from steam_manager.loader import (
+    ForeignKeyViolationError,
+    LoadReport,
+    Malformed,
+    load,
+    rebuild,
+    store_item,
+)
 from steam_manager.loader import write as writing
 from tests.steam_manager.loader._archive import AT, changed, damage, put, recorded
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Generator, Mapping, Sequence
+    from collections.abc import Generator, Mapping, Sequence
     from pathlib import Path
 
     from sqlalchemy import Engine
@@ -153,14 +161,13 @@ class _WriteDuringLoad(Archive):
         """Whether the next read of the stamps is followed by a write, once."""
 
     @override
-    def stamps(self, *, kinds: Collection[Kind] | None = None) -> Generator[Stamp]:
+    def stamps(self) -> Generator[Stamp]:
         """
         List the stamps, then archive a new answer when :attr:`writing` is set.
 
-        :param kinds: Only answers of these kinds.
         :yield: The stamps, as they were before the write.
         """
-        yield from super().stamps(kinds=kinds)
+        yield from super().stamps()
         if self.writing:
             self.writing = False
             put(self, Kind.STORE_ITEM, "570", "BR", recorded("store_item/570-BR.json"))
@@ -825,6 +832,23 @@ def test_a_newer_histogram_replaces_its_events(archive: Archive, engine: Engine)
     assert count(engine, ReviewEvent.position) == 0
 
 
+def test_a_histogram_takes_the_latest_of_all_its_answers(archive: Archive, engine: Engine) -> None:
+    """An older histogram archived after a newer one, as an import can, never replaces it."""
+
+    def marked(answer: dict[str, object]) -> None:
+        answer["past_events"] = [{"type": 0, "start_date": 1739491200, "end_date": 1743379200}]
+
+    newer = changed("review_histogram-620.json", marked)
+    put(archive, Kind.REVIEW_HISTOGRAM, "620", "", newer, at=AT + timedelta(hours=1))
+    load(archive, engine, countries=COUNTRIES)
+    older = recorded("review_histogram-620.json")
+    put(archive, Kind.REVIEW_HISTOGRAM, "620", "", older, source=KAGGLE)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert count(engine, ReviewEvent.position) == 1
+
+
 def test_the_latest_augmented_answer_fills_the_row(archive: Archive, engine: Engine) -> None:
     """A later Augmented Steam answer replaces the app's row; a load with nothing new keeps it."""
 
@@ -1441,3 +1465,20 @@ def test_a_library_game_the_loader_cant_store_is_malformed(
         ("owned_games", "owned_game needs appid")
     ]
     assert sorted_values(engine, OwnedGame.appid) == [570, 620, 108600]
+
+
+def test_merge_adds_every_field() -> None:
+    """Every field of a load's report, zeros included, is added up: one added later is too."""
+    other = LoadReport()
+    for each in fields(LoadReport):
+        value = getattr(other, each.name)
+        if isinstance(value, Counter):
+            value.update({"x": 1, "y": 0})
+        else:
+            value.append(Malformed("steam", "store_item", "620", "BR", "damaged"))
+    report = LoadReport()
+
+    report.merge(other)
+
+    assert report == other
+    assert dict(report.mismatches) == {"x": 1, "y": 0}  # Counter's == reads a missing key as 0

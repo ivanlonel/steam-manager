@@ -32,7 +32,7 @@ def test_assets_mark_overrides_and_keep_the_base_file() -> None:
     assert item.assets_without_overrides is not None
     rows, findings = Rows(), Findings()
 
-    columns = assets(1172470, item.assets, item.assets_without_overrides, rows, findings)
+    columns = assets(1172470, item.assets, item.assets_without_overrides, rows, findings, path="")
 
     assert columns == {"assets_last_modified": item.assets.last_modified, "assets_appid": None}
     by_kind = {row["kind"]: row for row in rows.tables["app_asset"]}
@@ -56,7 +56,7 @@ def test_assets_of_another_app_name_it() -> None:
     item = StoreItem.model_validate(answer)
     findings = Findings()
 
-    columns = assets(620, item.assets, item.assets_without_overrides, Rows(), findings)
+    columns = assets(620, item.assets, item.assets_without_overrides, Rows(), findings, path="")
 
     assert columns["assets_appid"] == 400
     assert not +findings.mismatches
@@ -69,7 +69,7 @@ def test_a_base_image_with_no_current_one_is_reported() -> None:
     current = item.assets.model_copy(update={"header": None})
     findings = Findings()
 
-    assets(620, current, item.assets_without_overrides, Rows(), findings)
+    assets(620, current, item.assets_without_overrides, Rows(), findings, path="")
 
     assert findings.unknown == Counter({"assets_without_overrides.header": 1})
 
@@ -84,7 +84,7 @@ def test_screenshots_keep_their_audience_and_order() -> None:
     )
     rows, findings = Rows(), Findings()
 
-    screenshots(620, shots, rows, findings)
+    screenshots(620, shots, rows, findings, path="")
 
     assert [
         (row["is_mature"], row["ordinal"], row["filename"])
@@ -99,7 +99,7 @@ def test_trailers_give_their_files_and_positions() -> None:
     assert item.trailers is not None
     rows, findings = Rows(), Findings()
 
-    trailers(570, item.trailers, rows, findings)
+    trailers(570, item.trailers, rows, findings, path="")
 
     placed = [(row["is_highlight"], row["position"]) for row in rows.tables["app_trailer"]]
     assert placed == [(True, 0), (True, 1), (False, 0), (False, 1), (False, 2)]
@@ -113,7 +113,7 @@ def test_an_app_without_images_has_no_asset_rows() -> None:
     """A delisted app sends no assets: no rows, blank columns, nothing to report."""
     rows, findings = Rows(), Findings()
 
-    columns = assets(12170, None, None, rows, findings)
+    columns = assets(12170, None, None, rows, findings, path="")
 
     assert columns == {"assets_last_modified": None, "assets_appid": None}
     assert "app_asset" not in rows.tables

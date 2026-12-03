@@ -88,6 +88,7 @@ def extra_details(
     :param findings: Where fields nothing stores and derived values that differ are counted.
     :param nested: The short records of other apps in the same answer.
     :return: The ``app`` columns and the ``app_text`` columns.
+    :raise MalformedAnswerError: When a row lacks a value it needs.
     """
     if extra is None:
         return {}, {}
@@ -301,8 +302,8 @@ def _dlc(
     :param at: Where they sit in the answer.
     :param rows: Where the rows go.
     :param findings: Where fields nothing stores and derived values that differ are counted.
-    :param nested: The short records of other apps in the same answer, which hold each DLC's
-        content descriptors.
+    :param nested: The short records of other apps in the same answer, which hold the content
+        descriptors of the DLC they describe.
     :return: What all the DLC cost, as the store shows it, and how many there are: Steam lists
         200 at most, so the count doesn't follow from the list.
     """
@@ -325,11 +326,12 @@ def _dlc(
             packageid=offer.packageid,
             highlight_reason=offer.highlight_reason,
         )
-        findings.same(
-            "dlc_for_purchase.content_descriptorids",
-            sorted(offer.content_descriptorids),
-            descriptors.get(offer.appid, []),
-        )
+        if offer.appid in descriptors:
+            findings.same(
+                "dlc_for_purchase.content_descriptorids",
+                sorted(offer.content_descriptorids),
+                descriptors[offer.appid],
+            )
     findings.rest(dlc, at, {"dlc", "dlc_count", "formatted_total_price"})
     return dlc.formatted_total_price, dlc.dlc_count
 

@@ -537,15 +537,6 @@ def test_stamps_list_answers_without_their_bodies(archive: Archive) -> None:
     ]
 
 
-def test_stamps_of_some_kinds(archive: Archive) -> None:
-    """The loader can ask for the stamps of the kinds it needs only."""
-    archive.put([answer("620"), answer("", kind=Kind.LISTING), answer("620", kind=Kind.TAGS)])
-
-    stamps = archive.stamps(kinds={Kind.LISTING, Kind.TAGS})
-
-    assert sorted(stamp.kind for stamp in stamps) == ["listing", "tags"]
-
-
 def test_a_corrupt_body_names_its_answer(archive: Archive, path: Path) -> None:
     """A damaged row is reported with its key, so the loader can say which answer it skipped."""
     archive.put([answer()])

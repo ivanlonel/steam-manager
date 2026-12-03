@@ -458,11 +458,10 @@ class Archive:
                 except CorruptAnswerError as damage:
                     yield damage
 
-    def stamps(self, *, kinds: Collection[Kind] | None = None) -> Generator[Stamp]:
+    def stamps(self) -> Generator[Stamp]:
         """
-        List every answer's identity and time, or those of some kinds, without reading a body.
+        List every answer's identity and time, without reading a body.
 
-        :param kinds: Only answers of these kinds.
         :yield: The stamps, read as they are used: a whole catalog's are never held at once.
         """
         query = select(
@@ -472,8 +471,6 @@ class Archive:
             _ArchivedAnswer.country,
             _ArchivedAnswer.fetched_at,
         )
-        if kinds is not None:
-            query = query.where(_ArchivedAnswer.kind.in_([str(kind) for kind in kinds]))
         with self._engine.connect() as connection:
             for row in connection.execute(query.execution_options(yield_per=STREAM_ROWS)):
                 yield Stamp(row.source, row.kind, row.key, row.country, _moment(row.fetched_at))
