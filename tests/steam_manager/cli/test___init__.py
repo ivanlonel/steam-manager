@@ -68,6 +68,18 @@ def test_main_reports_an_archive_from_a_newer_release(
     assert "Upgrade steam-manager" in capsys.readouterr().err
 
 
+def test_main_reports_an_archive_that_isnt_one(
+    monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A SQLite file with other tables where the archive goes is named, in one line and code 1."""
+    folder = add_profile(home)
+    with closing(sqlite3.connect(folder / ARCHIVE_FILE)) as connection:
+        connection.execute("CREATE TABLE note (text TEXT)")
+
+    assert run_main(monkeypatch, home, "status") == 1
+    assert capsys.readouterr().err.startswith("error: ")
+
+
 def test_main_exits_with_the_commands_code(
     monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

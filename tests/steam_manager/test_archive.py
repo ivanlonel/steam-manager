@@ -2,26 +2,37 @@
 
 import asyncio
 import itertools
+import logging
 import re
 import shutil
 import sqlite3
+import threading
 import time
-from collections.abc import Generator, Mapping
-from contextlib import closing
-from datetime import UTC, datetime, timedelta
-from typing import Final
-lazy from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, suppress
+from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Final, cast
+lazy from collections.abc import Generator, Mapping
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
+lazy from sqlalchemy.engine.interfaces import DBAPIConnection, DBAPICursor
+lazy from sqlalchemy.pool import ConnectionPoolEntry
 
+from steam_manager import archive as archive_module
 from steam_manager.answers import Answer, Kind
 from steam_manager.archive import (
     ARCHIVE_VERSION,
     Archive,
+    ArchiveLayoutError,
     ArchiveVersionError,
     CorruptAnswerError,
+    Marker,
     Stamp,
 )
 
@@ -128,6 +139,37 @@ def test_the_archive_runs_in_wal_mode(archive: Archive, path: Path) -> None:
         assert connection.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
 
+def test_wal_is_on_and_the_journal_is_limited(path: Path) -> None:
+    """The archive's own connection runs in WAL mode, its WAL cut back to 64 MiB after use."""
+    connections: list[DBAPIConnection] = []
+
+    def keep(connection: DBAPIConnection, _record: ConnectionPoolEntry) -> None:
+        connections.append(connection)
+
+    event.listen(Engine, "connect", keep)
+    try:
+        with Archive(path):
+            cursor = connections[0].cursor()
+            cursor.execute("PRAGMA journal_mode")
+            mode = cursor.fetchone()
+            cursor.execute("PRAGMA journal_size_limit")
+            limit = cursor.fetchone()
+            cursor.close()
+    finally:
+        event.remove(Engine, "connect", keep)
+
+    assert (mode, limit) == (("wal",), (64 * 1024 * 1024,))
+
+
+def test_a_journal_other_than_wal_is_a_warning(caplog: pytest.LogCaptureFixture) -> None:
+    """A file that can't run in WAL mode, as one in memory or on some network shares, warns."""
+    with caplog.at_level(logging.WARNING, logger="steam_manager.archive"):
+        Archive(Path(":memory:")).close()
+
+    assert "memory" in caplog.text
+    assert "WAL" in caplog.text
+
+
 def test_a_new_archive_has_this_version(archive: Archive, path: Path) -> None:
     """A new file records the archive version that wrote it."""
     del archive
@@ -145,6 +187,46 @@ def test_a_newer_archive_is_refused(path: Path) -> None:
         Archive(path)
 
     assert (caught.value.found, caught.value.supported) == (ARCHIVE_VERSION + 1, ARCHIVE_VERSION)
+
+
+def test_a_sqlite_file_with_other_tables_isnt_an_archive(path: Path) -> None:
+    """A SQLite file holding tables an archive doesn't is refused, never stamped as one."""
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("CREATE TABLE note (text TEXT)")
+
+    with pytest.raises(ArchiveLayoutError, match="note") as caught:
+        Archive(path)
+
+    assert isinstance(caught.value, ValueError)
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 0
+
+
+def test_two_threads_create_one_archive(path: Path) -> None:
+    """Two processes creating one archive at once take turns: neither finds the other's table."""
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")  # the switch has a race of its own
+    creating = threading.Barrier(2, timeout=0.5)
+
+    def meet(*arguments: object) -> None:
+        # Without the lock, both have checked for the tables when they meet: both create them.
+        # With it, the second waits for the first to commit, and the first meets no one.
+        if str(arguments[2]).lstrip().startswith("CREATE TABLE"):
+            with suppress(threading.BrokenBarrierError):
+                creating.wait()
+
+    def open_one(_: int) -> Marker:
+        with Archive(path) as opened:
+            return opened.marker()
+
+    event.listen(Engine, "before_cursor_execute", meet)
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            first, second = pool.map(open_one, range(2))
+    finally:
+        event.remove(Engine, "before_cursor_execute", meet)
+
+    assert first == second
 
 
 def test_a_new_archive_has_a_marker_with_no_writes(archive: Archive) -> None:
@@ -233,8 +315,35 @@ def test_putting_nothing_writes_nothing(archive: Archive) -> None:
 
 def test_a_naive_time_is_refused(archive: Archive) -> None:
     """A time without a zone would be read back wrong, so it is refused."""
-    with pytest.raises(ValueError, match="UTC"):
+    with pytest.raises(ValueError, match="time zone"):
         archive.put([answer(at=datetime(2026, 11, 15))])  # noqa: DTZ001  # the naive time is the point
+
+
+@pytest.mark.parametrize(
+    "at",
+    [
+        datetime.min.replace(tzinfo=timezone(timedelta(hours=1))),
+        datetime.max.replace(tzinfo=timezone(timedelta(hours=-1))),
+    ],
+    ids=["min ahead of UTC", "max behind UTC"],
+)
+def test_a_time_utc_cant_hold_is_refused(archive: Archive, at: datetime) -> None:
+    """A time that would fall outside datetime's range in UTC is refused, not stored unreadable."""
+    with pytest.raises(ValueError, match="UTC"):
+        archive.put([answer(at=at)])
+
+    assert archive.get("steam", Kind.STORE_ITEM, "620", "BR") is None
+
+
+def test_a_non_utc_time_reads_back_in_utc(archive: Archive) -> None:
+    """A time in another zone is kept as its instant and read back in UTC."""
+    archive.put([answer(at=AT.astimezone(timezone(timedelta(hours=-3))))])
+
+    found = archive.get("steam", Kind.STORE_ITEM, "620", "BR")
+
+    assert found is not None
+    assert found.fetched_at == AT
+    assert found.fetched_at.tzinfo is UTC
 
 
 LATER: Final = AT + timedelta(hours=1)
@@ -299,10 +408,20 @@ def test_a_bad_answer_writes_nothing_of_its_batch(archive: Archive) -> None:
     naive = datetime(2026, 11, 15)  # noqa: DTZ001  # the naive time is the point
     batch = [answer("10"), answer("20", at=naive), answer("30")]
 
-    with pytest.raises(ValueError, match="UTC"):
+    with pytest.raises(ValueError, match="time zone"):
         archive.put(batch)
 
     assert archive.get("steam", Kind.STORE_ITEM, "10", "BR") is None
+
+
+def test_a_row_sqlite_refuses_writes_nothing_of_its_batch(archive: Archive) -> None:
+    """A row SQLite itself refuses, past the checks before it, still leaves the batch unwritten."""
+    batch = [answer("10"), answer(cast("str", None)), answer("30")]
+
+    with pytest.raises(IntegrityError):
+        archive.put(batch)
+
+    assert not list(archive.stamps())
 
 
 def test_another_archive_on_the_file_sees_each_batch(archive: Archive, path: Path) -> None:
@@ -357,14 +476,27 @@ def test_answers_filter_by_kind_and_source(archive: Archive) -> None:
     assert len(list(archive.answers())) == 3
 
 
-def test_answers_are_streamed(archive: Archive) -> None:
-    """A rebuild reads the archive as it goes; it never holds a whole catalog."""
-    archive.put([answer(str(n)) for n in range(1200)])
+def test_answers_are_streamed(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rebuild reads the archive STREAM_ROWS rows at a time; it never holds a whole catalog."""
+    monkeypatch.setattr(archive_module, "STREAM_ROWS", 2)
+    cursors: list[DBAPICursor] = []
 
-    first = list(itertools.islice(archive.answers(), 1))
+    def keep(*arguments: object) -> None:
+        cursors.append(cast("DBAPICursor", arguments[1]))
 
-    assert isinstance(archive.answers(), Generator)
+    with Archive(path) as archive:
+        archive.put([answer(str(n)) for n in range(10)])
+        event.listen(Engine, "after_cursor_execute", keep)
+        try:
+            stream = archive.answers()
+            first = list(itertools.islice(stream, 1))
+            unread = len(cursors[-1].fetchall())
+            stream.close()
+        finally:
+            event.remove(Engine, "after_cursor_execute", keep)
+
     assert [each.key for each in first] == ["0"]
+    assert 10 - unread <= 2  # at most STREAM_ROWS rows read
 
 
 def test_fetched_at_maps_each_key_to_its_time(archive: Archive) -> None:
@@ -431,6 +563,13 @@ def damage(path: Path, key: str, change: Mapping[str, str | bytes]) -> None:
         connection.commit()
 
 
+def test_a_countryless_message_has_one_space() -> None:
+    """An answer without a key or a country, such as a listing, is named without doubled spaces."""
+    message = str(CorruptAnswerError("steam", "listing", "", ""))
+
+    assert message.startswith("the archived answer steam listing can't be read")
+
+
 def test_a_damaged_row_is_skipped_by_the_stream(archive: Archive, path: Path) -> None:
     """The loader reports a damaged answer and carries on: the stream yields the error instead."""
     archive.put([answer("1"), answer("2"), answer("3")])
@@ -466,8 +605,16 @@ def test_a_changed_byte_inside_a_body_is_detected(archive: Archive, path: Path) 
         archive.get("steam", Kind.STORE_ITEM, "620", "BR")
 
 
+# st.text() never draws a lone surrogate, which Steam's JSON can carry: these are added.
+SURROGATES: Final = st.characters(categories=["Cs"])
+"""Lone surrogates, half an emoji each."""
+
+
 @settings(deadline=None)
-@given(body=st.text(), at=st.datetimes(timezones=st.just(UTC)))
+@given(
+    body=st.lists(st.one_of(st.characters(), SURROGATES)).map("".join),
+    at=st.datetimes(timezones=st.just(UTC)),
+)
 def test_any_text_and_time_come_back_exactly(
     tmp_path_factory: pytest.TempPathFactory, body: str, at: datetime
 ) -> None:
