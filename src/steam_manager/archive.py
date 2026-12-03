@@ -291,9 +291,13 @@ class Archive:
             connection.exec_driver_sql("BEGIN IMMEDIATE")
             version = connection.execute(text("PRAGMA user_version")).scalar_one()
             if version < ARCHIVE_VERSION:
-                # A new file holds no table, and one of version 1 its answers only.
+                # A new file holds no table, and one of version 1 its answers only. SQLite's own
+                # tables, such as the statistics ANALYZE leaves, can be in any file.
                 tables = connection.execute(
-                    text("SELECT name FROM sqlite_master WHERE type = 'table'")
+                    text(
+                        "SELECT name FROM sqlite_master"
+                        " WHERE type = 'table' AND substr(name, 1, 7) != 'sqlite_'"
+                    )
                 ).scalars()
                 unknown = set(tables) - _Base.metadata.tables.keys()
             if version < ARCHIVE_VERSION and not unknown:

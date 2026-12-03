@@ -775,11 +775,11 @@ def test_genre_names_are_asked_once_per_unnamed_genre(tmp_path: Path) -> None:
     assert asked == ["620", "2"]
 
 
-def test_app_genres_asks_the_home_country(tmp_path: Path) -> None:
-    """A genre's name is asked in the home country, where its app's page answers."""
-    info = {(620, "US"): sold(620, extra_details={"links_and_info": {"genreids": [1]}})}
-    steam = FakeSteam(wishlist=[620], followed=[], items=info)
-    with opened(tmp_path, ["US"]) as profile:
+def test_app_genres_asks_the_store_that_described_the_app(tmp_path: Path) -> None:
+    """A genre's name is asked where its app's page answers: in the store that described it."""
+    info = {(5, "US"): sold(5, extra_details={"links_and_info": {"genreids": [1]}})}
+    steam = FakeSteam(wishlist=[5], followed=[], items=info)
+    with opened(tmp_path, ["BR", "US"]) as profile:
         run(profile, steam, steps={Step.WISHLIST, Step.APPS})
 
     assert [params["cc"] for path, params in steam.asked if path == "/api/appdetails"] == ["US"]
