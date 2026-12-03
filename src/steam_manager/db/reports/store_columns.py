@@ -15,6 +15,7 @@ from sqlalchemy.orm import aliased
 
 from steam_manager.db.reports.scores import labelled, score_label
 from steam_manager.db.schema.apps import App, AppText
+from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import (
     AppCategory,
     AppContentDescriptor,
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "Store",
+    "augmented_columns",
     "content_descriptors",
     "epoch",
     "genres",
@@ -103,7 +105,7 @@ class Store:  # pylint: disable=too-many-instance-attributes
         """
         Select *columns* for every app on a list, joined to its store data.
 
-        :param columns: The report's columns.
+        :param columns: The report's columns; Augmented Steam's figures follow them.
         :param item: The list's alias (``w``).
         :param home_country: The profile's home country: prices join for apps it described.
         :return: The report's query.
@@ -115,7 +117,7 @@ class Store:  # pylint: disable=too-many-instance-attributes
             (self.unfiltered, "unfiltered"),
         )
         query = (
-            select(*labelled(columns))
+            select(*labelled({**columns, **augmented_columns()}))
             .select_from(item)
             .join(self.listed, self.listed.appid == item.appid)
             .outerjoin(app, app.appid == item.appid)
@@ -138,7 +140,28 @@ class Store:  # pylint: disable=too-many-instance-attributes
                 ),
             )
             .outerjoin(self.totals, self.totals.appid == self.listed.appid)
+            .outerjoin(AugmentedApp, AugmentedApp.appid == self.listed.appid)
         )
+
+
+def augmented_columns() -> dict[str, SQLColumnExpression[Any]]:
+    """
+    Name the figures from Augmented Steam a report shows, its scores and times but no page.
+
+    The report joins ``augmented_app`` on the app: one never asked about shows blanks.
+
+    :return: The columns of ``augmented_app``, by name.
+    """
+    figures = AugmentedApp
+    return {
+        "hltb_story_minutes": figures.hltb_story_minutes,
+        "hltb_extras_minutes": figures.hltb_extras_minutes,
+        "hltb_complete_minutes": figures.hltb_complete_minutes,
+        "peak_players_today": figures.peak_players_today,
+        "peak_players_all_time": figures.peak_players_all_time,
+        "metacritic_user_score": figures.metacritic_user_score,
+        "opencritic_score": figures.opencritic_score,
+    }
 
 
 def epoch(column: SQLColumnExpression[str | None]) -> ColumnElement[Any]:

@@ -3,17 +3,21 @@
 from typing import TYPE_CHECKING
 
 from tests.steam_manager.db.reports._parity import mismatches, notebook_view, report_view
-from tests.steam_manager.db.reports._samples import FALLBACK_ONLY, FULL_GAME
+from tests.steam_manager.db.reports._samples import AUGMENTED_COLUMNS, FALLBACK_ONLY, FULL_GAME
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
 def test_followed_has_the_notebooks_columns_plus_store_categories(tmp_path: Path) -> None:
-    """The notebook's columns in order, with the store categories as one list at the end."""
+    """The notebook's columns in order, then the store categories and Augmented Steam's figures."""
     notebooks = notebook_view("v_followed", {}).columns
 
-    assert report_view(tmp_path, "v_followed", {}).columns == [*notebooks, "store_categories"]
+    assert report_view(tmp_path, "v_followed", {}).columns == [
+        *notebooks,
+        "store_categories",
+        *AUGMENTED_COLUMNS,
+    ]
 
 
 def test_followed_matches_the_notebook_on_the_same_rows(tmp_path: Path) -> None:

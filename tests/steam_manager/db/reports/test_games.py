@@ -11,7 +11,11 @@ from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.offers import AppOffer, Offer, OfferPrice
 from steam_manager.db.schema.reviews import AppReviewTotal
 from tests.steam_manager.db.reports._parity import mismatches, notebook_view, report_view
-from tests.steam_manager.db.reports._samples import FALLBACK_WITH_HOME_PRICE
+from tests.steam_manager.db.reports._samples import (
+    AUGMENTED,
+    AUGMENTED_COLUMNS,
+    FALLBACK_WITH_HOME_PRICE,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -131,11 +135,23 @@ GAMES: Final[Sample] = {
 
 
 def test_games_has_the_notebooks_columns_less_the_owners_own(tmp_path: Path) -> None:
-    """The notebook's columns, in order, except the tracking status and Notion's flag."""
+    """The notebook's columns but the tracking status and Notion's flag, with Augmented Steam's."""
     notebooks = notebook_view("v_games", {}).columns
+    expected = [column for column in notebooks if column not in ACCOUNT_COLUMNS]
+    after = expected.index("steam_release_date") + 1
+    expected[after:after] = AUGMENTED_COLUMNS
 
-    assert report_view(tmp_path, "v_games", {}).columns == [
-        column for column in notebooks if column not in ACCOUNT_COLUMNS
+    assert report_view(tmp_path, "v_games", {}).columns == expected
+
+
+def test_games_shows_augmented_steams_figures(tmp_path: Path) -> None:
+    """An app Augmented Steam was asked about shows its figures, and any other blanks."""
+    rows = report_view(tmp_path, "v_games", {**GAMES, **AUGMENTED}).rows
+
+    assert [(row["appid"], *(row[column] for column in AUGMENTED_COLUMNS)) for row in rows] == [
+        (70, *[None] * 7),
+        (400, *[None] * 7),
+        (620, 510, 825, 1340, 5120, 299000, 88, 93),
     ]
 
 
