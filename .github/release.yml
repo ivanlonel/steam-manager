@@ -10,13 +10,13 @@ changelog:
     - title: Documentation 📖
       labels:
         - documentation
+    - title: Dependencies ⬆️
+      labels:
+        - dependencies
     - title: Tooling 🔧
       labels:
         - ci-cd
         - tooling
-    - title: Dependencies ⬆️
-      labels:
-        - dependencies
     - title: Other changes
       labels:
         - "*"

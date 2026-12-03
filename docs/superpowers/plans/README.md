@@ -132,33 +132,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-**Part 1, scaffold**
-
-- No ruleset on `main` requiring the test, hooks and docs checks (a repository setting).
-- `just test` re-splits quoted pytest arguments (`-k "a and b"`); needs `[positional-arguments]`
-  recipes per OS.
-- The justfile needs PowerShell 7 (`pwsh.exe`) on Windows, and CONTRIBUTING doesn't say so.
-- `{{ justfile() }}` unquoted in the default recipe breaks on paths with spaces.
-- `just clean` leaves `docs/api/generated/`.
-- deptry (`always_run`) also runs on post-checkout, merge and rewrite; add
-  `default_stages: [pre-commit, manual]`.
-- CLAUDE.md says to build the docs "when docs changed"; a `src/` docstring change can fail the
-  nitpicky build too.
-- Test docstrings are declarative, against CLAUDE.md's "imperative for callables".
-- pydoclint's `skip-checking-short-docstrings` defaults to true, so summary-only docstrings on
-  functions with parameters pass.
-- No `[tool.uv] required-environments` to make a missing wheel fail at lock time.
-- Dependabot security updates run beside Renovate; their `uv.lock`-only pull requests fail the
-  sync-with-uv hook (a repository setting).
-- Release notes put most Renovate pull requests under Tooling, before Dependencies.
-- The release workflow doesn't check that the tag's commit is on `main` or that CHANGELOG has
-  the version; no release recipe or steps are documented.
-- zizmor runs offline in CI (no `GH_TOKEN`), so the impostor-commit and known-vulnerable-actions
-  audits are skipped.
-- `update-dependencies.yml` has no concurrency group, so overlapping runs race to push.
-- Part 1's committed plan still describes what its rulings reversed.
-- CLAUDE.md's `git diff main...HEAD | wc -c` doesn't work in PowerShell.
-
 **Part 2, transport**
 
 - The transport relies on `make_client` for "no redirects"; a passed-in client that follows

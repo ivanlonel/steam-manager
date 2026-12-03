@@ -1,13 +1,15 @@
 # Tasks for steam-manager: run `just` to list them. The application itself never needs just.
 # Recipes run in sh, or in PowerShell on Windows, so they stick to plain commands.
 
-set windows-shell := ["pwsh.exe", "-NoLogo", "-NoProfile", "-Command"]
+# -CommandWithArgs (PowerShell 7.4 or later) passes a recipe's arguments as $args; -Command
+# would paste them into the command text.
+set windows-shell := ["pwsh.exe", "-NoLogo", "-NoProfile", "-CommandWithArgs"]
 
 export PYTHONUTF8 := "1"
 
 [private]
 default:
-    @just --justfile {{ justfile() }} --list --unsorted
+    @just --justfile "{{ justfile() }}" --list --unsorted
 
 # Install the dependencies and the git hooks: everything a fresh clone needs
 [group("setup")]
@@ -31,7 +33,7 @@ hooks:
 # Remove build, test and cache artifacts (keeps the virtual environment)
 [group("setup")]
 clean:
-    uv run python -c "import pathlib, shutil; [shutil.rmtree(name, ignore_errors=True) for name in ('build', 'dist', 'htmlcov', 'junit', 'docs/_build', '.hypothesis', '.pytest_cache', '.mypy_cache', '.ruff_cache')]; [path.unlink() for path in pathlib.Path().glob('.coverage*')]"
+    uv run python -c "import pathlib, shutil; [shutil.rmtree(name, ignore_errors=True) for name in ('build', 'dist', 'htmlcov', 'junit', 'docs/_build', '.hypothesis', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'docs/api/generated', 'docs/reference/generated')]; [path.unlink() for path in pathlib.Path().glob('.coverage*')]"
 
 # Fix what can be fixed automatically, then format
 [group("qa")]
@@ -60,10 +62,19 @@ prek *hooks:
 [group("qa")]
 check: prek test
 
-# Run the tests; arguments go to pytest: `just test -k version`
+# Run the tests; arguments go to pytest, quoted ones whole: `just test -k "a and b"`
 [group("test")]
+[positional-arguments]
+[unix]
 test *args:
-    uv run pytest {{ args }}
+    uv run pytest "$@"
+
+# Run the tests; arguments go to pytest, quoted ones whole: `just test -k "a and b"`
+[group("test")]
+[positional-arguments]
+[windows]
+test *args:
+    uv run pytest @($args | Select-Object -Skip 1)
 
 # Serve the HTML coverage report at http://localhost:PORT, to this machine only
 [group("test")]

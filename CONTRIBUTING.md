@@ -6,7 +6,7 @@ These are mostly guidelines, not rules. Use your best judgment, and feel free to
 
 ## Getting set up
 
-You need [`uv`](https://docs.astral.sh/uv/), which installs Python 3.15 and every dependency for you. [`just`](https://just.systems) is optional: each recipe in the `justfile` is a plain command you can run yourself.
+You need [`uv`](https://docs.astral.sh/uv/), which installs Python 3.15 and every dependency for you. [`just`](https://just.systems) is optional: each recipe in the `justfile` is a plain command you can run yourself. On Windows, the recipes run in PowerShell 7.4 or later (`pwsh.exe`), not in Windows PowerShell.
 
 ```text
 git clone https://github.com/ivanlonel/steam-manager
@@ -59,6 +59,20 @@ just docs-live        # serve at http://localhost:8000, rebuilding on every chan
 - Keep each pull request self-contained and, where possible, under 150,000 diff characters.
 - Don't open drafts: the automated reviewer skips them.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Pull requests are merged by rebase.
+
+## Releasing
+
+1. On a branch, move the entries under `## [Unreleased]` in `CHANGELOG.md` to a new `## [X.Y.Z] - YYYY-MM-DD` section, set the version with `uv version X.Y.Z`, and merge the pull request.
+
+1. Tag the merged commit on `main` and push the tag:
+
+   ```text
+   git switch main && git pull
+   git tag -a vX.Y.Z -m "steam-manager X.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+1. The Release workflow checks that the tag names the version in `pyproject.toml`, that `main` holds the tagged commit and that `CHANGELOG.md` has the version's section. It then attaches the wheel and the source distribution to a GitHub Release, with notes generated from the merged pull requests.
 
 ## Maintainer setup
 

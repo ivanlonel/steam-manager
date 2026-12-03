@@ -234,6 +234,10 @@ repos:
         pass_filenames: false
         require_serial: true
         always_run: true
+        # always_run would also run it on checkout, merge and rewrite.
+        stages:
+          - pre-commit
+          - manual
 
       - id: just-fmt
         name: justfile is formatted
