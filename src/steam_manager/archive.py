@@ -1,6 +1,7 @@
 """The raw archive: the latest answer per source, kind, key and country, in one SQLite file."""
 
 import compression.zstd
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, NamedTuple, Self
@@ -94,7 +95,10 @@ class Marker(NamedTuple):
     archive_id: str
     """The file's random id, drawn when it was created: another archive never shares it."""
     writes: int
-    """How many batches of answers the file has stored."""
+    """
+    A number drawn at each write, 0 before the first: two files share it only until either
+    writes, as a copy and its original do.
+    """
 
 
 class _Base(DeclarativeBase):
@@ -130,7 +134,7 @@ class _ArchiveMarker(_Base):
     archive_id: Mapped[str] = mapped_column(Text, primary_key=True)
     """The file's random id."""
     writes: Mapped[int] = mapped_column(Integer)
-    """How many batches of answers the file has stored."""
+    """A number drawn at each write, 0 before the first."""
 
 
 def _micros(moment: datetime) -> int:
@@ -291,7 +295,7 @@ class Archive:
         """
         Store answers, keeping for each key the one fetched last, in one transaction.
 
-        A batch that holds an answer counts as one write in the marker, in the same transaction.
+        A batch that holds an answer draws the marker a new number, in the same transaction.
 
         :param answers: The answers; all of them are written, or none.
         :return: The answers inserted or replaced: one no newer than the answer kept counts 0.
@@ -321,14 +325,16 @@ class Archive:
         with self._engine.begin() as connection:
             # pysqlite sums an executemany's changes; an upsert its WHERE refused changes none.
             written = connection.execute(upsert, rows).rowcount
-            connection.execute(update(_ArchiveMarker).values(writes=_ArchiveMarker.writes + 1))
+            # Drawn, not counted: a copy that wrote as often as its original is still told apart.
+            # ponytail: a draw repeating the last one (1 in 2**62) would hide one write.
+            connection.execute(update(_ArchiveMarker).values(writes=secrets.randbits(62)))
         return written
 
     def marker(self) -> Marker:
         """
         Read the archive's marker: a database that loaded this marker has every answer here.
 
-        :return: The file's id and the writes it has counted.
+        :return: The file's id and the number its last write drew.
         """
         with self._engine.connect() as connection:
             row = connection.execute(

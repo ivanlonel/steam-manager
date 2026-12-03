@@ -3,6 +3,7 @@
 # pylint: disable=too-many-lines  # one test module per source module, and the loader is one
 
 import json
+import shutil
 from collections import Counter
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final, override
@@ -193,16 +194,33 @@ def test_a_write_after_a_load_is_loaded(archive: Archive, engine: Engine) -> Non
 def test_another_archive_is_loaded_in_full(
     archive: Archive, engine: Engine, tmp_path: Path
 ) -> None:
-    """An archive with the same count of writes is still another archive."""
+    """An archive with another id is another archive, whatever its writes."""
     put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
     load(archive, engine, countries=COUNTRIES)
 
     with Archive(tmp_path / "other.sqlite") as other:
         put(other, Kind.STORE_ITEM, "570", "BR", recorded("store_item/570-BR.json"))
-        assert other.marker().writes == archive.marker().writes
         load(other, engine, countries=COUNTRIES)
 
     assert 570 in named(engine)
+
+
+def test_a_copy_written_as_often_is_still_loaded(
+    archive: Archive, engine: Engine, tmp_path: Path
+) -> None:
+    """A copy of the archive that wrote as often as the original, other answers, is loaded."""
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    archive.close()
+    copy = tmp_path / "copy.sqlite"
+    shutil.copyfile(tmp_path / "archive.sqlite", copy)
+    put(archive, Kind.STORE_ITEM, "570", "BR", recorded("store_item/570-BR.json"))
+    load(archive, engine, countries=COUNTRIES)
+
+    with Archive(copy) as other:
+        put(other, Kind.STORE_ITEM, "2778580", "BR", recorded("store_item/2778580-BR.json"))
+        load(other, engine, countries=COUNTRIES)
+
+    assert 2778580 in named(engine)
 
 
 def test_a_failed_load_records_no_marker(

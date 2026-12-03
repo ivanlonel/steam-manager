@@ -88,8 +88,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 - Archive: two processes creating a new file at once can still fail one of them with "table
   already exists" (`BEGIN IMMEDIATE` before reading the version would serialize them); no
   delete API or cross-country key listing.
-- A copied archive keeps its marker's id: a database that loaded one copy at N writes skips
-  another copy that also reached N, such as two machines syncing copies of one file.
 - A `Transport` refuses a host for the rest of its life after a streak, so one reused across
   runs (a web interface, a scheduled sync) never asks that host again; build a new one per run.
 - Whoever filters `wishlist()` filters it as a subquery: `ROW_NUMBER` runs after `WHERE`.
@@ -284,11 +282,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - That check passes a membership flag as `same()`'s `stored`, documented as "what Steam sent".
 - `histogram()`'s summary says "periods" for both the history and the events.
 
-**Part 10, CLI (pull request A)**
-
-- `LoadedArchive.writes`'s docstring says the count was taken when the load read its stamps;
-  it is read before them, which is the point.
-
 **Part 10, CLI (pull request B)**
 
 - No command-line test passes `--force`, `--catalog-reviews` or `catalog fetch --full --force`.
@@ -360,7 +353,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   the missing-extra line.
 - A killed export leaves its `mkstemp` part file behind, and nothing deletes it.
 - An `OSError` without `strerror` reads "can't read <file>: None" in the import.
-- No test pins `Archive.put` counting one key twice in a batch at the same time as 1.
 
 ## The owner's to-dos
 

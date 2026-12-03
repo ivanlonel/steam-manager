@@ -37,7 +37,7 @@ class LoadedArchive(SteamBase):
     archive_id: Mapped[str] = mapped_column(primary_key=True)
     """The archive file's random id."""
     writes: Mapped[int]
-    """How many writes the archive had counted when the load read its stamps."""
+    """The number the archive's last write drew, read before the load read its stamps."""
 
 
 class LoadedCountry(SteamBase):
