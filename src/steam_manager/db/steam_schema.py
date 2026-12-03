@@ -52,7 +52,9 @@ def ensure_steam_schema(engine: Engine) -> bool:
 
     Only the tables this release declares, and the ones the file records as Steam's, are
     dropped: a table holding the user's own data never is. Steam tables are never migrated;
-    the caller fills the new, empty ones with a rebuild.
+    the caller fills the new, empty ones with a rebuild. The check, the drop and the create are
+    one transaction under the write lock, so two processes opening at once take turns, and one
+    interrupted leaves the old tables as they were.
 
     :param engine: The profile database.
     :return: ``True`` when the tables were created and are empty, ``False`` when they were
@@ -61,34 +63,38 @@ def ensure_steam_schema(engine: Engine) -> bool:
         cascade into the user's own; nothing is dropped then.
     """
     current = fingerprint()
-    with engine.begin() as connection:
-        STEAM_SCHEMA.create(connection, checkfirst=True)
-        recorded = connection.execute(select(STEAM_SCHEMA.c.name, STEAM_SCHEMA.c.fingerprint))
-        names = set(SteamBase.metadata.tables)
-        fingerprints: set[str] = set()
-        for name, stored in recorded:
-            names.add(name)
-            fingerprints.add(stored)
-        if fingerprints == {current}:
-            return False
-        # ponytail: pysqlite runs DDL outside a transaction, so an interrupted drop and create
-        # isn't undone; the fingerprints are written last, and the next open redoes it.
+    with engine.connect() as connection:
         # Off so the tables drop in any order, and above all because with foreign keys on,
         # dropping app deletes its rows first, cascading into the user's ON DELETE CASCADE.
-        # SQLite ignores this inside a transaction, which a DML statement here would open.
+        # SQLite heeds it only outside a transaction, so it comes before BEGIN.
         connection.exec_driver_sql("PRAGMA foreign_keys = OFF")
         try:
             if connection.exec_driver_sql("PRAGMA foreign_keys").scalar():
                 message = "foreign keys are still on: dropping the Steam tables could cascade"
                 raise RuntimeError(message)
-            for name in sorted(names):
-                connection.execute(DropTable(Table(name, MetaData()), if_exists=True))
-            SteamBase.metadata.create_all(connection)
+            # The write lock before the check: pysqlite begins nothing before a SELECT or DDL.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            STEAM_SCHEMA.create(connection, checkfirst=True)
+            names = set(SteamBase.metadata.tables)
+            fingerprints: set[str] = set()
+            for name, stored in connection.execute(
+                select(STEAM_SCHEMA.c.name, STEAM_SCHEMA.c.fingerprint)
+            ):
+                names.add(name)
+                fingerprints.add(stored)
+            recreated = fingerprints != {current}
+            if recreated:
+                for name in sorted(names):
+                    connection.execute(DropTable(Table(name, MetaData()), if_exists=True))
+                SteamBase.metadata.create_all(connection)
+                connection.execute(delete(STEAM_SCHEMA))
+                connection.execute(
+                    insert(STEAM_SCHEMA),
+                    [{"name": name, "fingerprint": current} for name in SteamBase.metadata.tables],
+                )
+            connection.commit()
         finally:
+            connection.rollback()
             connection.exec_driver_sql("PRAGMA foreign_keys = ON")
-        connection.execute(delete(STEAM_SCHEMA))
-        connection.execute(
-            insert(STEAM_SCHEMA),
-            [{"name": name, "fingerprint": current} for name in SteamBase.metadata.tables],
-        )
-    return True
+            connection.commit()
+    return recreated

@@ -28,15 +28,21 @@ class Flag(TypeDecorator[bool]):
     """It holds no state, so statements using it can be cached."""
 
     @override
-    def process_bind_param(self, value: bool | None, dialect: Dialect) -> int | None:
+    def process_bind_param(self, value: object, dialect: Dialect) -> int | None:
         """
         Turn a flag into the integer stored.
 
         :param value: The flag, or ``None`` when unknown.
         :param dialect: The database's dialect, unused.
         :return: 1, 0 or ``None``.
+        :raise TypeError: When *value* only looks like a flag, such as ``"1"`` or ``2``.
         """
-        return None if value is None else int(value)
+        if value is None:
+            return None
+        if not isinstance(value, bool):
+            message = f"{value!r} isn't a flag: a flag is True, False or None"
+            raise TypeError(message)
+        return int(value)
 
     @override
     def process_result_value(self, value: Any, dialect: Dialect) -> bool | None:

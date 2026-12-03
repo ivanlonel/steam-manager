@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     create_engine,
+    exc,
     insert,
     select,
 )
@@ -87,6 +88,18 @@ def test_a_flag_is_stored_as_an_integer() -> None:
 
     assert [tuple(row) for row in stored] == [(1, "integer"), (0, "integer"), (None, "null")]
     assert read == [True, False, None]
+
+
+@pytest.mark.parametrize("value", ["1", 2, 1.7])
+def test_flag_refuses_what_isnt_a_bool(value: object) -> None:
+    """A value that only looks like a flag is refused, not stored as 1 or 0."""
+    table = Table("flags", MetaData(), Column("flag", Flag), sqlite_strict=True)
+    engine = create_engine("sqlite://")
+    table.create(engine)
+
+    with pytest.raises(exc.StatementError, match="isn't a flag"), engine.begin() as connection:
+        connection.execute(insert(table), [{"flag": value}])
+    engine.dispose()
 
 
 def test_a_renamed_column_is_caught() -> None:

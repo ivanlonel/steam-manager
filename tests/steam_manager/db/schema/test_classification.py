@@ -1,13 +1,15 @@
 """Tests for the tables that classify apps, compared with the notebook's."""
 
+from contextlib import closing
 from typing import TYPE_CHECKING, Final
 
 import pytest
 from sqlalchemy import exc, insert, select
 
+from steam_manager.db.schema import SteamBase
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppCompatibilityTest
-from tests.steam_manager.db.schema._notebook import differences
+from tests.steam_manager.db.schema._notebook import build, describe, differences
 
 if TYPE_CHECKING:
     from sqlalchemy import Engine
@@ -33,6 +35,22 @@ CLASSIFICATION_TABLES: Final = (
 def test_a_classification_table_matches_the_notebook(table: str) -> None:
     """Each has the notebook's columns, its composite key and its references."""
     assert differences(table) == []
+
+
+def test_compatibility_results_are_keyed_by_app_device_and_place() -> None:
+    """With no notebook table to compare it with, its key, layout and parent are pinned here."""
+    with closing(build(SteamBase.metadata)) as connection:
+        lines = describe(connection, "app_compatibility_test")
+
+    assert sorted(line for line in lines if " #" in line and " pk=0 " not in line) == [
+        "app_compatibility_test.appid #0: INTEGER notnull=1 pk=1 default=None hidden=0",
+        "app_compatibility_test.device #1: TEXT notnull=1 pk=2 default=None hidden=0",
+        "app_compatibility_test.position #2: INTEGER notnull=1 pk=3 default=None hidden=0",
+    ]
+    assert "app_compatibility_test: strict=1 without_rowid=1" in lines
+    assert [line for line in lines if " foreign key " in line] == [
+        "app_compatibility_test foreign key (appid) -> app (appid)"
+    ]
 
 
 def test_compatibility_results_keep_their_device_and_order(steam_tables: Engine) -> None:

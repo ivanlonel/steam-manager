@@ -30,6 +30,17 @@ def test_the_database_runs_in_wal_mode(tmp_path: Path) -> None:
     assert mode == "wal"
 
 
+def test_open_database_checks_wal(caplog: pytest.LogCaptureFixture) -> None:
+    """A file that keeps another journal mode, as on a network share, is used with a warning."""
+    engine = open_database(Path(":memory:"))
+
+    with engine.connect() as connection:
+        connection.execute(text("SELECT 1"))
+    engine.dispose()
+
+    assert "journal mode is memory, not WAL" in caplog.text
+
+
 def test_foreign_keys_are_enforced(tmp_path: Path) -> None:
     """A row pointing at a missing parent is refused."""
     engine = open_database(tmp_path / "steam.sqlite")

@@ -1,5 +1,6 @@
 """Open the profile database, with the settings every connection to it needs."""
 
+import logging
 import sqlite3
 from typing import TYPE_CHECKING, Final
 
@@ -14,21 +15,31 @@ if TYPE_CHECKING:
 MINIMUM_SQLITE: Final = (3, 44)
 """The oldest SQLite the database works with: the reports order rows inside aggregates."""
 
+_LOGGER: Final = logging.getLogger(__name__)
+
 
 def _configure(connection: DBAPIConnection, _record: ConnectionPoolEntry) -> None:
     """
     Set up a new connection: foreign keys enforced, and write-ahead logging.
 
     SQLite enforces foreign keys per connection, and only when asked to. WAL lets the web
-    interface read while a sync writes.
+    interface read while a sync writes; a file that keeps another journal mode, as on some network
+    shares, is used with a warning.
 
     :param connection: The SQLite connection.
     :param _record: Its pool entry, unused.
     """
     cursor = connection.cursor()
     cursor.execute("PRAGMA foreign_keys = ON")
-    cursor.execute("PRAGMA journal_mode = WAL")
+    # pysqlite's execute returns the cursor; the DB-API types it as anything.
+    (mode,) = cursor.execute("PRAGMA journal_mode = WAL").fetchone()
     cursor.close()
+    if mode != "wal":
+        _LOGGER.warning(
+            "the database's journal mode is %s, not WAL: a sync and the web interface can block"
+            " each other",
+            mode,
+        )
 
 
 def open_database(path: Path) -> Engine:

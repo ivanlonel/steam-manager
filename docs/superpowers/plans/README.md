@@ -133,26 +133,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - No recorded app is sold in the US but not in BR; 12170 stands for both the delisted and the
   success-15 cases.
 
-**Part 5, schema 1**
-
-- The fingerprint's stability is tested within one process only; a CHECK built from a
-  frozenset would vary with `PYTHONHASHSEED` (needs a two-subprocess test).
-- `app_compatibility_test`'s key, WITHOUT ROWID and foreign key aren't pinned structurally.
-- `test_foreign_keys_are_on_after_recreating` misses both app and tag, so its failure could
-  come from either reference.
-- `Flag` accepts any int-convertible value (`"1"`, `2`, `1.7`) instead of failing on non-bool.
-- `open_database` doesn't check that WAL took effect (network shares keep the old journal
-  mode).
-- Two processes opening right after an upgrade can both drop and recreate (no `BEGIN IMMEDIATE` around the check and the drop).
-- Part 5's plan counts tables off by one.
-
-**Part 6, schema 2**
-
-- `_notebook.py`'s docstrings are stale: `describe`'s summary omits checks and generated
-  expressions, and `differences`' example uses the old line format.
-- The spec says the store lists come with "every full entry"; a full entry can send them, not
-  every one sends every list.
-
 **Part 7, reports**
 
 - `Store.listed` is the app alias `n`, while `Store.report`'s `listed` parameter and the locals

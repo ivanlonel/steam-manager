@@ -34,10 +34,10 @@ def _priced(appid: int, store_country: str, prices: dict[str, tuple[int, int]]) 
     return {
         "app": [{"appid": appid, "name": f"App {appid}", "store_country": store_country}],
         "app_review_total": [
-            {"appid": appid, "positive": 90, "negative": 10, "counts_exact": 1},
+            {"appid": appid, "positive": 90, "negative": 10, "counts_exact": True},
         ],
         "offer": [{"kind": "package", "id": appid}],
-        "app_offer": [{"appid": appid, "kind": "package", "id": appid, "is_best": 1}],
+        "app_offer": [{"appid": appid, "kind": "package", "id": appid, "is_best": True}],
         "offer_price": [
             {
                 "kind": "package",
