@@ -579,9 +579,11 @@ The builder's calls:
   refused; it can be deleted, and the next sync fetches it again. An older one is upgraded in
   place when opened.
 - **Marker (layout version 2):** a one-row table, `archive_marker`, holds the file's random id,
-  drawn when it was created, and a count of the batches put, raised in the batch's own
-  transaction. A database compares it to the marker it loaded (see *Opening a profile*). A
-  version-1 file gains the table, with a count of 0, when opened.
+  drawn when it was created, and a number drawn at random by each batch put, in the batch's
+  own transaction, 0 before the first. A database compares it to the marker it loaded (see
+  *Opening a profile*). The number is drawn rather than counted, so a copy of the file and
+  its original, which share the id, tell apart once either writes, even as often as the other
+  (milestone 2, part 1b). A version-1 file gains the table, with a number of 0, when opened.
 - **Damage:** a row that won't decompress is reported with its key, never as a bare zstd
   error.
 

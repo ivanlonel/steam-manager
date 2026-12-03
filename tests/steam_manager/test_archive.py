@@ -3,6 +3,7 @@
 import asyncio
 import itertools
 import re
+import shutil
 import sqlite3
 import time
 from collections.abc import Generator, Mapping
@@ -154,13 +155,30 @@ def test_a_new_archive_has_a_marker_with_no_writes(archive: Archive) -> None:
     assert re.fullmatch(r"[0-9a-f]{32}", marker.archive_id)
 
 
-def test_each_put_counts_one_write(archive: Archive) -> None:
-    """Each batch that writes counts once, whatever its size; an empty one doesn't count."""
+def test_each_put_changes_the_marker(archive: Archive) -> None:
+    """Each batch that writes changes the marker, whatever its size; an empty one doesn't."""
     archive.put([answer("620"), answer("570")])
+    first = archive.marker()
     archive.put([answer("10")])
+    second = archive.marker()
     archive.put([])
 
-    assert archive.marker().writes == 2
+    assert len({0, first.writes, second.writes}) == 3
+    assert archive.marker() == second
+
+
+def test_copies_that_each_write_have_different_markers(archive: Archive, path: Path) -> None:
+    """Two copies of a file share its id; once each has written, their markers differ anyway."""
+    archive.put([answer("620")])
+    archive.close()
+    copy = path.with_name("copy.sqlite")
+    shutil.copyfile(path, copy)
+    with Archive(copy) as other:
+        archive.put([answer("570")])
+        other.put([answer("10")])
+
+        assert other.marker().archive_id == archive.marker().archive_id
+        assert other.marker() != archive.marker()
 
 
 def test_two_archives_have_different_ids(tmp_path: Path) -> None:
@@ -252,6 +270,7 @@ def test_put_counts_what_it_wrote(archive: Archive) -> None:
     assert archive.put([answer()]) == 0
     assert archive.put([answer(at=LATER)]) == 0
     assert archive.put([answer("400"), answer("400", at=LATER)]) == 2
+    assert archive.put([answer("10"), answer("10")]) == 1  # a tie keeps the first
     assert archive.put([]) == 0
 
 
