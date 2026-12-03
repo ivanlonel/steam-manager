@@ -593,12 +593,16 @@ The builder's calls:
   when the notebook wrote its file never undoes a fresh fetch. A batch is written in one
   transaction, whole or not at all.
 - **WAL mode:** the web interface reads while a sync writes. The WAL is cut back to 64 MiB once
-  a long read has let it grow (`journal_size_limit`). A file that keeps another journal mode, as
-  on some network shares, is used with a warning.
+  a long read has let it grow (`journal_size_limit`). Each open switches the file to WAL once,
+  after checking it is an archive, so a refused file is left as it was. SQLite fails the switch at
+  once while another process holds the file, so it is tried again for up to 5 s. A file that
+  keeps another journal mode, as on some network shares, is used with one warning per open.
 - **Version:** `PRAGMA user_version` holds the layout's version. A file from a newer release is
   refused; it can be deleted, and the next sync fetches it again. An older one is upgraded in
-  place when opened. Opening takes the write lock first (`BEGIN IMMEDIATE`), so two processes
-  opening a new or older file at once take turns.
+  place when opened. A current one is only read, so opening it never waits for a sync. A new or
+  older one is checked again under the write lock (`BEGIN IMMEDIATE`), so two processes opening
+  it at once take turns. Of 250 runs of two processes creating, then upgrading, both the archive
+  and the database at once, none failed (2026-12-03); before, about one in four did.
 - **Marker (layout version 2):** a one-row table, `archive_marker`, holds the file's random id,
   drawn when it was created, and a number drawn at random by each batch put that writes an answer, in the batch's
   own transaction, 0 before the first. A database compares it to the marker it loaded (see
@@ -671,17 +675,19 @@ The builder's calls:
 - A file records each Steam table it holds, with a SHA-256 fingerprint of the DDL that built
   them. Opening it with a release whose fingerprint differs drops the recorded and the declared
   Steam tables, and only those, creates them again and has the caller replay the archive. A
-  table holding the user's own data is never dropped (builder's call). The check, the drop and
-  the create are one transaction under the write lock (`BEGIN IMMEDIATE`), so two processes
-  opening right after an upgrade take turns and only the first rebuilds (milestone 2, part 1b).
+  table holding the user's own data is never dropped (builder's call). Current tables are only
+  read, so opening the database never waits for a sync's load. Otherwise the check, made again,
+  the drop and the create are one transaction under the write lock (`BEGIN IMMEDIATE`), so two
+  processes opening right after an upgrade take turns and only the first rebuilds (milestone 2,
+  part 1b).
 
 - A rebuild that stops before it finishes (an interrupted sync, a crash) is redone on the next
   load, never left half-done in silence. The loader keeps its progress inside the Steam tables,
   in `loaded_answer`, so it is dropped with them, and a load is one transaction: one that stops
   writes nothing.
 
-- The database runs in WAL mode so it can be read while a sync writes. A file that keeps another
-  journal mode, as on some network shares, is used with a warning (milestone 2, part 1b).
+- The database runs in WAL mode so it can be read while a sync writes, switched as the archive
+  is, with the same retry and the same warning (milestone 2, part 1b).
 
 - It needs SQLite 3.44 or newer, since the reports order rows inside aggregates. Opening it with
   an older SQLite fails with a message naming both versions (builder's call).

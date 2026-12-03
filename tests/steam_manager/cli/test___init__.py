@@ -77,7 +77,10 @@ def test_main_reports_an_archive_that_isnt_one(
         connection.execute("CREATE TABLE note (text TEXT)")
 
     assert run_main(monkeypatch, home, "status") == 1
-    assert capsys.readouterr().err.startswith("error: ")
+    assert capsys.readouterr().err == (
+        f"error: {folder / ARCHIVE_FILE} isn't an archive: it holds note."
+        " Move it elsewhere: the next sync starts a new archive.\n"
+    )
 
 
 def test_main_exits_with_the_commands_code(

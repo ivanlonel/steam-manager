@@ -1,12 +1,14 @@
 """Tests for opening the profile database."""
 
 import sqlite3
-lazy from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 from sqlalchemy import exc, text
 
-from steam_manager.db.engine import open_database
+from steam_manager.db.engine import is_busy, open_database
+from tests.steam_manager._locks import write_locked
 
 
 def test_an_old_sqlite_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -39,6 +41,58 @@ def test_open_database_checks_wal(caplog: pytest.LogCaptureFixture) -> None:
     engine.dispose()
 
     assert "journal mode is memory, not WAL" in caplog.text
+
+
+def test_the_journal_mode_is_warned_about_once(caplog: pytest.LogCaptureFixture) -> None:
+    """A sync opens many connections: only opening the file warns, not each of them."""
+    engine = open_database(Path(":memory:"))
+
+    def connect() -> None:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+    connect()
+    with ThreadPoolExecutor(1) as pool:  # in memory, each thread has a connection of its own
+        pool.submit(connect).result()
+    engine.dispose()
+
+    assert caplog.text.count("not WAL") == 1
+
+
+def test_a_database_another_process_holds_is_waited_for(tmp_path: Path) -> None:
+    """Switching a new file to WAL waits for another process instead of failing at once."""
+    path = tmp_path / "steam.sqlite"
+
+    with write_locked(path, seconds=0.3):
+        engine = open_database(path)
+
+    with engine.connect() as connection:
+        assert connection.execute(text("PRAGMA journal_mode")).scalar_one() == "wal"
+    engine.dispose()
+
+
+def test_a_database_held_for_long_fails_as_busy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wait ends: a file another process never lets go of is an error that says so."""
+    path = tmp_path / "steam.sqlite"
+    monkeypatch.setattr("steam_manager.db.engine.WAL_WAIT", 0.1)
+
+    with write_locked(path), pytest.raises(exc.OperationalError) as caught:
+        open_database(path)
+
+    assert is_busy(caught.value)
+
+
+def test_only_a_lock_is_busy(tmp_path: Path) -> None:
+    """A statement SQLite can't run is no lock: waiting and trying again wouldn't help."""
+    engine = open_database(tmp_path / "steam.sqlite")
+
+    with engine.connect() as connection, pytest.raises(exc.OperationalError) as caught:
+        connection.execute(text("SELECT 1 FROM missing"))
+    engine.dispose()
+
+    assert not is_busy(caught.value)
 
 
 def test_foreign_keys_are_enforced(tmp_path: Path) -> None:

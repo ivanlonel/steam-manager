@@ -14,6 +14,7 @@ from steam_manager.archive import Archive
 from steam_manager.db.schema.apps import App
 from steam_manager.profiles import (
     ARCHIVE_FILE,
+    DATABASE_FILE,
     SETTINGS_FILE,
     Settings,
     SettingsError,
@@ -24,6 +25,7 @@ from steam_manager.profiles import (
     read_settings,
 )
 from steam_manager.steam.community import INDIVIDUAL_BASE
+from tests.steam_manager._locks import write_locked
 from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:
@@ -262,6 +264,25 @@ def test_settings_an_error_without_strerror_name_why(
 
     with pytest.raises(SettingsError, match=r"settings\.json: can't be read: held by another"):
         read_settings(folder)
+
+
+def test_a_current_profile_opens_while_a_sync_writes(tmp_path: Path) -> None:
+    """Nothing in opening a profile with nothing to load waits for a write lock."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    with open_profile(folder):
+        pass
+
+    with (
+        write_locked(folder / ARCHIVE_FILE),
+        write_locked(folder / DATABASE_FILE),
+        open_profile(folder) as profile,
+        profile.engine.connect() as connection,
+    ):
+        names = connection.scalars(select(App.name).where(App.appid == 620)).all()
+
+    assert names == ["Portal 2"]
 
 
 def test_opening_creates_the_views(tmp_path: Path) -> None:
