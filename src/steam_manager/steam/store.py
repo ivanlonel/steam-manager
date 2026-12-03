@@ -195,7 +195,9 @@ def _page_check(start: int) -> Callable[[httpx.Response], str | None]:
             return "no metadata"
         metadata = page["metadata"]
         total = metadata.get("total_matching_records") if isinstance(metadata, dict) else None
-        if "store_items" not in page and isinstance(total, int) and total <= start:
+        if not isinstance(total, int):
+            return "no total_matching_records"
+        if "store_items" not in page and total <= start:
             return None
         return _items_problem(page)
 

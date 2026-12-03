@@ -226,6 +226,23 @@ def test_a_page_without_metadata_is_retried() -> None:
     assert [answer.key for answer in found] == ["620", ""]
 
 
+def test_a_page_without_a_total_is_retried() -> None:
+    """A page whose paging lacks the total can't say where the listing ends: it is retried."""
+    clock = FakeClock()
+    answered: list[int] = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        answered.append(1)
+        metadata = {"total_matching_records": 1} if len(answered) > 1 else {"start": 0}
+        found = {"metadata": metadata, "store_items": [{"id": 620}]}
+        return httpx.Response(200, json={"response": found})
+
+    found = collect(list_apps(transport_for(handler, clock), country="BR"))
+
+    assert clock.sleeps == [10.0]
+    assert [answer.key for answer in found] == ["620", ""]
+
+
 def test_a_page_short_of_the_total_without_items_is_retried() -> None:
     """A page the total says should hold apps, but holds none, is Steam failing: it is retried."""
     clock = FakeClock()
