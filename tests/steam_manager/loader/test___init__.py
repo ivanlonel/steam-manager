@@ -53,6 +53,7 @@ from steam_manager.loader import (
     store_item,
 )
 from steam_manager.loader import write as writing
+from tests.steam_manager._locks import write_locked
 from tests.steam_manager.loader._archive import AT, changed, damage, put, recorded
 
 if TYPE_CHECKING:
@@ -651,6 +652,16 @@ def test_a_foreign_key_violation_rolls_back(
         load(archive, engine, countries=COUNTRIES)
 
     assert count(engine, App.appid) == 0
+
+
+def test_a_load_waits_for_another_write(archive: Archive, engine: Engine, tmp_path: Path) -> None:
+    """A load that finds another process writing waits its turn instead of failing at once."""
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+
+    with write_locked(tmp_path / "steam.sqlite", seconds=0.5):
+        load(archive, engine, countries=COUNTRIES)
+
+    assert 620 in named(engine)
 
 
 def test_foreign_keys_are_on_again_after_a_load(archive: Archive, engine: Engine) -> None:

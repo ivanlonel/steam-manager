@@ -10,11 +10,13 @@ from typing import TYPE_CHECKING
 
 import keyring
 from cyclopts import App, CycloptsError, Parameter
+from sqlalchemy.exc import OperationalError
 
 from steam_manager import __version__
 from steam_manager.archive import ArchiveLayoutError, ArchiveVersionError
 from steam_manager.cli import database, export, profile, signin, sync
 from steam_manager.cli.common import Context, ProfileChoiceError, fail
+from steam_manager.db.engine import is_busy
 from steam_manager.profiles import SettingsError, default_home
 from steam_manager.transport import Transport, make_client
 
@@ -102,6 +104,9 @@ def main() -> None:
     An error any command can meet, such as a profile it can't choose, ends it with a line on
     standard error and code 1 instead of a traceback. A command line that can't be parsed is
     wrong input too: cyclopts prints why, and it exits 1 rather than cyclopts' 2.
+
+    :raise OperationalError: When the database fails for anything but another program's lock: a
+        bug, to be seen whole.
     """
     try:
         app = make_app(
@@ -116,3 +121,9 @@ def main() -> None:
         sys.exit(1)
     except (ProfileChoiceError, ArchiveVersionError, ArchiveLayoutError, SettingsError) as error:
         sys.exit(fail(str(error)))
+    except OperationalError as error:
+        if not is_busy(error):
+            raise
+        # Never the error's own text: it holds the statement and its parameters.
+        message = "another program is writing this profile's files: try again once it ends"
+        sys.exit(fail(message))

@@ -402,7 +402,11 @@ The builder's calls:
 - **`db check`** runs SQLite's `integrity_check` and `foreign_key_check` on the database as it
   is, prints both results and exits 1 when either fails. A profile without a database has
   nothing to check, and none is created.
-- **An archive from a newer release** ends any command with the error's line and code 1.
+- **An archive from a newer release**, or a file that isn't one, ends any command with the error's
+  line and code 1. So do files another program writes for longer than SQLite's 5 s of waiting, such
+  as a sync's long load: `another program is writing this profile's files: try again once it ends`,
+  never the database's own message, which holds the statement and its values (milestone 2, part
+  1b).
 - **`sync`** runs the steps named, or all of them, in their own order. Its progress goes to
   standard error: on a terminal (a tty, whatever `FORCE_COLOR` says) a bar per part, with its count and time left, left on screen
   when the part ends; otherwise one plain ASCII line per part as it ends, with no escape code: `<part>: <done> of <total>`, `<part>: <done>` for a part without a total, or `<part>: done` for one that counted nothing, as a load. A part that failed adds `, failed` to its count, reads `<part>: failed` when it has no total, and its bar says `(failed)`; a bar ends finished, one without a total taking its count as its total. Renewing the sign-in is a part of its own, `sign-in`. The summary goes to standard output: the
@@ -759,7 +763,9 @@ The builder's calls:
   and a best option that repeats a listed one is checked against it, field by field it sends
   (milestone 2, part 1b).
 - Foreign keys are off while loading and `PRAGMA foreign_key_check` runs before the commit;
-  a reference to an app nothing else describes gets a blank parent row.
+  a reference to an app nothing else describes gets a blank parent row. A load takes the write
+  lock before anything else (`BEGIN IMMEDIATE`), so it waits for another process's write instead
+  of failing at once.
 
 The builder's calls (2026-11-28):
 
