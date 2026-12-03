@@ -474,12 +474,13 @@ def test_a_stopped_host_is_refused_without_a_request() -> None:
 
 
 def unreachable(
-    *, answering: str = ""
+    *, answering: str = "", status: int = 500
 ) -> tuple[Callable[[httpx.Request], httpx.Response], list[str]]:
     """
     Make a handler for a network where no host answers, but perhaps one.
 
-    :param answering: The one host that answers, always with a 500; none when empty.
+    :param answering: The one host that answers; none when empty.
+    :param status: The status of its every answer.
     :return: The handler, and the host of each request it received, in order.
     """
     hosts: list[str] = []
@@ -487,7 +488,7 @@ def unreachable(
     def handler(request: httpx.Request) -> httpx.Response:
         hosts.append(request.url.host)
         if request.url.host == answering:
-            return httpx.Response(500)
+            return httpx.Response(status)
         message = "a simulated network error"
         raise httpx.ConnectError(message, request=request)
 
@@ -517,6 +518,41 @@ def test_requests_no_host_answers_stop_every_host() -> None:
     )
     assert "api.augmentedsteam.com" not in hosts
     assert len(hosts) == 18  # three requests of six attempts
+
+
+def test_one_host_that_never_answers_stops_only_itself() -> None:
+    """Three requests in a row one host never answers stop it; a host that answers goes on."""
+    handler, hosts = unreachable(answering="api.steampowered.com")
+    transport = transport_for(handler, FakeClock())
+
+    async def four() -> FailureStreakError:
+        await fail(transport, STORE_URL, 2)
+        with pytest.raises(FailureStreakError) as caught:
+            await transport.get(STORE_URL, interval=0)
+        with pytest.raises(RequestFailedError, match="HTTP 500"):
+            await transport.get(URL, interval=0)
+        return caught.value
+
+    stop = asyncio.run(four())
+
+    assert (stop.host, stop.count) == ("store.steampowered.com", 3)
+    assert hosts.count("api.steampowered.com") == 6
+
+
+def test_a_success_resets_the_unanswered_streak() -> None:
+    """A success from any host ends a run of requests that got no answer."""
+    handler, _ = unreachable(answering="api.steampowered.com", status=200)
+    transport = transport_for(handler, FakeClock())
+    community = "https://steamcommunity.com/id/x"
+
+    async def five() -> None:
+        await fail(transport, STORE_URL, 1)
+        await fail(transport, community, 1)
+        await transport.get(URL, interval=0)
+        await fail(transport, STORE_URL, 1)
+        await fail(transport, community, 1)
+
+    asyncio.run(five())
 
 
 def test_an_answer_from_any_host_resets_the_unanswered_streak() -> None:
