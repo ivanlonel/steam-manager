@@ -149,9 +149,9 @@ class Settings(BaseModel):
     """Countries asked, in order, for the apps the earlier ones don't sell."""
     language: Annotated[str, AfterValidator(_language)] = "english"
     """Steam's API code for the language of the answers, such as ``english``."""
-    max_ages: dict[Annotated[Kind, AfterValidator(_aged)], Annotated[timedelta, Field(ge=0)]] = (
-        Field(default_factory=dict)
-    )
+    max_ages: frozendict[
+        Annotated[Kind, AfterValidator(_aged)], Annotated[timedelta, Field(ge=0)]
+    ] = Field(default_factory=frozendict)
     """The user's own maximum ages; every other kind takes :data:`MAX_AGES`'."""
     augmented_steam: bool = False
     """Whether a sync asks Augmented Steam's server about the account apps, telling it the ids."""

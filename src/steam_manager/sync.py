@@ -268,7 +268,10 @@ class SyncReport:
     on without it.
     """
     waiting: int = 0
-    """Stale account apps the augmented step didn't ask about; the next sync asks them first."""
+    """
+    Stale account apps the augmented step didn't ask about. The next sync asks the apps never
+    asked first, then those whose answers are oldest.
+    """
 
 
 def _now() -> datetime:
@@ -718,7 +721,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
 
         The home country is asked for every app, and each fallback for the apps no earlier
         country sells. What an earlier country answered in this run tells; for the other apps,
-        the loaded rows do.
+        the loaded rows do. An app whose request failed waits for the next run: it has no row
+        that could tell, and no later country asks it.
 
         :param appids: The apps.
         :param part: What the apps are, naming each country's part with the country.
@@ -727,7 +731,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         # A row can say an app is sold while its own full entry from that country says it
         # isn't: the loader ranks an older light entry, or a short record nested in another
         # app, above an answer that failed. This run's answers outweigh the row.
-        sold_now: set[int] = set()
+        settled: set[int] = set()
         unsold_now: set[int] = set()
         for place, country in enumerate(settings.countries):
             wanted = appids
@@ -735,17 +739,17 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 rows = select(App.appid).where(
                     App.success == 1, App.store_country.in_(settings.countries[:place])
                 )
-                wanted = appids - ((self._appids(rows) - unsold_now) | sold_now)
+                wanted = appids - ((self._appids(rows) - unsold_now) | settled)
             keys = self._stale(Kind.STORE_ITEM, map(str, sorted(wanted)), country)
             with self._part(f"{part} {country}", len(keys)) as shown:
-                await self._pass(country, keys, sold_now, unsold_now, part=shown)
+                await self._pass(country, keys, settled, unsold_now, part=shown)
             await self._load()
 
     async def _pass(
         self,
         country: str,
         keys: Iterable[str],
-        sold_now: set[int],
+        settled: set[int],
         unsold_now: set[int],
         *,
         part: Part,
@@ -755,7 +759,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
 
         :param country: The country.
         :param keys: The apps' keys.
-        :param sold_now: Gains each app the country's answer says is sold.
+        :param settled: Gains each app no later country asks: the country's answer says it is
+            sold, or its batch failed.
         :param unsold_now: Gains each app the country's answer says isn't.
         :param part: Shows the pass's progress.
         """
@@ -774,10 +779,11 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 ]
             except RequestFailedError as error:
                 self._failed(error)
+                settled.update(batch)
             else:
                 for answer in answers:
                     sells = json.loads(answer.body).get("success") == 1
-                    (sold_now if sells else unsold_now).add(int(answer.key))
+                    (settled if sells else unsold_now).add(int(answer.key))
                 self._add(answers)
             # A batch that failed is done too: the part still reaches its total.
             part.advance(len(batch))
@@ -869,11 +875,18 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
 
     async def augmented(self) -> None:
         """Start asking Augmented Steam about the stale account apps, in the background."""
-        appids = map(str, sorted(self._appids(_ACCOUNT)))
-        keys = self._stale(Kind.AUGMENTED_APP, appids, source=AUGMENTED_STEAM)
         fetched = self._profile.archive.fetched_at(AUGMENTED_STEAM, Kind.AUGMENTED_APP, country="")
-        # Apps never asked first, by appid, as the sort is stable; then the oldest answers.
-        keys.sort(key=lambda key: fetched.get(key, _NEVER))
+        now, max_age = self._now(), self._profile.settings.max_age(Kind.AUGMENTED_APP)
+        # Stale as stale() decides, read from the stamps that order them: apps never asked
+        # first, by appid, as the sort is stable; then the oldest answers.
+        keys = sorted(
+            (
+                key
+                for key in map(str, sorted(self._appids(_ACCOUNT)))
+                if self._force or now - fetched.get(key, _NEVER) >= max_age
+            ),
+            key=lambda key: fetched.get(key, _NEVER),
+        )
         self._background = asyncio.create_task(self._augment(deque(keys)))
 
     async def _augment(self, keys: deque[str]) -> None:
@@ -953,7 +966,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         await self._entries(listed, "full entries")
 
 
-async def sync(  # the command line's options, each a keyword
+async def sync(
     profile: OpenProfile,
     transport: Transport,
     *,

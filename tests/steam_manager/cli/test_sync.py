@@ -16,7 +16,8 @@ from steam_manager.credentials import SignIn, remember
 from steam_manager.kaggle import RAW_FILE
 from steam_manager.profiles import ARCHIVE_FILE
 from tests._fakes import MemoryStore
-from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager._kaggle import write_notebook
+from tests.steam_manager._steam import FakeSteam, sold
 from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.cli.conftest import (
     ACCESS,
@@ -28,7 +29,6 @@ from tests.steam_manager.cli.conftest import (
     add_profile,
 )
 from tests.steam_manager.loader._archive import put, recorded
-from tests.steam_manager.test_kaggle import write_notebook
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -169,6 +169,45 @@ def test_catalog_fetch_asks_every_listed_app(run: Run, home: Path) -> None:
 
     assert run("catalog", "fetch", "--full", steam=steam) == 0
     assert steam.items_asked("BR") == [400, 620]
+
+
+def test_catalog_fetch_full_force(run: Run, home: Path) -> None:
+    """With --force, the full catalog asks the apps whose full entries are fresh too."""
+    add_profile(home)
+    steam = FakeSteam(listings={"BR": [620, 400]})
+    run("sync", "catalog", steam=steam)
+    run("catalog", "fetch", "--full", steam=steam)
+    run("catalog", "fetch", "--full", steam=steam)
+
+    assert run("catalog", "fetch", "--full", "--force", steam=steam) == 0
+    assert steam.items_asked("BR") == [400, 620, 400, 620]
+
+
+def test_sync_force(run: Run, home: Path) -> None:
+    """With --force, a sync asks the apps whose full entries are fresh too."""
+    add_profile(home)
+    steam = FakeSteam(wishlist=[620], followed=[])
+    run("sync", "wishlist", "apps", steam=steam)
+    run("sync", "apps", steam=steam)
+    fresh = steam.items_asked("BR")
+
+    assert run("sync", "apps", "--force", steam=steam) == 0
+    assert steam.items_asked("BR") == fresh * 2
+
+
+def test_sync_catalog_reviews(run: Run, home: Path) -> None:
+    """With --catalog-reviews, an app outside the account's lists gets exact totals too."""
+    folder = add_profile(home)
+    reviews = {"summary_filtered": {"review_count": 5000, "percent_positive": 90}}
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM_LIGHT, "2", "BR", json.dumps(sold(2, reviews=reviews)))
+    steam = FakeSteam(wishlist=[], followed=[], reviews={2: (5000, 0)})
+    run("sync", "reviews", steam=steam)
+    account_only = steam.methods()
+
+    assert run("sync", "reviews", "--catalog-reviews", steam=steam) == 0
+    assert "GetAppReviews" not in account_only
+    assert steam.methods()[len(account_only) :] == ["GetAppReviews"]
 
 
 def test_catalog_import_imports_and_summarizes(

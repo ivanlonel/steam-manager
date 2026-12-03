@@ -97,14 +97,14 @@ class Store:  # pylint: disable=too-many-instance-attributes
     def report(
         self,
         columns: Columns,
-        listed: type[WishlistItem | FollowedApp | IgnoredApp | OwnedGame],
+        item: type[WishlistItem | FollowedApp | IgnoredApp | OwnedGame],
         home_country: str,
     ) -> Report:
         """
         Select *columns* for every app on a list, joined to its store data.
 
         :param columns: The report's columns.
-        :param listed: The list's alias (``w``).
+        :param item: The list's alias (``w``).
         :param home_country: The profile's home country: prices join for apps it described.
         :return: The report's query.
         """
@@ -116,9 +116,9 @@ class Store:  # pylint: disable=too-many-instance-attributes
         )
         query = (
             select(*labelled(columns))
-            .select_from(listed)
-            .join(self.listed, self.listed.appid == listed.appid)
-            .outerjoin(app, app.appid == listed.appid)
+            .select_from(item)
+            .join(self.listed, self.listed.appid == item.appid)
+            .outerjoin(app, app.appid == item.appid)
             .outerjoin(self.text, self.text.appid == app.appid)
         )
         for summary, scope in summaries:

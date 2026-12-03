@@ -29,44 +29,44 @@ def owned(home_country: str) -> Report:
     :param home_country: The profile's home country.
     :return: The query behind ``v_owned``.
     """
-    listed = aliased(OwnedGame, name="w")
+    item = aliased(OwnedGame, name="w")
     played = aliased(Playtime, name="g")
     store = Store.aliases()
     app, named = store.app, store.listed
     success = coalesce(app.success, 15)
     columns: Columns = {
-        "appid": listed.appid,
+        "appid": item.appid,
         "item_type": literal(0),
         "success": success,
         "visible": success == 1,
         "store_country": app.store_country,
         "name": named.name,
-        "is_private": exists().where(PrivateApp.appid == listed.appid),
+        "is_private": exists().where(PrivateApp.appid == item.appid),
         **scored_store_columns(store, home_country),
-        "library_name": listed.library_name,
+        "library_name": item.library_name,
         "playtime_forever": coalesce(played.playtime_forever, 0),
         "playtime_windows_forever": coalesce(played.playtime_windows_forever, 0),
         "playtime_mac_forever": coalesce(played.playtime_mac_forever, 0),
         "playtime_linux_forever": coalesce(played.playtime_linux_forever, 0),
         "playtime_deck_forever": coalesce(played.playtime_deck_forever, 0),
         "rtime_last_played": played.last_playtime,
-        "has_workshop": listed.has_workshop,
-        "has_market": listed.has_market,
-        "has_dlc": listed.has_dlc,
+        "has_workshop": item.has_workshop,
+        "has_market": item.has_market,
+        "has_dlc": item.has_dlc,
         "content_descriptorids": content_descriptors(named),
         "playtime_disconnected": coalesce(played.playtime_disconnected, 0),
-        "sort_as": listed.sort_as,
-        "has_community_visible_stats": listed.has_community_visible_stats,
-        "has_leaderboards": listed.has_leaderboards,
+        "sort_as": item.sort_as,
+        "has_community_visible_stats": item.has_community_visible_stats,
+        "has_leaderboards": item.has_leaderboards,
         # Steam leaves out a zero, so a game not played lately shows blank, as the notebook did.
         "playtime_2weeks": case((played.playtime_2weeks != 0, played.playtime_2weeks)),
-        "family_shared": listed.family_shared,
+        "family_shared": item.family_shared,
         **history_and_players(store),
     }
     return (
-        store.report(columns, listed, home_country)
-        .outerjoin(played, played.appid == listed.appid)
-        .order_by(listed.appid)
+        store.report(columns, item, home_country)
+        .outerjoin(played, played.appid == item.appid)
+        .order_by(item.appid)
     )
 
 

@@ -109,12 +109,12 @@ def catalog_columns(store: Store, home_country: str) -> dict[str, SQLColumnExpre
 
 
 def catalog_report(
-    listed: type[FollowedApp | IgnoredApp], home_country: str, after_name: Columns
+    item: type[FollowedApp | IgnoredApp], home_country: str, after_name: Columns
 ) -> Report:
     """
     Build a report of a list's apps with the catalog columns, then the other store columns.
 
-    :param listed: The list's alias (``w``).
+    :param item: The list's alias (``w``).
     :param home_country: The profile's home country.
     :param after_name: The list's own columns, shown after the app's name.
     :return: The report's query.
@@ -122,7 +122,7 @@ def catalog_report(
     store = Store.aliases()
     catalog = catalog_columns(store, home_country)
     columns: Columns = {
-        "appid": listed.appid,
+        "appid": item.appid,
         "name": store.listed.name,
         **after_name,
         **catalog,
@@ -132,7 +132,7 @@ def catalog_report(
             if name not in catalog
         },
     }
-    return store.report(columns, listed, home_country)
+    return store.report(columns, item, home_country)
 
 
 def followed(home_country: str) -> Report:
