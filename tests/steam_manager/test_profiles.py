@@ -248,6 +248,22 @@ def test_settings_that_cant_be_read_name_their_file(
         read_settings(folder)
 
 
+def test_settings_an_error_without_strerror_name_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An error that carries no system message, only its text, still says why."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+
+    def held(_path: Path, *_args: object, **_kwargs: object) -> str:
+        message = "held by another program"
+        raise OSError(message)
+
+    monkeypatch.setattr(Path, "read_text", held)
+
+    with pytest.raises(SettingsError, match=r"settings\.json: can't be read: held by another"):
+        read_settings(folder)
+
+
 def test_opening_creates_the_views(tmp_path: Path) -> None:
     """The reports are in the database as views once a profile is open."""
     folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))

@@ -11,14 +11,17 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
+from sqlalchemy import select
+
 from steam_manager.answers import Answer, Kind
+from steam_manager.db.schema.apps import App
 from steam_manager.loader import LoadReport, load
 from steam_manager.loader.reviews import EXACT_UP_TO
 from steam_manager.steam.models.base import SteamModel
 from steam_manager.sync import QUIET, showing
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable, Mapping, MutableSequence, MutableSet
+    from collections.abc import Callable, Generator, Iterable, Mapping, MutableSequence
     from pathlib import Path
 
     from steam_manager.profiles import OpenProfile
@@ -73,7 +76,7 @@ class ImportReport:
     archived: int = 0
     """The answers the archive took: one no newer than the answer it holds is left out."""
     nameless: int = 0
-    """Review totals for apps the raw file holds no store item of, which show without a name."""
+    """Review totals for apps no store item names, once loaded, which show without a name."""
     skipped: list[str] = field(default_factory=list)
     """Lines that aren't the notebook's, each named by its file and line, with the reason."""
     csv: bool = False
@@ -123,19 +126,19 @@ def import_catalog(
     report = ImportReport(csv=games.is_file())
     totals = _totals(games, written, report.skipped) if report.csv else []
     unknown: Counter[str] = Counter()
-    named: set[str] = set()
     with showing(progress, "Kaggle store items", None) as part:
         try:
-            _put(profile, _items(raw, written, report.skipped, unknown, named), report, part)
+            _put(profile, _items(raw, written, report.skipped, unknown), report, part)
         except (EOFError, OSError, zlib.error) as error:
             message = f"{RAW_FILE} is damaged or cut short: {error}"
             raise ImportInputError(message) from error
     if report.csv:
-        report.nameless = sum(answer.key not in named for answer in totals)
         with showing(progress, "Kaggle review totals", len(totals)) as part:
             _put(profile, totals, report, part)
     with showing(progress, "loading", None):
         report.load = load(profile.archive, profile.engine, countries=profile.settings.countries)
+    if report.csv:
+        report.nameless = _nameless(profile, totals)
     prefix = RAW_FILE.removesuffix(".jsonl.gz")
     report.load.unknown.update({f"{prefix}.{name}": n for name, n in unknown.items()})
     return report
@@ -174,7 +177,7 @@ def _written(path: Path, now: datetime) -> datetime:
         with path.open("rb") as file:
             header = file.read(8)
     except OSError as error:
-        message = f"can't read {path.name}: {error.strerror}"
+        message = f"can't read {path.name}: {error.strerror or error}"
         raise ImportInputError(message) from error
     if header[:2] != b"\x1f\x8b":  # RFC 1952: ID1 and ID2
         message = f"{path.name} isn't gzip"
@@ -195,7 +198,6 @@ def _items(
     written: datetime,
     skipped: MutableSequence[str],
     unknown: Counter[str],
-    named: MutableSet[str],
 ) -> Generator[Answer]:
     """
     Read the raw file's lines as store item answers, skipping those the notebook doesn't write.
@@ -204,7 +206,6 @@ def _items(
     :param written: When the notebook wrote it.
     :param skipped: Where each skipped line is named.
     :param unknown: Where the fields of a line nothing reads are counted.
-    :param named: Where the appid of each store item read is kept.
     :yield: Each line's store item, as Steam sent it.
     """
     with gzip.open(path) as lines:
@@ -221,8 +222,22 @@ def _items(
             unknown.update(set(data) - _FIELDS)
             body = json.dumps(data["store_item"], ensure_ascii=False)
             country = data["store_country"]
-            named.add(str(data["appid"]))
             yield Answer(KAGGLE, Kind.STORE_ITEM, str(data["appid"]), country, body, written)
+
+
+def _nameless(profile: OpenProfile, totals: Iterable[Answer]) -> int:
+    """
+    Count the review totals for apps no store item names, once the archive is loaded.
+
+    A sync, or an earlier import, may have named an app this raw file lacks.
+
+    :param profile: The open profile, loaded.
+    :param totals: The review totals' answers.
+    :return: How many name no app.
+    """
+    with profile.engine.connect() as connection:
+        named = set(connection.scalars(select(App.appid).where(App.name.is_not(None))))
+    return sum(int(answer.key) not in named for answer in totals)
 
 
 def _unlike_the_notebooks(data: object) -> str | None:
@@ -257,7 +272,7 @@ def _totals(path: Path, written: datetime, skipped: MutableSequence[str]) -> lis
     try:
         file = path.open(encoding="utf-8", newline="")
     except OSError as error:
-        message = f"can't read {path.name}: {error.strerror}"
+        message = f"can't read {path.name}: {error.strerror or error}"
         raise ImportInputError(message) from error
     try:
         with file:

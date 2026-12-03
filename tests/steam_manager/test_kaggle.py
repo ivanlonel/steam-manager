@@ -38,6 +38,7 @@ from tests.steam_manager._kaggle import (
     write_raw,
 )
 from tests.steam_manager._progress import Recorder
+from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -167,6 +168,29 @@ def test_a_file_that_cant_be_opened_is_an_input_error(
         import_catalog(profile, folder)
 
 
+@pytest.mark.parametrize("name", [RAW_FILE, GAMES_FILE])
+def test_an_oserror_without_strerror_names_its_file(
+    profile: OpenProfile, folder: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """An error that carries no system message, only its text, still says why."""
+    opened = Path.open
+
+    def held(
+        path: Path, mode: str = "r", encoding: str | None = None, newline: str | None = None
+    ) -> IO[Any]:
+        if path.name == name:
+            message = "held by another program"
+            raise OSError(message)
+        return opened(path, mode, encoding=encoding, newline=newline)
+
+    monkeypatch.setattr(Path, "open", held)
+
+    with pytest.raises(
+        ImportInputError, match=f"^can't read {re.escape(name)}: held by another program$"
+    ):
+        import_catalog(profile, folder)
+
+
 def test_a_raw_file_that_isnt_gzip_is_an_input_error(profile: OpenProfile, folder: Path) -> None:
     """A raw file that isn't gzip, as one saved unpacked, is refused by name."""
     (folder / RAW_FILE).write_bytes(b"not gzip at all, just text\n")
@@ -179,7 +203,21 @@ def test_totals_for_apps_the_raw_file_lacks_are_counted(
     profile: OpenProfile, folder: Path
 ) -> None:
     """Exact totals for an app with no store item make a nameless app: the report counts them."""
-    write_games(folder, (PORTAL, "30,C,5000,90,4600,400,True"))
+    write_games(folder, (PORTAL, "3999990,C,5000,90,4600,400,True"))
+
+    report = import_catalog(profile, folder)
+
+    assert report.nameless == 1
+
+
+def test_nameless_totals_leave_out_apps_the_archive_names(
+    profile: OpenProfile, folder: Path
+) -> None:
+    """An app the raw file lacks, but a sync described, has a name: its totals aren't counted."""
+    put(profile.archive, Kind.STORE_ITEM, "108600", "BR", recorded("store_item/108600-BR.json"))
+    write_games(
+        folder, (PORTAL, "108600,Z,5000,90,4600,400,True", "3999990,C,5000,90,4600,400,True")
+    )
 
     report = import_catalog(profile, folder)
 

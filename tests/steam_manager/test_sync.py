@@ -30,7 +30,6 @@ from steam_manager.db.schema.account import (
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.library import AchievementProgress, GameNote, OwnedGame, PrivateApp
-from steam_manager.loader import LoadReport
 from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
@@ -1023,15 +1022,21 @@ def test_a_part_whose_block_raised_fails(
 def test_ctrl_c_during_a_load_waits_for_it(
     profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Ctrl-C during a load waits for its thread, which can't stop halfway, before it ends."""
+    """
+    Ctrl-C during a load waits for its thread, which can't stop halfway, however often pressed.
+
+    A second Ctrl-C makes asyncio cancel every task on its way out. A load that fails meanwhile
+    leaves the interrupt to end the sync.
+    """
     progress = Recorder()
     entered, release = threading.Event(), threading.Event()
 
-    def slow(*_args: object, **_kwargs: object) -> LoadReport:
+    def slow(*_args: object, **_kwargs: object) -> NoReturn:
         entered.set()
         release.wait(5)
-        progress.events.append("load returned")
-        return LoadReport()
+        progress.events.append("load ended")
+        message = "the load failed after the interrupt"
+        raise RuntimeError(message)
 
     monkeypatch.setattr("steam_manager.sync.load", slow)
 
@@ -1043,13 +1048,16 @@ def test_ctrl_c_during_a_load_waits_for_it(
         await asyncio.to_thread(entered.wait, 5)
         task.cancel()
         await asyncio.sleep(0.05)
+        for each in asyncio.all_tasks() - {asyncio.current_task()}:
+            each.cancel()
+        await asyncio.sleep(0.05)
         release.set()
         with pytest.raises(asyncio.CancelledError):
             await task
 
     asyncio.run(interrupt())
 
-    assert progress.events[-2:] == ["load returned", "end"]
+    assert progress.events[-2:] == ["load ended", "end"]
 
 
 def test_a_part_with_nothing_stale_still_shows(profile: OpenProfile) -> None:

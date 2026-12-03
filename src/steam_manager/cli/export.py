@@ -89,7 +89,7 @@ def _to_stdout(engine: Engine, name: str, fmt: Format) -> int:
         # invalid argument. Nothing went wrong that it would want to read about.
         if isinstance(error, BrokenPipeError) or error.errno == errno.EINVAL:
             return 1
-        return fail(f"can't write standard output: {error.strerror}")
+        return fail(f"can't write standard output: {error.strerror or error}")
     return 0
 
 
@@ -146,6 +146,6 @@ def register(app: App, context: Context) -> None:
             except (UnknownNameError, TooManyRowsError, MissingExtraError) as error:
                 return fail(str(error))
             except OSError as error:
-                return fail(f"can't write {output}: {error.strerror}")
+                return fail(f"can't write {output}: {error.strerror or error}")
         print(f"{written} row{'' if written == 1 else 's'} written to {output}")
         return 0

@@ -277,8 +277,8 @@ The builder's calls (2026-11-29):
 - A file is written beside its target, in a part file of its own export's, and moved over it
   once whole: a refused or failed export, or Excel holding the file open, leaves an earlier
   export in place, and two exports to one file never share a part file. A folder as the output
-  is refused, and so is a format whose extra isn't installed, before the profile opens
-  (part 1b, 2026-12-02).
+  is refused, and so is a format whose extra isn't installed, or is installed but can't be
+  imported, before the profile opens (part 1b, 2026-12-02).
 - Excel: an export past a sheet's 1,048,575 rows below its header is refused before anything
   is written, never cut short. Text past a cell's 32,767 characters is cut, and a warning counts
   the cells cut; text stays text, never a formula or a link.
@@ -342,8 +342,8 @@ Builder's calls (2026-11-29):
 
 - **`catalog import`** prints how many answers the archive took of those it read, by kind and
   country (`Imported <archived> of <read> answers: …`), a line when the archive held answers as
-  new or newer for the rest, a line counting the review totals for apps the raw file lacks,
-  which show without a name until a sync fetches them, the first ten lines it skipped and how
+  new or newer for the rest, a line counting the review totals for apps no store item names
+  once loaded, which show without a name until a sync fetches them, the first ten lines it skipped and how
   many more, a line when `steam_games.csv` was missing, then the load's summary. It exits 1
   when either file can't be opened, the raw file is missing, undated, dated in the future, not
   gzip, damaged or cut short, or the table can't be read. `status` counts an import's answers with the sync's, by kind and country.
@@ -409,7 +409,8 @@ The builder's calls:
   answers fetched by kind, each failed request by its endpoint, why each host stopped, then what
   its loads found, as `rebuild` prints it, the load on opening the profile included: it loads
   what an interrupted sync archived. A load's bar says that Ctrl-C waits for it to
-  finish: the load runs in a thread, and its transaction ends before the program does.
+  finish: the load runs in a thread, and its transaction ends before the program does. A
+  second Ctrl-C waits too, and a load that fails meanwhile leaves the interrupt to end the run.
 - **`sync` and the sign-in** (builder's calls, 2026-12-02): a sync that runs `wishlist`,
   `ignored` or `library` first gets an access token from the profile's sign-in, renewing it
   when it renews; other steps leave the sign-in alone. A sign-in that can't serve leaves the
