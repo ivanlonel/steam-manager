@@ -6,8 +6,9 @@ This walks through a first profile, a first sync and a first export. Install ste
 ## Make your Steam profile public
 
 Without a sign-in ([Signing in](signin.md)), steam-manager reads your wishlist and the apps you
-follow as anyone could, so it needs your Steam profile to be public. In Steam, open your profile,
-then *Edit Profile*, *Privacy Settings*, and set *My profile* and *Game details* to *Public*.
+follow as anyone could, so it needs your Steam profile to be public. It asks for the apps you
+follow that way even when signed in. In Steam, open your profile, then *Edit Profile*, *Privacy
+Settings*, and set *My profile* and *Game details* to *Public*.
 
 A private profile isn't an error: the sync gets an empty wishlist and an empty list of followed
 apps, and `v_wishlist` comes out empty. If yours does, make the profile public, then fetch both

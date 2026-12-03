@@ -14,6 +14,11 @@ cd steam-manager
 just bootstrap        # or: uv sync --locked && uv run prek install --overwrite
 ```
 
+On two platforms, some development dependencies have no wheel, so uv builds them from source, which takes a Rust toolchain, and for `pyarrow` Arrow's C++ libraries (checked 2026-12-03):
+
+- **Windows arm64**: `pyarrow`, `rust-just`, `taplo` and `typos`.
+- **Linux aarch64**: `taplo`.
+
 ## Git hooks
 
 Quality checks run as git hooks managed by [prek](https://github.com/j178/prek), a drop-in replacement for pre-commit. `just bootstrap` installs them. To run every hook against the whole tree:
