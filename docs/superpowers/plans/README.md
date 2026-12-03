@@ -262,12 +262,9 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - The load keeps each written app's whole `ReviewSummary`, and writes every total in one go.
 - `LoadReport` counts are approximate: blank parents a batch then describes, rows ON CONFLICT
   ignored.
-- An app row made as a blank parent, or for a player count, gets `is_listed` only when a
-  listing changes.
 - `Archive.stamps(kinds=…)` is unused; `loaded_answer` records stamps the load ignores (other
   sources' review counts, kinds from newer releases), which a later release would only read
   after a rebuild.
-- The latest listings are read on every load, so their unknown fields are reported every time.
 
 **Part 9, sync**
 

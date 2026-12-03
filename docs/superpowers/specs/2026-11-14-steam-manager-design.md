@@ -755,7 +755,10 @@ The builder's calls (2026-11-28):
   they are newer than every `app_reviews` answer Steam gave the app.
 - **The rest:** lookups come from the latest list of each kind, whatever its language; language
   names are Steam's fixed list; `is_listed` follows the latest listing of each of the profile's
-  countries; the wishlist and the followed apps are replaced whole.
+  countries, for every app when a listing changed and, at every load, for the rows no answer
+  describes (blank parents, rows with only a player count), which any load can add; a
+  listing's unknown fields are reported by the load that reads it new; the wishlist and the
+  followed apps are replaced whole.
 - **Signed-in answers** (2026-12-02): each table is replaced whole when one of its latest answers
   changed: the private and the ignored apps from theirs; `owned_game` and `playtime` from the
   library and the play dates; the wishlist categories and memberships from theirs, or when the

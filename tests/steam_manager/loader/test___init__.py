@@ -605,6 +605,41 @@ def test_is_listed_follows_the_profiles_listings(archive: Archive, engine: Engin
     assert [listed(engine)[appid] for appid in apps] == [True, True, None]
 
 
+def test_a_listings_unknown_field_is_reported_once(archive: Archive, engine: Engine) -> None:
+    """A listing's new field is reported by the load that reads it, not by every later load."""
+    body = {"total_matching_records": 1, "appids": [570], "new": 1}
+    put(archive, Kind.LISTING, "", "BR", json.dumps(body))
+    first = load(archive, engine, countries=COUNTRIES)
+    put(archive, Kind.CURRENT_PLAYERS, "570", "", recorded("current_players-570.json"))
+
+    second = load(archive, engine, countries=COUNTRIES)
+
+    assert first.unknown == Counter({"listing.new": 1})
+    assert second.unknown == Counter()
+
+
+def test_a_blank_parent_gets_is_listed(archive: Archive, engine: Engine) -> None:
+    """An app a wishlist names before anything describes it is listed as its listing says."""
+    put(archive, Kind.LISTING, "", "BR", listing(400))
+    load(archive, engine, countries=COUNTRIES)
+    put(archive, Kind.WISHLIST, STEAMID, "", '{"response": {"items": [{"appid": 400}]}}')
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert listed(engine) == {400: True}
+
+
+def test_a_player_only_row_gets_is_listed(archive: Archive, engine: Engine) -> None:
+    """An app known only by its player count is listed as its listing says."""
+    put(archive, Kind.LISTING, "", "BR", listing(570))
+    load(archive, engine, countries=COUNTRIES)
+    put(archive, Kind.CURRENT_PLAYERS, "570", "", recorded("current_players-570.json"))
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert listed(engine) == {570: True}
+
+
 def test_current_players_survive_a_reload(archive: Archive, engine: Engine) -> None:
     """The player count is the app's, and a newer store item keeps it."""
     dota = recorded("store_item/570-BR.json")
