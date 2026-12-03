@@ -1,6 +1,7 @@
 """The raw archive: the latest answer per source, kind, key and country, in one SQLite file."""
 
 import compression.zstd
+import logging
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -37,6 +38,7 @@ __all__ = [
     "ARCHIVE_VERSION",
     "STREAM_ROWS",
     "Archive",
+    "ArchiveLayoutError",
     "ArchiveVersionError",
     "CorruptAnswerError",
     "Marker",
@@ -46,11 +48,13 @@ __all__ = [
 ARCHIVE_VERSION: Final = 2
 """The layout of the archive file this release reads and writes: 2 added the marker."""
 STREAM_ROWS: Final = 500
-"""Rows read from SQLite at a time while :meth:Archive.answers streams."""
+"""Rows read from SQLite at a time while :meth:`Archive.answers` streams."""
 
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _MICROSECOND: Final = timedelta(microseconds=1)
 _WITH_CHECKSUM: Final[Mapping[int, int]] = {compression.zstd.CompressionParameter.checksum_flag: 1}
+_JOURNAL_SIZE_LIMIT: Final = 64 * 1024 * 1024
+_LOGGER: Final = logging.getLogger(__name__)
 
 
 class ArchiveVersionError(RuntimeError):
@@ -71,6 +75,23 @@ class ArchiveVersionError(RuntimeError):
         """The version the file records."""
         self.supported: int = supported
         """The newest version this release reads."""
+
+
+class ArchiveLayoutError(ValueError):
+    """The file is a SQLite database, but holds tables an archive doesn't: it isn't one."""
+
+    def __init__(self, path: Path, tables: Collection[str]) -> None:
+        """
+        Name the file and the tables that tell it isn't an archive.
+
+        :param path: The file.
+        :param tables: Its tables an archive doesn't have.
+        """
+        super().__init__(f"{path} isn't an archive: it holds {', '.join(sorted(tables))}")
+        self.path: Path = path
+        """The file."""
+        self.tables: frozenset[str] = frozenset(tables)
+        """Its tables an archive doesn't have."""
 
 
 class Stamp(NamedTuple):
@@ -143,11 +164,17 @@ def _micros(moment: datetime) -> int:
 
     :param moment: The time, with a zone.
     :return: The microseconds.
-    :raise ValueError: When *moment* has no zone: it would be read back wrong.
+    :raise ValueError: When *moment* has no zone, or falls outside datetime's range in UTC: it
+        would be read back wrong, or not at all.
     """
     if moment.utcoffset() is None:
-        msg = f"an answer's time must be in UTC, not naive: {moment.isoformat()}"
+        msg = f"an answer's time must have a time zone: {moment.isoformat()}"
         raise ValueError(msg)
+    try:
+        moment.astimezone(UTC)
+    except OverflowError:
+        msg = f"an answer's time must fall within datetime's range in UTC: {moment.isoformat()}"
+        raise ValueError(msg) from None
     return (moment - _EPOCH) // _MICROSECOND
 
 
@@ -184,9 +211,10 @@ class CorruptAnswerError(ValueError):
         :param key: What it is about within its kind.
         :param country: The store country it was asked in, or ``""``.
         """
+        name = " ".join(part for part in (source, kind, key, country) if part)
         super().__init__(
-            f"the archived answer {source} {kind} {key} {country} can't be read: its bytes are "
-            "damaged, or its kind is unknown to this release"
+            f"the archived answer {name} can't be read: its bytes are damaged, or its kind is "
+            "unknown to this release"
         )
         self.source: str = source
         """Where it came from."""
@@ -225,11 +253,21 @@ def _enable_wal(connection: DBAPIConnection, _record: ConnectionPoolEntry) -> No
     """
     Turn on write-ahead logging on a new connection, so readers never wait for a writer.
 
+    A file that keeps another journal mode, as on some network shares, is used with a warning.
+
     :param connection: The SQLite connection.
     :param _record: Its pool entry, unused.
     """
     cursor = connection.cursor()
-    cursor.execute("PRAGMA journal_mode=WAL")
+    # pysqlite's execute returns the cursor; the DB-API types it as anything.
+    (mode,) = cursor.execute("PRAGMA journal_mode=WAL").fetchone()
+    if mode != "wal":
+        _LOGGER.warning(
+            "the archive's journal mode is %s, not WAL: a sync and a reader can block each other",
+            mode,
+        )
+    # A long read lets the WAL grow past a checkpoint; this cuts it back once it can.
+    cursor.execute(f"PRAGMA journal_size_limit = {_JOURNAL_SIZE_LIMIT}")
     cursor.close()
 
 
@@ -242,17 +280,27 @@ class Archive:
 
         :param path: The archive file. Its folder must exist.
         :raise ArchiveVersionError: When the file was written by a newer release.
+        :raise ArchiveLayoutError: When the file is a SQLite database other than an archive.
         """
         self._engine = create_engine(URL.create("sqlite", database=str(path)))
         event.listen(self._engine, "connect", _enable_wal)
+        unknown: set[str] = set()
         with self._engine.begin() as connection:
+            # pysqlite begins no transaction before a read or DDL: this one takes the write lock
+            # first, so a second process opening the file waits, then finds it current.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
             version = connection.execute(text("PRAGMA user_version")).scalar_one()
             if version < ARCHIVE_VERSION:
+                # A new file holds no table, and one of version 1 its answers only.
+                tables = connection.execute(
+                    text("SELECT name FROM sqlite_master WHERE type = 'table'")
+                ).scalars()
+                unknown = set(tables) - _Base.metadata.tables.keys()
+            if version < ARCHIVE_VERSION and not unknown:
                 # A file of version 1 has its answers and gains the marker: create_all adds
                 # only the tables missing.
                 _Base.metadata.create_all(connection)
-                # Another process may have upgraded the file since it read the version: the
-                # statement checks for a marker under its own write lock, so it adds no second.
+                # A marker already there, as in a file stamped back by hand, is kept.
                 first = select(literal(uuid.uuid4().hex), literal(0)).where(
                     ~exists(select(_ArchiveMarker.archive_id))
                 )
@@ -260,6 +308,9 @@ class Archive:
                     insert(_ArchiveMarker).from_select(["archive_id", "writes"], first)
                 )
                 connection.execute(text(f"PRAGMA user_version = {ARCHIVE_VERSION}"))
+        if unknown:
+            self._engine.dispose()
+            raise ArchiveLayoutError(path, unknown)
         if version > ARCHIVE_VERSION:
             self._engine.dispose()
             raise ArchiveVersionError(version, ARCHIVE_VERSION)
@@ -299,7 +350,7 @@ class Archive:
 
         :param answers: The answers; all of them are written, or none.
         :return: The answers inserted or replaced: one no newer than the answer kept counts 0.
-        :raise ValueError: When an answer's time has no zone.
+        :raise ValueError: When an answer's time has no zone, or can't be held in UTC.
         """
         rows = [
             {

@@ -534,13 +534,16 @@ The builder's calls, where the owner set no value:
   request states its interval; there is no default.
 - Up to five retries, as many as the notebooks allowed (`Retry(total=5)`): on 429, 5xx,
   timeouts, refused and dropped connections. The wait is `Retry-After` when the server sends
-  one, else 10 s doubling up to 120 s. A `Retry-After` over five minutes stops the step at
-  once: nothing more goes to that host, and the sync doesn't stall.
-- A caller that waits the server out (`waits_out`) gets that long 429 as a `ThrottledError`
-  instead, and the host is neither stopped nor nearer its failures in a row. Only Augmented
+  one, else 10 s doubling up to 120 s. A `Retry-After` date counts from the answer's `Date`, so
+  a clock here that runs fast or slow doesn't change the wait. A `Retry-After` over five minutes
+  stops the step at once: nothing more goes to that host, and the sync doesn't stall. An
+  attempt times out when one connect, write or read takes over 120 s, so an answer that keeps
+  arriving slowly can take longer.
+- A caller that waits the server out (`waits_out`) gets that long 429 or 5xx as a
+  `ThrottledError` instead, and the host is neither stopped nor nearer its failures in a row. Only Augmented
   Steam's requests do, since its limit is an hour that ends (builder's call, 2026-11-30).
 - Redirects are never followed: a retired Steam endpoint redirects to the store front, and that
-  page is not an answer.
+  page is not an answer. Each request is sent so, even through a client that follows them.
 - The client keeps no cookie a server sets (builder's call, 2026-12-02): the store's answers set
   some, a renewed login cookie could be one, and a kept one would go with every later request to
   that host. The userdata's login cookie is the request's own header.
@@ -549,7 +552,8 @@ The builder's calls, where the owner set no value:
   given per request, such as the store's login cookie, and never outlive it (milestone 2, part 1).
 - Failures in a row are counted per host, so an outage of one source doesn't stop another; a
   success resets the count. A host that stopped is refused at once, without a request, for the
-  rest of the run (builder's call, 2026-11-30).
+  rest of the run (builder's call, 2026-11-30), so a `Transport` is built per run; it belongs to
+  the event loop it first runs in.
 - Requests that got no answer at all are also counted across hosts (milestone 2, part 1b). Three
   in a row from one host stop that host: it is down, and the hosts that answer go on. Three in a
   row that went to more than one host stop every host for the rest of the run: several hosts not
@@ -558,6 +562,9 @@ The builder's calls, where the owner set no value:
   first host stops about 13.5 minutes in when connections are refused at once (three requests,
   each with 270 s of backoff over its five retries), and every host with the next request to
   another, about 4.5 minutes later; when every attempt times out, about 50 and 16.5 minutes.
+- A host that answers but keeps failing stalls its step until ten requests in a row have failed:
+  with a plain 5xx, about 45 minutes of backoff (270 s a request); with a 5xx asking
+  `Retry-After` 300, about 4.2 hours (1,500 s a request) (milestone 2, part 1b).
 - httpx and httpcore log below `WARNING` never reaches the log: they record full URLs and
   response headers. The transport logs its own lines, naming the endpoint only.
 
@@ -572,15 +579,20 @@ The builder's calls, where the owner set no value:
 The builder's calls:
 
 - **Layout:** a `STRICT`, `WITHOUT ROWID` table, `answer`, keyed by source, kind, key and
-  country. The time is in microseconds since the Unix epoch, UTC. The body is UTF-8 JSON
-  compressed with zstd. Lone surrogates, from half an emoji escaped in Steam's JSON, are kept.
+  country. The time is in microseconds since the Unix epoch, UTC; a time without a zone, or one
+  outside `datetime`'s range once in UTC, is refused. The body is UTF-8 JSON compressed with zstd.
+  Lone surrogates, from half an emoji escaped in Steam's JSON, are kept. A SQLite file holding
+  other tables is refused rather than made an archive (milestone 2, part 1b).
 - **Latest:** an answer replaces another only if it was fetched later, so a Kaggle import dated
   when the notebook wrote its file never undoes a fresh fetch. A batch is written in one
   transaction, whole or not at all.
-- **WAL mode:** the web interface reads while a sync writes.
+- **WAL mode:** the web interface reads while a sync writes. The WAL is cut back to 64 MiB once
+  a long read has let it grow (`journal_size_limit`). A file that keeps another journal mode, as
+  on some network shares, is used with a warning.
 - **Version:** `PRAGMA user_version` holds the layout's version. A file from a newer release is
   refused; it can be deleted, and the next sync fetches it again. An older one is upgraded in
-  place when opened.
+  place when opened. Opening takes the write lock first (`BEGIN IMMEDIATE`), so two processes
+  opening a new or older file at once take turns.
 - **Marker (layout version 2):** a one-row table, `archive_marker`, holds the file's random id,
   drawn when it was created, and a number drawn at random by each batch put, in the batch's
   own transaction, 0 before the first. A database compares it to the marker it loaded (see

@@ -16,7 +16,11 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Mapping
 
 TIMEOUT_SECONDS: Final = 120.0
-"""How long connecting, sending or reading may take before an attempt fails."""
+"""
+How long one connect, write or read may take before the attempt fails.
+
+It bounds each operation, not the attempt: an answer that keeps arriving slowly takes longer.
+"""
 MAX_RETRIES: Final = 5
 """Retries after the first attempt, as in the notebooks' ``Retry(total=5)``."""
 FIRST_BACKOFF_SECONDS: Final = 10.0
@@ -81,7 +85,7 @@ class RequestFailedError(FetchError):
 
 
 class ThrottledError(RequestFailedError):
-    """A 429 asking for a longer pause than :data:`MAX_RETRY_AFTER_SECONDS`: the server's limit."""
+    """A 429 or a 5xx asking for a longer pause than :data:`MAX_RETRY_AFTER_SECONDS`."""
 
     def __init__(
         self,
@@ -134,13 +138,20 @@ def endpoint_of(url: httpx.URL) -> str:
     Name a URL the way errors and logs show it: scheme, host and path only.
 
     :param url: The full URL, possibly with credentials in its query string or user info.
-    :return: ``scheme://host/path``.
+    :return: ``scheme://host/path``, with a port that isn't the scheme's own, and an IPv6 host in
+        its brackets.
     """
-    return f"{url.scheme}://{url.host}{url.path}"
+    return f"{url.scheme}://{url.netloc.decode('ascii')}{url.path}"
 
 
 class Transport:  # pylint: disable=too-many-instance-attributes  # its client, clock and hosts
-    """Every HTTP request the application sends goes through one of these."""
+    """
+    Every HTTP request the application sends goes through one of these.
+
+    A transport belongs to the event loop it first runs in, as its locks do. A host it stops is
+    refused for the rest of its life, and so is every host once it stops them all: build one per
+    run, never one for a long-lived process.
+    """
 
     def __init__(
         self,
@@ -158,7 +169,8 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         """
         # httpx logs every URL at INFO, query string included, and httpcore logs response
         # headers (Set-Cookie among them) at DEBUG. This class logs its own redacted lines, so
-        # theirs are silenced below WARNING. Idempotent: every Transport sets the same levels.
+        # theirs are silenced below WARNING, for the whole process. Idempotent: every Transport
+        # sets the same levels.
         for name in ("httpx", "httpcore"):
             logging.getLogger(name).setLevel(logging.WARNING)
         self._client = client
@@ -196,7 +208,8 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
             is retried and counted like a server error. It must not raise.
         :param waits_out: Whether the caller waits out a server that asks for a long pause; that
             answer then neither stops the host nor counts toward its failures in a row.
-        :return: The answer.
+        :return: The answer. Its ``url`` and ``request`` still hold the full URL, query string
+            included: never log or show them.
         :raise ThrottledError: When the server asks for a long pause and the caller waits it out.
         :raise RequestFailedError: When the answer has another status, or none came.
         :raise FailureStreakError: Instead, when the host has now failed ten requests in a row,
@@ -272,7 +285,10 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         host = request.url.host
         # One request in flight per host, so the interval separates one answer from the next
         # request, as the notebooks' pause after each call did.
-        async with self._locks.setdefault(host, asyncio.Lock()):
+        lock = self._locks.get(host)
+        if lock is None:
+            lock = self._locks[host] = asyncio.Lock()
+        async with lock:
             for stopped in (EVERY_HOST, host):
                 if stopped in self._stopped:
                     raise FailureStreakError(stopped, *self._stopped[stopped])
@@ -334,7 +350,9 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
             await self._pace(host, interval)
             # The httpx exception never leaves this method: its message holds the full URL.
             try:
-                response = await self._client.send(request)
+                # A client passed in may follow redirects; this one never does, so a redirect's
+                # target is never asked unpaced.
+                response = await self._client.send(request, follow_redirects=False)
             except httpx.HTTPError as error:
                 status, reason = None, type(error).__name__
                 wait = backoff_seconds(attempt) if isinstance(error, RETRYABLE_ERRORS) else None
@@ -397,22 +415,37 @@ def backoff_seconds(attempt: int) -> float:
     return min(FIRST_BACKOFF_SECONDS * 2.0 ** (attempt - 1), MAX_BACKOFF_SECONDS)
 
 
-def retry_after_seconds(value: str) -> float | None:
+def _http_date(value: str) -> datetime | None:
     """
-    Read a ``Retry-After`` header: a number of seconds, or an HTTP date.
+    Read an HTTP date, such as a ``Date`` header's.
 
-    :param value: The header's value.
-    :return: The seconds to wait (0 for a date already past), or ``None`` when it is neither.
+    :param value: The date, as in ``Wed, 21 Oct 2015 07:28:00 GMT``.
+    :return: The time, or ``None`` when *value* isn't a date.
     """
-    if value.isdecimal():
-        return float(value)
     try:
         when = email.utils.parsedate_to_datetime(value)
     except TypeError, ValueError:
         return None
-    if when.tzinfo is None:  # A "-0000" zone: the date is in UTC, but parses without a zone.
-        when = when.replace(tzinfo=UTC)
-    return max(0.0, (when - datetime.now(UTC)).total_seconds())
+    # A "-0000" zone: the date is in UTC, but parses without a zone.
+    return when if when.tzinfo is not None else when.replace(tzinfo=UTC)
+
+
+def retry_after_seconds(value: str, *, sent: datetime | None = None) -> float | None:
+    """
+    Read a ``Retry-After`` header: a number of seconds, or an HTTP date.
+
+    :param value: The header's value.
+    :param sent: When the answer was sent, from its ``Date`` header: a date counts from it, so a
+        clock here that runs fast or slow doesn't change the wait. ``None`` counts from now.
+    :return: The seconds to wait (0 for a date already past), or ``None`` when it is neither.
+    """
+    if value.isdecimal():
+        return float(value)
+    when = _http_date(value)
+    if when is None:
+        return None
+    start = datetime.now(UTC) if sent is None else sent
+    return max(0.0, (when - start).total_seconds())
 
 
 def retry_wait(response: httpx.Response, attempt: int) -> float | None:
@@ -427,7 +460,9 @@ def retry_wait(response: httpx.Response, attempt: int) -> float | None:
     if response.status_code != httpx.codes.TOO_MANY_REQUESTS and not response.is_server_error:
         return None
     header = response.headers.get("Retry-After")
-    asked = None if header is None else retry_after_seconds(header)
+    date = response.headers.get("Date")
+    sent = None if date is None else _http_date(date)
+    asked = None if header is None else retry_after_seconds(header, sent=sent)
     return backoff_seconds(attempt) if asked is None else asked
 
 

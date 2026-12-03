@@ -12,7 +12,7 @@ import keyring
 from cyclopts import App, CycloptsError, Parameter
 
 from steam_manager import __version__
-from steam_manager.archive import ArchiveVersionError
+from steam_manager.archive import ArchiveLayoutError, ArchiveVersionError
 from steam_manager.cli import database, export, profile, signin, sync
 from steam_manager.cli.common import Context, ProfileChoiceError, fail
 from steam_manager.profiles import SettingsError, default_home
@@ -114,5 +114,5 @@ def main() -> None:
         app(sys.argv[1:], exit_on_error=False)
     except CycloptsError:
         sys.exit(1)
-    except (ProfileChoiceError, ArchiveVersionError, SettingsError) as error:
+    except (ProfileChoiceError, ArchiveVersionError, ArchiveLayoutError, SettingsError) as error:
         sys.exit(fail(str(error)))

@@ -83,13 +83,11 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 - A load ends with `PRAGMA foreign_key_check`, which scans every table: tens of seconds on a
   full catalog, after each country pass. Batched commits are the upgrade path if that hurts.
-- Transport questions left open: a 200 with an error body in general, the `Date` header in
-  `Retry-After`. POST and per-request headers arrive with milestone 2, part 1.
-- Archive: two processes creating a new file at once can still fail one of them with "table
-  already exists" (`BEGIN IMMEDIATE` before reading the version would serialize them); no
-  delete API or cross-country key listing.
-- A `Transport` refuses a host for the rest of its life after a streak, so one reused across
-  runs (a web interface, a scheduled sync) never asks that host again; build a new one per run.
+- `Archive.close()` can't release the connection of a live `answers()` stream, and the archive
+  reopens after it: for the stage that first keeps an archive open across requests.
+- Two processes creating one new archive at once can still fail one with "database is locked":
+  both switch the new file to WAL, and SQLite fails one at once instead of waiting (2 in 150 runs
+  of two threads, 2026-12-03). Retrying the switch would close it.
 - Whoever filters `wishlist()` filters it as a subquery: `ROW_NUMBER` runs after `WHERE`.
 - The live runs of 2026-11-28 reached games, demos, DLC, soundtracks, software, hardware, mods
   and a video, but no tool or playtest (SteamVR and Steam Audio come back as games): the first
@@ -108,8 +106,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 - No report shows `augmented_app` yet: `export augmented_app` reads the table. Add its figures
   to a report when the owner asks.
-- `ThrottledError` says "a 429", but a 5xx with a `Retry-After` over 300 s becomes one too, and
-  the step waits it out like the hour.
 - `test_the_step_resumes_when_the_hour_resets_during_the_sync` relies on the loads outlasting a
   few event-loop turns. An async `MockTransport` handler that holds `GetNumberOfCurrentPlayers`
   until the server has answered every app would make it deterministic.
@@ -132,23 +128,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-**Part 2, transport**
-
-- The transport relies on `make_client` for "no redirects"; a passed-in client that follows
-  redirects bypasses pacing for the target host (fix: `send(request, follow_redirects=False)`).
-- `endpoint_of` drops a non-default port and IPv6 brackets (fix: `url.netloc`).
-- Commits 6c5b45b and 13ccdb5 misdescribe the notebooks' schedule and where the zone-less date
-  branch landed (history only).
-- The worst-case stall before a stop (about 2.75 h of timeouts, 4.2 h of `Retry-After` 300) is
-  undocumented.
-- `TIMEOUT_SECONDS` bounds each connect or read operation, not the attempt.
-- Docstrings don't say a `Transport` is bound to one event loop, or that creating one changes
-  two process-wide logger levels.
-- The request is built once before the lock, so retries don't carry cookies earlier answers
-  set.
-- `setdefault(host, asyncio.Lock())` builds a throwaway lock on every call.
-- `get`'s docstring doesn't warn that the returned `httpx.Response` still carries the full URL.
-
 **Part 3, Steam endpoints**
 
 - No test spells out the full data request; it compares `data_request` with
@@ -162,23 +141,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   `GetAppReviews`' cursor; one test checks only the reason text; `Answer.body`'s docstring
   doesn't fit the client-built listing; `app_genres` sends no `cc`; three parameters are typed
   as concrete types; a `noqa: PLR2004` could be a `STEAMID64_DIGITS` constant.
-
-**Part 4, raw archive**
-
-- The Hypothesis property's `st.text()` never draws surrogates, so only the example test covers
-  `surrogatepass`.
-- The streaming test would pass if `answers()` read everything first; the batch test covers
-  only pre-validation, not a row SQLite itself rejects.
-- Opening trusts any SQLite file at `user_version` 0, and an older layout would be restamped
-  when version 2 arrives.
-- `close()` can't release a connection held by a live `answers()` stream kept past the `with`
-  block; the archive reopens silently after `close()`.
-- The WAL pragma's result isn't checked, and `journal_size_limit` is unset, so a long-lived
-  reader lets the WAL grow.
-- `datetime.min` or `max` at a non-UTC offset is stored but can't be read back; the error says
-  "must be in UTC" though any zone is accepted; a double space in `CorruptAnswerError`'s message
-  when the country is `""`.
-- `:meth:Archive.answers` lacks backticks in `STREAM_ROWS`' docstring.
 
 **Part 5, schema 1**
 

@@ -19,6 +19,7 @@ from steam_manager.transport import (
     RequestFailedError,
     ThrottledError,
     Transport,
+    endpoint_of,
     make_client,
 )
 from tests._fakes import FakeClock, Step, answer, answers, recorder, transport_for
@@ -232,6 +233,32 @@ def test_a_redirect_is_a_failure_and_is_not_followed() -> None:
     assert len(calls) == 1
 
 
+def test_a_client_that_follows_redirects_doesnt_through_the_transport() -> None:
+    """A client passed in set to follow redirects still fails one, asking its target nothing."""
+    calls: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url)
+        if request.url.host == "store.steampowered.com":
+            return httpx.Response(200)
+        return httpx.Response(302, headers={"Location": STORE_URL})
+
+    clock = FakeClock()
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=True)
+    transport = Transport(client, clock=clock, sleep=clock.sleep)
+
+    with pytest.raises(RequestFailedError) as caught:
+        asyncio.run(transport.get(URL, interval=0))
+
+    assert caught.value.status == 302
+    assert calls == [httpx.URL(URL)]
+
+
+def test_endpoint_of_keeps_a_port_and_ipv6_brackets() -> None:
+    """An endpoint keeps a non-default port and an IPv6 host's brackets, and drops user info."""
+    assert endpoint_of(httpx.URL("http://u:p@[::1]:8080/x?k=v")) == "http://[::1]:8080/x"
+
+
 def throttled(retry_after: str) -> httpx.Response:
     """
     Build a 429 answer carrying *retry_after*.
@@ -290,6 +317,23 @@ def test_a_past_retry_after_date_retries_at_once(value: str) -> None:
     asyncio.run(transport.get(URL, interval=0))
 
     assert clock.sleeps == [0.0]
+
+
+def test_retry_after_as_a_date_counts_from_the_answers_date() -> None:
+    """A Retry-After date counts from the answer's own Date, whatever this machine's clock says."""
+    clock = FakeClock()
+    late = httpx.Response(
+        429,
+        headers={
+            "Date": "Wed, 21 Oct 2015 07:28:00 GMT",
+            "Retry-After": "Wed, 21 Oct 2015 07:28:30 GMT",
+        },
+    )
+    transport = transport_for(answers([late, 200]), clock)
+
+    asyncio.run(transport.get(URL, interval=0))
+
+    assert clock.sleeps == [30.0]
 
 
 @pytest.mark.parametrize(
