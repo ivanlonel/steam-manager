@@ -344,12 +344,15 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         :param check: Tells why an answer about to be returned is a failure, or ``None``.
         :return: The answer.
         :raise RequestFailedError: When the answer has another status, or none came.
-        :raise FailureStreakError: When every host stopped while it waited to retry.
+        :raise FailureStreakError: When every host stopped while it waited or was in flight.
         """
         attempt = 0
         while True:
             attempt += 1
             await self._pace(host, interval)
+            # Other hosts' requests run while this one waits, and may have stopped every host.
+            if EVERY_HOST in self._stopped:
+                raise FailureStreakError(EVERY_HOST, *self._stopped[EVERY_HOST])
             # The httpx exception never leaves this method: its message holds the full URL.
             try:
                 # A client passed in may follow redirects; this one never does, so a redirect's
@@ -370,6 +373,8 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
                     wait = backoff_seconds(attempt)
             finally:
                 self._last_ended[host] = self._clock()
+            if EVERY_HOST in self._stopped:  # while this request was in flight
+                raise FailureStreakError(EVERY_HOST, *self._stopped[EVERY_HOST])
             if wait is not None and wait > MAX_RETRY_AFTER_SECONDS:
                 raise ThrottledError(
                     request.method,
@@ -393,9 +398,6 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
                 MAX_RETRIES,
             )
             await self._sleep(wait)
-            # Other hosts' requests run meanwhile, and may have stopped every host.
-            if EVERY_HOST in self._stopped:
-                raise FailureStreakError(EVERY_HOST, *self._stopped[EVERY_HOST])
 
     async def _pace(self, host: str, interval: float) -> None:
         """

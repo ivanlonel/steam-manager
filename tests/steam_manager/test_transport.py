@@ -1,5 +1,7 @@
 """Tests for the HTTP transport: pacing, retries, failures in a row and redaction."""
 
+# pylint: disable=too-many-lines  # tests mirror src one module to one, and transport.py is one
+
 import asyncio
 import logging
 import string
@@ -620,7 +622,7 @@ COMMUNITY_URL = "https://steamcommunity.com/id/x"
 
 @pytest.mark.parametrize("status", [503, None], ids=["retried", "not-retried"])
 def test_a_request_in_flight_when_every_host_stops_tells_the_same_stop(status: int | None) -> None:
-    """A request in flight when every host stops asks no more, and tells the stop as it was."""
+    """A request in flight when every host stops sleeps and asks no more, telling the stop."""
     unanswered, hosts = unreachable()
     sent, every_host = asyncio.Event(), asyncio.Event()
 
@@ -635,24 +637,81 @@ def test_a_request_in_flight_when_every_host_stops_tells_the_same_stop(status: i
         message = "a simulated decoding error"
         raise httpx.DecodingError(message, request=request)
 
-    transport = transport_for(handler, FakeClock())
+    clock = FakeClock()
+    transport = transport_for(handler, clock)
 
-    async def stop_while_in_flight() -> FailureStreakError:
+    async def stop_while_in_flight() -> tuple[FailureStreakError, list[float]]:
         in_flight = asyncio.create_task(transport.get(AUGMENTED_URL, interval=0))
         await sent.wait()
         await fail(transport, URL, 1)
         await fail(transport, STORE_URL, 1)
         with pytest.raises(FailureStreakError):
             await transport.get(COMMUNITY_URL, interval=0)
+        slept = len(clock.sleeps)
         every_host.set()
         with pytest.raises(FailureStreakError) as caught:
             await in_flight
+        return caught.value, clock.sleeps[slept:]
+
+    stop, waits = asyncio.run(stop_while_in_flight())
+
+    assert (stop.host, stop.count, waits) == ("every host", 3, [])
+    assert hosts.count("api.augmentedsteam.com") == 1
+
+
+class GatedClock(FakeClock):
+    """A clock whose sleeps end only once the test opens its gate."""
+
+    def __init__(self) -> None:
+        """Start at time 0 with the gate shut."""
+        super().__init__()
+        self.asleep: asyncio.Event = asyncio.Event()
+        """Set once the transport has started sleeping."""
+        self.gate: asyncio.Event = asyncio.Event()
+        """Set by the test to let each sleep end."""
+
+    @override
+    async def sleep(self, seconds: float) -> None:
+        """
+        Signal :attr:`asleep`, wait for :attr:`gate`, then record the sleep.
+
+        :param seconds: How long the transport asked to sleep.
+        """
+        self.asleep.set()
+        await self.gate.wait()
+        await super().sleep(seconds)
+
+
+def test_a_request_pacing_when_every_host_stops_sends_nothing() -> None:
+    """A request waiting out its pace when every host stops sends nothing, and tells the stop."""
+    hosts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        if request.url.host == "api.augmentedsteam.com":
+            return httpx.Response(200)
+        message = "a simulated decoding error"
+        raise httpx.DecodingError(message, request=request)
+
+    clock = GatedClock()
+    transport = transport_for(handler, clock)
+
+    async def stop_while_pacing() -> FailureStreakError:
+        await transport.get(AUGMENTED_URL, interval=0)
+        pacing = asyncio.create_task(transport.get(AUGMENTED_URL, interval=18))
+        await clock.asleep.wait()
+        await fail(transport, URL, 1)
+        await fail(transport, STORE_URL, 1)
+        with pytest.raises(FailureStreakError):
+            await transport.get(COMMUNITY_URL, interval=0)
+        clock.gate.set()
+        with pytest.raises(FailureStreakError) as caught:
+            await pacing
         return caught.value
 
-    stop = asyncio.run(stop_while_in_flight())
+    stop = asyncio.run(stop_while_pacing())
 
-    assert (stop.host, stop.count) == ("every host", 3)
-    assert hosts.count("api.augmentedsteam.com") == 1
+    assert (stop.host, hosts.count("api.augmentedsteam.com")) == ("every host", 1)
 
 
 def test_a_throttle_waited_out_resets_the_unanswered_streak() -> None:

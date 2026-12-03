@@ -600,7 +600,7 @@ The builder's calls:
   place when opened. Opening takes the write lock first (`BEGIN IMMEDIATE`), so two processes
   opening a new or older file at once take turns.
 - **Marker (layout version 2):** a one-row table, `archive_marker`, holds the file's random id,
-  drawn when it was created, and a number drawn at random by each batch put, in the batch's
+  drawn when it was created, and a number drawn at random by each batch put that writes an answer, in the batch's
   own transaction, 0 before the first. A database compares it to the marker it loaded (see
   *Opening a profile*). The number is drawn rather than counted, so a copy of the file and
   its original, which share the id, tell apart once either writes, even as often as the other
@@ -788,7 +788,8 @@ The builder's calls (2026-11-28):
   names are Steam's fixed list; `is_listed` follows the latest listing of each of the profile's
   countries, for every app when a listing changed and, at every load, for the rows no answer
   describes (blank parents, rows with only a player count), which any load can add; a
-  listing's unknown fields are reported by the load that reads it new; the wishlist and the
+  listing's unknown fields, and a listing that can't be read, are reported by the load that reads
+  it new; the wishlist and the
   followed apps are replaced whole. A review histogram and an app's Augmented Steam figures
   come from the latest of all their app's answers, so an older answer imported later never
   replaces a newer one (milestone 2, part 1b).
