@@ -27,7 +27,7 @@ def test_every_recorded_image_and_video_is_declared(path: Path) -> None:
     parts = [
         Assets.model_validate(item["assets"]),
         Assets.model_validate(item.get("assets_without_overrides", {})),
-        Screenshots.model_validate(item["screenshots"]),
+        Screenshots.model_validate(item.get("screenshots", {})),
         Trailers.model_validate(item.get("trailers", {})),
     ]
 
