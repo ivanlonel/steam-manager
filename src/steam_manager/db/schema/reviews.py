@@ -85,7 +85,9 @@ class ReviewEvent(SteamBase):
     """
     A period the store marks on an app's review graph.
 
-    Its meaning is unverified: :attr:`type` was 0 on every one seen (2026-11-28).
+    Most likely a period of off-topic review activity, which Steam leaves out of the review
+    score: the ones seen match two review bombs. Steam names them nowhere, :attr:`type` was 0 on
+    every one (2026-11-28), and by 2026-12-03 Steam sent none for the apps that had them.
     """
 
     __tablename__ = "review_event"

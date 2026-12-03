@@ -76,7 +76,9 @@ class PastEvent(SteamModel):
     """
     A period the store marks on the review graph (seen first on 2026-11-28).
 
-    Its meaning is unverified: ``type`` was 0 on every one seen.
+    Most likely a period of off-topic review activity, which Steam leaves out of the review
+    score: the ones seen match two review bombs. Steam names them nowhere, ``type`` was 0 on
+    every one, and by 2026-12-03 Steam sent none for the apps that had them.
     """
 
     type: int | None = None
