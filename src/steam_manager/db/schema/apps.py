@@ -192,7 +192,11 @@ class App(SteamBase):
     counts_all_purchases: Mapped[bool | None]
     """Whether its review counts include people who didn't buy it on Steam."""
     dlc_formatted_total_price: Mapped[str | None]
-    """What all the DLC on sale for it cost, as the store shows it in :attr:`store_country`."""
+    """
+    What all the DLC on sale for it cost, as the store shows it in :attr:`store_country`.
+
+    For a DLC that requires others, what it and they cost together.
+    """
     dlc_count: Mapped[int | None]
     """How many DLC are on sale for it, which Steam lists 200 of at most."""
     steam_deck_blog_url: Mapped[str | None]
@@ -208,6 +212,8 @@ class App(SteamBase):
     """
     running_time_minutes: Mapped[int | None]
     """How long it runs, in minutes, when it is a video."""
+    dlc_packageid: Mapped[int | None]
+    """For a DLC that requires others, the package its page sells it in, next to theirs."""
 
 
 class AppText(SteamBase):

@@ -44,6 +44,7 @@ from steam_manager.db.schema.offers import (
 )
 from steam_manager.db.schema.relations import (
     AppDlc,
+    AppDlcDependency,
     AppRelated,
     SeasonPassMilestone,
     SeasonPassMilestoneDate,
@@ -127,6 +128,7 @@ STORE_ITEM_TABLES: Final[tuple[type[SteamBase], ...]] = (
     AppOffer,
     AppRelated,
     AppDlc,
+    AppDlcDependency,
     SeasonPassMilestone,
     SeasonPassMilestoneDate,
     SeasonPassMilestoneText,

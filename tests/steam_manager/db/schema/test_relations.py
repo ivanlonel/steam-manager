@@ -5,7 +5,7 @@ from typing import Final
 import pytest
 from sqlalchemy import inspect
 
-from steam_manager.db.schema.relations import AppDlc
+from steam_manager.db.schema.relations import AppDlc, AppDlcDependency
 from tests.steam_manager.db.schema._notebook import differences
 
 RELATION_TABLES: Final = (
@@ -53,4 +53,15 @@ def test_app_dlc_keys_and_references() -> None:
     assert {(key.parent.name, key.target_fullname) for key in mapper.local_table.foreign_keys} == {
         ("appid", "app.appid"),
         ("dlc_appid", "app.appid"),
+    }
+
+
+def test_app_dlc_dependency_keys_and_references() -> None:
+    """A DLC requires another once, and both ends are apps."""
+    mapper = inspect(AppDlcDependency)
+
+    assert [column.name for column in mapper.primary_key] == ["appid", "dependency_appid"]
+    assert {(key.parent.name, key.target_fullname) for key in mapper.local_table.foreign_keys} == {
+        ("appid", "app.appid"),
+        ("dependency_appid", "app.appid"),
     }

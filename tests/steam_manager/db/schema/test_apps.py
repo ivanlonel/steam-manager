@@ -28,6 +28,7 @@ CHANGED_FROM_THE_NOTEBOOK: Final = {
             "only declared: app.dlc_formatted_total_price #83: TEXT notnull=0 pk=0 default=None"
             " hidden=0"
         ),
+        "only declared: app.dlc_packageid #88: INTEGER notnull=0 pk=0 default=None hidden=0",
         (
             "only declared: app.first_franchise_creator_id #86: INTEGER notnull=0 pk=0"
             " default=None hidden=0"

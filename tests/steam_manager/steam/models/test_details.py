@@ -4,6 +4,7 @@ from typing import Final
 
 from steam_manager.steam.models.base import unknown_fields
 from steam_manager.steam.models.details import (
+    DlcForPurchase,
     ExtraDetails,
     HardwareCompatibility,
     Milestone,
@@ -51,3 +52,16 @@ def test_compatibility_reads_the_steam_deck_blog_url() -> None:
 
     assert tests.steam_deck_blog_url == url
     assert unknown_fields(tests) == []
+
+
+def test_a_dlc_reads_what_it_requires() -> None:
+    """A DLC's page names its own package and the DLC it requires (seen first on 2026-11-30)."""
+    dlc = DlcForPurchase.model_validate(
+        {"dependencies": [{"appid": 30, "packageid": 31, "required": True}], "packageid": 20}
+    )
+
+    assert [(each.appid, each.packageid, each.required) for each in dlc.dependencies] == [
+        (30, 31, True)
+    ]
+    assert dlc.packageid == 20
+    assert unknown_fields(dlc) == []

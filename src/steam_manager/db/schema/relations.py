@@ -115,6 +115,22 @@ class SeasonPassMilestoneText(SteamBase):
     """The text."""
 
 
+class AppDlcDependency(SteamBase):
+    """Another DLC a DLC's store page says it requires."""
+
+    __tablename__ = "app_dlc_dependency"
+    __table_args__ = STRICT_WITHOUT_ROWID
+
+    appid: Mapped[int] = mapped_column(ForeignKey(App.appid), primary_key=True)
+    """The DLC."""
+    dependency_appid: Mapped[int] = mapped_column(ForeignKey(App.appid), primary_key=True)
+    """The DLC it requires."""
+    packageid: Mapped[int | None]
+    """The package that one is sold in."""
+    required: Mapped[bool | None]
+    """Whether it is required, which every one seen was."""
+
+
 class AppDlc(SteamBase):
     """A DLC the store page offers next to an app, in the store's order."""
 
