@@ -39,6 +39,14 @@ jobs:
       - name: Check that the tag names the project's version
         run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
 
+      # A release is cut from main, and CHANGELOG.md says what it holds. The checkout is one
+      # commit deep, so main's history comes from a fetch (the repository is public).
+      - name: Check that main holds the tag's commit and CHANGELOG.md its version
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
+          grep -qF -- "## [${GITHUB_REF_NAME#v}] - " CHANGELOG.md
+
       - name: Build the wheel and the source distribution
         run: uv build
 

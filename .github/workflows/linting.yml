@@ -45,6 +45,9 @@ jobs:
 
       - name: Run prek
         uses: j178/prek-action@44924fe9ef4a6f88253c4b6b1bf11c689d3ce53d # v3.1.0
+        env:
+          # Read-only, for zizmor's online audits (impostor commits, known-vulnerable actions).
+          GH_TOKEN: ${{ github.token }}
         with:
           prek-version: "v0.5.10"
           extra-args: --all-files --verbose
@@ -60,5 +63,8 @@ jobs:
       # else exercises: the maintainer's machine runs them in pwsh. `just` comes from the
       # hook group in an isolated environment, because that group must never be installed
       # next to the project (see its comment in pyproject.toml).
+      # The test recipe must pass a quoted argument whole: split, pytest reads "and" as a path.
       - name: Check that the justfile's recipes run in sh
-        run: uv run --locked --isolated --only-group hook just lint
+        run: |
+          uv run --locked --isolated --only-group hook just lint
+          uv run --locked --isolated --only-group hook just test --no-cov --collect-only -q -k "transport and retry"

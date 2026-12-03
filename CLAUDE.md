@@ -26,7 +26,7 @@ Runtime is Python 3.15+. Dependencies via **uv** (`pyproject.toml`, `uv.lock`); 
 1. **Private data stays private.** Profile data lives outside the repository. Test fixtures recorded from Steam are sanitized of account data before they are committed.
 1. **Report, don't drop.** A field a source sends that no model declares is counted and reported, never silently discarded.
 1. **Typing.** Annotate everything, tests and scripts included, except obviously-typed locals. Parameters take abstract types (`Iterable`, `Mapping`, `Sequence`); return types are specific. Use `@override`, `Final`, `ClassVar`, `Protocol` and `TypedDict` where they fit, and `if TYPE_CHECKING:` for checker-only imports.
-1. **Docstrings** are Sphinx style: `:param:`, `:return:` (when not `None`), `:yield:`, `:raise:` (one per known exception). Never `:type:` or `:rtype:`; the types are in the signature. The first line is a summary of at most 99 characters ending in a period, imperative for callables. Attributes get their own docstring.
+1. **Docstrings** are Sphinx style: `:param:`, `:return:` (when not `None`), `:yield:`, `:raise:` (one per known exception). Never `:type:` or `:rtype:`; the types are in the signature. The first line is a summary of at most 99 characters ending in a period, imperative for library callables; a test's docstring states the behaviour it pins, declaratively. Attributes get their own docstring.
 1. **Suppression comments** (`# noqa`, `# type: ignore`, `# ty: ignore`, `# pylint: disable`, `# pragma: no cover`) always name the rule and carry a reason.
 1. **Paths** are `pathlib.Path`, never `os.path` or string concatenation.
 1. **No global mutable state.** Pass configuration as arguments.
@@ -45,8 +45,8 @@ Runtime is Python 3.15+. Dependencies via **uv** (`pyproject.toml`, `uv.lock`); 
 ## Pull requests
 
 - Never open a draft: the Sourcery reviewer skips drafts.
-- Before opening one, run locally what CI runs: `just check`, and the docs build when docs changed.
-- Keep each pull request self-contained, with CI able to pass, and under 150,000 diff characters when that is possible without an arbitrary cut (Sourcery does not review larger ones). Check with `git diff main...HEAD | wc -c`.
+- Before opening one, run locally what CI runs: `just check`, and the docs build when docs or docstrings changed (the API pages are built from the docstrings, and the build fails on their warnings).
+- Keep each pull request self-contained, with CI able to pass, and under 150,000 diff characters when that is possible without an arbitrary cut (Sourcery does not review larger ones). Check with `git diff main...HEAD | wc -c` in Git Bash: PowerShell has no `wc`.
 - Evaluate the reviewer's findings on their merits before merging. Merges are always by rebase.
 
 ## Commands
