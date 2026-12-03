@@ -105,8 +105,8 @@ def main() -> None:
     standard error and code 1 instead of a traceback. A command line that can't be parsed is
     wrong input too: cyclopts prints why, and it exits 1 rather than cyclopts' 2.
 
-    :raise OperationalError: When the database fails for anything but another program's lock: a
-        bug, to be seen whole.
+    :raise sqlalchemy.exc.OperationalError: When the database fails for anything but another
+        program's lock: a bug, to be seen whole.
     """
     try:
         app = make_app(

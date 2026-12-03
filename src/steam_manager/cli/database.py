@@ -66,7 +66,7 @@ def _check(path: Path) -> tuple[str, str]:
 
     :param path: The file.
     :return: What the integrity check and the foreign key check found, each ``ok`` when nothing.
-    :raise DatabaseError: When the file isn't a SQLite database.
+    :raise sqlalchemy.exc.DatabaseError: When the file isn't a SQLite database.
     """
     engine = open_database(path)
     try:
@@ -145,7 +145,7 @@ class _Database:
 
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code: 1 when a check fails.
-        :raise DatabaseError: When another program holds the file.
+        :raise sqlalchemy.exc.DatabaseError: When another program holds the file.
         """
         folder = self._context.profile(profile)
         path = folder / DATABASE_FILE

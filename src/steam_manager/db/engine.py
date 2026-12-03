@@ -49,7 +49,8 @@ def use_wal(connection: Connection, what: str) -> None:
 
     :param connection: A connection to the file, outside any transaction.
     :param what: What the file is, such as ``the archive``, for the warning.
-    :raise OperationalError: When another process holds the file for longer than that.
+    :raise sqlalchemy.exc.OperationalError: When another process holds the file for longer than
+        that.
     """
     deadline = time.monotonic() + WAL_WAIT
     mode = None
@@ -87,8 +88,8 @@ def open_database(path: Path) -> Engine:
     :param path: The database file. Its folder must exist.
     :return: An engine whose every connection enforces foreign keys, the file in WAL mode.
     :raise RuntimeError: When Python's SQLite is older than :data:`MINIMUM_SQLITE`.
-    :raise DatabaseError: When the file isn't a SQLite database, or another process holds it for
-        longer than :data:`WAL_WAIT`.
+    :raise sqlalchemy.exc.DatabaseError: When the file isn't a SQLite database, or another
+        process holds it for longer than :data:`WAL_WAIT`.
     """
     if sqlite3.sqlite_version_info < MINIMUM_SQLITE:
         needed = ".".join(map(str, MINIMUM_SQLITE))
