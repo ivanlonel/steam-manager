@@ -152,7 +152,7 @@ def review_total(
 
 def histogram(appid: int, answer: ReviewHistogramAnswer, rows: Rows, findings: Findings) -> None:
     """
-    Turn an app's review histogram into its span, its periods and the periods it marks.
+    Turn an app's review histogram into its span, its history and the events it marks.
 
     :param appid: The app.
     :param answer: The ``appreviewhistogram`` answer.

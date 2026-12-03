@@ -194,7 +194,7 @@ class CreditRef:
 
 @dataclass(slots=True)
 class Described:
-    """What a store item becomes: its rows, its findings, its credits and the records it nests."""
+    """What a store item becomes: its rows, findings and credits, and the short records in it."""
 
     item: StoreItem
     """The store item."""
@@ -295,9 +295,9 @@ def describe(
     app["parent_appid"] = _related(
         appid, item.related_items, join(path, "related_items"), rows, findings
     )
-    app |= assets(appid, item.assets, item.assets_without_overrides, rows, findings)
-    screenshots(appid, item.screenshots, rows, findings)
-    trailers(appid, item.trailers, rows, findings)
+    app |= assets(appid, item.assets, item.assets_without_overrides, rows, findings, path=path)
+    screenshots(appid, item.screenshots, rows, findings, path=path)
+    trailers(appid, item.trailers, rows, findings, path=path)
     if any(text.values()):
         rows.add(AppText, appid=appid, **text)
     rows.add(App, **app)
@@ -701,8 +701,18 @@ def _offers(
     best = item.best_purchase_option
     best_key = (best.packageid, best.bundleid) if best else None
     options = [(option, join(path, "purchase_options[]")) for option in item.purchase_options]
-    if best and all((option.packageid, option.bundleid) != best_key for option, _ in options):
+    listed = [option for option, _ in options if (option.packageid, option.bundleid) == best_key]
+    if best and not listed:
         options.append((best, join(path, "best_purchase_option")))
+    elif best:
+        # The best option repeats a listed one, whose rows it would write again. It leaves out
+        # what only a page's list says, such as is_edition: compare what it sends.
+        sent = best.model_dump(exclude_unset=True)
+        findings.same(
+            "best_purchase_option",
+            sent,
+            listed[0].model_dump(include=set(sent), exclude_unset=True),
+        )
     for option, where in options:
         kind, id_ = purchase_option(option, where, country, rows, findings)
         rows.add(
@@ -724,7 +734,7 @@ def _included(
     found: Described,
     *,
     groups: Collection[str],
-) -> Sequence[StoreItem]:
+) -> tuple[StoreItem, ...]:
     """
     Turn the short records an item holds into offers and creators, and list its other apps.
 
@@ -735,7 +745,7 @@ def _included(
     :param found: What the item becomes; its rows and findings grow.
     :param groups: The package groups the short records' options may sit in.
     :return: The short records of other apps, loaded only where nothing better describes them.
-    :raise MalformedAnswerError: When a short record has no id.
+    :raise MalformedAnswerError: When a short record has no id, or a row lacks a value it needs.
     """
     if included is None:
         return ()
@@ -744,10 +754,10 @@ def _included(
         (included.included_packages, "package"),
         (included.included_bundles, "bundle"),
     )
-    for records, kind in offers:
-        for record in records:
+    for short_records, kind in offers:
+        for short_record in short_records:
             included_offer(
-                record,
+                short_record,
                 join(at, f"included_{kind}s[]"),
                 country,
                 rows,
@@ -771,7 +781,7 @@ def _creator(creator: IncludedCreator, at: str, rows: Rows, findings: Findings) 
     """
     Turn the short record of a creator page into its row.
 
-    :param creator: The record.
+    :param creator: The short record.
     :param at: Where it sits in the answer.
     :param rows: Where the row goes.
     :param findings: Where fields nothing stores and derived values that differ are counted.
@@ -790,7 +800,7 @@ def _creator(creator: IncludedCreator, at: str, rows: Rows, findings: Findings) 
         store_url_slug=creator.store_url_slug or None,
         game_count=creator.game_count,
     )
-    # item_type and visible are checked, and visible follows from success.
+    # item_type and visible are checked; success, which visible follows, isn't stored.
     findings.rest(creator, at, {*SHORT_RECORD_FIELDS, "game_count"})
 
 

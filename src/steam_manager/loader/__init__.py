@@ -11,7 +11,7 @@ and every other kind of answer fills the tables it owns.
 
 import itertools
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from functools import partial
 from operator import attrgetter
@@ -204,9 +204,13 @@ class LoadReport:
     malformed: list[Malformed] = field(default_factory=list)
     """Answers skipped because they couldn't be read or didn't validate."""
     loaded: Counter[str] = field(default_factory=Counter)
-    """Rows written, by table."""
+    """Rows sent to the database, by table, rows a conflict left as they were included."""
     blank_parents: Counter[str] = field(default_factory=Counter)
-    """Blank rows added for references to rows nothing describes, by table."""
+    """
+    Blank rows added for references to rows nothing describes yet, by table.
+
+    A later batch of the same load may describe one: it is counted all the same.
+    """
 
     def add(self, findings: Findings) -> None:
         """
@@ -223,11 +227,12 @@ class LoadReport:
 
         :param other: The other load's report.
         """
-        self.unknown.update(other.unknown)
-        self.mismatches.update(other.mismatches)
-        self.malformed.extend(other.malformed)
-        self.loaded.update(other.loaded)
-        self.blank_parents.update(other.blank_parents)
+        for each in fields(self):
+            mine, theirs = getattr(self, each.name), getattr(other, each.name)
+            if isinstance(mine, Counter):
+                mine.update(theirs)  # unlike +=, keeps a mismatch that always followed: 0
+            else:
+                mine.extend(theirs)
 
 
 def load(archive: Archive, engine: Engine, *, countries: Sequence[str]) -> LoadReport:
@@ -423,6 +428,7 @@ class _Load:
         self._report = report
         self._writer = Writer(connection, home=countries[0])
         self._known = _Known()
+        self._skipped: set[Malformed] = set(report.malformed)
 
     def run(self) -> None:
         """
@@ -565,7 +571,8 @@ class _Load:
         :param reason: Why it is skipped; an answer two steps read is reported once.
         """
         problem = Malformed(stamp.source, stamp.kind, stamp.key, stamp.country, reason)
-        if problem not in self._report.malformed:
+        if problem not in self._skipped:
+            self._skipped.add(problem)
             self._report.malformed.append(problem)
 
     def _lookups(self) -> None:
@@ -717,10 +724,10 @@ class _Load:
             summary = item.reviews.summary_filtered if item.reviews else None
             known.written[item.id] = (summary, item.is_free)
             place = self._place(stamp)
-            for record in found.nested:
-                best = known.nested.get(record.id)
+            for short_record in found.nested:
+                best = known.nested.get(short_record.id)
                 if best is None or place < best[0]:
-                    known.nested[record.id] = (place, stamp)
+                    known.nested[short_record.id] = (place, stamp)
         self._writer.apps([(found, stamp.country, stamp.fetched_at) for found, stamp in batch])
 
     def _gaps(self) -> None:
@@ -800,12 +807,12 @@ class _Load:
         holder = self._parse(stamp, StoreItem)
         included = holder.included_items if holder else None
         described = []
-        for record in included.included_apps if included else ():
-            if record.id not in appids:
+        for short_record in included.included_apps if included else ():
+            if short_record.id not in appids:
                 continue
             try:
                 found = describe(
-                    record,
+                    short_record,
                     country=stamp.country,
                     category_types=self._known.category_types,
                     path=_NESTED,
@@ -846,8 +853,9 @@ class _Load:
         }
         changed |= {int(stamp.key) for stamp in self._stamps(Kind.REVIEW_TOTALS, changed=True)}
         targets = sorted(changed | self._known.written.keys())
-        new, findings = Rows(), Findings()
+        findings = Findings()
         for chunk in itertools.batched(targets, LOAD_BATCH, strict=False):
+            new = Rows()
             stored = self._summaries(
                 [appid for appid in chunk if appid not in self._known.written]
             )
@@ -866,9 +874,9 @@ class _Load:
                     findings=findings,
                     imported=imported.get(appid),
                 )
+            self._writer.clear([AppReviewTotal], chunk)
+            self._writer.write(new, home=True)
         self._report.add(findings)
-        self._writer.clear([AppReviewTotal], targets)
-        self._writer.write(new, home=True)
 
     def _exact(
         self, appids: Collection[int], findings: Findings
@@ -959,15 +967,26 @@ class _Load:
             for row in self._connection.execute(query)
         }
 
-    def _histograms(self) -> None:
-        """Replace the review histograms that changed."""
+    def _latest(self, kind: Kind) -> dict[str, StampRow]:
+        """
+        Find the latest answer of each key whose answers changed, of all its sources' answers.
+
+        :param kind: The kind, one answer of which fills its key's rows.
+        :return: The latest stamp of each changed key, by key.
+        """
+        changed = {stamp.key for stamp in self._stamps(kind, changed=True)}
         latest: dict[str, StampRow] = {}
-        changed = self._stamps(Kind.REVIEW_HISTOGRAM, changed=True)
-        for stamp in sorted(changed, key=attrgetter("fetched_at")):
-            latest[stamp.key] = stamp
+        if changed:
+            for stamp in sorted(self._stamps(kind), key=attrgetter("fetched_at")):
+                if stamp.key in changed:
+                    latest[stamp.key] = stamp
+        return latest
+
+    def _histograms(self) -> None:
+        """Replace the review histograms that changed, each from its latest answer."""
         new = Rows()
         appids = []
-        for key, stamp in latest.items():
+        for key, stamp in self._latest(Kind.REVIEW_HISTOGRAM).items():
             turn = partial(histogram, int(key))
             found = self._turn(stamp, ReviewHistogramAnswer, turn)
             if found is not None:
@@ -977,14 +996,10 @@ class _Load:
         self._writer.write(new, home=True)
 
     def _augmented(self) -> None:
-        """Replace the rows of Augmented Steam's figures whose answer changed."""
-        latest: dict[str, StampRow] = {}
-        changed = self._stamps(Kind.AUGMENTED_APP, changed=True)
-        for stamp in sorted(changed, key=attrgetter("fetched_at")):
-            latest[stamp.key] = stamp
+        """Replace the rows of Augmented Steam's figures whose answer changed, from the latest."""
         new = Rows()
         appids = []
-        for key, stamp in latest.items():
+        for key, stamp in self._latest(Kind.AUGMENTED_APP).items():
             found = self._turn(stamp, AugmentedAppAnswer, partial(augmented.figures, int(key)))
             if found is not None:
                 appids.append(int(key))

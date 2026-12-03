@@ -74,7 +74,7 @@ class AppCredit(SteamBase):
 
 
 class AppFeaturedCreator(SteamBase):
-    """A creator home an app's store page features, in the store's order."""
+    """A creator page an app's store page features, in the store's order."""
 
     __tablename__ = "app_featured_creator"
     __table_args__ = STRICT_WITHOUT_ROWID

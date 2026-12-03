@@ -1,5 +1,7 @@
 """The payload model of a store item: everything ``GetItems`` and ``Query`` say about an app."""
 
+from pydantic import field_validator
+
 from steam_manager.steam.models.base import SteamModel
 from steam_manager.steam.models.details import ExtraDetails
 from steam_manager.steam.models.media import Assets, Screenshots, Trailers
@@ -66,6 +68,19 @@ class Reviews(SteamModel):
     counts_all_purchases: bool | None = None
     """Whether the counts include reviews by people who didn't buy it on Steam (seen first on
     2026-11-15)."""
+
+    @field_validator(
+        "summary_filtered", "summary_language_specific", "summary_unfiltered", mode="before"
+    )
+    @classmethod
+    def _empty_is_absent(cls, value: object) -> object:
+        """
+        Read a summary sent as ``{}`` as no summary, as the notebook's guards did.
+
+        :param value: The summary, as Steam sent it.
+        :return: ``None`` for ``{}``, else the summary.
+        """
+        return None if value == {} else value
 
 
 class Credit(SteamModel):
@@ -467,3 +482,14 @@ class StoreItem(SteamModel):
     """Its trailers."""
     extra_details: ExtraDetails | None = None
     """Its extra details."""
+
+    @field_validator("assets", mode="before")
+    @classmethod
+    def _empty_is_absent(cls, value: object) -> object:
+        """
+        Read images sent as ``{}`` as none, as the notebook's guards did.
+
+        :param value: The images, as Steam sent them.
+        :return: ``None`` for ``{}``, else the images.
+        """
+        return None if value == {} else value
