@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Sync: the library and the ignored apps are account apps, so they get full entries, review histograms and, for a profile that turned Augmented Steam on, its figures, private apps included. A profile that already turned it on asks about these apps too from its first signed-in sync.
 - Reports: `v_owned`, `v_ignored`, `v_achievement_status` and `v_wishlist_category_size`; `v_games` says whether each app is owned or ignored, and `v_wishlist` lists each app's wishlist categories.
 - Reports: `v_games`, `v_wishlist`, `v_owned`, `v_followed` and `v_ignored` show what Augmented Steam says of each app: HowLongToBeat's three times, the day's and the all-time peak of players, and Metacritic users' and OpenCritic's scores.
+- Database schema: `app_dlc_dependency` and `app.dlc_packageid` keep what a DLC's store page has said since 2026-11-30: the other DLC it requires, with their packages, and its own package. A sync no longer reports them as fields nothing stores.
 
 ### Fixed
 
@@ -42,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Raw archive: a copy of the archive that wrote as often as its original is no longer taken for it, so a database that loaded one loads the other's answers too; importing the same files again no longer makes the next command load.
 - HTTP transport: a `Retry-After` date counts from the answer's own `Date`, not this computer's clock; a redirect is never followed, even through a client set to follow them; an error's endpoint keeps its port.
 - Raw archive: a SQLite file holding other tables is refused instead of made an archive, and so is a time UTC can't hold; the WAL is cut back to 64 MiB once a long read let it grow; a file kept in another journal mode is used with a warning; two processes opening a new or an older archive take turns; a current archive opens without waiting for a sync that is writing it; a refused file is left as it was, and the error says to move it.
+- Loader: a subscription that a short record includes is checked against its renewal, not against the groups its page lists, so a full catalog's import no longer reports nine `included_offer.package_group` mismatches that were none.
 - Docs: the install commands follow the release instead of naming v0.1.0, the usage pages link the Commands page, and the front page and README no longer say there is no sign-in.
 - Steam: a batch's items are dated when its answer arrived; a batch that leaves out apps names them, achievement progress included; a field Steam adds beside every batch's items is reported once a run, not once a batch; genres are asked in the home country.
 - Database: a flag refuses a value that only looks like one, such as `"1"` or `2`; a file kept in another journal mode is used with a warning; two processes opening right after an upgrade rebuild the Steam tables once, in one transaction that an interruption rolls back; a current database opens without waiting for a sync that is loading it.
