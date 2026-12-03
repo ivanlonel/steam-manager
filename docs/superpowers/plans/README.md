@@ -85,9 +85,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
   full catalog, after each country pass. Batched commits are the upgrade path if that hurts.
 - `Archive.close()` can't release the connection of a live `answers()` stream, and the archive
   reopens after it: for the stage that first keeps an archive open across requests.
-- The live runs of 2026-11-28 reached games, demos, DLC, soundtracks, software, hardware, mods
-  and a video, but no tool or playtest (SteamVR and Steam Audio come back as games): the first
-  sync to reach one may meet fields nothing stores.
 - `review_event`'s periods look like Steam's off-topic review activity (The Witcher 3 and
   Cyberpunk 2077 in March 2022, Paradox games from 2025-02-14): verify it before a report uses
   them, then say so in the spec.
@@ -109,11 +106,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
-
-**Part 3, Steam endpoints**
-
-- No recorded app is sold in the US but not in BR; 12170 stands for both the delisted and the
-  success-15 cases.
 
 **Part 9, the fields the sync found**
 

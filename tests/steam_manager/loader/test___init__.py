@@ -404,16 +404,12 @@ def test_an_app_the_home_store_doesnt_sell_comes_from_the_fallback(
     archive: Archive, engine: Engine
 ) -> None:
     """The home store's empty answer ranks below a fallback store's full entry."""
-
-    def as_12170(answer: dict[str, object]) -> None:
-        answer.update(id=12170, appid=12170)
-
-    put(archive, Kind.STORE_ITEM, "12170", "BR", recorded("store_item/12170-BR.json"))
-    put(archive, Kind.STORE_ITEM, "12170", "US", changed("store_item/620-US.json", as_12170))
+    put(archive, Kind.STORE_ITEM, "19500", "BR", recorded("store_item/19500-BR.json"))
+    put(archive, Kind.STORE_ITEM, "19500", "US", recorded("store_item/19500-US.json"))
 
     load(archive, engine, countries=COUNTRIES)
 
-    assert named(engine)[12170] == ("Portal 2", "US", 1)
+    assert named(engine)[19500] == ("Eternity's Child", "US", 1)
 
 
 def test_an_app_only_failed_answers_describe_keeps_its_bare_row(
@@ -1152,14 +1148,10 @@ def test_followed_apps_are_replaced(archive: Archive, engine: Engine) -> None:
 
 def test_reports_read_what_was_loaded(archive: Archive, engine: Engine) -> None:
     """v_games shows the home price and exact counts, and no price for a fallback store's app."""
-
-    def as_12170(answer: dict[str, object]) -> None:
-        answer.update(id=12170, appid=12170)
-
     put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
     put(archive, Kind.APP_REVIEWS, "620:0", "", recorded("app_reviews-620-0.json"))
-    put(archive, Kind.STORE_ITEM, "12170", "BR", recorded("store_item/12170-BR.json"))
-    put(archive, Kind.STORE_ITEM, "12170", "US", changed("store_item/620-US.json", as_12170))
+    put(archive, Kind.STORE_ITEM, "19500", "BR", recorded("store_item/19500-BR.json"))
+    put(archive, Kind.STORE_ITEM, "19500", "US", recorded("store_item/19500-US.json"))
     load(archive, engine, countries=COUNTRIES)
 
     create_views(engine, home_country="BR")
@@ -1174,7 +1166,7 @@ def test_reports_read_what_was_loaded(archive: Archive, engine: Engine) -> None:
         387851,
         1,
     )
-    assert games[12170].price is None
+    assert games[19500].price is None
 
 
 def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: Engine) -> None:

@@ -3,14 +3,17 @@ Record the Steam answers in tests/fixtures/steam/: public store data only, never
 
 Run it by hand, on the network: ``uv run python scripts/record_steam_fixtures.py``. It writes
 each answer as indented JSON, then prints which case each store item covers, so an app that no
-longer shows its case can be swapped. The wishlist and followed-apps fixtures are written by
-hand instead: they would hold an account's data.
+longer shows its case can be swapped. Name store items, such as ``620-BR 19500-US``, to record
+only those: a run without names rewrites every file, values the tests pin included. The wishlist
+and followed-apps fixtures are written by hand instead: they would hold an account's data.
 """
 
 import asyncio
 import contextlib
 import json
+import re
 import sys
+from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -30,18 +33,24 @@ if TYPE_CHECKING:
 
 FIXTURES: Final = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "steam"
 """Where the fixtures go."""
-STORE_ITEMS: Final[dict[int, str]] = {
-    620: "Portal 2: a paid game with packages, bundles, trailers and requirements",
-    570: "Dota 2: a free game",
-    2778580: "Elden Ring: Shadow of the Erdtree: a DLC",
-    108600: "Project Zomboid: an Early Access game",
-    546560: "Half-Life: Alyx: VR only",
-    1778820: "Tekken 8: a season pass",
-    1172470: "Apex Legends: anticheat details",
-    2073850: "The Finals: generative AI declared",
-    12170: "Grand Theft Auto (1997): delisted, sold by neither store",
+STORE_ITEMS: Final[dict[str, str]] = {
+    "620-BR": "Portal 2: a paid game with packages, bundles, trailers and requirements",
+    "620-US": "Portal 2 again, priced in dollars",
+    "570-BR": "Dota 2: a free game",
+    "2778580-BR": "Elden Ring: Shadow of the Erdtree: a DLC",
+    "108600-BR": "Project Zomboid: an Early Access game",
+    "546560-BR": "Half-Life: Alyx: VR only",
+    "1778820-BR": "Tekken 8: a season pass",
+    "1172470-BR": "Apex Legends: anticheat details",
+    "2073850-BR": "The Finals: generative AI declared",
+    "12170-BR": "Grand Theft Auto (1997): delisted, sold by neither store",
+    "19500-BR": "Eternity's Child: not sold in Brazil",
+    "19500-US": "Eternity's Child: sold in the US, with a price",
+    "2919080-BR": "Overlay Playtest: a playtest",
 }
-"""The apps recorded from the BR store, with the case each stands for."""
+"""The store items recorded, as ``<appid>-<country>``, with the case each stands for."""
+NAME: Final = re.compile(r"(\d+)-([A-Z]{2})")
+"""A store item's name: its appid and the store country it is asked in."""
 
 
 def save(name: str, body: str) -> None:
@@ -96,19 +105,40 @@ def cases(item: Mapping[str, object]) -> list[str]:
     return [name for name, present in shown.items() if present]
 
 
-async def record(appids: Iterable[int]) -> None:
+def parse(names: Iterable[str]) -> list[tuple[str, int]]:
     """
-    Record every fixture.
+    Read store items' names, ordered by country.
 
-    :param appids: The store items to record from the BR store.
+    :param names: Names such as ``620-BR``.
+    :return: Each item's country and appid.
+    :raise SystemExit: When a name isn't an appid, a hyphen and a country.
+    """
+    found = []
+    for name in names:
+        if not (match := NAME.fullmatch(name)):
+            message = f"{name} isn't <appid>-<country>, such as 620-BR"
+            raise SystemExit(message)
+        found.append((match[2], int(match[1])))
+    return sorted(found)
+
+
+async def record(names: Iterable[str], *, everything: bool) -> None:
+    """
+    Record the named store items, and every other fixture when asked to.
+
+    :param names: The store items, such as ``620-BR``.
+    :param everything: Whether to record the lookups, the light entry, the reviews, the review
+        histogram and the players too.
     """
     async with make_client() as client:
         transport = Transport(client)
-        async for answer in get_items(transport, appids, country="BR"):
-            save(f"store_item/{answer.key}-BR.json", answer.body)
-            print(answer.key, ", ".join(cases(json.loads(answer.body))))
-        async for answer in get_items(transport, [620], country="US"):
-            save("store_item/620-US.json", answer.body)
+        for country, items in groupby(parse(names), key=lambda item: item[0]):
+            appids = [appid for _, appid in items]
+            async for answer in get_items(transport, appids, country=country):
+                save(f"store_item/{answer.key}-{country}.json", answer.body)
+                print(f"{answer.key}-{country}", ", ".join(cases(json.loads(answer.body))))
+        if not everything:
+            return
         async with contextlib.aclosing(list_apps(transport, country="BR")) as listing:
             light = await anext(listing)  # the first app of the first page is enough
         save(f"store_item_light/{light.key}-BR.json", light.body)
@@ -122,4 +152,4 @@ async def record(appids: Iterable[int]) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(record([int(arg) for arg in sys.argv[1:]] or list(STORE_ITEMS)))
+    asyncio.run(record(sys.argv[1:] or list(STORE_ITEMS), everything=len(sys.argv) == 1))

@@ -1,0 +1,310 @@
+{
+  "item_type": 0,
+  "id": 19500,
+  "success": 1,
+  "visible": true,
+  "name": "Eternity's Child",
+  "store_url_path": "app/19500/Eternitys_Child",
+  "store_url_slug": "Eternitys_Child",
+  "appid": 19500,
+  "type": 0,
+  "related_items": {
+    "demo_appid": [
+      19510
+    ],
+    "demos": [
+      {
+        "appid": 19510,
+        "show_above_purchase": false
+      }
+    ]
+  },
+  "included_items": {
+    "included_apps": [
+      {
+        "item_type": 0,
+        "id": 19510,
+        "success": 1,
+        "visible": true,
+        "name": "Eternity's Child Demo",
+        "store_url_path": "app/19510/Eternitys_Child_Demo",
+        "store_url_slug": "Eternitys_Child_Demo",
+        "appid": 19510,
+        "type": 1,
+        "is_free": true,
+        "related_items": {
+          "parent_appid": 19500
+        },
+        "categories": {}
+      }
+    ],
+    "included_packages": [
+      {
+        "item_type": 1,
+        "id": 893,
+        "success": 1,
+        "visible": true,
+        "name": "Eternity's Child",
+        "store_url_path": "app/19500/Eternitys_Child",
+        "store_url_slug": "Eternitys_Child",
+        "appid": 19500,
+        "type": 0,
+        "included_types": [
+          0
+        ],
+        "included_appids": [
+          19500
+        ],
+        "categories": {
+          "supported_player_categoryids": [
+            2
+          ],
+          "feature_categoryids": [
+            22,
+            17,
+            62
+          ],
+          "controller_categoryids": [
+            18
+          ]
+        },
+        "best_purchase_option": {
+          "packageid": 893,
+          "purchase_option_name": "Eternity's Child",
+          "final_price_in_cents": "499",
+          "formatted_final_price": "$4.99",
+          "user_can_purchase_as_gift": true,
+          "hide_discount_pct_for_compliance": false,
+          "included_game_count": 1,
+          "must_purchase_as_set": false,
+          "package_group": "default",
+          "price_cannot_be_displayed_as_discount": false
+        }
+      }
+    ]
+  },
+  "tagids": [
+    21,
+    492,
+    1625
+  ],
+  "categories": {
+    "supported_player_categoryids": [
+      2
+    ],
+    "feature_categoryids": [
+      22,
+      17,
+      62
+    ],
+    "controller_categoryids": [
+      18
+    ]
+  },
+  "reviews": {
+    "summary_filtered": {
+      "review_count": 56,
+      "percent_positive": 14,
+      "review_score": 2,
+      "review_score_label": "Very Negative"
+    }
+  },
+  "basic_info": {
+    "publishers": [
+      {
+        "name": "Silver Sphere Studios"
+      }
+    ],
+    "developers": [
+      {
+        "name": "Luc Bernard"
+      },
+      {
+        "name": "SilverSphereStudios"
+      }
+    ]
+  },
+  "tags": [
+    {
+      "tagid": 21,
+      "weight": 4400
+    },
+    {
+      "tagid": 492,
+      "weight": 4400
+    },
+    {
+      "tagid": 1625,
+      "weight": 1200
+    }
+  ],
+  "assets": {
+    "asset_url_format": "steam/apps/19500/${FILENAME}?t=1447351403",
+    "small_capsule": "capsule_231x87.jpg",
+    "header": "header.jpg",
+    "header_2x": "header.jpg",
+    "library_capsule": "portrait.png",
+    "community_icon": "69aa4ee9492b07e21775eaa408ae1e7f20ff174a",
+    "page_background_path": "app/19500?t=1447351403",
+    "last_modified": 1447351403
+  },
+  "release": {
+    "steam_release_date": 1217487600
+  },
+  "platforms": {
+    "windows": true,
+    "vr_support": {},
+    "steam_deck_compat_category": 0,
+    "steam_os_compat_category": 0,
+    "steam_frame_compat_category": 0,
+    "steam_machine_compat_category": 0
+  },
+  "best_purchase_option": {
+    "packageid": 893,
+    "purchase_option_name": "Eternity's Child",
+    "final_price_in_cents": "499",
+    "formatted_final_price": "$4.99",
+    "user_can_purchase_as_gift": true,
+    "hide_discount_pct_for_compliance": false,
+    "included_game_count": 1,
+    "must_purchase_as_set": false,
+    "package_group": "default",
+    "price_cannot_be_displayed_as_discount": false
+  },
+  "purchase_options": [
+    {
+      "packageid": 893,
+      "purchase_option_name": "Eternity's Child",
+      "final_price_in_cents": "499",
+      "formatted_final_price": "$4.99",
+      "user_can_purchase_as_gift": true,
+      "hide_discount_pct_for_compliance": false,
+      "included_game_count": 1,
+      "must_purchase_as_set": false,
+      "package_group": "default",
+      "price_cannot_be_displayed_as_discount": false
+    }
+  ],
+  "screenshots": {
+    "all_ages_screenshots": [
+      {
+        "filename": "steam/apps/19500/0000004854.jpg?t=1447351403",
+        "ordinal": 1
+      },
+      {
+        "filename": "steam/apps/19500/0000004861.jpg?t=1447351403",
+        "ordinal": 2
+      },
+      {
+        "filename": "steam/apps/19500/0000004856.jpg?t=1447351403",
+        "ordinal": 3
+      },
+      {
+        "filename": "steam/apps/19500/0000004857.jpg?t=1447351403",
+        "ordinal": 4
+      },
+      {
+        "filename": "steam/apps/19500/0000004858.jpg?t=1447351403",
+        "ordinal": 5
+      },
+      {
+        "filename": "steam/apps/19500/0000004859.jpg?t=1447351403",
+        "ordinal": 6
+      },
+      {
+        "filename": "steam/apps/19500/0000004860.jpg?t=1447351403",
+        "ordinal": 7
+      },
+      {
+        "filename": "steam/apps/19500/0000004863.jpg?t=1447351403",
+        "ordinal": 8
+      }
+    ]
+  },
+  "trailers": {
+    "highlights": [
+      {
+        "trailer_name": "Eternity's Child Trailer",
+        "trailer_url_format": "steam/apps/${FILENAME}?t=1447351404",
+        "trailer_category": 0,
+        "microtrailer": [
+          {
+            "filename": "19500/1210/fcde7d40754ddffa936f59c69f11568585a1362c/1751245962/microtrailer.webm",
+            "type": "video/webm"
+          },
+          {
+            "filename": "19500/1210/fcde7d40754ddffa936f59c69f11568585a1362c/1751245962/microtrailer.mp4",
+            "type": "video/mp4"
+          }
+        ],
+        "adaptive_trailers": [
+          {
+            "cdn_path": "19500/1210/fcde7d40754ddffa936f59c69f11568585a1362c/1751245962/dash_av1.mpd",
+            "encoding": "dash_av1"
+          },
+          {
+            "cdn_path": "19500/1210/fcde7d40754ddffa936f59c69f11568585a1362c/1751245962/dash_h264.mpd",
+            "encoding": "dash_h264"
+          },
+          {
+            "cdn_path": "19500/1210/fcde7d40754ddffa936f59c69f11568585a1362c/1751245962/hls_264_master.m3u8",
+            "encoding": "hls_h264"
+          }
+        ],
+        "trailer_base_id": 1210,
+        "all_ages": true,
+        "screenshot_small": "900616/movie.jpg",
+        "trailer_id": 1210
+      }
+    ]
+  },
+  "supported_languages": [
+    {
+      "elanguage": 0,
+      "eadditionallanguage": -1,
+      "supported": true,
+      "full_audio": false,
+      "subtitles": false
+    }
+  ],
+  "full_description_bbcode": "<p>                        Eternity's Child, a quirky, hand drawn next generation 2D platformer is based on a fairy tale by Luc Bernard. It arrives on Steam with exclusive Steam Only levels and HD Resolution.                        </p>                        \n\t\t\t\t\t<p><strong>Features:</strong></p>                        \n\t\t\t\t\t<ul>                        \n\t\t\t\t\t<li>Beautiful 2D graphics with one of the most unique art direction done in a videogame</li>                        \n\t\t\t\t\t<li>Orchestral Soundtrack</li>                        \n\t\t\t\t\t<li>Game to be updated with new levels and chapters for free</li>                        \n\t\t\t\t\t<li>Exclusive levels and HD resolution for the Steam version</li>                        \n\t\t\t\t\t<li>Exclusive BETA level editor for the Steam version</li>                        \n\t\t\t\t\t<li>Exclusive Steam Achievements</li>                         </ul>                        ",
+  "assets_without_overrides": {
+    "asset_url_format": "steam/apps/19500/${FILENAME}?t=1447351403",
+    "small_capsule": "capsule_231x87.jpg",
+    "header": "header.jpg",
+    "header_2x": "header.jpg",
+    "library_capsule": "portrait.png",
+    "community_icon": "69aa4ee9492b07e21775eaa408ae1e7f20ff174a",
+    "page_background_path": "app/19500?t=1447351403",
+    "last_modified": 1447351403
+  },
+  "extra_details": {
+    "vetted": true,
+    "links_and_info": {
+      "available_documents": [
+        1
+      ],
+      "genreids": [
+        25,
+        23
+      ],
+      "achievements_visible": true,
+      "achievement_count": 4
+    },
+    "metacritic": {
+      "always_show": true
+    },
+    "system_requirements": {
+      "platforms": [
+        {
+          "platform": 1,
+          "minimum": {
+            "legacy_bbcode": "<p><strong>Minimum:</strong></p>                        \n\t\t\t\t\t<ul>                        \n\t\t\t\t\t<li><strong>Supported OS: </strong>Windows XP/ Windows Vista</li>                        \n\t\t\t\t\t<li><strong>Processor: </strong>2.0 ghz Intel Celeron (2.0ghz Pentium 4 suggested)</li>                        \n\t\t\t\t\t<li><strong>Memory: </strong>256mb (512mb suggested)</li>                        \n\t\t\t\t\t<li><strong>Graphics: </strong>OpenGL 2.0 compatible video card (128mb video ram suggested)</li>                        \n\t\t\t\t\t<li><strong>Sound: </strong>DirectX 9.0 compliant sound device </li>                        \n\t\t\t\t\t<li><strong>Hard Drive: </strong>50 MB </li>                        </ul>"
+          },
+          "unsupported_os_note": 1
+        }
+      ]
+    },
+    "has_community_hub": true
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "item_type": 0,
+  "id": 2919080,
+  "success": 1,
+  "visible": true,
+  "name": "Overlay Playtest",
+  "store_url_path": "app/2919080/Overlay_Playtest",
+  "store_url_slug": "Overlay_Playtest",
+  "appid": 2919080,
+  "type": 12,
+  "related_items": {
+    "parent_appid": 2896010
+  },
+  "included_items": {
+    "included_apps": [
+      {
+        "item_type": 0,
+        "id": 2896010,
+        "success": 1,
+        "visible": true,
+        "name": "Overlay",
+        "store_url_path": "app/2896010/Overlay",
+        "store_url_slug": "Overlay",
+        "appid": 2896010,
+        "type": 0,
+        "related_items": {
+          "playtests": [
+            {
+              "appid": 2919080,
+              "is_open": true
+            }
+          ]
+        },
+        "categories": {
+          "supported_player_categoryids": [
+            2
+          ],
+          "feature_categoryids": [
+            62
+          ]
+        },
+        "is_coming_soon": true
+      }
+    ]
+  },
+  "categories": {},
+  "reviews": {
+    "summary_filtered": {
+      "review_count": 0,
+      "percent_positive": 0,
+      "review_score": 0,
+      "review_score_label": "No user reviews"
+    }
+  },
+  "basic_info": {},
+  "assets": {
+    "asset_url_format": "steam/apps/2919080/${FILENAME}?t=1713432531",
+    "main_capsule": "capsule_616x353.jpg",
+    "small_capsule": "capsule_231x87.jpg",
+    "header": "header.jpg",
+    "header_2x": "header.jpg",
+    "library_capsule": "library_600x900.jpg",
+    "library_capsule_2x": "library_600x900_2x.jpg",
+    "library_hero": "library_hero.jpg",
+    "library_hero_2x": "library_hero_2x.jpg",
+    "community_icon": "dc52a82923bd3d530403deba4db73d8194884a4e",
+    "page_background_path": "app/2919080?t=1713432531",
+    "last_modified": 1713432531
+  },
+  "release": {
+    "steam_release_date": 1713431270
+  },
+  "platforms": {
+    "windows": true,
+    "vr_support": {},
+    "steam_deck_compat_category": 0,
+    "steam_os_compat_category": 0,
+    "steam_frame_compat_category": 0,
+    "steam_machine_compat_category": 0
+  },
+  "assets_without_overrides": {
+    "asset_url_format": "steam/apps/2919080/${FILENAME}?t=1713432531",
+    "main_capsule": "capsule_616x353.jpg",
+    "small_capsule": "capsule_231x87.jpg",
+    "header": "header.jpg",
+    "header_2x": "header.jpg",
+    "library_capsule": "library_600x900.jpg",
+    "library_capsule_2x": "library_600x900_2x.jpg",
+    "library_hero": "library_hero.jpg",
+    "library_hero_2x": "library_hero_2x.jpg",
+    "community_icon": "dc52a82923bd3d530403deba4db73d8194884a4e",
+    "page_background_path": "app/2919080?t=1713432531",
+    "last_modified": 1713432531
+  },
+  "extra_details": {
+    "vetted": false,
+    "links_and_info": {},
+    "has_community_hub": true
+  }
+}
