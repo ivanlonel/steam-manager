@@ -709,7 +709,9 @@ The builder's calls:
   store describes count as described by it, so the reports show its home price). An answer
   whose `success` isn't 1, such as a store's "not sold here", ranks after every answer that
   succeeded (the owner's decision, 2026-11-28). A short record only fills a gap: an app with no
-  row, no name, or a failed answer's row.
+  row, no name, or a failed answer's row. An app's failed answer that arrives after a short
+  record filled it still yields to that record, as in a rebuild: the load reads it again from
+  the latest full entries of the apps that include it (milestone 2, part 1b).
 - A price is always stored under the country it was quoted in. The reports show the home
   country's prices only, so a price in another currency is never mistaken for a local one: a
   profile outside Brazil that imports the Kaggle catalog gets names, tags, reviews and
@@ -766,7 +768,9 @@ The builder's calls (2026-11-28):
   they lack; where both list an app, the library's figures are checked against theirs, a figure one leaves
   out counting as 0. A game's
   own answer (its achievement progress, its notes) counts only while the latest library, or list
-  of games with notes, names it, so an app leaving the library loses its row. Only an app the
+  of games with notes, names it, so an app leaving the library loses its row. The achievement
+  progress follows the library's rows, not its answer: an answer whose rows can't be built
+  leaves both as they were. Only an app the
   wishlist holds keeps a membership, and only in a category the latest list holds. The archive
   keeps the last answer of an app that left the wishlist, so its membership is left out
   uncounted; one in a category the list lacks is counted, and each category's `item_count` is
