@@ -203,11 +203,19 @@ class _Quiet(Progress, Part):
 
     @override
     def resize(self, total: int) -> None:
-        """Show nothing."""
+        """
+        Show nothing.
+
+        :param total: The part's new total.
+        """
 
     @override
     def advance(self, done: int) -> None:
-        """Show nothing."""
+        """
+        Show nothing.
+
+        :param done: How many more are done.
+        """
 
     @override
     def fail(self) -> None:
@@ -443,7 +451,11 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         self.report.failed.append(str(error))
 
     async def _load(self) -> None:
-        """Load what was archived since the last load, in a thread: SQLite's writer blocks."""
+        """
+        Load what was archived since the last load, in a thread: SQLite's writer blocks.
+
+        :raise asyncio.CancelledError: When the sync is cancelled, once the load has ended.
+        """
         self._flush()
         if not self._unloaded:
             return
