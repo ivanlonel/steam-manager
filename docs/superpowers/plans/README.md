@@ -87,7 +87,8 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
   reopens after it: for the stage that first keeps an archive open across requests.
 - Two processes creating one new archive at once can still fail one with "database is locked":
   both switch the new file to WAL, and SQLite fails one at once instead of waiting (2 in 150 runs
-  of two threads, 2026-12-03). Retrying the switch would close it.
+  of two threads, 8 in 30 of two processes, 2026-12-03). Retrying the switch would close it; the
+  spec's "two processes opening a new or older file take turns" holds for an older file only.
 - The live runs of 2026-11-28 reached games, demos, DLC, soundtracks, software, hardware, mods
   and a video, but no tool or playtest (SteamVR and Steam Audio come back as games): the first
   sync to reach one may meet fields nothing stores.
@@ -162,6 +163,22 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - A load and a rebuild can still pick different short records: when an app's failed answer
   arrives in a load that also fetched one of the apps including it, the load takes that app's
   short record and a rebuild the best placed one. The spec's loader text says "as in a rebuild".
+
+**Milestone 2, part 1b, the one-liners (pull request 3a)**
+
+- Every open takes the archive's and the database's write lock, so a second process waits up to
+  5 s, and `create_views`' docstring ("never waits for the sync's lock") no longer holds.
+- `ArchiveLayoutError`'s message offers no remedy, where `ArchiveVersionError`'s does.
+- "database is locked" ends in a traceback, not an error line.
+- A refused foreign file is switched to WAL before it is refused, leaving its `-wal` and `-shm`
+  files beside it.
+- The journal-mode warnings fire once per new pooled connection, repeatedly on a network share.
+- The two process-wide logger levels are named only in a comment (`transport.py`), not in a
+  docstring the API pages render.
+- `test_main_reports_an_archive_that_isnt_one` checks only the "error: " prefix, not the table
+  name.
+- The Windows arm64 and Linux aarch64 wheel gaps are recorded only in a commit body, not in
+  CONTRIBUTING.
 
 ## The owner's to-dos
 
