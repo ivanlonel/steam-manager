@@ -218,9 +218,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 - `_malformed` checks for a repeat by scanning the list of problems, which turns quadratic if a
   model change makes a whole catalog malformed; keep a set beside the list.
-- A pasted sign-in (audience `web:store`) was checked live only against `GetOwnedGames`:
-  carry into Task 15's review focus a check of all eight signed-in methods with a pasted token,
-  and whether `GetOwnedGames` always sends `game_count`.
 
 **Milestone 2, part 1, the signed-in sync (pull request C)**
 

@@ -35,6 +35,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Augmented Steam: an answer missing one of its five sections, such as `{}`, is retried like a failed request and never archived, instead of an empty row fresh for 14 days; a pause asked for longer than the server's hour ends the step instead of stalling the sync, and the wait for the hour shows until when.
 - Loader: a listing's unknown fields are reported once, not by every load; an app known only as a reference or by its player count gets `is_listed` without waiting for a listing to change; an app's failed answer after a short record filled it keeps the short record, as a rebuild does; a library answer whose rows can't be built no longer drops achievement progress.
 - Raw archive: a copy of the archive that wrote as often as its original is no longer taken for it, so a database that loaded one loads the other's answers too.
+- HTTP transport: a `Retry-After` date counts from the answer's own `Date`, not this computer's clock; a redirect is never followed, even through a client set to follow them; an error's endpoint keeps its port.
+- Raw archive: a SQLite file holding other tables is refused instead of made an archive, and so is a time UTC can't hold; the WAL is cut back to 64 MiB once a long read let it grow; a file kept in another journal mode is used with a warning; two processes opening an older archive take turns.
+- Steam: a batch's items are dated when its answer arrived; a batch that leaves out apps names them, achievement progress included; a field Steam adds beside every batch's items is reported once a run, not once a batch; genres are asked in the home country.
+- Database: a flag refuses a value that only looks like one, such as `"1"` or `2`; a file kept in another journal mode is used with a warning; two processes opening right after an upgrade rebuild the Steam tables once, in one transaction that an interruption rolls back.
 
 ## [0.1.0] - 2026-12-01
 
