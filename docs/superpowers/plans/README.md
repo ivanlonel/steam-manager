@@ -124,11 +124,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 - `augmented()` reads the fetch stamps twice, in `_stale` and for the order; and
   `SyncReport.waiting` says the next sync asks those apps first, but apps never asked go first.
 - `_Load._augmented` repeats `_histograms`; share a helper if a third kind loads that way.
-- `Transport._stopped` keeps each host's first `FailureStreakError`, its traceback included,
-  for the transport's life; its count and reason would do.
-- Offline, each host now runs its own streak of retries, about 45 minutes each, before it
-  stops, so a sync with no network takes hours. A streak of connection errors with no answer
-  could stop every host.
 
 **Milestone 2**
 

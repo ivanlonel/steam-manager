@@ -519,7 +519,8 @@ The builder's calls, where the owner set no value:
 
 - One httpx `AsyncClient` wrapper. Per-host pacing with the intervals above; retries on 429 and
   5xx that honour `Retry-After`; ten failures in a row on a host stop the step that was running,
-  and nothing more goes to that host for the rest of the run.
+  and nothing more goes to that host for the rest of the run. Three requests in a row that no
+  host answered stop every host.
 - No error message or log line ever contains a query string, token, key or cookie. Tests
   enforce this with arbitrary secrets.
 
@@ -546,6 +547,12 @@ The builder's calls, where the owner set no value:
 - Failures in a row are counted per host, so an outage of one source doesn't stop another; a
   success resets the count. A host that stopped is refused at once, without a request, for the
   rest of the run (builder's call, 2026-11-30).
+- Requests that got no answer at all are also counted across hosts: three in a row stop every
+  host for the rest of the run, since no host answering means no network, and a sync would
+  otherwise ask each host in turn for about 45 minutes. An answer from any host, whatever its
+  status, starts that count over. The stop comes about 13.5 minutes in when connections are
+  refused at once (three requests, each with 270 s of backoff over its five retries), and about
+  50 minutes in when every attempt times out (milestone 2, part 1b).
 - httpx and httpcore log below `WARNING` never reaches the log: they record full URLs and
   response headers. The transport logs its own lines, naming the endpoint only.
 

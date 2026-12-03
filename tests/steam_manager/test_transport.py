@@ -473,6 +473,65 @@ def test_a_stopped_host_is_refused_without_a_request() -> None:
     assert len(requests) == 10
 
 
+def unreachable(
+    *, answering: str = ""
+) -> tuple[Callable[[httpx.Request], httpx.Response], list[str]]:
+    """
+    Make a handler for a network where no host answers, but perhaps one.
+
+    :param answering: The one host that answers, always with a 500; none when empty.
+    :return: The handler, and the host of each request it received, in order.
+    """
+    hosts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        if request.url.host == answering:
+            return httpx.Response(500)
+        message = "a simulated network error"
+        raise httpx.ConnectError(message, request=request)
+
+    return handler, hosts
+
+
+def test_requests_no_host_answers_stop_every_host() -> None:
+    """Three requests in a row that got no answer, whatever their hosts, stop every host."""
+    handler, hosts = unreachable()
+    transport = transport_for(handler, FakeClock())
+
+    async def four() -> FailureStreakError:
+        for url in (URL, STORE_URL):
+            with pytest.raises(RequestFailedError):
+                await transport.get(url, interval=0)
+        with pytest.raises(FailureStreakError):
+            await transport.get("https://steamcommunity.com/id/x", interval=0)
+        with pytest.raises(FailureStreakError) as caught:
+            await transport.get("https://api.augmentedsteam.com/app/620", interval=0)
+        return caught.value
+
+    stop = asyncio.run(four())
+
+    assert (stop.host, stop.count) == ("every host", 3)
+    assert (
+        str(stop) == "stopping requests to every host: ConnectError (3 failed requests in a row)"
+    )
+    assert "api.augmentedsteam.com" not in hosts
+    assert len(hosts) == 18  # three requests of six attempts
+
+
+def test_an_answer_from_any_host_resets_the_unanswered_streak() -> None:
+    """A host that answers, even with a 500, shows the network works: the count starts over."""
+    handler, _ = unreachable(answering="store.steampowered.com")
+    transport = transport_for(handler, FakeClock())
+
+    async def five() -> None:
+        await fail(transport, URL, 2)
+        await fail(transport, STORE_URL, 1)
+        await fail(transport, URL, 2)
+
+    asyncio.run(five())
+
+
 class StuckClock(FakeClock):
     """A clock whose sleeps never end, so a call can be cancelled while it waits."""
 

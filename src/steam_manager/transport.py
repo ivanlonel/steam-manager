@@ -29,6 +29,14 @@ RETRYABLE_ERRORS: Final = (httpx.TimeoutException, httpx.NetworkError, httpx.Rem
 """Network errors a later attempt can get past; any other httpx error fails at once."""
 FAILURE_STREAK_LIMIT: Final = 10
 """Failed requests in a row to one host that stop it, and the step, for the rest of the run."""
+OFFLINE_STREAK_LIMIT: Final = 3
+"""
+Requests in a row, to any hosts, that got no answer at all, after which every host stops.
+
+An answer from any host, whatever its status, starts the count over.
+"""
+EVERY_HOST: Final = "every host"
+""":attr:`FailureStreakError.host` when no host answered: the network is down."""
 
 _LOGGER: Final = logging.getLogger(__name__)
 
@@ -101,20 +109,20 @@ class ThrottledError(RequestFailedError):
 
 
 class FailureStreakError(FetchError):
-    """A host failed too often in a row, or asked for a long pause: the step must stop."""
+    """A host failed too often in a row, asked for a long pause, or none answers: stop the step."""
 
     def __init__(self, host: str, count: int, reason: str) -> None:
         """
         Describe why requests to *host* stop.
 
-        :param host: The host that kept failing.
+        :param host: The host that kept failing, or :data:`EVERY_HOST`.
         :param count: How many of its requests failed in a row, this one included.
         :param reason: Why the last one failed, as :attr:`RequestFailedError.reason`.
         """
         noun = "request" if count == 1 else "requests"
         super().__init__(f"stopping requests to {host}: {reason} ({count} failed {noun} in a row)")
         self.host: str = host
-        """The host that kept failing."""
+        """The host that kept failing, or :data:`EVERY_HOST`."""
         self.count: int = count
         """How many of its requests failed in a row, this one included."""
         self.reason: str = reason
@@ -158,8 +166,10 @@ class Transport:
         self._sleep = sleep
         self._locks: dict[str, asyncio.Lock] = {}
         self._last_ended: dict[str, float] = {}
+        # Each host's failed requests in a row; under EVERY_HOST, those no host answered.
         self._failures_in_a_row: dict[str, int] = {}
-        self._stopped: dict[str, FailureStreakError] = {}
+        # Each stopped host's failed requests in a row, and why the last one failed.
+        self._stopped: dict[str, tuple[int, str]] = {}
 
     async def get(
         self,
@@ -189,7 +199,8 @@ class Transport:
         :raise ThrottledError: When the server asks for a long pause and the caller waits it out.
         :raise RequestFailedError: When the answer has another status, or none came.
         :raise FailureStreakError: Instead, when the host has now failed ten requests in a row,
-            or asked for a long pause, or did before: nothing more is sent to it.
+            or asked for a long pause, or did before: nothing more is sent to it. Also when
+            three requests in a row, to any hosts, got no answer: nothing more is sent at all.
         """
         request = self._client.build_request("GET", url, params=params, headers=headers)
         return await self._request(
@@ -223,7 +234,8 @@ class Transport:
         :return: The answer.
         :raise RequestFailedError: When the answer has another status, or none came.
         :raise FailureStreakError: Instead, when the host has now failed ten requests in a row,
-            or asked for a long pause, or did before: nothing more is sent to it.
+            or asked for a long pause, or did before: nothing more is sent to it. Also when
+            three requests in a row, to any hosts, got no answer: nothing more is sent at all.
         """
         request = self._client.build_request(
             "POST", url, params=params, data=data, headers=headers
@@ -252,31 +264,41 @@ class Transport:
         :return: The answer.
         :raise ThrottledError: When the server asks for a long pause and the caller waits it out.
         :raise RequestFailedError: When the answer has another status, or none came.
-        :raise FailureStreakError: Instead, when the host has failed too often in a row.
+        :raise FailureStreakError: Instead, when the host has failed too often in a row, or
+            no host answers.
         """
         endpoint = endpoint_of(request.url)
         host = request.url.host
         # One request in flight per host, so the interval separates one answer from the next
         # request, as the notebooks' pause after each call did.
         async with self._locks.setdefault(host, asyncio.Lock()):
-            if (stopped := self._stopped.get(host)) is not None:
-                raise FailureStreakError(host, stopped.count, stopped.reason)
+            for stopped in (EVERY_HOST, host):
+                if stopped in self._stopped:
+                    raise FailureStreakError(stopped, *self._stopped[stopped])
             try:
                 response = await self._send(
                     request, endpoint, host, interval=interval, allow=allow, check=check
                 )
             except RequestFailedError as failure:
+                unanswered = (
+                    self._failures_in_a_row.get(EVERY_HOST, 0) + 1 if failure.status is None else 0
+                )
+                self._failures_in_a_row[EVERY_HOST] = unanswered
                 throttled = isinstance(failure, ThrottledError)
                 if throttled and waits_out:
                     raise
                 count = self._failures_in_a_row.get(host, 0) + 1
                 self._failures_in_a_row[host] = count
+                # No host answering means no network: asking each in turn would take hours.
+                if unanswered >= OFFLINE_STREAK_LIMIT:
+                    self._stopped[EVERY_HOST] = (unanswered, failure.reason)
+                    raise FailureStreakError(EVERY_HOST, unanswered, failure.reason) from failure
                 # A server asking for a long pause gets it: nothing more goes to it this run.
                 if count >= FAILURE_STREAK_LIMIT or throttled:
-                    self._stopped[host] = FailureStreakError(host, count, failure.reason)
-                    raise self._stopped[host] from failure
+                    self._stopped[host] = (count, failure.reason)
+                    raise FailureStreakError(host, count, failure.reason) from failure
                 raise
-            self._failures_in_a_row[host] = 0
+            self._failures_in_a_row[host] = self._failures_in_a_row[EVERY_HOST] = 0
             return response
 
     async def _send(
