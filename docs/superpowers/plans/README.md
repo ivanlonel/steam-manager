@@ -141,6 +141,11 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   `included_offer.package_group` mismatch: store them, or name them unused, and explain the
   mismatch.
 
+**Milestone 2, part 1b, the last minors (pull request 4a)**
+
+- An app only short records describe keeps the first that filled it until a rebuild, even when a
+  better placed one, such as the home store's, arrives later. The spec says so.
+
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository
