@@ -12,7 +12,7 @@ import contextlib
 import json
 import sys
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from steam_manager.steam.reviews import app_reviews, review_histogram
 from steam_manager.steam.store import (
@@ -24,6 +24,9 @@ from steam_manager.steam.store import (
     tag_list,
 )
 from steam_manager.transport import Transport, make_client
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
 
 FIXTURES: Final = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "steam"
 """Where the fixtures go."""
@@ -56,17 +59,19 @@ def save(name: str, body: str) -> None:
 
 def without_reviews(body: str) -> str:
     """
-    Empty the review list of a ``GetAppReviews`` answer, keeping its totals.
+    Empty the review list and the cursor of a ``GetAppReviews`` answer, keeping its totals.
 
     :param body: The answer's JSON text.
-    :return: The same answer without the review, whose author is another account.
+    :return: The same answer without the review, whose author is another account, and without
+        the cursor that points past it.
     """
     answer = json.loads(body)
     answer["response"]["reviews"] = []
+    answer["response"]["cursor"] = ""
     return json.dumps(answer)
 
 
-def cases(item: dict[str, object]) -> list[str]:
+def cases(item: Mapping[str, object]) -> list[str]:
     """
     Name the cases a store item shows, so a fixture that stopped showing its case is noticed.
 
@@ -91,7 +96,7 @@ def cases(item: dict[str, object]) -> list[str]:
     return [name for name, present in shown.items() if present]
 
 
-async def record(appids: list[int]) -> None:
+async def record(appids: Iterable[int]) -> None:
     """
     Record every fixture.
 
@@ -109,7 +114,7 @@ async def record(appids: list[int]) -> None:
         save(f"store_item_light/{light.key}-BR.json", light.body)
         save("store_categories.json", (await store_categories(transport)).body)
         save("tags.json", (await tag_list(transport)).body)
-        save("app_genres-620.json", (await app_genres(transport, 620)).body)
+        save("app_genres-620.json", (await app_genres(transport, 620, country="BR")).body)
         reviews = await app_reviews(transport, 620, purchase_type=0)
         save("app_reviews-620-0.json", without_reviews(reviews.body))
         save("review_histogram-620.json", (await review_histogram(transport, 620)).body)

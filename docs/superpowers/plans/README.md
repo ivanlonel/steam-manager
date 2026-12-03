@@ -130,17 +130,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Part 3, Steam endpoints**
 
-- No test spells out the full data request; it compares `data_request` with
-  `FULL_DATA_REQUEST` itself.
-- `models/offers.py` and `media.py` have no test module of their own.
-- The missing-items warning gives a count, not the appids.
-- `fetched_at` is taken when the consumer pulls an item, not when the answer arrived.
 - No recorded app is sold in the US but not in BR; 12170 stands for both the delisted and the
   success-15 cases.
-- `unknown_fields` paths in a `RootModel` start with `root.`; the recorder keeps
-  `GetAppReviews`' cursor; one test checks only the reason text; `Answer.body`'s docstring
-  doesn't fit the client-built listing; `app_genres` sends no `cc`; three parameters are typed
-  as concrete types; a `noqa: PLR2004` could be a `STEAMID64_DIGITS` constant.
 
 **Part 5, schema 1**
 
@@ -201,8 +192,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 - `LoadReport.merge` copies its five fields by hand, beside them: a field added later must be
   added there too, or `SyncReport.load` leaves it out.
-- With one `get_items` call per batch, a new field around `GetItems`' items logs one warning per
-  batch (about 2,000 on a full catalog); a shared `reported` set would log it once.
 - Apps of a home batch that failed have no row yet, so each fallback asks them in the same run.
 - `Settings` is frozen but `max_ages` is a `dict`: `hash()` raises and it can be mutated.
 - No test passes `sync`'s `now`; its wiring is tested only through `stale()`.
@@ -242,8 +231,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 2, part 1, sign-in (pull request A)**
 
-- `revoke()` reads any renewal `x-eresult` but 1 (rate limit 84 and unavailable 20 too) as
-  "already over", so `signout` may forget a working sign-in; record the trade-off in the spec.
 - Stale docs: `profiles.md` doesn't mention the sign-in line or `remove` signing out;
   `README.md` line 5 says signing in comes in later milestones.
 
@@ -251,8 +238,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 - `_malformed` checks for a repeat by scanning the list of problems, which turns quadratic if a
   model change makes a whole catalog malformed; keep a set beside the list.
-- `achievement_progress` doesn't warn when Steam leaves out apps it was asked for, as
-  `get_items` does.
 - A pasted sign-in (audience `web:store`) was checked live only against `GetOwnedGames`:
   carry into Task 15's review focus a check of all eight signed-in methods with a pasted token,
   and whether `GetOwnedGames` always sends `game_count`.

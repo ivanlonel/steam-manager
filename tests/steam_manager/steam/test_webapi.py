@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from datetime import UTC
+from datetime import UTC, datetime
 from urllib.parse import parse_qs
 
 import httpx
@@ -17,7 +17,9 @@ def test_item_answer_keeps_the_item_compact_and_unchanged() -> None:
     """An item's share of a batched answer keeps its content; only the whitespace goes."""
     item = {"id": 620, "name": "Portal 2", "nested": {"a": [1, 2]}}
 
-    answer = item_answer(Kind.STORE_ITEM, item, key="620", country="BR")
+    arrived = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+
+    answer = item_answer(Kind.STORE_ITEM, item, key="620", country="BR", fetched_at=arrived)
 
     assert json.loads(answer.body) == item
     assert answer.body == '{"id":620,"name":"Portal 2","nested":{"a":[1,2]}}'
@@ -27,12 +29,18 @@ def test_item_answer_keeps_the_item_compact_and_unchanged() -> None:
         "620",
         "BR",
     )
-    assert answer.fetched_at.tzinfo is UTC
+    assert answer.fetched_at == arrived
 
 
 def test_item_answer_keeps_non_ascii_text_as_it_is() -> None:
     """Names in other scripts stay readable in the archive, not escaped."""
-    answer = item_answer(Kind.STORE_ITEM, {"name": "ポータル2"}, key="620", country="JP")
+    answer = item_answer(
+        Kind.STORE_ITEM,
+        {"name": "ポータル2"},
+        key="620",
+        country="JP",
+        fetched_at=datetime.now(UTC),
+    )
 
     assert answer.body == '{"name":"ポータル2"}'
 

@@ -343,6 +343,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         self._unloaded = False
         self._rest_done = asyncio.Event()
         self._background: asyncio.Task[None] | None = None
+        # The fields beside batched answers' items logged so far: each is logged once a run.
+        self._reported: set[str] = set()
         self.report: SyncReport = SyncReport()
         """What the run fetched, what failed, and what its loads found."""
 
@@ -610,7 +612,6 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         language = self._profile.settings.language
         owned = map(str, sorted(self._appids(select(OwnedGame.appid))))
         keys = self._stale(Kind.ACHIEVEMENT_PROGRESS, owned)
-        reported: set[str] = set()
         with self._part("achievements", len(keys)) as part:
             for batch in itertools.batched(map(int, keys), ACHIEVEMENTS_BATCH, strict=False):
                 await self._one(
@@ -620,7 +621,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                         token,
                         batch,
                         language=language,
-                        reported=reported,
+                        reported=self._reported,
                     )
                 )
                 part.advance(len(batch))
@@ -764,7 +765,11 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 answers = [
                     answer
                     async for answer in get_items(
-                        self._transport, batch, country=country, language=language
+                        self._transport,
+                        batch,
+                        country=country,
+                        language=language,
+                        reported=self._reported,
                     )
                 ]
             except RequestFailedError as error:
@@ -797,8 +802,17 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             if genreid not in covered:
                 covered |= held[appids[0]]
                 asked.append(appids[0])
-        language = self._profile.settings.language
-        requests = [partial(app_genres, self._transport, app, language=language) for app in asked]
+        settings = self._profile.settings
+        requests = [
+            partial(
+                app_genres,
+                self._transport,
+                app,
+                country=settings.home_country,
+                language=settings.language,
+            )
+            for app in asked
+        ]
         await self._ask_each("genres", requests)
 
     async def reviews(self, *, catalog: bool) -> None:

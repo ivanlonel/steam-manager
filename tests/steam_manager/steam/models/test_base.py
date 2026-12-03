@@ -1,6 +1,6 @@
 """Tests for the payload model base and the report of fields nothing declares."""
 
-from pydantic import Field
+from pydantic import Field, RootModel
 
 from steam_manager.steam.models.base import SteamModel, unknown_fields
 
@@ -21,6 +21,10 @@ class Outer(SteamModel):
     """Nested parts in a list."""
     by_id: dict[str, Inner] = Field(default_factory=dict)
     """Nested parts keyed by an id, as appdetails keys its answer by appid."""
+
+
+class Keyed(RootModel[dict[str, Inner]]):
+    """A test payload that is a mapping as a whole, as appdetails keys its answer by appid."""
 
 
 def test_a_declared_payload_has_no_unknown_fields() -> None:
@@ -44,6 +48,11 @@ def test_an_unknown_field_is_reported_at_its_path() -> None:
         "items[].extra",
         "new",
     ]
+
+
+def test_unknown_paths_in_a_root_model_have_no_root_prefix() -> None:
+    """A root model's unknown fields are named from what it holds, not from pydantic's root."""
+    assert unknown_fields(Keyed.model_validate({"620": {"odd": True}})) == ["*.odd"]
 
 
 def test_an_unknown_field_with_an_empty_value_is_not_reported() -> None:

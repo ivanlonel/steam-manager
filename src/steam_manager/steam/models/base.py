@@ -1,6 +1,11 @@
 """The base of every payload model, and the report of the fields nothing declares."""
 
-from pydantic import BaseModel, ConfigDict
+from typing import TYPE_CHECKING
+
+from pydantic import BaseModel, ConfigDict, RootModel
+
+if TYPE_CHECKING:
+    from collections.abc import MutableSet
 
 
 class SteamModel(BaseModel):
@@ -30,7 +35,7 @@ def unknown_fields(model: BaseModel) -> list[str]:
     return sorted(paths)
 
 
-def _collect(value: object, path: str, paths: set[str]) -> None:
+def _collect(value: object, path: str, paths: MutableSet[str]) -> None:
     """
     Add to *paths* the unknown fields within *value*, which sits at *path*.
 
@@ -38,7 +43,10 @@ def _collect(value: object, path: str, paths: set[str]) -> None:
     :param path: Where *value* sits in the answer.
     :param paths: The paths found so far.
     """
-    if isinstance(value, BaseModel):
+    if isinstance(value, RootModel):
+        # Its one field is pydantic's, not Steam's: what it holds sits at its own path.
+        _collect(value.root, path, paths)
+    elif isinstance(value, BaseModel):
         for key, extra in (value.model_extra or {}).items():
             if extra not in (None, [], {}):
                 paths.add(_join(path, key))
