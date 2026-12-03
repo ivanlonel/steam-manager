@@ -9,7 +9,7 @@ from sqlalchemy.exc import DatabaseError
 from steam_manager.archive import Archive
 from steam_manager.cli.common import fail
 from steam_manager.cli.output import load_summary
-from steam_manager.db.engine import open_database
+from steam_manager.db.engine import is_busy, open_database
 from steam_manager.loader.write import ForeignKeyViolationError, check_foreign_keys
 from steam_manager.profiles import (
     ARCHIVE_FILE,
@@ -145,6 +145,7 @@ class _Database:
 
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code: 1 when a check fails.
+        :raise DatabaseError: When another program holds the file.
         """
         folder = self._context.profile(profile)
         path = folder / DATABASE_FILE
@@ -153,6 +154,8 @@ class _Database:
         try:
             integrity, references = _check(path)
         except DatabaseError as error:
+            if is_busy(error):
+                raise  # the file is sound, as far as this can tell: main says who holds it
             return fail(f"can't read {path} as a SQLite database: {error.orig}")
         print(f"integrity_check: {integrity}")
         print(f"foreign_key_check: {references}")

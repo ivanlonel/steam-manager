@@ -7,12 +7,14 @@ from contextlib import closing
 from typing import TYPE_CHECKING
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from steam_manager.archive import ARCHIVE_VERSION, Archive
 from steam_manager.cli import ask_secret, connect_to_steam, main
 from steam_manager.cli.common import PROFILE_ENV
-from steam_manager.profiles import ARCHIVE_FILE, SETTINGS_FILE
+from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE, SETTINGS_FILE
 from steam_manager.transport import Transport
+from tests.steam_manager._locks import write_locked
 from tests.steam_manager.cli.conftest import NO_STORE, Terminal, add_profile
 
 if TYPE_CHECKING:
@@ -81,6 +83,41 @@ def test_main_reports_an_archive_that_isnt_one(
         f"error: {folder / ARCHIVE_FILE} isn't an archive: it holds note."
         " Move it elsewhere: the next sync starts a new archive.\n"
     )
+
+
+@pytest.mark.parametrize("command", [("status",), ("rebuild",), ("db", "check")])
+def test_main_reports_files_another_program_is_writing(
+    monkeypatch: pytest.MonkeyPatch,
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: tuple[str, ...],
+) -> None:
+    """A file held for too long is one line and code 1, without the SQL that met it."""
+    monkeypatch.setattr("steam_manager.db.engine.WAL_WAIT", 0.1)
+    path = add_profile(home) / (DATABASE_FILE if command == ("db", "check") else ARCHIVE_FILE)
+    Archive(path).close()
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("PRAGMA journal_mode = DELETE")  # so that opening it needs the lock
+
+    with write_locked(path):
+        assert run_main(monkeypatch, home, *command) == 1
+
+    assert capsys.readouterr().err == (
+        "error: another program is writing this profile's files: try again once it ends\n"
+    )
+
+
+def test_main_lets_any_other_database_error_through(
+    monkeypatch: pytest.MonkeyPatch, home: Path
+) -> None:
+    """Only a lock is another program's: any other error SQLite reports is a bug to see whole."""
+    path = add_profile(home) / ARCHIVE_FILE
+    Archive(path).close()
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("DROP TABLE answer")
+
+    with pytest.raises(OperationalError, match="no such table"):
+        run_main(monkeypatch, home, "status")
 
 
 def test_main_exits_with_the_commands_code(

@@ -153,7 +153,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 2, part 1b, the one-liners (pull request 3a)**
 
-- "database is locked" ends in a traceback, not an error line.
 - The two process-wide logger levels are named only in a comment (`transport.py`), not in a
   docstring the API pages render.
 - The Windows arm64 and Linux aarch64 wheel gaps are recorded only in a commit body, not in

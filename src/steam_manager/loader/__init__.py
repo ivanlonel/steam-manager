@@ -310,6 +310,9 @@ def _load(
                 if not fresh and ranked == list(countries) and loaded == marker:
                     return report
                 _foreign_keys_off(connection)
+                # The write lock now: a transaction that has read first fails at once, instead
+                # of waiting, when another process is writing.
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
                 if fresh or (ranked and ranked != list(countries)):
                     for table in reversed(SteamBase.metadata.sorted_tables):
                         connection.execute(delete(table))
