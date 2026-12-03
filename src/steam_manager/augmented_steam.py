@@ -17,6 +17,7 @@ __all__ = [
     "AUGMENTED_ALL_INTERVAL",
     "AUGMENTED_INTERVAL",
     "AUGMENTED_STEAM",
+    "MAX_HOUR_WAIT",
     "AugmentedAppAnswer",
     "Hltb",
     "Players",
@@ -37,6 +38,8 @@ several requests of its own.
 """
 AUGMENTED_ALL_INTERVAL: Final = 18.0
 """Seconds between requests that stay within the server's 200 an hour: 3,600 / 200."""
+MAX_HOUR_WAIT: Final = 3900.0
+"""The longest ``Retry-After`` waited out: the server's hour, with five minutes to spare."""
 
 
 class Players(SteamModel):
@@ -99,20 +102,24 @@ class Reviews(SteamModel):
 
 
 class AugmentedAppAnswer(SteamModel):
-    """What the server says about one app; it answers even for an app it doesn't know."""
+    """
+    What the server says about one app; it answers even for an app it doesn't know.
 
-    family_sharing: bool | None = None
+    Each section is sent, if only as ``null``: an answer missing one is malformed.
+    """
+
+    family_sharing: bool | None
     """
     Whether the app can be shared with family. Not stored: the server says so for every app
     its exclusion list lacks, unknown apps among them, and Steam's store category says it.
     """
-    players: Players | None = None
+    players: Players | None
     """How many play the app."""
-    wsgf: Wsgf | None = None
+    wsgf: Wsgf | None
     """The widescreen grades, when the forum has a page about the app."""
-    hltb: Hltb | None = None
+    hltb: Hltb | None
     """HowLongToBeat's times, when it knows the app."""
-    reviews: Reviews | None = None
+    reviews: Reviews | None
     """Scores from outside Steam."""
 
 

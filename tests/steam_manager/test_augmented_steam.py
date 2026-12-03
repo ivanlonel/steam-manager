@@ -1,11 +1,13 @@
 """Tests for Augmented Steam's answers, against answers recorded from its server."""
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Final
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from steam_manager.answers import Kind
 from steam_manager.augmented_steam import (
@@ -99,3 +101,19 @@ def test_the_model_reads_the_4k_grade() -> None:
     assert answer.hltb.story == 514
     assert answer.wsgf is not None
     assert answer.wsgf.four_k == "Incomplete"
+
+
+@pytest.mark.parametrize("section", ["family_sharing", "players", "wsgf", "hltb", "reviews"])
+def test_an_answer_missing_a_section_is_malformed(section: str) -> None:
+    """The server sends its five sections even for an app it doesn't know: one missing is wrong."""
+    answer = json.loads((FIXTURES / "augmented_app-unknown.json").read_bytes())
+    del answer[section]
+
+    with pytest.raises(ValidationError, match=section):
+        AugmentedAppAnswer.model_validate(answer)
+
+
+def test_an_empty_answer_is_malformed() -> None:
+    """An answer of ``{}`` says nothing, so it isn't an answer to keep for 14 days."""
+    with pytest.raises(ValidationError):
+        AugmentedAppAnswer.model_validate({})

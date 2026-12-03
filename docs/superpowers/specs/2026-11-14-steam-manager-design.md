@@ -140,7 +140,9 @@ The builder's calls (2026-11-28):
   - `GET https://api.augmentedsteam.com/app/<appid>/v2`, one request per account app, with no
     key. The server is IsThereAnyDeal's open-source AugmentedSteam_Server. It answers 200 even
     for an app it doesn't know: `family_sharing` true, the three player counts 0, both
-    scores `null` inside `reviews`, and `wsgf` and `hltb` `null`.
+    scores `null` inside `reviews`, and `wsgf` and `hltb` `null`. So each of the five
+    sections is required: an answer missing one, such as `{}`, is malformed, and the app keeps
+    its previous row (milestone 2, part 1b).
   - The server allows 200 requests per IP in a fixed hour from the first (its
     `IpThrottleMiddleware`), a budget the Augmented Steam extension in the user's browser
     shares, then answers 429 with `Retry-After` until the hour ends (the live check of
@@ -829,7 +831,9 @@ The builder's calls (2026-11-28):
   `Retry-After` of the second 429, or until the rest of the sync ends, whichever comes first;
   when the rest has already ended it doesn't wait, and when the rest ends while it asks, it goes
   on until done or throttled twice. With `--augmented-all` it waits out every hour, and the sync
-  waits for it. The summary's `Augmented Steam: N stale apps wait for the next sync.` counts the
+  waits for it. A `Retry-After` over 65 minutes (`MAX_HOUR_WAIT`, the hour with five minutes
+  to spare) isn't the server's hour: in either mode the step ends without waiting (milestone 2,
+  part 1b). The summary's `Augmented Steam: N stale apps wait for the next sync.` counts the
   stale apps not asked, whatever ended the step, and shows only when N is above 0.
 - **Maximum ages**, by default: store categories and tags 7 days; the wishlist and the
   followed apps 1 hour (one request each, so a sync run again within the hour, after an
@@ -861,6 +865,8 @@ The builder's calls (2026-11-28):
   entries Steam sends against the total its first page reports; `full entries <CC>` and `referenced apps <CC>`,
   counting the apps of that country's pass, a failed batch's included; `review totals`,
   counting apps, since one app's totals can take several pages; and `loading`, with no total.
+  While `augmented` waits out the server's hour, a part with no total says until when:
+  `augmented: waiting for the server's hour, until <HH:MM> UTC`.
   An import tells its parts the same way: `Kaggle store items`, counting lines, with no total;
   `Kaggle review totals`, counting the table's exact rows; then `loading`.
 

@@ -16,7 +16,7 @@ import logging
 from collections import Counter, deque
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Final, Protocol, override
@@ -28,6 +28,7 @@ from steam_manager.augmented_steam import (
     AUGMENTED_ALL_INTERVAL,
     AUGMENTED_INTERVAL,
     AUGMENTED_STEAM,
+    MAX_HOUR_WAIT,
     augmented_app,
 )
 from steam_manager.db.schema.account import FollowedApp, IgnoredApp, WishlistItem
@@ -74,7 +75,6 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Generator, Iterable, Sequence
     from collections.abc import Set as AbstractSet
     from contextlib import AbstractContextManager
-    from datetime import timedelta
 
     from sqlalchemy import CompoundSelect, Select
 
@@ -888,23 +888,31 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         """
         Wait out the server's hour, or, outside the paced mode, until the rest of the run ends.
 
+        A wait longer than :data:`MAX_HOUR_WAIT` isn't the server's hour, and isn't waited.
+
         :param seconds: The hour's remaining seconds, as the server's ``Retry-After`` says.
         :return: Whether the wait ran its course.
         """
-        if self._augmented_all:
-            await self._sleep(seconds)
-            return True
-        if self._rest_done.is_set():
+        if seconds > MAX_HOUR_WAIT or (not self._augmented_all and self._rest_done.is_set()):
             return False
-        sleeping = asyncio.ensure_future(self._sleep(seconds))
-        ending = asyncio.ensure_future(self._rest_done.wait())
-        try:
-            done, _ = await asyncio.wait({sleeping, ending}, return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            sleeping.cancel()
-            ending.cancel()
-            await asyncio.gather(sleeping, ending, return_exceptions=True)
-        return sleeping in done
+        until = (self._now() + timedelta(seconds=seconds)).astimezone(UTC)
+        with self._part(
+            f"augmented: waiting for the server's hour, until {until:%H:%M} UTC", None
+        ):
+            if self._augmented_all:
+                await self._sleep(seconds)
+                return True
+            sleeping = asyncio.ensure_future(self._sleep(seconds))
+            ending = asyncio.ensure_future(self._rest_done.wait())
+            try:
+                done, _ = await asyncio.wait(
+                    {sleeping, ending}, return_when=asyncio.FIRST_COMPLETED
+                )
+            finally:
+                sleeping.cancel()
+                ending.cancel()
+                await asyncio.gather(sleeping, ending, return_exceptions=True)
+            return sleeping in done
 
     async def full_catalog(self) -> None:
         """Fetch a full entry for every app a store of the profile lists."""

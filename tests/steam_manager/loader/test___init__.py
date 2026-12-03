@@ -771,6 +771,28 @@ def test_the_latest_augmented_answer_fills_the_row(archive: Archive, engine: Eng
     assert [tuple(row) for row in stored] == [(620, 600)]
 
 
+def test_an_empty_augmented_answer_keeps_the_previous_row(
+    archive: Archive, engine: Engine
+) -> None:
+    """An answer of ``{}`` is reported as malformed, and the app keeps its last good row."""
+    name = "../augmented_steam/augmented_app-620.json"
+    put(archive, Kind.AUGMENTED_APP, "620", "", recorded(name), source=AUGMENTED_STEAM)
+    load(archive, engine, countries=COUNTRIES)
+    later = AT + timedelta(hours=1)
+    put(archive, Kind.AUGMENTED_APP, "620", "", "{}", at=later, source=AUGMENTED_STEAM)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert [(problem.kind, problem.key) for problem in report.malformed] == [
+        ("augmented_app", "620")
+    ]
+    with engine.connect() as connection:
+        stored = connection.execute(
+            select(AugmentedApp.appid, AugmentedApp.hltb_story_minutes)
+        ).all()
+    assert [tuple(row) for row in stored] == [(620, 514)]
+
+
 def wishlisted(engine: Engine) -> list[tuple[int, int]]:
     """
     Read the wishlist in its order.
