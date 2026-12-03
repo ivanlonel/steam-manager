@@ -202,6 +202,19 @@ def test_a_sqlite_file_with_other_tables_isnt_an_archive(path: Path) -> None:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 0
 
 
+def test_an_analyzed_version_1_archive_upgrades(path: Path) -> None:
+    """SQLite's own tables, such as the statistics ANALYZE leaves, don't make a file foreign."""
+    with Archive(path) as archive:
+        archive.put([answer()])
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("DROP TABLE archive_marker")
+        connection.execute("PRAGMA user_version = 1")
+        connection.execute("ANALYZE")
+
+    with Archive(path) as archive:
+        assert archive.marker().writes == 0
+
+
 def test_two_threads_create_one_archive(path: Path) -> None:
     """Two processes creating one archive at once take turns: neither finds the other's table."""
     with closing(sqlite3.connect(path)) as connection:

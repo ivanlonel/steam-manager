@@ -783,32 +783,39 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             part.advance(len(batch))
 
     async def _genres(self) -> None:
-        """Ask one app per genre without a name, skipping genres an app asked before has."""
+        """
+        Ask one app per genre without a name, skipping genres an app asked before has.
+
+        Each app is asked in the store that described it: another store may not sell it.
+        """
         query = (
-            select(AppGenre.genreid, AppGenre.appid)
+            select(AppGenre.genreid, AppGenre.appid, App.store_country)
             .join(Genre, Genre.genreid == AppGenre.genreid)
+            .join(App, App.appid == AppGenre.appid)
             .where(Genre.name.is_(None))
             .order_by(AppGenre.genreid, AppGenre.appid)
         )
         holders: dict[int, list[int]] = {}
         held: dict[int, set[int]] = {}
+        settings = self._profile.settings
+        stores: dict[int, str] = {}
         with self._profile.engine.connect() as connection:
-            for genreid, appid in connection.execute(query):
+            for genreid, appid, store in connection.execute(query):
                 holders.setdefault(genreid, []).append(appid)
                 held.setdefault(appid, set()).add(genreid)
+                stores[appid] = store or settings.home_country
         covered: set[int] = set()
         asked: list[int] = []
         for genreid, appids in holders.items():
             if genreid not in covered:
                 covered |= held[appids[0]]
                 asked.append(appids[0])
-        settings = self._profile.settings
         requests = [
             partial(
                 app_genres,
                 self._transport,
                 app,
-                country=settings.home_country,
+                country=stores[app],
                 language=settings.language,
             )
             for app in asked
