@@ -147,10 +147,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   mismatch.
 - The catalog part counts one past its total (`catalog BR: 205838 of 205837`).
 
-**Milestone 2, part 1b, sync, sign-in, export and import (pull request 1b)**
-
-- A killed export leaves its `mkstemp` part file behind, and nothing deletes it.
-
 **Milestone 2, part 1b, the one-liners (pull request 3a)**
 
 - The two process-wide logger levels are named only in a comment (`transport.py`), not in a

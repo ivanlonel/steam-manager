@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import zipfile
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, override
 
@@ -15,7 +16,7 @@ from xlsxwriter.exceptions import FileCreateError
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE
-from tests.steam_manager.cli.conftest import add_profile
+from tests.steam_manager.cli.conftest import NOW, add_profile
 from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:
@@ -153,6 +154,52 @@ def test_an_export_leaves_another_exports_part_file_alone(
     assert run("export", "app_tag", "--output", str(tmp_path / "tags.csv")) == 0
 
     assert other.read_text(encoding="utf-8") == "another export, still running"
+
+
+def test_an_export_deletes_the_part_files_killed_ones_left(
+    run: Run, home: Path, tmp_path: Path
+) -> None:
+    """An export to the same file deletes its part files over a day old, and no other file."""
+    archived(home)
+    day = timedelta(days=1).total_seconds()
+    ages = {
+        ".tags[1].csv.killed_1.part": day + 60,
+        ".tags[1].csv.running1.part": day - 60,
+        ".tags1.csv.killed_1.part": day + 60,  # another file's, which the brackets would match
+        ".tags[1].csv.part": day + 60,
+        "tags[1].csv": day + 60,
+    }
+    for name, age in ages.items():
+        (tmp_path / name).touch()
+        modified = NOW.timestamp() - age
+        os.utime(tmp_path / name, (modified, modified))
+
+    assert run("export", "app_tag", "--output", str(tmp_path / "tags[1].csv")) == 0
+
+    left = {path.name for path in tmp_path.iterdir() if path.is_file()}
+    assert left == ages.keys() - {".tags[1].csv.killed_1.part"}
+
+
+def test_a_part_file_that_cant_be_deleted_stops_no_export(
+    run: Run, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A part file another program still holds, as an antivirus does on Windows, is left."""
+    archived(home)
+    held = tmp_path / ".tags.csv.killed_1.part"
+    held.touch()
+    os.utime(held, (0, 0))
+    unlink = Path.unlink
+
+    def refused(path: Path, *, missing_ok: bool = False) -> None:
+        if path == held:
+            raise PermissionError(errno.EACCES, "held")
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refused)
+
+    assert run("export", "app_tag", "--output", str(tmp_path / "tags.csv")) == 0
+
+    assert held.exists()
 
 
 def test_a_missing_extra_is_refused_before_the_profile_opens(

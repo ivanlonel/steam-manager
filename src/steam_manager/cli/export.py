@@ -1,9 +1,12 @@
 """The ``export`` command: a table or a report, to a file or standard output."""
 
 import errno
+import glob
 import os
 import sys
 import tempfile
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
 lazy from pathlib import Path  # cyclopts reads the annotations of a command
 
@@ -30,6 +33,7 @@ __all__ = ["register"]
 
 _BINARY: Final = frozenset({Format.PARQUET, Format.XLSX})
 """The formats that aren't text, which standard output doesn't take."""
+_PART_AGE: Final = timedelta(days=1)
 
 
 def _format(output: Path | None) -> Format | None:
@@ -65,6 +69,23 @@ def _chosen(output: Path | None, named: Format | None) -> Format | str:
     except MissingExtraError as error:
         return str(error)
     return fmt
+
+
+def _clear_parts(output: Path, now: datetime) -> None:
+    """
+    Delete the part files that killed exports to a file left beside it.
+
+    One a day old is no running export's: each write to it renews its time. One that can't be
+    deleted is left for a later export.
+
+    :param output: The file.
+    :param now: The time, in UTC.
+    """
+    # What tempfile.mkstemp puts between the prefix and the suffix is 8 characters.
+    for part in output.parent.glob(f".{glob.escape(output.name)}.????????.part"):
+        with suppress(OSError):
+            if now - datetime.fromtimestamp(part.stat().st_mtime, UTC) > _PART_AGE:
+                part.unlink()
 
 
 def _to_stdout(engine: Engine, name: str, fmt: Format) -> int:
@@ -131,6 +152,7 @@ def register(app: App, context: Context) -> None:
             try:
                 if output is None:
                     return _to_stdout(opened.engine, name, fmt)
+                _clear_parts(output, context.now())
                 # Written beside the file, then moved over it: a failed export keeps the old one.
                 # Each export has its own part file, so two to one file never share one.
                 handle, part_name = tempfile.mkstemp(
