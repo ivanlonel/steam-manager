@@ -446,6 +446,25 @@ def test_a_nested_record_fills_a_gap(archive: Archive, engine: Engine) -> None:
     assert named(engine)[104600] == ("Own Name", "BR", 1)
 
 
+def test_a_failed_answer_after_a_short_record_matches_a_rebuild(
+    archive: Archive, engine: Engine
+) -> None:
+    """An app's own failed answer, after a short record filled it, still yields to the record."""
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    load(archive, engine, countries=COUNTRIES)
+    put(archive, Kind.STORE_ITEM, "104600", "BR", '{"id": 104600, "success": 15}', at=LATER)
+    load(archive, engine, countries=COUNTRIES)
+    query = select(*App.__table__.c).where(App.appid == 104600)
+    with engine.connect() as connection:
+        loaded = connection.execute(query).one()
+
+    rebuild(archive, engine, countries=COUNTRIES)
+
+    with engine.connect() as connection:
+        assert connection.execute(query).one() == loaded
+    assert named(engine)[104600] == ("Portal 2 - The Final Hours", "BR", 1)
+
+
 def test_a_foreign_key_violation_rolls_back(
     archive: Archive, engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1285,6 +1304,21 @@ def test_an_app_leaving_the_library_loses_its_achievements(
     load(archive, engine, countries=COUNTRIES)
 
     assert sorted_values(engine, AchievementProgress.appid) == [620]
+
+
+def test_a_rejected_library_keeps_achievement_progress(archive: Archive, engine: Engine) -> None:
+    """A library answer whose rows can't be built leaves the library, and its achievements."""
+    signed_in(archive)
+    load(archive, engine, countries=COUNTRIES)
+    before = sorted_values(engine, AchievementProgress.appid)
+    broken = '{"response": {"game_count": 2, "games": [{"appid": 620}, {"name": "no appid"}]}}'
+    put(archive, Kind.OWNED_GAMES, STEAMID, "", broken, at=LATER)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert [problem.kind for problem in report.malformed] == ["owned_games"]
+    assert len(before) > 1
+    assert sorted_values(engine, AchievementProgress.appid) == before
 
 
 def test_a_game_whose_notes_were_deleted_loses_them(archive: Archive, engine: Engine) -> None:

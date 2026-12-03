@@ -257,8 +257,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - A histogram takes the latest of the changed answers only, not of all its sources' answers.
 - On a rebuild, a row several apps share takes the answer loaded last (by appid), not the
   newest; an incremental load gets the newest.
-- An app a short record filled keeps it when its own failed answer arrives in a later load,
-  where a rebuild keeps the short record's data too: loads and rebuilds can disagree.
 - The load keeps each written app's whole `ReviewSummary`, and writes every total in one go.
 - `LoadReport` counts are approximate: blank parents a batch then describes, rows ON CONFLICT
   ignored.
@@ -327,9 +325,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   model change makes a whole catalog malformed; keep a set beside the list.
 - `achievement_progress` doesn't warn when Steam leaves out apps it was asked for, as
   `get_items` does.
-- When the library's rows can't be built (`MalformedAnswerError`), `owned_game` keeps its
-  rows, but `_achievements` still prunes against the rejected answer. The next good answer
-  heals it.
 - A pasted sign-in (audience `web:store`) was checked live only against `GetOwnedGames`:
   carry into Task 15's review focus a check of all eight signed-in methods with a pasted token,
   and whether `GetOwnedGames` always sends `game_count`.

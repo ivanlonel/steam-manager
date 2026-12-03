@@ -55,6 +55,7 @@ from steam_manager.db.schema.library import (
 )
 from steam_manager.db.schema.lookups import StoreCategory
 from steam_manager.db.schema.progress import LoadedAnswer, LoadedArchive, LoadedCountry
+from steam_manager.db.schema.relations import AppRelated
 from steam_manager.db.schema.reviews import (
     AppReviewHistogram,
     AppReviewSummary,
@@ -726,12 +727,15 @@ class _Load:
         """
         Fill gaps with short records: an app with no row, no name, or a failed answer's row.
 
-        A gap takes the best short record this load read, by country, then the latest. Ceiling:
-        an app keeps a short record from an earlier load until a rebuild.
+        A gap takes the best short record, by country, then the latest: of those this load read,
+        or, for an app this load wrote from a failed answer, of those its holders' latest full
+        entries hold, as a rebuild would. Ceiling: an app a holder's newer answer no longer
+        holds keeps its short record until a rebuild.
         """
         nested = self._known.nested
+        candidates = nested.keys() | self._known.written.keys()
         filled: set[int] = set()
-        for chunk in itertools.batched(nested, LOAD_BATCH, strict=False):
+        for chunk in itertools.batched(candidates, LOAD_BATCH, strict=False):
             query = select(App.appid).where(
                 App.appid.in_(chunk), App.name.is_not(None), App.success == 1
             )
@@ -740,16 +744,50 @@ class _Load:
         for appid, (_, stamp) in nested.items():
             if appid not in filled:
                 holders.setdefault(stamp, set()).add(appid)
+        held = self._held(candidates - nested.keys() - filled)
         nested.clear()
         batch: list[tuple[Described, StampRow]] = []
-        for stamp, appids in holders.items():
-            for found in self._short_records(stamp, appids):
-                batch.append((found, stamp))
-                if len(batch) >= LOAD_BATCH:
-                    self._write(batch)
-                    batch = []
+        read = (
+            (found, stamp)
+            for stamp, appids in holders.items()
+            for found in self._short_records(stamp, appids)
+        )
+        for found, stamp in itertools.chain(read, held):
+            batch.append((found, stamp))
+            if len(batch) >= LOAD_BATCH:
+                self._write(batch)
+                batch = []
         if batch:
             self._write(batch)
+
+    def _held(self, appids: Collection[int]) -> list[tuple[Described, StampRow]]:
+        """
+        Find the short records of apps whose holders' answers this load didn't read.
+
+        :param appids: The apps, each written from a failed answer.
+        :return: Each app's best short record, by its holder's place, with the holder's stamp.
+        """
+        holders: dict[str, set[int]] = {}
+        for chunk in itertools.batched(appids, LOAD_BATCH, strict=False):
+            query = select(AppRelated.appid, AppRelated.related_appid).where(
+                AppRelated.kind == "included_app", AppRelated.related_appid.in_(chunk)
+            )
+            for holder, appid in self._connection.execute(query):
+                holders.setdefault(str(holder), set()).add(appid)
+        stamps: list[StampRow] = []
+        for keys in itertools.batched(holders, LOAD_BATCH, strict=False):
+            query = select(*_STAMP.c).where(
+                _STAMP.c.kind == str(Kind.STORE_ITEM), _STAMP.c.key.in_(keys)
+            )
+            stamps.extend(self._connection.execute(query))
+        held: list[tuple[Described, StampRow]] = []
+        left = set(appids)
+        for stamp in sorted(stamps, key=self._place):
+            if wanted := holders[stamp.key] & left:
+                for found in self._short_records(stamp, wanted):
+                    left.discard(found.item.id)
+                    held.append((found, stamp))
+        return held
 
     def _short_records(self, stamp: StampRow, appids: Collection[int]) -> list[Described]:
         """
@@ -1037,14 +1075,15 @@ class _Load:
         )
 
     def _achievements(self) -> None:
-        """Replace the achievement progress of the apps the latest library lists."""
+        """Replace the achievement progress of the apps the library's rows list."""
         listed = self._listed(
             Kind.OWNED_GAMES,
             Kind.ACHIEVEMENT_PROGRESS,
             OwnedGamesAnswer,
-            lambda answer: (
-                {str(game.appid) for game in answer.response.games} if answer.response else set()
-            ),
+            # The rows, not the answer: an answer whose rows can't be built leaves them be.
+            lambda _answer: {
+                str(appid) for appid in self._connection.scalars(select(OwnedGame.appid))
+            },
         )
         if listed is not None:
             self._games(
