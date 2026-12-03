@@ -483,6 +483,20 @@ def test_a_failed_answer_after_a_short_record_matches_a_rebuild(
     assert named(engine)[104600] == ("Portal 2 - The Final Hours", "BR", 1)
 
 
+def test_a_failed_answer_takes_the_best_placed_short_record(
+    archive: Archive, engine: Engine
+) -> None:
+    """Of the short records a holder's entries hold, the home country's fills the failed app."""
+    put(archive, Kind.STORE_ITEM, "620", "US", recorded("store_item/620-US.json"))
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    load(archive, engine, countries=COUNTRIES)
+    put(archive, Kind.STORE_ITEM, "104600", "BR", '{"id": 104600, "success": 15}', at=LATER)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert named(engine)[104600] == ("Portal 2 - The Final Hours", "BR", 1)
+
+
 def test_a_foreign_key_violation_rolls_back(
     archive: Archive, engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
