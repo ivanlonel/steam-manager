@@ -76,7 +76,7 @@ class ImportReport:
     archived: int = 0
     """The answers the archive took: one no newer than the answer it holds is left out."""
     nameless: int = 0
-    """Review totals for apps no store item names, once loaded, which show without a name."""
+    """Review totals for apps that no store item names, once loaded: they show without a name."""
     skipped: list[str] = field(default_factory=list)
     """Lines that aren't the notebook's, each named by its file and line, with the reason."""
     csv: bool = False
@@ -227,7 +227,7 @@ def _items(
 
 def _nameless(profile: OpenProfile, totals: Iterable[Answer]) -> int:
     """
-    Count the review totals for apps no store item names, once the archive is loaded.
+    Count the review totals for apps that no store item names, once the archive is loaded.
 
     A sync, or an earlier import, may have named an app this raw file lacks.
 

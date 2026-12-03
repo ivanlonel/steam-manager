@@ -736,8 +736,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
 
         The home country is asked for every app, and each fallback for the apps no earlier
         country sells. What an earlier country answered in this run tells; for the other apps,
-        the loaded rows do. An app whose request failed waits for the next run: it has no row
-        that could tell, and no later country asks it.
+        the loaded rows do. An app whose request failed waits for the next run, whatever its
+        row says: no later country asks it in this one.
 
         :param appids: The apps.
         :param part: What the apps are, naming each country's part with the country.
@@ -898,7 +898,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             (
                 key
                 for key in map(str, sorted(self._appids(_ACCOUNT)))
-                if self._force or now - fetched.get(key, _NEVER) >= max_age
+                if self._force or key not in fetched or now - fetched[key] >= max_age
             ),
             key=lambda key: fetched.get(key, _NEVER),
         )

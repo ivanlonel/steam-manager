@@ -607,6 +607,21 @@ def test_the_augmented_step_asks_each_account_app(tmp_path: Path) -> None:
     assert sorted(rows) == [70, 400, 620]
 
 
+def test_an_app_never_asked_is_stale_whatever_the_maximum_age(tmp_path: Path) -> None:
+    """No maximum age, however long, makes an app Augmented Steam was never asked about fresh."""
+    settings = Settings(
+        steamid=STEAMID,
+        home_country="BR",
+        augmented_steam=True,
+        max_ages=frozendict({Kind.AUGMENTED_APP: timedelta.max}),
+    )
+    steam = FakeSteam(wishlist=[620], followed=[])
+    with open_profile(create_profile(tmp_path, settings)) as profile:
+        run(profile, steam, steps=[Step.WISHLIST, Step.AUGMENTED])
+
+    assert steam.augmented_asked() == [620]
+
+
 def test_the_augmented_step_waits_for_consent(profile: OpenProfile) -> None:
     """A profile that hasn't opted in never tells Augmented Steam an appid, whatever runs."""
     steam = FakeSteam()
@@ -1037,7 +1052,7 @@ def test_ctrl_c_during_a_load_waits_for_it(
     profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    Ctrl-C during a load waits for its thread, which can't stop halfway, however often pressed.
+    Ctrl-C during a load waits for its thread, which can't stop halfway, and so does a second one.
 
     A second Ctrl-C makes asyncio cancel every task on its way out. A load that fails meanwhile
     leaves the interrupt to end the sync.

@@ -343,7 +343,7 @@ Builder's calls (2026-11-29):
 
 - **`catalog import`** prints how many answers the archive took of those it read, by kind and
   country (`Imported <archived> of <read> answers: …`), a line when the archive held answers as
-  new or newer for the rest, a line counting the review totals for apps no store item names
+  new or newer for the rest, a line counting the review totals for apps that no store item names
   once loaded, which show without a name until a sync fetches them, the first ten lines it skipped and how
   many more, a line when `steam_games.csv` was missing, then the load's summary. It exits 1
   when either file can't be opened, the raw file is missing, undated, dated in the future, not
@@ -880,8 +880,8 @@ The builder's calls (2026-11-28):
   loaded row does: an `app` row with `success` 1 and a `store_country` among the earlier
   countries means sold. The run's own answers come first because a row can say sold while
   that country's full entry says it isn't: the loader ranks an older light entry, or a short
-  record nested in another app, above an answer that failed. An app whose request failed has
-  no row to tell, so no later country asks it: the next sync asks its home country again. A
+  record nested in another app, above an answer that failed. An app whose request failed is
+  asked of no later country in that run, whatever its row says: the next sync asks again. A
   load follows each pass.
 - **Catalog:** each country whose `listing` is stale is listed again. A fallback's light entries
   are archived only for apps no earlier country's latest listing holds; the listing itself is

@@ -151,6 +151,9 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
     A transport belongs to the event loop it first runs in, as its locks do. A host it stops is
     refused for the rest of its life, and so is every host once it stops them all: build one per
     run, never one for a long-lived process.
+
+    Making one sets the ``httpx`` and ``httpcore`` loggers to ``WARNING``, for the whole process:
+    below it, they log what may hold a secret.
     """
 
     def __init__(
@@ -168,9 +171,8 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         :param sleep: Waits the given number of seconds.
         """
         # httpx logs every URL at INFO, query string included, and httpcore logs response
-        # headers (Set-Cookie among them) at DEBUG. This class logs its own redacted lines, so
-        # theirs are silenced below WARNING, for the whole process. Idempotent: every Transport
-        # sets the same levels.
+        # headers (Set-Cookie among them) at DEBUG. This class logs its own redacted lines.
+        # Idempotent: every Transport sets the same levels.
         for name in ("httpx", "httpcore"):
             logging.getLogger(name).setLevel(logging.WARNING)
         self._client = client

@@ -1002,7 +1002,7 @@ class _Load:
             for row in self._connection.execute(query)
         }
 
-    def _latest(self, kind: Kind) -> dict[str, StampRow]:
+    def _latest_changed(self, kind: Kind) -> dict[str, StampRow]:
         """
         Find the latest answer of each key whose answers changed, of all its sources' answers.
 
@@ -1021,7 +1021,7 @@ class _Load:
         """Replace the review histograms that changed, each from its latest answer."""
         new = Rows()
         appids = []
-        for key, stamp in self._latest(Kind.REVIEW_HISTOGRAM).items():
+        for key, stamp in self._latest_changed(Kind.REVIEW_HISTOGRAM).items():
             turn = partial(histogram, int(key))
             found = self._turn(stamp, ReviewHistogramAnswer, turn)
             if found is not None:
@@ -1034,7 +1034,7 @@ class _Load:
         """Replace the rows of Augmented Steam's figures whose answer changed, from the latest."""
         new = Rows()
         appids = []
-        for key, stamp in self._latest(Kind.AUGMENTED_APP).items():
+        for key, stamp in self._latest_changed(Kind.AUGMENTED_APP).items():
             found = self._turn(stamp, AugmentedAppAnswer, partial(augmented.figures, int(key)))
             if found is not None:
                 appids.append(int(key))
