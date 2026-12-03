@@ -190,7 +190,8 @@ class _Profiles:
         try:
             folder.rename(doomed)
         except OSError as error:
-            return fail(f"can't remove {folder}: {error.strerror}; close what has its files open")
+            reason = error.strerror or error
+            return fail(f"can't remove {folder}: {reason}; close what has its files open")
         shutil.rmtree(doomed)
         print(f"Removed {folder}.")
         return 0

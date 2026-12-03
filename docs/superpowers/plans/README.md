@@ -168,23 +168,11 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 2, part 1b, the command line (pull request 1a)**
 
-- The test that a failed lookup never shows the query string passes without the lookup being
-  sent: if `profile add` stopped accepting a query string, it would refuse the account unasked
-  and still pass. Assert the request was sent.
-- No test pins `--empty-fallback`, the only way to ask for no fallback country, and no usage
-  page mentions it.
+- No usage page mentions `--empty-fallback`, the only way to ask for no fallback country.
 
 **Milestone 2, part 1b, sync, sign-in, export and import (pull request 1b)**
 
-- The import summary's "review totals for apps the raw file lacks" counts apps a sync already
-  named, since it checks only this import's raw file.
-- A second Ctrl-C during a load ends its bar while the thread runs on, and a load that fails
-  after Ctrl-C replaces the interrupt with its own error (`sync._load`); the database stays
-  whole either way.
-- An installed but broken extra (a pyarrow DLL mismatch) is now an `ImportError` traceback, not
-  the missing-extra line.
 - A killed export leaves its `mkstemp` part file behind, and nothing deletes it.
-- An `OSError` without `strerror` reads "can't read <file>: None" in the import.
 
 **Milestone 2, part 1b, transport, catalog, Augmented Steam, loader and archive (pull request 2)**
 

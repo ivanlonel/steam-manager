@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING, Final
 
-from steam_manager.kaggle import GAMES_FILE, RAW_FILE
+from steam_manager.kaggle import GAMES_FILE
 
 if TYPE_CHECKING:
     from steam_manager.kaggle import ImportReport
@@ -75,8 +75,8 @@ def import_summary(report: ImportReport) -> list[str]:
             "1 review total is" if report.nameless == 1 else f"{report.nameless} review totals are"
         )
         lines.append(
-            f"{totals} for apps {RAW_FILE} lacks: they show without a name until a sync fetches "
-            "them."
+            f"{totals} for apps no store item names: they show without a name until a sync "
+            "fetches them."
         )
     lines += [f"Skipped {line}" for line in report.skipped[:SKIPPED_SHOWN]]
     if len(report.skipped) > SKIPPED_SHOWN:

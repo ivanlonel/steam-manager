@@ -112,8 +112,8 @@ def test_import_summary_says_the_table_was_missing() -> None:
 @pytest.mark.parametrize(
     ("nameless", "line"),
     [
-        (1, "1 review total is for apps steam_games_raw.jsonl.gz lacks"),
-        (2, "2 review totals are for apps steam_games_raw.jsonl.gz lacks"),
+        (1, "1 review total is for apps no store item names"),
+        (2, "2 review totals are for apps no store item names"),
     ],
 )
 def test_import_summary_says_what_the_archive_kept(nameless: int, line: str) -> None:

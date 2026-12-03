@@ -84,7 +84,7 @@ that opens the profile, loads what wasn't loaded yet. Running `steam-manager syn
 from what is still stale.
 
 If you press Ctrl-C while the database is loading, the load finishes first, so the database never
-holds half a load. Its bar says so.
+holds half a load, however often you press it. Its bar says so.
 
 ## What it prints
 
@@ -182,7 +182,7 @@ steam-manager catalog import path/to/folder
 Each imported answer is dated by the time the notebook began writing the file, before its
 fetches, so it errs old. Where the database has both an imported answer and one your syncs
 fetched, it shows the newer one. The summary says how many answers the archive took of those
-read: importing the same files again takes none. Review totals for apps the raw file lacks show
+read: importing the same files again takes none. Review totals for apps no store item names show
 without a name until a sync fetches them, and the summary counts them. A sync never counts
 an imported answer as fresh: it fetches the account apps as usual, and `catalog fetch --full`
 after an import fetches every app again, which takes hours. Prices are kept under the country

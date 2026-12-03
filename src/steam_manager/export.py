@@ -11,7 +11,7 @@ import json
 import logging
 from enum import StrEnum
 from functools import partial
-from importlib.util import find_spec
+from importlib import import_module
 from typing import IO, TYPE_CHECKING, Any, Final
 
 from sqlalchemy import func, select, table, text
@@ -95,13 +95,19 @@ def check_extra(fmt: Format) -> None:
     """
     Check that a format's extra is installed, so a command can refuse before it does anything.
 
+    The extra's module is imported: one installed but broken, as a DLL that won't load, is
+    refused as missing.
+
     :param fmt: The format.
-    :raise MissingExtraError: When the format needs an extra that isn't installed.
+    :raise MissingExtraError: When the format needs an extra that isn't installed, or can't be
+        imported.
     """
     if fmt in _EXTRAS:
         module, extra = _EXTRAS[fmt]
-        if find_spec(module) is None:
-            raise MissingExtraError(extra)
+        try:
+            import_module(module)
+        except ImportError as error:
+            raise MissingExtraError(extra) from error
 
 
 class TooManyRowsError(ValueError):

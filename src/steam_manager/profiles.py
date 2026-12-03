@@ -252,7 +252,7 @@ def read_settings(folder: Path) -> Settings:
         message = f"{path}: isn't UTF-8 text"
         raise SettingsError(message) from None
     except OSError as error:
-        message = f"{path}: can't be read: {error.strerror}"
+        message = f"{path}: can't be read: {error.strerror or error}"
         raise SettingsError(message) from error
     except ValidationError as error:
         problems = "; ".join(

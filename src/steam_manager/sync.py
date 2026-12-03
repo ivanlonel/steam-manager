@@ -459,25 +459,32 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         """
         Load what was archived since the last load, in a thread: SQLite's writer blocks.
 
-        :raise asyncio.CancelledError: When the sync is cancelled, once the load has ended.
+        :raise asyncio.CancelledError: When the sync is cancelled: once the load has ended, however
+            often the sync is cancelled meanwhile, and whatever the load raised.
         """
         self._flush()
         if not self._unloaded:
             return
         self._unloaded = False
         with self._part("loading", None):
-            task = asyncio.ensure_future(
-                asyncio.to_thread(
+            # A future, not a task: asyncio.run cancels every task on a second Ctrl-C.
+            loading = asyncio.get_running_loop().run_in_executor(
+                None,
+                partial(
                     load,
                     self._profile.archive,
                     self._profile.engine,
                     countries=self._profile.settings.countries,
-                )
+                ),
             )
             try:
-                found = await asyncio.shield(task)
+                found = await asyncio.shield(loading)
             except asyncio.CancelledError:
-                await task  # the thread can't stop halfway: the part ends once the load has
+                # The thread can't stop halfway: the part ends once the load has.
+                while not loading.done():
+                    with suppress(asyncio.CancelledError):
+                        await asyncio.wait([loading])
+                loading.exception()  # read: the interrupt outranks what the load raised
                 raise
         self.report.load.merge(found)
 

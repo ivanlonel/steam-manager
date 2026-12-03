@@ -44,6 +44,14 @@ def test_profile_add_takes_a_profile_url(
     assert str(folder) in capsys.readouterr().out
 
 
+def test_empty_fallback_asks_no_fallback_country(run: Run, home: Path) -> None:
+    """--empty-fallback leaves the profile without a fallback country: only home is asked."""
+    assert run("profile", "add", str(GABEN), "--country", "BR", "--empty-fallback") == 0
+
+    settings = json.loads((home / str(GABEN) / SETTINGS_FILE).read_text(encoding="utf-8"))
+    assert settings["fallback_countries"] == []
+
+
 def test_profile_add_can_turn_on_augmented_steam(run: Run, home: Path) -> None:
     """The profile can opt in to Augmented Steam when it is added."""
     assert run("profile", "add", str(GABEN), "--country", "BR", "--augmented-steam") == 0
@@ -117,6 +125,7 @@ def test_a_failed_lookup_never_shows_the_query_string(
 
     captured = capsys.readouterr()
     assert "secret-x" not in captured.out + captured.err
+    assert [path for path, _ in steam.asked if "somebody" in path]
 
 
 def test_profile_list_shows_each_profile(
@@ -228,6 +237,22 @@ def test_profile_remove_keeps_a_profile_whose_folder_is_in_use(
     assert run("profile", "remove", "--yes") == 1
     assert (folder / SETTINGS_FILE).exists()
     assert "close" in capsys.readouterr().err
+
+
+def test_a_failed_remove_without_strerror_says_why(
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An error that carries no system message, only its text, still says why."""
+    folder = add_profile(home)
+
+    def held(_self: Path, _target: Path) -> Path:
+        message = "held open by another program"
+        raise OSError(message)
+
+    monkeypatch.setattr(Path, "rename", held)
+
+    assert run("profile", "remove", "--yes") == 1
+    assert f"can't remove {folder}: held open by another program;" in capsys.readouterr().err
 
 
 def test_profile_show_says_whether_signed_in(

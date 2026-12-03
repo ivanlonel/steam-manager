@@ -7,7 +7,8 @@ import json
 import os
 import sys
 import zipfile
-from typing import TYPE_CHECKING, NoReturn
+from pathlib import Path
+from typing import TYPE_CHECKING, NoReturn, override
 
 from xlsxwriter.exceptions import FileCreateError
 
@@ -18,7 +19,7 @@ from tests.steam_manager.cli.conftest import add_profile
 from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Buffer
 
     import pytest
 
@@ -158,7 +159,55 @@ def test_a_missing_extra_is_refused_before_the_profile_opens(
     run: Run, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A format whose extra isn't installed is refused first, whatever else is wrong."""
-    monkeypatch.setattr("steam_manager.export.find_spec", lambda _name: None)
+
+    def missing(name: str) -> NoReturn:
+        raise ModuleNotFoundError(name=name)
+
+    monkeypatch.setattr("steam_manager.export.import_module", missing)
+
+    assert run("export", "app_tag", "--output", str(tmp_path / "tags.xlsx")) == 1
+
+    assert "steam-manager[excel]" in capsys.readouterr().err
+
+
+def test_a_failed_write_without_strerror_says_why(
+    run: Run,
+    home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An error that carries no system message, only its text, still says why."""
+    archived(home)
+    output = tmp_path / "tags.csv"
+
+    def gone(_self: Path, _target: Path) -> Path:
+        message = "the share went away"
+        raise OSError(message)
+
+    monkeypatch.setattr(Path, "replace", gone)
+
+    assert run("export", "app_tag", "--output", str(output)) == 1
+
+    error = capsys.readouterr().err.splitlines()[-1]
+    assert error == f"error: can't write {output}: the share went away"
+
+
+def test_a_broken_extra_is_the_missing_extra_line(
+    run: Run,
+    home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An extra installed but broken, as a DLL that won't load, is refused as a missing one."""
+    archived(home)
+    broken = tmp_path / "site" / "xlsxwriter"
+    broken.mkdir(parents=True)
+    (broken / "__init__.py").write_bytes(b'raise ImportError("DLL load failed")\n')
+    for name in [name for name in sys.modules if name.partition(".")[0] == "xlsxwriter"]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.syspath_prepend(broken.parent)
 
     assert run("export", "app_tag", "--output", str(tmp_path / "tags.xlsx")) == 1
 
@@ -229,6 +278,33 @@ def test_a_reader_that_stops_early_ends_the_export_quietly(
         # Python flushes standard output again on exit: that mustn't fail.
         stdout.write("more")
         stdout.flush()
+
+
+def test_a_standard_output_error_without_strerror_says_why(
+    run: Run,
+    home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An error that carries no system message, only its text, still says why."""
+    archived(home)
+
+    class Refusing(io.FileIO):
+        """A file whose writes fail with a message of their own."""
+
+        @override
+        def write(self, _data: Buffer, /) -> int:
+            message = "the console went away"
+            raise OSError(message)
+
+    with io.TextIOWrapper(Refusing(tmp_path / "out", "w"), encoding="utf-8") as stdout:
+        monkeypatch.setattr(sys, "stdout", stdout)
+
+        assert run("export", "app_tag") == 1
+
+    error = capsys.readouterr().err.splitlines()[-1]
+    assert error == "error: can't write standard output: the console went away"
 
 
 def test_a_standard_output_that_cant_be_written_is_named(
