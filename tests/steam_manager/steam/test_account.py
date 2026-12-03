@@ -312,6 +312,19 @@ def test_a_field_beside_the_achievements_is_reported_once_per_run(
     assert caplog.text.count("new_field") == 1
 
 
+def test_achievement_progress_names_left_out_apps(caplog: pytest.LogCaptureFixture) -> None:
+    """An app asked that the answer left out is named, as a full entry's batch names its own."""
+    handler, _ = recorder(json={"response": {"achievement_progress": [{"appid": 620}]}})
+
+    asyncio.run(
+        achievement_progress(
+            transport_for(handler, FakeClock()), GABEN, TOKEN, [620, 570], language="english"
+        )
+    )
+
+    assert "GetAchievementsProgress left out 1 of 2 apps asked: 570" in caplog.text
+
+
 def test_more_than_100_apps_in_one_achievement_request_is_refused() -> None:
     """GetAchievementsProgress takes 100 apps at most, so more is the caller's mistake."""
     handler, requests = recorder(json=fixture("achievement_progress"))

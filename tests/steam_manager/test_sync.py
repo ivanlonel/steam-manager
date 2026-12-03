@@ -775,6 +775,16 @@ def test_genre_names_are_asked_once_per_unnamed_genre(tmp_path: Path) -> None:
     assert asked == ["620", "2"]
 
 
+def test_app_genres_asks_the_home_country(tmp_path: Path) -> None:
+    """A genre's name is asked in the home country, where its app's page answers."""
+    info = {(620, "US"): sold(620, extra_details={"links_and_info": {"genreids": [1]}})}
+    steam = FakeSteam(wishlist=[620], followed=[], items=info)
+    with opened(tmp_path, ["US"]) as profile:
+        run(profile, steam, steps={Step.WISHLIST, Step.APPS})
+
+    assert [params["cc"] for path, params in steam.asked if path == "/api/appdetails"] == ["US"]
+
+
 def reviews_asked(steam: FakeSteam) -> list[tuple[int, int]]:
     """
     List the exact review totals asked, in order.
@@ -1175,6 +1185,23 @@ def test_achievements_are_asked_for_owned_apps_100_at_a_time(profile: OpenProfil
     ]
     assert [len(batch) for batch in batches] == [100, 100, 50]
     assert sorted(itertools.chain.from_iterable(batches)) == list(range(1, 251))
+
+
+def test_a_new_field_around_batches_is_logged_once_a_run(
+    profile: OpenProfile, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A field Steam adds around every batch's items is logged once a run for each method."""
+    steam = FakeSteam(wishlist=range(1, 151), owned=range(1, 151), envelope={"new_field": 1})
+
+    run(profile, steam, steps={Step.WISHLIST, Step.APPS, Step.LIBRARY}, access_token=TOKEN)
+
+    reports = [
+        record.getMessage() for record in caplog.records if "new_field" in record.getMessage()
+    ]
+    assert sorted(reports) == [
+        "GetAchievementsProgress sent fields nothing stores: new_field",
+        "GetItems sent fields nothing stores: new_field",
+    ]
 
 
 def test_augmented_asks_every_account_app_private_ones_included(tmp_path: Path) -> None:

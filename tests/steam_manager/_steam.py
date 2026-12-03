@@ -94,6 +94,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         owned: Sequence[int] | None = None,
         ignored: Sequence[int] | None = None,
         private: Sequence[int] | None = None,
+        envelope: Mapping[str, object] | None = None,
         token: str = TOKEN,
         fail: Callable[[httpx.Request], int | httpx.Response | None] | None = None,
     ) -> None:
@@ -110,6 +111,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         :param owned: The library's apps; the recorded library when ``None``.
         :param ignored: The ignored apps; the recorded ones when ``None``.
         :param private: The private apps; the recorded ones when ``None``.
+        :param envelope: Fields sent beside the items of every ``GetItems`` and
+            ``GetAchievementsProgress`` answer.
         :param token: The access token it accepts.
         :param fail: Gives a status, or a whole answer, to answer a request with instead, or
             ``None``.
@@ -132,6 +135,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """The ignored apps; the recorded ones when ``None``."""
         self.private = private
         """The private apps; the recorded ones when ``None``."""
+        self.envelope: dict[str, object] = dict(envelope or {})
+        """Fields sent beside the items of every batched answer the sync asks."""
         self.token = token
         """The access token it accepts; any other is refused."""
         self.fail: Callable[[httpx.Request], int | httpx.Response | None] = fail or (
@@ -299,8 +304,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             return recorded("account/game_notes.json")
         return {"response": {"notes": []}}
 
-    @staticmethod
-    def _achievements(asked: Mapping[str, Any]) -> object:
+    def _achievements(self, asked: Mapping[str, Any]) -> object:
         """
         Make a ``GetAchievementsProgress`` answer.
 
@@ -311,7 +315,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             {"appid": appid, "unlocked": 0, "total": 0, "percentage": 0, "all_unlocked": False}
             for appid in asked["appids"]
         ]
-        return {"response": {"achievement_progress": found}}
+        return {"response": {"achievement_progress": found, **self.envelope}}
 
     def _wishlist(self) -> object:
         """
@@ -363,7 +367,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
                 f"store_item/{appid}-{country}.json"
             )
             found.append(item or not_sold(appid))
-        return {"response": {"store_items": found}}
+        return {"response": {"store_items": found, **self.envelope}}
 
     def _page(self, asked: Mapping[str, Any]) -> object:
         """

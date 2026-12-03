@@ -346,6 +346,72 @@ def test_get_items_asks_batches_of_a_hundred_with_the_full_request() -> None:
     assert {answer.kind for answer in found} == {Kind.STORE_ITEM}
 
 
+def test_get_items_asks_the_full_data_request() -> None:
+    """A full entry asks every data flag the notebooks set, and up to 100 tags."""
+    handler, asked = items_handler(sold)
+
+    collect(get_items(transport_for(handler, FakeClock()), [620], country="BR"))
+
+    flags = asked[0]["data_request"]
+    assert flags.pop("include_tag_count") == 100
+    assert flags == dict.fromkeys(
+        [
+            "include_all_purchase_options",
+            "include_assets",
+            "include_assets_without_overrides",
+            "include_basic_info",
+            "include_extra_details",
+            "include_full_description",
+            "include_included_items",
+            "include_links",
+            "include_optin_registration_tags",
+            "include_platforms",
+            "include_ratings",
+            "include_release",
+            "include_reviews",
+            "include_screenshots",
+            "include_supported_languages",
+            "include_trailers",
+        ],
+        True,
+    )
+
+
+def test_items_are_dated_when_their_answer_arrived() -> None:
+    """A batch's items share the time its answer arrived, however slowly they are taken."""
+    handler, _ = items_handler(sold)
+
+    async def slowly() -> list[Answer]:
+        found: list[Answer] = []
+        transport = transport_for(handler, FakeClock())
+        async for answer in get_items(transport, [10, 20, 30], country="BR"):
+            found.append(answer)
+            await asyncio.sleep(0.02)
+        return found
+
+    found = asyncio.run(slowly())
+
+    assert len(found) == 3
+    assert len({answer.fetched_at for answer in found}) == 1
+
+
+def test_one_reported_set_logs_a_new_field_once(caplog: pytest.LogCaptureFixture) -> None:
+    """Calls sharing what was reported, as a sync's batches do, log a new field once."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        appids = [entry["appid"] for entry in json.loads(request.url.params["input_json"])["ids"]]
+        return httpx.Response(
+            200, json={"response": {"store_items": sold(appids), "explanation": "x"}}
+        )
+
+    transport = transport_for(handler, FakeClock())
+    reported: set[str] = set()
+    for appid in (10, 20):
+        collect(get_items(transport, [appid], country="BR", reported=reported))
+
+    assert caplog.text.count("explanation") == 1
+
+
 def test_get_items_keys_by_id_even_when_appid_is_zero() -> None:
     """Delisted apps come back with appid 0, so the key is their id."""
     handler, _ = items_handler(lambda appids: [{"id": n, "appid": 0} for n in appids])
@@ -403,6 +469,15 @@ def test_get_items_logs_apps_left_out(caplog: pytest.LogCaptureFixture) -> None:
     assert "left out 2 of 3" in caplog.text
 
 
+def test_left_out_apps_are_named(caplog: pytest.LogCaptureFixture) -> None:
+    """The apps a batch left out are named, ten at most, so each gap can be looked up."""
+    handler, _ = items_handler(lambda appids: sold(appids[:1]))
+
+    collect(get_items(transport_for(handler, FakeClock()), range(1, 21), country="BR"))
+
+    assert "left out 19 of 20 apps asked: 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 9 more" in caplog.text
+
+
 def test_store_categories_are_asked_in_one_language() -> None:
     """Category names come from GetStoreCategories, in the ELanguage asked for."""
     handler, requests = recorder(json={"response": {"categories": []}})
@@ -443,11 +518,16 @@ def test_app_genres_ask_appdetails_for_genres_only() -> None:
     """No endpoint lists genres, so one app's genres are asked from appdetails."""
     handler, requests = recorder(json={"620": {"success": True, "data": {"genres": []}}})
 
-    answer = asyncio.run(app_genres(transport_for(handler, FakeClock()), 620))
+    answer = asyncio.run(app_genres(transport_for(handler, FakeClock()), 620, country="BR"))
 
     assert requests[0].url.host == "store.steampowered.com"
     assert requests[0].url.path == "/api/appdetails"
-    assert dict(requests[0].url.params) == {"appids": "620", "filters": "genres", "l": "english"}
+    assert dict(requests[0].url.params) == {
+        "appids": "620",
+        "filters": "genres",
+        "l": "english",
+        "cc": "BR",
+    }
     assert (answer.kind, answer.key, answer.country) == (Kind.APP_GENRES, "620", "")
 
 
@@ -456,7 +536,7 @@ def test_app_genres_retry_an_answer_that_is_not_json() -> None:
     clock = FakeClock()
     steps = [httpx.Response(200, text="<html>"), httpx.Response(200, json={})]
 
-    asyncio.run(app_genres(transport_for(answers(steps), clock), 620))
+    asyncio.run(app_genres(transport_for(answers(steps), clock), 620, country="BR"))
 
     assert clock.sleeps == [10.0]
 

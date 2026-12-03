@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final
 from steam_manager.answers import Answer, Kind
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Mapping
+    from collections.abc import Callable, Collection, Iterable, Mapping, MutableSet
 
     import httpx
 
@@ -20,11 +20,15 @@ STORE: Final = "https://store.steampowered.com"
 """The host of the store's own pages and their JSON endpoints."""
 STEAM: Final = "steam"
 """The source name of every answer Steam gives."""
+NAMED_APPS: Final = 10
+"""The most apps a warning about left-out apps names."""
 
 _LOGGER: Final = logging.getLogger(__name__)
 
 
-def item_answer(kind: Kind, item: Mapping[str, object], *, key: str, country: str) -> Answer:
+def item_answer(
+    kind: Kind, item: Mapping[str, object], *, key: str, country: str, fetched_at: datetime
+) -> Answer:
     """
     Make an answer from one item of a batched answer, such as one app of a ``GetItems`` batch.
 
@@ -32,10 +36,11 @@ def item_answer(kind: Kind, item: Mapping[str, object], *, key: str, country: st
     :param item: The item, as Steam sent it.
     :param key: What the item is about, such as its appid.
     :param country: The store country it was asked in, or ``""``.
+    :param fetched_at: When the batched answer arrived, which every item of it shares.
     :return: The answer, with the item as compact JSON.
     """
     body = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
-    return Answer(STEAM, kind, key, country, body, datetime.now(UTC))
+    return Answer(STEAM, kind, key, country, body, fetched_at)
 
 
 def response_answer(
@@ -129,7 +134,7 @@ async def call(
 
 
 def report_unknown(
-    method: str, found: Mapping[str, object], known: Collection[str], reported: set[str]
+    method: str, found: Mapping[str, object], known: Collection[str], reported: MutableSet[str]
 ) -> None:
     """
     Log the fields of a batched answer's envelope that nothing stores, once per run.
@@ -140,7 +145,8 @@ def report_unknown(
     :param method: The method that answered, such as ``Query``.
     :param found: The envelope, as ``{"metadata": {...}, "ids": [...], "store_items": [...]}``.
     :param known: The dotted paths of the envelope that the endpoint reads or knows it ignores.
-    :param reported: The paths logged so far in this run; new ones are added.
+    :param reported: What was logged so far in this run, by method and path, so one set can
+        serve several methods; new ones are added.
     """
     paths: set[str] = set()
     for key, value in found.items():
@@ -154,6 +160,28 @@ def report_unknown(
             )
         elif key not in known:
             paths.add(key)
-    if new := sorted(paths - reported):
-        reported.update(new)
+    if new := sorted(path for path in paths if f"{method} {path}" not in reported):
+        reported |= {f"{method} {path}" for path in new}
         _LOGGER.warning("%s sent fields nothing stores: %s", method, ", ".join(new))
+
+
+def report_left_out(asking: str, asked: Iterable[int], answered: Collection[int]) -> None:
+    """
+    Log the apps a batched answer left out, naming the first few, so a gap never passes unseen.
+
+    :param asking: What asked them, such as ``GetItems in BR``.
+    :param asked: The apps asked.
+    :param answered: The apps the answer holds.
+    """
+    asked = set(asked)
+    if missing := sorted(asked - set(answered)):
+        named = ", ".join(map(str, missing[:NAMED_APPS]))
+        more = len(missing) - NAMED_APPS
+        _LOGGER.warning(
+            "%s left out %d of %d apps asked: %s%s",
+            asking,
+            len(missing),
+            len(asked),
+            named,
+            f" and {more} more" if more > 0 else "",
+        )

@@ -70,6 +70,9 @@ class Answer:
     country: str
     """The store country it was asked in, or ``""`` when the answer doesn't depend on one."""
     body: str
-    """The JSON text the source sent; a batched answer's item is its own share of it."""
+    """
+    The JSON text the source sent; a batched answer's item is its own share of it, and a
+    listing is the JSON this application built from the ids of its pages.
+    """
     fetched_at: datetime
     """When it arrived, in UTC."""

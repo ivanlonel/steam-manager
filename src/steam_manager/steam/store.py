@@ -1,7 +1,7 @@
 """Ask the Steam store: the catalog listing, the store items, and the names they refer to."""
 
 import itertools
-import logging
+from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
@@ -13,12 +13,13 @@ from steam_manager.steam.webapi import (
     call,
     is_json,
     item_answer,
+    report_left_out,
     report_unknown,
     response_answer,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
+    from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, MutableSet, Sequence
 
     import httpx
 
@@ -111,7 +112,6 @@ QUERY_FIELDS: Final = frozenset(
 ITEMS_FIELDS: Final = frozenset({"store_items"})
 """What a ``GetItems`` answer holds besides new fields."""
 
-_LOGGER: Final = logging.getLogger(__name__)
 _ITEMS: Final = TypeAdapter(list[dict[str, JsonValue]])
 _INT: Final = TypeAdapter(int)
 
@@ -238,6 +238,7 @@ async def list_apps(
     seen: set[int] = set()
     reported: set[str] = set()
     start, total = 0, 1
+    arrived = datetime.now(UTC)
     while start < total:
         response = await call(
             transport,
@@ -263,6 +264,7 @@ async def list_apps(
             },
             check=_page_check(start),
         )
+        arrived = datetime.now(UTC)
         page = response.json()["response"]
         report_unknown("Query", page, QUERY_FIELDS, reported)
         total = _INT.validate_python(page["metadata"]["total_matching_records"])
@@ -272,16 +274,28 @@ async def list_apps(
             appid = _INT.validate_python(item["id"])
             if appid not in seen:
                 seen.add(appid)
-                yield item_answer(Kind.STORE_ITEM_LIGHT, item, key=str(appid), country=country)
+                yield item_answer(
+                    Kind.STORE_ITEM_LIGHT,
+                    item,
+                    key=str(appid),
+                    country=country,
+                    fetched_at=arrived,
+                )
         start += PAGE_SIZE
     if abs(len(seen) - total) > total * LISTING_TOLERANCE:
         raise ListingMismatchError(country, len(seen), total)
     listing = {"total_matching_records": total, "appids": sorted(seen)}
-    yield item_answer(Kind.LISTING, listing, key="", country=country)
+    # Dated when its last page arrived: the listing is built from the pages, not sent.
+    yield item_answer(Kind.LISTING, listing, key="", country=country, fetched_at=arrived)
 
 
 async def get_items(
-    transport: Transport, appids: Iterable[int], *, country: str, language: str = "english"
+    transport: Transport,
+    appids: Iterable[int],
+    *,
+    country: str,
+    language: str = "english",
+    reported: MutableSet[str] | None = None,
 ) -> AsyncGenerator[Answer]:
     """
     Fetch full entries, 100 apps per request, keyed by each app's id.
@@ -290,13 +304,15 @@ async def get_items(
     :param appids: The apps to fetch; repeats are asked once.
     :param country: The store country, such as ``BR``.
     :param language: Steam's name for the language of the answers, such as ``english``.
+    :param reported: The envelope's fields logged so far in the run, which gains new ones, so a
+        run asking batch after batch logs each once; a set of its own when ``None``.
     :yield: A full entry per app Steam answered for, as the batches arrive. An app the country
         doesn't sell comes back with ``success`` 15, and is an answer too.
     :raise RequestFailedError: When a batch still fails after its retries, such as one whose
         store items lack an id.
     :raise FailureStreakError: Instead, when the host stopped.
     """
-    reported: set[str] = set()
+    reported = set() if reported is None else reported
     for batch in itertools.batched(sorted(set(appids)), BATCH_SIZE, strict=False):
         response = await call(
             transport,
@@ -310,17 +326,17 @@ async def get_items(
             },
             check=_items_check,
         )
+        arrived = datetime.now(UTC)
         report_unknown("GetItems", response.json()["response"], ITEMS_FIELDS, reported)
         answered: set[int] = set()
         for item in _store_items(response):
             # Never `appid`: delisted apps come back with 0 there.
             appid = _INT.validate_python(item["id"])
             answered.add(appid)
-            yield item_answer(Kind.STORE_ITEM, item, key=str(appid), country=country)
-        if missing := set(batch) - answered:
-            _LOGGER.warning(
-                "GetItems in %s left out %d of %d apps asked", country, len(missing), len(batch)
+            yield item_answer(
+                Kind.STORE_ITEM, item, key=str(appid), country=country, fetched_at=arrived
             )
+        report_left_out(f"GetItems in {country}", batch, answered)
 
 
 async def store_categories(transport: Transport, *, elanguage: int = 0) -> Answer:
@@ -361,19 +377,22 @@ async def tag_list(transport: Transport, *, language: str = "english") -> Answer
     return response_answer(Kind.TAGS, response, key=language)
 
 
-async def app_genres(transport: Transport, appid: int, *, language: str = "english") -> Answer:
+async def app_genres(
+    transport: Transport, appid: int, *, country: str, language: str = "english"
+) -> Answer:
     """
     Fetch one app's genres with their names: no endpoint lists genres by id.
 
     :param transport: Sends the request.
     :param appid: An app with a genre whose name is still unknown.
+    :param country: The store country to ask in, such as ``BR``: one that sells the app.
     :param language: Steam's name for the language of the names, such as ``english``.
     :return: The ``appdetails`` answer, keyed by *appid*.
     """
     response = await transport.get(
         f"{STORE}/api/appdetails",
         interval=GENRES_INTERVAL,
-        params={"appids": str(appid), "filters": "genres", "l": language},
+        params={"appids": str(appid), "filters": "genres", "l": language, "cc": country},
         check=is_json,
     )
     return response_answer(Kind.APP_GENRES, response, key=str(appid))

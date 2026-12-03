@@ -18,6 +18,8 @@ PROFILE_INTERVAL: Final = 1.0
 LIST_INTERVAL: Final = 1.0
 """Seconds before an account's list, asked once per sync."""
 
+STEAMID64_DIGITS: Final = 17
+"""The digits of a SteamID64."""
 INDIVIDUAL_BASE: Final = 76561197960265728
 """The SteamID64 of account 0 of an individual: every person's ID adds a 32-bit account id."""
 
@@ -27,7 +29,7 @@ _PROFILE_URL: Final = re.compile(
 )
 _VANITY_NAME: Final = re.compile(r"(?!\d+$)[A-Za-z0-9_-]+")  # digits alone are a bad SteamID
 # Read with a regular expression, not an XML parser: the answer comes from the network.
-_STEAMID_ELEMENT: Final = re.compile(r"<steamID64>(\d{17})</steamID64>")
+_STEAMID_ELEMENT: Final = re.compile(rf"<steamID64>(\d{{{STEAMID64_DIGITS}}})</steamID64>")
 
 
 def _steamid(text: str) -> int | None:
@@ -37,7 +39,7 @@ def _steamid(text: str) -> int | None:
     :param text: Candidate digits.
     :return: The SteamID64, or ``None`` when *text* isn't one.
     """
-    if not (len(text) == 17 and text.isascii() and text.isdigit()):  # noqa: PLR2004  # SteamID64s have 17 digits
+    if not (len(text) == STEAMID64_DIGITS and text.isascii() and text.isdigit()):
         return None
     steamid = int(text)
     return steamid if INDIVIDUAL_BASE < steamid < INDIVIDUAL_BASE + 2**32 else None

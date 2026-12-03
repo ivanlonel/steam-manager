@@ -1,5 +1,6 @@
 """Ask Steam what only a signed-in account can read: its library, play times and own lists."""
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from steam_manager.answers import Kind
@@ -7,12 +8,13 @@ from steam_manager.steam.webapi import (
     STORE,
     call,
     item_answer,
+    report_left_out,
     report_unknown,
     response_answer,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping, MutableSet, Sequence
 
     import httpx
 
@@ -148,7 +150,8 @@ async def wishlist_memberships(
     :return: One answer per wishlisted app, keyed by its appid, asked in no country: the
         categories don't depend on one.
     """
-    items: dict[int, dict[str, Any]] = {}
+    # Each item, and when the page that brought it arrived.
+    items: dict[int, tuple[dict[str, Any], datetime]] = {}
     reported: set[str] = set()
     # Paged until a page adds nothing, as the notebook did: one page held every item checked.
     while True:
@@ -165,16 +168,19 @@ async def wishlist_memberships(
             },
             params={"access_token": token},
         )
+        arrived = datetime.now(UTC)
         found = response.json()["response"]
         report_unknown("GetWishlistSortedFiltered", found, {"items"}, reported)
         page: list[dict[str, Any]] = found.get("items", [])
-        new = {item["appid"]: item for item in page if item["appid"] not in items}
+        new = {item["appid"]: (item, arrived) for item in page if item["appid"] not in items}
         if not new:
             break
         items |= new
     return [
-        item_answer(Kind.WISHLIST_ITEM_CATEGORIES, item, key=str(appid), country="")
-        for appid, item in items.items()
+        item_answer(
+            Kind.WISHLIST_ITEM_CATEGORIES, item, key=str(appid), country="", fetched_at=arrived
+        )
+        for appid, (item, arrived) in items.items()
     ]
 
 
@@ -249,7 +255,7 @@ async def achievement_progress(
     appids: Sequence[int],
     *,
     language: str,
-    reported: set[str] | None = None,
+    reported: MutableSet[str] | None = None,
 ) -> list[Answer]:
     """
     Fetch how many achievements an account unlocked in each of up to 100 apps.
@@ -281,6 +287,7 @@ async def achievement_progress(
         params={"access_token": token},
         post=True,
     )
+    arrived = datetime.now(UTC)
     found = response.json()["response"]
     report_unknown(
         "GetAchievementsProgress",
@@ -289,8 +296,15 @@ async def achievement_progress(
         set() if reported is None else reported,
     )
     items: list[dict[str, Any]] = found.get("achievement_progress", [])
+    report_left_out("GetAchievementsProgress", appids, [item["appid"] for item in items])
     return [
-        item_answer(Kind.ACHIEVEMENT_PROGRESS, item, key=str(item["appid"]), country="")
+        item_answer(
+            Kind.ACHIEVEMENT_PROGRESS,
+            item,
+            key=str(item["appid"]),
+            country="",
+            fetched_at=arrived,
+        )
         for item in items
     ]
 

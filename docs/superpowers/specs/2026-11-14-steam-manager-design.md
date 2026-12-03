@@ -239,7 +239,11 @@ Verified live on 2026-12-01 (milestone 2, part 1's spike):
   `RevokeRefreshToken` wants a numeric `token_id` (fixed64), which a token's `jti`
   (`9999_9999AA9A_99999`) isn't: sent the `jti`, it answers 8 and the sign-in goes on. It worked
   once in the spike, and not again. `EnumerateTokens` lists the account's sign-ins with numeric
-  ids, the caller's as `requesting_token`.
+  ids, the caller's as `requesting_token`. Before revoking, `signout` renews the sign-in, and
+  reads any refused renewal (an `x-eresult` other than 1: a rate limit's 84 or a service
+  unavailable's 20 too) as a sign-in already over, so it may forget one Steam would still renew.
+  The trade-off is kept: telling those refusals apart would need each checked live, and the
+  account's authorized devices page ends any sign-in left (milestone 2, part 1b).
 - **Reading:** the access token reads every method in *Signed in* below as the `access_token`
   parameter, and the store's userdata as the cookie `steamLoginSecure=<steamid>%7C%7C<access token>`.
   A refused token gets a 401 from the Web API, but a 200 with empty lists from the userdata.
