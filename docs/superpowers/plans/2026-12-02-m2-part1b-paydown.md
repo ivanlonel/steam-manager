@@ -669,6 +669,24 @@ covers a refresh token Steam refuses"; P11B "`write_notebook` from a test module
   moves to `tests/steam_manager/_kaggle.py`. Commit
   `test(sync): cover the flags and a refused sign-in`.
 
+### Task 25b: PR 1's deferred minors
+
+Closes: "Part 1b (pull request 1a)" and "(pull request 1b)", the bullets PR 2 left (its Task 17
+pinned `Archive.put`'s same-time duplicate).
+
+- [ ] **RED:** `test_a_failed_lookup_never_shows_the_query_string` also asserts the lookup was
+  sent; `test_empty_fallback_asks_no_fallback_country` (`profile add --empty-fallback`);
+  `test_an_oserror_without_strerror_names_its_file` (the import's `can't read <file>: <error>`
+  falls back to `str(error)`); `test_a_broken_extra_is_the_missing_extra_line` (`check_extra`
+  imports the module, and an `ImportError` becomes `MissingExtraError` naming it);
+  `test_nameless_totals_leave_out_apps_the_archive_names` (an app with a store item already
+  archived isn't counted).
+- [ ] Triage each, fixing it or deleting it with a one-line reason, and ask the owner if either
+  needs more than a few lines: "a killed export leaves its `mkstemp` part file"; "a second
+  Ctrl-C during a load ends its bar early, and a load failing after Ctrl-C replaces the
+  interrupt".
+- [ ] **GREEN**. Commit `fix: pay down pull request 1's review minors`.
+
 ### Task 26: Docs
 
 Closes: P13 "`install.md` pins v0.1.0", "never link to the Commands reference"; M2-1 A "stale
@@ -679,7 +697,9 @@ docs"; M2-1 C "the usage docs don't warn that the first signed-in sync asks more
   `profiles.md`: `profile show`'s sign-in line, and `remove` signing out; the spec's
   `profile show` sentence gains "Signed in: unknown, …"; `README.md` line 5; `sync.md`: the first
   signed-in sync asks players and full entries for the library's and ignored apps too (about
-  6,000 more for a large library). `just docs`. Commit `docs: follow the release and link the commands`.
+  6,000 more for a large library); a usage page mentions `profile add --empty-fallback`, the
+  only way to ask for no fallback country. `just docs`. Commit
+  `docs: follow the release and link the commands`.
 
 ### Task 27: Roadmap and PR 3 close-out
 
