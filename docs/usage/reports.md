@@ -97,3 +97,5 @@ says how many cells were.
 `steam-manager db path` prints where the database is. It can be read while a sync writes. The
 reports' views need SQLite 3.44 or newer: an older SQLite tool opens the tables, but fails on the
 views.
+
+[Commands](../reference/generated/commands.rst) lists every command and its options.

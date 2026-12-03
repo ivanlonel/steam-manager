@@ -60,6 +60,8 @@ autodoc_member_order: Final[str] = "bysource"
 autosummary_generate: Final[bool] = True
 # Honour a module's __all__ where it has one (models/lookups.py keeps pydantic's names out).
 autosummary_ignore_module_all: Final[bool] = False
+# Sphinx 9.2 waits forever for an inventory by default: CI's build once hung 20 minutes on one.
+intersphinx_timeout: Final[int] = 30
 intersphinx_mapping: Final[dict[str, tuple[str, None]]] = {
     "cyclopts": ("https://cyclopts.readthedocs.io/en/stable/", None),
     "pydantic": ("https://docs.pydantic.dev/latest/", None),
@@ -68,7 +70,20 @@ intersphinx_mapping: Final[dict[str, tuple[str, None]]] = {
     "sqlalchemy": ("https://docs.sqlalchemy.org/en/21/", None),
 }
 
-myst_enable_extensions: Final[list[str]] = ["colon_fence", "deflist", "linkify"]
+myst_enable_extensions: Final[list[str]] = ["colon_fence", "deflist", "linkify", "substitution"]
+_WHEEL: Final[str] = (
+    f"https://github.com/ivanlonel/steam-manager/releases/download/v{release}/"
+    f"steam_manager-{release}-py3-none-any.whl"
+)
+# A code block shows a substitution as written, so each command's whole block is one.
+myst_substitutions: Final[dict[str, str]] = {
+    "release": release,
+    "install_block": f"```text\nuv tool install {_WHEEL}\n```",
+    "install_extras_block": (
+        f'```text\nuv tool install "steam-manager[parquet,excel] @ {_WHEEL}"\n```'
+    ),
+    "uvx_block": f"```text\nuvx --from {_WHEEL} steam-manager --help\n```",
+}
 # Links such as sync.md#augmented-steams-hourly-limit reach a page's sections.
 myst_heading_anchors: Final[int] = 3
 

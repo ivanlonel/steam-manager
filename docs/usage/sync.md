@@ -50,6 +50,10 @@ steam-manager sync wishlist apps
 
 ## Signed in
 
+The first signed-in sync takes much longer than the ones before it: the library's and the ignored
+apps are account apps too, so it asks their players and full entries, about 6,000 more apps for
+a large library.
+
 A sync that runs `wishlist`, `ignored` or `library` first renews the profile's sign-in. When the
 sign-in no longer works (it expired, or was ended at Steam, or a pasted token's day is over), the
 steps that need none still run, and the summary ends with why:
@@ -216,3 +220,5 @@ when the profile turned it on, to `api.augmentedsteam.com`. None carries a passw
 key, and no cookie a server set is kept. Signed in, the requests that read the account carry its
 access token, to Steam alone: the store's userdata page in its login cookie, the others as a
 parameter. The profile's files stay in its folder; an export is written only where you ask.
+
+[Commands](../reference/generated/commands.rst) lists every command and its options.

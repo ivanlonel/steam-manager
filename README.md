@@ -2,7 +2,7 @@
 
 A command-line and local web application that gathers a Steam account's store and account data into a per-account SQLite database, and helps manage that account.
 
-The first milestone works from public data, with no sign-in: the store's catalog, the wishlist and the followed apps, review totals, HowLongToBeat's times and other figures from Augmented Steam's server (opt-in), and exports to CSV, TSV, JSON, JSON Lines, Parquet and Excel. The web interface and signing in come in later milestones.
+It works from public data: the store's catalog, the wishlist and the followed apps, review totals, HowLongToBeat's times and other figures from Augmented Steam's server (opt-in), and exports to CSV, TSV, JSON, JSON Lines, Parquet and Excel. Signed in, it also reads the library with its play times, achievement progress, game notes, the ignored apps and the wishlist's categories. The web interface comes in a later milestone.
 
 ## Install and use
 

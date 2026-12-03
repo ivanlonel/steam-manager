@@ -5,9 +5,9 @@ This walks through a first profile, a first sync and a first export. Install ste
 
 ## Make your Steam profile public
 
-steam-manager signs in to nothing: it reads your wishlist and the apps you follow as anyone
-could, so it needs your Steam profile to be public. In Steam, open your profile, then *Edit
-Profile*, *Privacy Settings*, and set *My profile* and *Game details* to *Public*.
+Without a sign-in ([Signing in](signin.md)), steam-manager reads your wishlist and the apps you
+follow as anyone could, so it needs your Steam profile to be public. In Steam, open your profile,
+then *Edit Profile*, *Privacy Settings*, and set *My profile* and *Game details* to *Public*.
 
 A private profile isn't an error: the sync gets an empty wishlist and an empty list of followed
 apps, and `v_wishlist` comes out empty. If yours does, make the profile public, then fetch both
@@ -36,9 +36,9 @@ The command prints the profile's folder. A country is two letters, as Steam's st
 `GB` for the United Kingdom, not `UK`.
 
 The apps your home store doesn't sell are asked from the **fallback countries**, `US` unless you
-name others with `--fallback`, repeated for each one in order. `--language` picks the language of
-the store's texts, as one of Steam's API language codes such as `english` (the default),
-`brazilian` or `german`.
+name others with `--fallback`, repeated for each one in order; `--empty-fallback` asks the home
+store alone. `--language` picks the language of the store's texts, as one of Steam's API
+language codes such as `english` (the default), `brazilian` or `german`.
 
 ## Sync
 
@@ -103,3 +103,5 @@ steam-manager db path
 ```
 
 The reports are in it as views of the same names.
+
+[Commands](../reference/generated/commands.rst) lists every command and its options.
