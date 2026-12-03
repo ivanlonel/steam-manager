@@ -467,7 +467,7 @@ def test_a_nested_record_fills_a_gap(archive: Archive, engine: Engine) -> None:
 def test_a_failed_answer_after_a_short_record_matches_a_rebuild(
     archive: Archive, engine: Engine
 ) -> None:
-    """An app's own failed answer, after a short record filled it, still yields to the record."""
+    """An app's failed answer after a short record filled it still yields to that short record."""
     put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
     load(archive, engine, countries=COUNTRIES)
     put(archive, Kind.STORE_ITEM, "104600", "BR", '{"id": 104600, "success": 15}', at=LATER)
