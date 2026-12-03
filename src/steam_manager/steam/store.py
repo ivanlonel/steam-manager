@@ -227,7 +227,8 @@ async def list_apps(
     :param transport: Sends the requests.
     :param country: The store country, such as ``BR``.
     :param language: Steam's name for the language of the answers, such as ``english``.
-    :param on_total: Told the total Steam reports, once, before the first page's apps.
+    :param on_total: Told the total Steam reports, before the first page's apps, then how many
+        apps the store listed: an app can come or go between two pages.
     :yield: A light entry per app as the pages arrive, then the ``listing`` answer.
     :raise ListingMismatchError: After the last page, when the apps listed stray more than
         :data:`LISTING_TOLERANCE` from the total Steam reported.
@@ -284,6 +285,8 @@ async def list_apps(
         start += PAGE_SIZE
     if abs(len(seen) - total) > total * LISTING_TOLERANCE:
         raise ListingMismatchError(country, len(seen), total)
+    if on_total is not None:
+        on_total(len(seen))
     listing = {"total_matching_records": total, "appids": sorted(seen)}
     # Dated when its last page arrived: the listing is built from the pages, not sent.
     yield item_answer(Kind.LISTING, listing, key="", country=country, fetched_at=arrived)
