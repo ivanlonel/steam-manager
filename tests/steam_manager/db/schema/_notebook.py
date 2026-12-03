@@ -135,7 +135,10 @@ def _declared() -> sqlite3.Connection:
 
 def describe(connection: sqlite3.Connection, table: str) -> set[str]:
     """
-    Say what SQLite knows about *table*: one line per column, key, foreign key and index.
+    Say what SQLite knows about *table*: its columns, keys, indexes, checks and generated columns.
+
+    One line per column, foreign key, unique index, CHECK and generated expression, and one for
+    the table's STRICT and WITHOUT ROWID options.
 
     A primary key column counts as NOT NULL either way: SQLite never stores one as NULL, though
     ``INTEGER PRIMARY KEY`` reports it nullable and SQLAlchemy declares it NOT NULL.
@@ -170,7 +173,8 @@ def differences(table: str, *, metadata: MetaData | None = None) -> list[str]:
 
     :param table: The table's name.
     :param metadata: The tables to compare, when not the declared Steam tables.
-    :return: One line per difference, such as ``"only declared: app.x #3: TEXT notnull=0 pk=0"``.
+    :return: One line per difference, such as
+        ``"only declared: app.x #3: TEXT notnull=0 pk=0 default=None hidden=0"``.
     :raise LookupError: When the notebook has no such table.
     """
     notebook = describe(_notebook(), table)

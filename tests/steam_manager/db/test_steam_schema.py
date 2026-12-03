@@ -1,11 +1,26 @@
 """Tests for dropping and recreating the Steam tables when their schema changes."""
 
+import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from threading import Barrier, BrokenBarrierError
 from typing import TYPE_CHECKING
 
 import pytest
-from sqlalchemy import Column, Integer, MetaData, Table, event, exc, insert, inspect, select
+from sqlalchemy import (
+    Column,
+    Engine,
+    Integer,
+    MetaData,
+    Table,
+    event,
+    exc,
+    insert,
+    inspect,
+    select,
+)
 
 from steam_manager.db.engine import open_database
 from steam_manager.db.schema.apps import App
@@ -17,7 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from sqlalchemy import Connection, Engine
+    from sqlalchemy import Connection
     from sqlalchemy.engine.interfaces import DBAPIConnection
     from sqlalchemy.pool import ConnectionPoolEntry
 
@@ -139,11 +154,13 @@ def test_a_table_that_isnt_steams_is_never_dropped(engine: Engine) -> None:
 
 
 def test_foreign_keys_are_on_after_recreating(engine: Engine) -> None:
-    """Foreign keys are off to drop tables in any order, and back on after."""
+    """Foreign keys are off to drop tables in any order, and back on after: a missing tag fails."""
     ensure_steam_schema(engine)
     with engine.begin() as connection:
         _age(connection)
     ensure_steam_schema(engine)
+    with engine.begin() as connection:
+        connection.execute(insert(App), [{"appid": 620}])
 
     with pytest.raises(exc.IntegrityError), engine.begin() as connection:
         connection.execute(insert(AppTag), [{"appid": 620, "tagid": 1}])
@@ -187,3 +204,52 @@ def test_the_fingerprint_follows_the_ddl() -> None:
     assert fingerprint() == fingerprint()
     assert fingerprint(one) == fingerprint(one)
     assert fingerprint(one) != fingerprint(other)
+
+
+def test_two_threads_upgrading_recreate_once(tmp_path: Path) -> None:
+    """Two opens right after an upgrade take turns: the second finds the tables recreated."""
+    path = tmp_path / "steam.sqlite"
+    older = open_database(path)
+    ensure_steam_schema(older)
+    with older.begin() as connection:
+        _age(connection)
+    older.dispose()
+    meeting = Barrier(2, timeout=0.5)
+
+    def meet(*arguments: object) -> None:
+        if str(arguments[2]).startswith("SELECT steam_schema.name"):
+            with suppress(BrokenBarrierError):
+                meeting.wait()
+
+    def upgrade(_: int) -> bool:
+        engine = open_database(path)
+        try:
+            return ensure_steam_schema(engine)
+        finally:
+            engine.dispose()
+
+    event.listen(Engine, "before_cursor_execute", meet)
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            recreated = sorted(pool.map(upgrade, range(2)))
+    finally:
+        event.remove(Engine, "before_cursor_execute", meet)
+
+    assert recreated == [False, True]
+
+
+def test_the_fingerprint_is_the_same_across_processes() -> None:
+    """A CHECK built from a set would follow hash randomization; the fingerprint never does."""
+    script = "from steam_manager.db.steam_schema import fingerprint; print(fingerprint())"
+    printed = {
+        subprocess.run(  # noqa: S603  # this interpreter, on a script written here
+            [sys.executable, "-c", script],
+            capture_output=True,
+            check=True,
+            text=True,
+            env={**os.environ, "PYTHONHASHSEED": seed},
+        ).stdout
+        for seed in ("1", "2")
+    }
+
+    assert len(printed) == 1

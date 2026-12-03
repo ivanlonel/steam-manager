@@ -645,7 +645,7 @@ The builder's calls:
   requirement and review tables, `wishlist_item`, `followed_app`, `augmented_app` and
   the reports `v_app_scores`, `v_games`, `v_wishlist` and `v_followed`. It also creates the store
   page's other lists (links, licence agreements, press quotes, sections, sale pages, Steam
-  Awards, purchase notes and sign-up options), which every full entry sends (builder's call).
+  Awards, purchase notes and sign-up options), which a full entry can send (builder's call).
   `wishlist_item` and `followed_app` come from archived answers, so they are Steam tables. Tables
   for data that needs sign-in arrive in milestone 2.
 
@@ -669,14 +669,17 @@ The builder's calls:
 - A file records each Steam table it holds, with a SHA-256 fingerprint of the DDL that built
   them. Opening it with a release whose fingerprint differs drops the recorded and the declared
   Steam tables, and only those, creates them again and has the caller replay the archive. A
-  table holding the user's own data is never dropped (builder's call).
+  table holding the user's own data is never dropped (builder's call). The check, the drop and
+  the create are one transaction under the write lock (`BEGIN IMMEDIATE`), so two processes
+  opening right after an upgrade take turns and only the first rebuilds (milestone 2, part 1b).
 
 - A rebuild that stops before it finishes (an interrupted sync, a crash) is redone on the next
   load, never left half-done in silence. The loader keeps its progress inside the Steam tables,
   in `loaded_answer`, so it is dropped with them, and a load is one transaction: one that stops
   writes nothing.
 
-- The database runs in WAL mode so it can be read while a sync writes.
+- The database runs in WAL mode so it can be read while a sync writes. A file that keeps another
+  journal mode, as on some network shares, is used with a warning (milestone 2, part 1b).
 
 - It needs SQLite 3.44 or newer, since the reports order rows inside aggregates. Opening it with
   an older SQLite fails with a message naming both versions (builder's call).
