@@ -721,6 +721,11 @@ The builder's calls:
   `store_country` after `visible`, the store categories as one list. `v_wishlist` lists each
   item's wishlist categories as one column, `wishlist_categories`, a JSON array of names in
   category order, after `name`, where the notebook made a column per category of the owner's.
+- Augmented Steam's figures (the owner's decision, 2026-12-03): `v_games`, after its release
+  date, and `v_wishlist`, `v_owned`, `v_followed` and `v_ignored`, last, show seven columns of
+  `augmented_app`: HowLongToBeat's three times, the two peaks of players, and Metacritic users'
+  and OpenCritic's scores. The table joins by appid, so no report gains a row, and an app never
+  asked about shows blanks. An app its server doesn't know has peaks of 0, as it sends them.
 - Each open compares every view with its report and rewrites only those that differ, after an
   upgrade or a change of home country. A current view is only read, so opening the database
   while a sync writes never waits for the sync's lock. Views of other names are left alone.

@@ -59,8 +59,22 @@ the exact totals for the account apps, and `sync reviews --catalog-reviews` for 
 
 With Augmented Steam turned on ([Profiles](profiles.md#augmented-steam)), the `augmented_app`
 table holds each account app's HowLongToBeat times in minutes, its player peaks, its Metacritic
-users' and OpenCritic's scores, and its Widescreen Gaming Forum grades. No report shows them yet;
-export the table itself.
+users' and OpenCritic's scores, and its Widescreen Gaming Forum grades. `v_games`, `v_wishlist`,
+`v_owned`, `v_followed` and `v_ignored` show the times, peaks and scores:
+
+| Column                  | What it holds                                          |
+| ----------------------- | ------------------------------------------------------ |
+| `hltb_story_minutes`    | HowLongToBeat's time for the main story                |
+| `hltb_extras_minutes`   | HowLongToBeat's time for the main story and its extras |
+| `hltb_complete_minutes` | HowLongToBeat's time to complete everything            |
+| `peak_players_today`    | The most who played it at once on the day it was asked |
+| `peak_players_all_time` | The most who ever played it at once                    |
+| `metacritic_user_score` | Metacritic's users' score, out of 100                  |
+| `opencritic_score`      | OpenCritic's score, out of 100                         |
+
+An app that was never asked about shows blanks. One Augmented Steam doesn't know shows 0 for both
+peaks, as its server sends them, and blanks for the rest. The grades and each site's page are in
+`augmented_app` alone: export the table itself.
 
 ## Exports
 

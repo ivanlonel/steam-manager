@@ -95,11 +95,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
   option sits in a group its page doesn't have. Find the eight and decide whether the group is
   stored.
 
-**Augmented Steam**
-
-- No report shows `augmented_app` yet: `export augmented_app` reads the table. Add its figures
-  to a report when the owner asks.
-
 **Milestone 2**
 
 - IGDB's time-to-beat (the user's own Twitch client ID and secret; free for non-commercial use)

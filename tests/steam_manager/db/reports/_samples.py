@@ -300,3 +300,25 @@ FALLBACK_WITH_HOME_PRICE: Final[Sample] = {
 }
 """The same app, whose best offer the Brazilian store also quotes: a bundle's price can belong
 to an offer that doesn't hold the app at home."""
+
+AUGMENTED_COLUMNS: Final = (
+    "hltb_story_minutes",
+    "hltb_extras_minutes",
+    "hltb_complete_minutes",
+    "peak_players_today",
+    "peak_players_all_time",
+    "metacritic_user_score",
+    "opencritic_score",
+)
+"""The columns of Augmented Steam's figures, which the notebook's reports don't have."""
+
+AUGMENTED: Final[Sample] = {
+    "augmented_app": [
+        {
+            "appid": 620,
+            **dict(zip(AUGMENTED_COLUMNS, (510, 825, 1340, 5120, 299000, 88, 93), strict=True)),
+            "opencritic_verdict": "Mighty",
+        }
+    ]
+}
+"""Augmented Steam's figures for Portal 2 alone: no other app was asked about."""
