@@ -1107,6 +1107,21 @@ def test_an_unreadable_listing_changes_no_app(
     assert [problem.kind for problem in report.malformed] == ["listing"]
 
 
+def test_an_unreadable_listing_is_reported_once(
+    archive: Archive, engine: Engine, tmp_path: Path
+) -> None:
+    """A listing that can't be read is reported by the load that reads it, not by later ones."""
+    put(archive, Kind.LISTING, "", "BR", listing(620))
+    damage(tmp_path / "archive.sqlite", "")
+    first = load(archive, engine, countries=COUNTRIES)
+    put(archive, Kind.CURRENT_PLAYERS, "570", "", recorded("current_players-570.json"))
+
+    second = load(archive, engine, countries=COUNTRIES)
+
+    assert [problem.kind for problem in first.malformed] == ["listing"]
+    assert not second.malformed
+
+
 def test_new_countries_rebuild_the_tables(archive: Archive, engine: Engine) -> None:
     """A load that finds other countries than the tables reflect ranks every app again."""
     put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))

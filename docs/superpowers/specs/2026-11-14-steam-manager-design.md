@@ -874,7 +874,8 @@ The builder's calls (2026-11-28):
   waits for it. A `Retry-After` over 65 minutes (`MAX_HOUR_WAIT`, the hour with five minutes
   to spare) isn't the server's hour: in either mode the step ends without waiting (milestone 2,
   part 1b). The summary's `Augmented Steam: N stale apps wait for the next sync.` counts the
-  stale apps not asked, whatever ended the step, and shows only when N is above 0.
+  stale apps not asked, whatever ended the step, and shows only when N is above 0. When such a
+  pause ended the step, the line ends `; its server asked for a pause of M min, longer than its hour.` instead of its period.
 - **Maximum ages**, by default: store categories and tags 7 days; the wishlist and the
   followed apps 1 hour (one request each, so a sync run again within the hour, after an
   interruption, skips them); listings 7 days; full entries 1 day; current players 1 day; exact

@@ -350,7 +350,7 @@ class Archive:
         """
         Store answers, keeping for each key the one fetched last, in one transaction.
 
-        A batch that holds an answer draws the marker a new number, in the same transaction.
+        A batch that writes an answer draws the marker a new number, in the same transaction.
 
         :param answers: The answers; all of them are written, or none.
         :return: The answers inserted or replaced: one no newer than the answer kept counts 0.
@@ -382,7 +382,8 @@ class Archive:
             written = connection.execute(upsert, rows).rowcount
             # Drawn, not counted: a copy that wrote as often as its original is still told apart.
             # ponytail: a draw repeating the last one (1 in 2**62) would hide one write.
-            connection.execute(update(_ArchiveMarker).values(writes=secrets.randbits(62)))
+            if written:
+                connection.execute(update(_ArchiveMarker).values(writes=secrets.randbits(62)))
         return written
 
     def marker(self) -> Marker:

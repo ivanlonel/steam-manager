@@ -612,6 +612,71 @@ def test_an_answer_from_any_host_resets_the_unanswered_streak() -> None:
     asyncio.run(five())
 
 
+AUGMENTED_URL = "https://api.augmentedsteam.com/app/620"
+"""An endpoint on Augmented Steam's host."""
+COMMUNITY_URL = "https://steamcommunity.com/id/x"
+"""A page on the community's host."""
+
+
+@pytest.mark.parametrize("status", [503, None], ids=["retried", "not-retried"])
+def test_a_request_in_flight_when_every_host_stops_tells_the_same_stop(status: int | None) -> None:
+    """A request in flight when every host stops asks no more, and tells the stop as it was."""
+    unanswered, hosts = unreachable()
+    sent, every_host = asyncio.Event(), asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host != "api.augmentedsteam.com":
+            return unanswered(request)
+        hosts.append(request.url.host)
+        sent.set()
+        await every_host.wait()
+        if status is not None:
+            return httpx.Response(status)
+        message = "a simulated decoding error"
+        raise httpx.DecodingError(message, request=request)
+
+    transport = transport_for(handler, FakeClock())
+
+    async def stop_while_in_flight() -> FailureStreakError:
+        in_flight = asyncio.create_task(transport.get(AUGMENTED_URL, interval=0))
+        await sent.wait()
+        await fail(transport, URL, 1)
+        await fail(transport, STORE_URL, 1)
+        with pytest.raises(FailureStreakError):
+            await transport.get(COMMUNITY_URL, interval=0)
+        every_host.set()
+        with pytest.raises(FailureStreakError) as caught:
+            await in_flight
+        return caught.value
+
+    stop = asyncio.run(stop_while_in_flight())
+
+    assert (stop.host, stop.count) == ("every host", 3)
+    assert hosts.count("api.augmentedsteam.com") == 1
+
+
+def test_a_throttle_waited_out_resets_the_unanswered_streak() -> None:
+    """A long pause the caller waits out is an answer: the run of requests without one restarts."""
+    unanswered, _ = unreachable()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.augmentedsteam.com":
+            return httpx.Response(429, headers={"Retry-After": "3000"})
+        return unanswered(request)
+
+    transport = transport_for(handler, FakeClock())
+
+    async def five() -> None:
+        await fail(transport, STORE_URL, 1)
+        await fail(transport, COMMUNITY_URL, 1)
+        with pytest.raises(ThrottledError):
+            await transport.get(AUGMENTED_URL, interval=0, waits_out=True)
+        await fail(transport, STORE_URL, 1)
+        await fail(transport, COMMUNITY_URL, 1)
+
+    asyncio.run(five())
+
+
 class StuckClock(FakeClock):
     """A clock whose sleeps never end, so a call can be cancelled while it waits."""
 

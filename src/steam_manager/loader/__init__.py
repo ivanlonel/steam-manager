@@ -519,25 +519,30 @@ class _Load:
         """
         return (0 if stamp.kind == str(Kind.STORE_ITEM) else 1, *self._place(stamp))
 
-    def _parse[M: BaseModel](self, stamp: StampRow, model: type[M]) -> M | None:
+    def _parse[M: BaseModel](
+        self, stamp: StampRow, model: type[M], *, new: bool = True
+    ) -> M | None:
         """
         Read an archived answer and validate it, reporting it when it can't be.
 
         :param stamp: The answer's stamp.
         :param model: Its payload model.
+        :param new: Whether this load reads the answer first: one read before was reported then.
         :return: The validated answer, or ``None`` when it was skipped.
         """
         try:
             answer = self._archive.get(stamp.source, Kind(stamp.kind), stamp.key, stamp.country)
         except CorruptAnswerError:
-            self._malformed(stamp, "damaged")
+            if new:
+                self._malformed(stamp, "damaged")
             return None
         if answer is None:  # pragma: no cover  # another process can't delete an answer yet
             return None
         try:
             return model.model_validate_json(answer.body)
         except ValidationError as error:
-            self._malformed(stamp, _reason(error))
+            if new:
+                self._malformed(stamp, _reason(error))
             return None
 
     def _turn[M: BaseModel](
@@ -612,7 +617,8 @@ class _Load:
                 continue
             found = True
             self._known.listing_changed |= latest in changed
-            answer = self._parse(latest, ListingAnswer)
+            # An unreadable one is reported by the load that reads it new, as its fields are.
+            answer = self._parse(latest, ListingAnswer, new=latest in changed)
             if answer is None:  # an unreadable listing says nothing about what is listed
                 self._known.listed, self._known.listing_changed = None, False
                 return

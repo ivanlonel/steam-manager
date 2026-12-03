@@ -176,22 +176,9 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 2, part 1b, transport, catalog, Augmented Steam, loader and archive (pull request 2)**
 
-- A request already retrying when every host stops keeps retrying (`Transport._send` never reads
-  `_stopped`), and when it fails, the summary shows a second "every host" line with a higher
-  count.
 - A load and a rebuild can still pick different short records: when an app's failed answer
   arrives in a load that also fetched one of the apps including it, the load takes that app's
   short record and a rebuild the best placed one. The spec's loader text says "as in a rebuild".
-- No test pins that a throttle waited out resets the unanswered count, nor that `MAX_HOUR_WAIT`
-  ends the step under `--augmented-all`.
-- A wait past the hour ends the Augmented Steam step with only "N stale apps wait": nothing says
-  why, and each later sync asks, gets two 429s and ends.
-- `Archive.put` draws a new marker even when it wrote nothing, so importing the same files again
-  makes the next open load for nothing.
-- `sync.py`'s module and `run` docstrings, and the comment in `_stopping`, say a failing host
-  ends only its step; none mentions the stop of every host.
-- A listing that can't be read is reported malformed by every load until it changes, as its
-  unknown fields were.
 
 ## The owner's to-dos
 

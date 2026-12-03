@@ -306,8 +306,9 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
                 unanswered = len(self._unanswered)
                 # Several hosts not answering means no network: asking each in turn takes hours.
                 if unanswered >= OFFLINE_STREAK_LIMIT and len(set(self._unanswered)) > 1:
-                    self._stopped[EVERY_HOST] = (unanswered, failure.reason)
-                    raise FailureStreakError(EVERY_HOST, unanswered, failure.reason) from failure
+                    # A request in flight when every host stopped tells the stop as it was.
+                    self._stopped.setdefault(EVERY_HOST, (unanswered, failure.reason))
+                    raise FailureStreakError(EVERY_HOST, *self._stopped[EVERY_HOST]) from failure
                 # A server asking for a long pause gets it, and one that never answers is down:
                 # nothing more goes to it this run.
                 if (
@@ -343,6 +344,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         :param check: Tells why an answer about to be returned is a failure, or ``None``.
         :return: The answer.
         :raise RequestFailedError: When the answer has another status, or none came.
+        :raise FailureStreakError: When every host stopped while it waited to retry.
         """
         attempt = 0
         while True:
@@ -391,6 +393,9 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
                 MAX_RETRIES,
             )
             await self._sleep(wait)
+            # Other hosts' requests run meanwhile, and may have stopped every host.
+            if EVERY_HOST in self._stopped:
+                raise FailureStreakError(EVERY_HOST, *self._stopped[EVERY_HOST])
 
     async def _pace(self, host: str, interval: float) -> None:
         """

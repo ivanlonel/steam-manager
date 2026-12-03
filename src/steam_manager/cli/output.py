@@ -43,15 +43,21 @@ def sync_summary(report: SyncReport) -> list[str]:
 
     :param report: What the sync did and found.
     :return: The lines: answers fetched by kind; each failure, named by its endpoint; why each
-        host that kept failing stopped; how many apps wait for Augmented Steam, when any does;
-        then :func:`load_summary` of its loads.
+        host that kept failing stopped; how many apps wait for Augmented Steam, when any does,
+        and the pause its server asked for when that ended the step; then
+        :func:`load_summary` of its loads.
     """
     kinds = ", ".join(f"{kind} {count}" for kind, count in sorted(report.fetched.items()))
     fetched = f"Fetched {report.fetched.total()} answers" + (f": {kinds}." if kinds else ".")
     failed = (f"Failed: {reason}" for reason in report.failed)
     stopped = (f"Stopped: {reason}" for reason in report.stopped)
     apps = "1 stale app waits" if report.waiting == 1 else f"{report.waiting} stale apps wait"
-    waiting = [f"Augmented Steam: {apps} for the next sync."] if report.waiting else []
+    paused = (
+        f"; its server asked for a pause of {round(report.paused / 60)} min, longer than its hour"
+        if report.paused
+        else ""
+    )
+    waiting = [f"Augmented Steam: {apps} for the next sync{paused}."] if report.waiting else []
     return [fetched, *failed, *stopped, *waiting, *load_summary(report.load)]
 
 

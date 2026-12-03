@@ -73,6 +73,16 @@ def test_sync_summary_says_how_many_apps_wait(waiting: int, line: str) -> None:
     ]
 
 
+def test_sync_summary_says_why_a_pause_ended_the_step() -> None:
+    """A pause the server asked for, longer than its hour, is named beside the apps that wait."""
+    report = SyncReport(waiting=3, paused=7200)
+
+    assert sync_summary(report)[1] == (
+        "Augmented Steam: 3 stale apps wait for the next sync; its server asked for a pause of"
+        " 120 min, longer than its hour."
+    )
+
+
 def test_sync_summary_with_no_app_waiting_says_nothing_of_it() -> None:
     """A sync that asked every stale app adds no line about Augmented Steam."""
     assert not any("Augmented Steam" in line for line in sync_summary(SyncReport()))

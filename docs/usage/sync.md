@@ -145,6 +145,13 @@ summary:
 Augmented Steam: 2657 stale apps wait for the next sync.
 ```
 
+When a pause that long ended the step, the line says so, and each sync until the pause ends asks
+one app or two and stops:
+
+```text
+Augmented Steam: 2657 stale apps wait for the next sync; its server asked for a pause of 180 min, longer than its hour.
+```
+
 This isn't a failure: the sync still exits 0, and the next sync asks those apps, the ones never
 asked first.
 
