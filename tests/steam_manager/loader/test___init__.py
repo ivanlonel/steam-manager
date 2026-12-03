@@ -849,6 +849,21 @@ def test_a_histogram_takes_the_latest_of_all_its_answers(archive: Archive, engin
     assert count(engine, ReviewEvent.position) == 1
 
 
+def test_a_load_rewrites_only_the_histograms_that_changed(
+    archive: Archive, engine: Engine
+) -> None:
+    """A load that finds one app's histogram changed leaves the other apps' rows alone."""
+    put(archive, Kind.REVIEW_HISTOGRAM, "620", "", recorded("review_histogram-620.json"))
+    put(archive, Kind.REVIEW_HISTOGRAM, "570", "", recorded("review_histogram-620.json"))
+    load(archive, engine, countries=COUNTRIES)
+    newer = recorded("review_histogram-620.json")
+    put(archive, Kind.REVIEW_HISTOGRAM, "620", "", newer, at=AT + timedelta(hours=1))
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert report.loaded["review_history"] == 218
+
+
 def test_the_latest_augmented_answer_fills_the_row(archive: Archive, engine: Engine) -> None:
     """A later Augmented Steam answer replaces the app's row; a load with nothing new keeps it."""
 
