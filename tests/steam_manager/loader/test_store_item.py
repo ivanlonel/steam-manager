@@ -297,8 +297,15 @@ def test_a_renewing_option_elsewhere_is_a_mismatch() -> None:
     assert found.findings.mismatches["included_offer.package_group"] == 1
 
 
+def test_an_option_that_doesnt_renew_sits_in_default() -> None:
+    """An option without a renewal in subscriptions is reported, even where the page lists it."""
+    found = grouped("subscriptions")
+
+    assert found.findings.mismatches["included_offer.package_group"] == 1
+
+
 def test_a_short_records_option_in_an_unknown_group_is_a_mismatch() -> None:
-    """An option in a group the including page lacks is reported."""
+    """An option in a group that neither a renewal nor its absence gives is reported."""
     found = grouped("elsewhere")
 
     assert found.findings.mismatches["included_offer.package_group"] == 1
