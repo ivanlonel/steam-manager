@@ -145,6 +145,17 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 - An app only short records describe keeps the first that filled it until a rebuild, even when a
   better placed one, such as the home store's, arrives later. The spec says so.
+- `_held` reads `app_related` lazily, after some short records may be written, so a nameless
+  holder's `included_app` rows may already be gone; it used to read them first.
+- The spec says a load takes the write lock "before anything else"; it reads `loaded_country`
+  and `loaded_archive` and turns foreign keys off first: "before its first write, for up to
+  5 s".
+- `_clear_parts` says each write renews a part file's time; Parquet and Excel write theirs only
+  at the end, which the one-day margin covers.
+- A Parquet export types Augmented Steam's seven columns as `null` while no app has figures, so
+  the file's schema changes once one does.
+- An archive or database that isn't SQLite still ends `export` and `sync` in a traceback:
+  `main` doesn't catch `DatabaseError`, which pull request 1 caught only in `db check`.
 
 ## The owner's to-dos
 
