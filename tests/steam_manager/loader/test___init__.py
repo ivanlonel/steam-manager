@@ -368,6 +368,26 @@ def test_a_fallback_entry_describes_an_app_once_the_home_one_fails(
     assert named(engine)[620] == ("Portal 2", "US", 1)
 
 
+def test_a_restored_copy_describes_its_apps_from_what_it_holds(
+    archive: Archive, engine: Engine, tmp_path: Path
+) -> None:
+    """An older copy put back in place of the archive describes an app from its own answers."""
+    put(archive, Kind.STORE_ITEM, "620", "US", recorded("store_item/620-US.json"))
+    load(archive, engine, countries=COUNTRIES)
+    archive.close()
+    copy = tmp_path / "copy.sqlite"
+    shutil.copyfile(tmp_path / "archive.sqlite", copy)
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"), at=LATER)
+    load(archive, engine, countries=COUNTRIES)
+    assert named(engine)[620] == ("Portal 2", "BR", 1)
+
+    with Archive(copy) as restored:
+        put(restored, Kind.STORE_ITEM_LIGHT, "620", "BR", light("New Portal"), at=LATER)
+        load(restored, engine, countries=COUNTRIES)
+
+    assert named(engine)[620] == ("Portal 2", "US", 1)
+
+
 def test_a_newer_answer_from_another_source_wins(archive: Archive, engine: Engine) -> None:
     """Within one rank and country, the latest answer wins, whichever source sent it."""
     put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
@@ -612,6 +632,29 @@ def test_a_failed_answer_takes_the_best_placed_short_record_of_every_holder(
     load(archive, engine, countries=COUNTRIES)
     put(archive, Kind.STORE_ITEM, "621", "US", changed("store_item/620-US.json", as_621), at=LATER)
     put(archive, Kind.STORE_ITEM, "104600", "BR", '{"id": 104600, "success": 15}', at=LATER)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    loaded = named(engine)[104600]
+    rebuild(archive, engine, countries=COUNTRIES)
+    assert loaded == named(engine)[104600] == ("Portal 2 - The Final Hours", "BR", 1)
+
+
+def test_a_nameless_full_entry_leaves_its_app_to_a_better_holder(
+    archive: Archive, engine: Engine
+) -> None:
+    """A full entry with no name describes nothing itself: a later light entry lets one in."""
+
+    def as_621(answer: dict[str, object]) -> None:
+        answer.update(id=621, appid=621)
+
+    put(archive, Kind.STORE_ITEM, "621", "US", changed("store_item/620-US.json", as_621))
+    put(archive, Kind.STORE_ITEM, "104600", "BR", '{"id": 104600, "success": 1}')
+    load(archive, engine, countries=COUNTRIES)
+    assert named(engine)[104600][1] == "US"
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"), at=LATER)
+    hours = {"id": 104600, "success": 1, "visible": True, "name": "Hours", "type": 4}
+    put(archive, Kind.STORE_ITEM_LIGHT, "104600", "BR", json.dumps(hours), at=LATER)
 
     load(archive, engine, countries=COUNTRIES)
 

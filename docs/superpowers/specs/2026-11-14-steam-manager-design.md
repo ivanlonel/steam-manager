@@ -779,8 +779,11 @@ The builder's calls (2026-11-28):
   Steam table that records what the tables reflect, and loads again only what changed: an app
   whose own answers changed, and the figures, lists and lookups whose answers changed. A light
   entry alone changes nothing about an app a full entry describes, which ranks before it:
-  `loaded_answer.describes` marks the full entries that described their app when a load read
-  them, until they are fetched again, and an app with one is left as it is. Without it, each
+  `loaded_answer.describes` marks the full entry, with a name, that described its app when a
+  load read it, until it is fetched again, and an app with one is left as it is. A load that
+  describes an app unmarks its other full entries, so an older copy of the archive put back in
+  place describes the app from what it holds; a nameless full entry, whose app's name comes
+  from a short record, is never marked. Without it, each
   catalog sync after an import would describe every app again from its full entry. Its cost: a
   later version that reads store items better reaches those apps only through a `rebuild`, so a
   release with such a fix says so, unless it changes the Steam tables, which rebuilds them anyway

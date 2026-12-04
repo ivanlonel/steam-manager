@@ -28,10 +28,10 @@ class LoadedAnswer(SteamBase):
     """When it was fetched, as ISO 8601 text to the microsecond: an answer fetched since is new."""
     describes: Mapped[bool]
     """
-    Whether it is a full entry that described its app when a load read it.
+    Whether it is a full entry, with a name, that described its app when a load read it.
 
     A light entry fetched later says nothing more about the app. Fetching the answer again
-    unsets it.
+    unsets it, and so does a load that describes the app from another answer.
     """
 
 

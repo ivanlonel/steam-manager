@@ -405,8 +405,11 @@ class _Known:
     """The best short record of each app, as its holder's place and stamp."""
     written: dict[int, tuple[ReviewSummary | None, bool | None]] = field(default_factory=dict)
     """Each app this load wrote, with its review summary and whether it is free."""
-    describing: list[StampRow] = field(default_factory=list)
-    """The full entries that described their apps in this load."""
+    describes: dict[tuple[object, ...], bool] = field(default_factory=dict)
+    """
+    Each full entry of the apps this load described, by identity, and whether it described its
+    app: one with a name that was chosen. The others lose any mark an earlier load gave them.
+    """
 
 
 class _Load:
@@ -492,14 +495,18 @@ class _Load:
             set_={"fetched_at": new.fetched_at, "describes": new.describes},
         )
         self._connection.execute(statement)
-        if describing := self._known.describing:
+        if describes := self._known.describes:
             mark = update(_LOADED).where(
                 *(_LOADED.c[name] == bindparam(f"b_{name}") for name in _IDENTITY)
             )
             keys = [
-                {f"b_{name}": getattr(stamp, name) for name in _IDENTITY} for stamp in describing
+                {
+                    **{f"b_{name}": value for name, value in zip(_IDENTITY, key, strict=True)},
+                    "b_describes": described,
+                }
+                for key, described in describes.items()
             ]
-            self._connection.execute(mark.values(describes=True), keys)
+            self._connection.execute(mark.values(describes=bindparam("b_describes")), keys)
 
     def _stamps(self, kind: Kind, *, changed: bool = False) -> list[StampRow]:
         """
@@ -728,6 +735,10 @@ class _Load:
             read.
         """
         fallback = None
+        marks = self._known.describes
+        for stamp in stamps:
+            if stamp.kind == _FULL:
+                marks[tuple(getattr(stamp, name) for name in _IDENTITY)] = False
         for stamp in sorted(stamps, key=self._rank):
             item = self._parse(stamp, StoreItem)
             if item is None:
@@ -743,8 +754,8 @@ class _Load:
                 self._malformed(stamp, str(error))
                 continue
             if item.success == 1:
-                if stamp.kind == _FULL:
-                    self._known.describing.append(stamp)
+                if stamp.kind == _FULL and item.name:  # a nameless one leaves short records to
+                    marks[tuple(getattr(stamp, name) for name in _IDENTITY)] = True
                 return found, stamp
             fallback = fallback or (found, stamp)
         return fallback
