@@ -4,8 +4,9 @@ Record the Steam answers in tests/fixtures/steam/: public store data only, never
 Run it by hand, on the network: ``uv run python scripts/record_steam_fixtures.py``. It writes
 each answer as indented JSON, then prints which case each store item covers, so an app that no
 longer shows its case can be swapped. Name store items, such as ``620-BR 19500-US``, to record
-only those: a run without names rewrites every file, values the tests pin included. The wishlist
-and followed-apps fixtures are written by hand instead: they would hold an account's data.
+only those: a run without names rewrites every file STORE_ITEMS names, values the tests pin
+included. The wishlist and followed-apps fixtures are written by hand instead: they would hold
+an account's data.
 """
 
 import asyncio
@@ -113,7 +114,7 @@ def parse(names: Iterable[str]) -> list[tuple[str, int]]:
     :return: Each item's country and appid.
     :raise SystemExit: When a name isn't an appid, a hyphen and a country.
     """
-    found = []
+    found: list[tuple[str, int]] = []
     for name in names:
         if not (match := NAME.fullmatch(name)):
             message = f"{name} isn't <appid>-<country>, such as 620-BR"
