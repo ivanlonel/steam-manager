@@ -32,7 +32,7 @@ The owner's order (2026-12-01):
 | Part | Stage                                                          | Pull request |
 | ---: | -------------------------------------------------------------- | ------------ |
 |    1 | Sign-in (QR code, pasted token) and the signed-in account data | #31–#34      |
-|   1b | Pay down the deferred minors and the owed items                |              |
+|   1b | Pay down the deferred minors and the owed items                | #35–#41      |
 |   1c | Keep a QR sign-in alive: take the refresh token Steam renews   |              |
 |    2 | Sign-in by username, password and Steam Guard                  |              |
 |    3 | Tracking status and custom lists                               |              |
