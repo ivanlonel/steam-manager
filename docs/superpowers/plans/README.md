@@ -115,6 +115,19 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - An archive or database that isn't SQLite still ends `export` and `sync` in a traceback:
   `main` doesn't catch `DatabaseError`, which pull request 1 caught only in `db check`.
 
+**Milestone 2, part 1b, the live findings (pull request 4b)**
+
+- `app.dlc_packageid` equals the DLC page's best option on both pages seen: check it instead of
+  storing it once public DLC pages show more, or keep it. The owner's call.
+- A DLC a page requires isn't a referenced app, so the sync fetches no full entry for it: add
+  `app_dlc_dependency` to `_REFERENCES` in `sync.py`, or say so beside the decision of
+  2026-11-28. The owner's call.
+- A dependency, or a DLC in `app_dlc`, repeated in one answer keeps its first row without a
+  report.
+- `recurrence_info` sent as `{}` would count as a renewal in the package group check.
+- `test_store_item.py`'s US case looks up the BR file by name, so a US-only fixture without one
+  would raise `KeyError`.
+
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository
