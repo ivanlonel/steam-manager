@@ -141,6 +141,18 @@ def test_discount_pct_is_checked_as_sqlite_rounds() -> None:
     assert differs.mismatches == Counter({"offer_price.discount_pct": 1})
 
 
+def test_discount_pct_divides_first_as_steam_does() -> None:
+    """28.5% off, divided before it is scaled, falls just short of the half: Steam says 28."""
+    agrees, differs = Findings(), Findings()
+    prices = {"original_price_in_cents": 81000, "final_price_in_cents": 57915}
+
+    purchase_option(option(**prices, discount_pct=28), "o", "BR", Rows(), agrees)
+    purchase_option(option(**prices, discount_pct=29), "o", "BR", Rows(), differs)
+
+    assert agrees.mismatches == Counter({"offer_price.discount_pct": 0})
+    assert differs.mismatches == Counter({"offer_price.discount_pct": 1})
+
+
 def test_a_free_offer_derives_no_discount() -> None:
     """Without an original price there is nothing to take a discount from."""
     findings = Findings()

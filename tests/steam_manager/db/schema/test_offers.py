@@ -39,6 +39,15 @@ CHANGED_FROM_THE_NOTEBOOK: Final = {
     "offer_app": [f"only in the notebook: offer_app {_COUNTRIES}"],
     "offer_price": [
         f"only in the notebook: offer_price {_COUNTRIES}",
+        (
+            "only in the notebook: offer_price generated (CAST(ROUND(100.0 *"
+            " (original_price_in_cents - final_price_in_cents) / original_price_in_cents)"
+            " AS INTEGER))"
+        ),
+        (
+            "only declared: offer_price generated (CAST(ROUND(CAST(original_price_in_cents"
+            " - final_price_in_cents AS REAL) / original_price_in_cents * 100) AS INTEGER))"
+        ),
         "only declared: offer_price.fetched_at #18: TEXT notnull=0 pk=0 default=None hidden=0",
         *(
             f"only declared: offer_price.{name} #{14 + index}: TEXT notnull=0 pk=0 default=None"
@@ -47,20 +56,21 @@ CHANGED_FROM_THE_NOTEBOOK: Final = {
         ),
     ],
 }
-"""What the spec changes: any country, Steam's own price strings, stored, and the time that
-keeps a shared row's newest values."""
+"""What the spec changes: any country, Steam's own price strings, stored, the time that keeps a
+shared row's newest values, and a discount worked out in Steam's order."""
 
 
 @pytest.mark.parametrize("table", OFFER_TABLES)
 def test_an_offer_table_matches_the_notebook(table: str) -> None:
-    """Each has the notebook's columns, keys, references and generated discount."""
+    """Each has the notebook's columns, keys, references and generated discount, as changed."""
     assert differences(table) == CHANGED_FROM_THE_NOTEBOOK.get(table, [])
 
 
 def test_the_discount_follows_the_prices(steam_tables: Engine) -> None:
-    """A discount is worked out from the prices, and a free or unpriced offer has none."""
+    """A discount is worked out from the prices as Steam does, and a free or unpriced has none."""
     prices = [
         {"country": "BR", "final_price_in_cents": 1999, "original_price_in_cents": 3999},
+        {"country": "CA", "final_price_in_cents": 57915, "original_price_in_cents": 81000},
         {"country": "JP", "final_price_in_cents": 500, "original_price_in_cents": None},
         {"country": "US", "final_price_in_cents": 0, "original_price_in_cents": 0},
     ]
@@ -74,7 +84,7 @@ def test_the_discount_follows_the_prices(steam_tables: Engine) -> None:
             select(OfferPrice.discount_pct).order_by(OfferPrice.country)
         ).all()
 
-    assert discounts == [50, None, None]
+    assert discounts == [50, 28, None, None]
 
 
 def test_an_app_has_one_best_offer(steam_tables: Engine) -> None:

@@ -641,7 +641,9 @@ The builder's calls:
 - Changes from the notebooks' schema: no check restricting countries to BR and US; Steam's
   `formatted_*` price strings are stored instead of derived (the derivation only worked for two
   currencies), as four columns appended to `offer_price` after the notebook's own (builder's
-  call); `list_entry` is replaced by tracking status and custom lists in milestone 2.
+  call); the generated `offer_price.discount_pct` divides before it scales by 100, as Steam
+  does, where the notebook scaled first (builder's call, 2026-12-03); `list_entry` is replaced
+  by tracking status and custom lists in milestone 2.
   Fields Steam added since the notebooks get columns and tables, listed under *New fields*
   (builder's calls):
 
@@ -787,10 +789,12 @@ The builder's calls:
   Kaggle catalog of 2026-12-02, so the check derives it from the renewal the offer keeps,
   whatever groups the including page lists. The nine mismatches that catalog's import reported
   under the older check were subscriptions on pages whose own groups leave `subscriptions` out
-  (milestone 2, part 1b). That import's other finding, `offer_price.discount_pct: 20`, is
-  Steam's own: one bundle, sent by ten pages twice each, is exactly 28.5% off, and Steam says
-  28 where seven of the catalog's eight other exact halves round up, as SQLite's `round` does
-  for the generated column. No rule matches both, so the mismatch stays reported.
+  (milestone 2, part 1b). That import's other finding, `offer_price.discount_pct: 20`, was
+  one bundle, sent by ten pages twice each, exactly 28.5% off: Steam says 28, the notebook's
+  formula 29. Steam divides before it scales by 100, so 28.5 comes out a hair under the half;
+  in that order, rounded half away from zero, the discount matched all 351,999 options of the
+  Kaggle catalog of 2026-12-02 that have an original price, and the generated column and its
+  check now work it out so.
 - Foreign keys are off while loading and `PRAGMA foreign_key_check` runs before the commit;
   a reference to an app nothing else describes gets a blank parent row. The check took 7.9 s
   on a database of 26 million rows, a full catalog's import over an account's sync (checked
