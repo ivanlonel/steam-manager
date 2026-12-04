@@ -81,8 +81,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 **Open, for whoever next touches the transport, the archive or the loads**
 
-- A load ends with `PRAGMA foreign_key_check`, which scans every table: tens of seconds on a
-  full catalog, after each country pass. Batched commits are the upgrade path if that hurts.
 - `Archive.close()` can't release the connection of a live `answers()` stream, and the archive
   reopens after it: for the stage that first keeps an archive open across requests.
 
@@ -100,17 +98,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
-
-**Part 10, CLI (pull request B)**
-
-- The live smoke saw the account's parts (full entries, referenced apps, players, genres,
-  histograms) only on a pipe: the account used has an empty wishlist.
-
-**Part 11, Kaggle import (pull request A)**
-
-- The live check ran on a profile of light entries only, so it confirmed the speed and the
-  one-off rebuild, not the guard: the import's live run, with full entries from two countries,
-  exercises it.
 
 **Milestone 2, part 1b, the last minors (pull request 4a)**
 

@@ -787,9 +787,14 @@ The builder's calls:
   Kaggle catalog of 2026-12-02, so the check derives it from the renewal the offer keeps,
   whatever groups the including page lists. The nine mismatches that catalog's import reported
   under the older check were subscriptions on pages whose own groups leave `subscriptions` out
-  (milestone 2, part 1b).
+  (milestone 2, part 1b). That import's other finding, `offer_price.discount_pct: 20`, is
+  Steam's own: one bundle, sent by ten pages twice each, is exactly 28.5% off, and Steam says
+  28 where seven of the catalog's eight other exact halves round up, as SQLite's `round` does
+  for the generated column. No rule matches both, so the mismatch stays reported.
 - Foreign keys are off while loading and `PRAGMA foreign_key_check` runs before the commit;
-  a reference to an app nothing else describes gets a blank parent row. A load takes the write
+  a reference to an app nothing else describes gets a blank parent row. The check took 7.9 s
+  on a database of 26 million rows, a full catalog's import over an account's sync (checked
+  2026-12-03). A load takes the write
   lock before anything else (`BEGIN IMMEDIATE`), so it waits for another process's write instead
   of failing at once.
 
@@ -804,7 +809,9 @@ The builder's calls (2026-11-28):
   describes an app unmarks its other full entries, so an older copy of the archive put back in
   place describes the app from what it holds; a nameless full entry, whose app's name comes
   from a short record, is never marked. Without it, each
-  catalog sync after an import would describe every app again from its full entry. Its cost: a
+  catalog sync after an import would describe every app again from its full entry; with it, the
+  load of a catalog sync after an import of 206,738 full entries took about half a minute
+  (checked 2026-12-03). Its cost: a
   later version that reads store items better reaches those apps only through a `rebuild`, so a
   release with such a fix says so, unless it changes the Steam tables, which rebuilds them anyway
   (milestone 2, part 1b). One transaction holds the whole load, and `rebuild` empties the Steam
