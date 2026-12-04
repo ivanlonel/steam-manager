@@ -148,12 +148,17 @@ class OfferPrice(SteamBase):
     """What it costs without a discount, in cents."""
     discount_pct: Mapped[int | None] = mapped_column(
         Computed(
-            "CAST(ROUND(100.0 * (original_price_in_cents - final_price_in_cents)"
-            " / original_price_in_cents) AS INTEGER)",
+            "CAST(ROUND(CAST(original_price_in_cents - final_price_in_cents AS REAL)"
+            " / original_price_in_cents * 100) AS INTEGER)",
             persisted=False,
         )
     )
-    """The discount on the original price, in percent, worked out from the two prices."""
+    """
+    The discount on the original price, in percent, worked out from the two prices.
+
+    It divides before it scales, as Steam does: 28.5% off then rounds to 28, where the
+    notebook's order gave 29.
+    """
     price_before_bundle_discount: Mapped[int | None]
     """What a bundle's parts cost bought apart, in cents."""
     bundle_discount_pct: Mapped[int | None]

@@ -71,7 +71,7 @@ def _discount_pct(original: int | None, final: int | None) -> int | None:
     """
     if not original or final is None:
         return None
-    return sql_round(100.0 * (original - final) / original)
+    return sql_round((original - final) / original * 100)  # Steam's order: see the column
 
 
 def category_ids(categories: Categories | None, path: str, findings: Findings) -> list[int]:
