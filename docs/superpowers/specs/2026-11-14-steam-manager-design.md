@@ -536,8 +536,9 @@ The builder's calls, where the owner set no value:
       asked. Unconfirmed, then: no report reads them.
   - seen on 2026-11-30, on a DLC's own page, where `extra_details.dlc_for_purchase` is that DLC
     with the others it requires, and its total price what they cost together. Neither field
-    follows from the DLC rows, which such a page leaves empty. The two answers recorded on
-    2026-12-03 were all there was to read: the Kaggle catalog predates both fields.
+    follows from the DLC rows, which such a page leaves empty. The four answers recorded on
+    2026-12-03, two DLC pages from each store, were all there was to read: the Kaggle catalog
+    predates both fields.
     - `dlc_for_purchase.dependencies` goes to the table `app_dlc_dependency`: each DLC it
       requires, the package that one is sold in, and its `required` flag, which was true on
       every one seen;
@@ -797,7 +798,7 @@ The builder's calls:
   check now work it out so.
 - Foreign keys are off while loading and `PRAGMA foreign_key_check` runs before the commit;
   a reference to an app nothing else describes gets a blank parent row. The check took 7.9 s
-  on a database of 26 million rows, a full catalog's import over an account's sync (checked
+  after loading 26 million rows, a full catalog's import over an account's sync (checked
   2026-12-03). A load takes the write
   lock before anything else (`BEGIN IMMEDIATE`), so it waits for another process's write instead
   of failing at once.
@@ -814,7 +815,8 @@ The builder's calls (2026-11-28):
   place describes the app from what it holds; a nameless full entry, whose app's name comes
   from a short record, is never marked. Without it, each
   catalog sync after an import would describe every app again from its full entry; with it, the
-  load of a catalog sync after an import of 206,738 full entries took about half a minute
+  load of a catalog sync after an import of 206,738 full entries took about half a minute, by
+  its progress spinner's frames
   (checked 2026-12-03). Its cost: a
   later version that reads store items better reaches those apps only through a `rebuild`, so a
   release with such a fix says so, unless it changes the Steam tables, which rebuilds them anyway
@@ -1016,6 +1018,6 @@ names they define:
 - Which recorded Steam answers become test fixtures (they must be sanitized of account data).
   Builder's call (2026-12-03): one store item per case, named `<appid>-<country>`, an app
   sold in the US but not in Brazil and a playtest among them. No fixture holds a tool: the
-  store has no item for one, and answered `success` 15 for every tool asked, in BR and in
-  the US, so a sync never describes one.
+  Brazilian store has no item for one, and answered `success` 15, with no type, for each of
+  the 14 tools and dedicated servers asked, so a sync in that store never describes one.
 - The table and chart libraries of the web interface (milestone 3).
