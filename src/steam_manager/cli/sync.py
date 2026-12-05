@@ -285,7 +285,7 @@ def _finish(
     # With no store, no sign-in can have been kept: a public profile's sync, which is fine.
     if isinstance(sign_in, NoCredentialStoreError):
         print(f"Sign-in: {sign_in}.")
-    elif isinstance(sign_in, (FetchError, CredentialStoreError)):  # signing in again won't help
+    elif isinstance(sign_in, (FetchError, CredentialStoreError)):  # signing in won't help yet
         print(f"Sign-in: {sign_in}.")
         return 1
     elif sign_in is not None:

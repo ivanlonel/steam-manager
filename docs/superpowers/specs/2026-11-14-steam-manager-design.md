@@ -258,11 +258,14 @@ Verified live on 2026-12-01 (milestone 2, part 1's spike):
   refresh token; a pasted token serves until it expires. That renewal lets Steam replace the
   refresh token, and the sync keeps the new one before it goes on (part 1c). `signout` so ends
   whichever is current, and its own renewal sends `renewal_type` 0, which leaves no new one
-  working. A new token the store fails to keep is revoked at Steam, as best it can. Two syncs of
-  one profile renewing at once, or a `signout` during a sync's renewal, can still lose the new
-  token or leave it among the authorized devices: no lock guards a moment this rare. Nothing else is written anywhere, and
-  no token or account name is printed. A credential store's own error message is never shown,
-  only its kind, since it could quote what it was given.
+  working. A new token the store fails to keep is revoked at Steam, as best it can. No lock guards
+  a sync's renewal, since a replacement is so rare. Two syncs of one profile renewing at once can
+  keep a token that no longer works. A `signout` or a `signin` during the renewal can be undone by
+  it: the sync keeps the new token after `signout` forgot the old one, or over the one `signin` had
+  just kept. Signing out once more ends the one kept; an overwritten one stays among the account's
+  authorized devices. Nothing else is written anywhere, and no token or account name is printed. A
+  credential store's own error message is never shown, only its kind, since it could quote what it
+  was given.
 - **Pasted token** (checked on 2026-12-02): `store.steampowered.com/pointssummary/ajaxgetasyncconfig`,
   whose `webapi_token` the account-data notebook used from 2026-11-05, now serves the points
   history page. The store's `steamLoginSecure` cookie, `<steamid>%7C%7C<token>`, holds a token of
@@ -378,7 +381,8 @@ The builder's calls:
 - **`signout`** revokes a QR sign-in at Steam, then forgets it; a sign-in Steam no longer renews
   is only forgotten, and a pasted token too, as it can't be revoked from here. A sign-in Steam
   didn't revoke stays kept, and the command exits 1 pointing at the account's authorized
-  devices: a working sign-in never ends up out of reach. `profile remove` signs out first, and
+  devices: a working sign-in never ends up out of reach, but for the rare losses of a replaced token
+  that *Keeping it* and *Transport* name. `profile remove` signs out first, and
   keeps the profile when that fails, except on a system with no credential store. `profile show`
   ends with `Signed in: until <UTC time>`, `Signed in: no`, `Signed in: no, the pasted token expired at <UTC time>`, or `Signed in: unknown, <why>` when the store failed.
 - **A damaged sign-in** (part 1b, 2026-12-02): an entry in the store that isn't a sign-in as
@@ -432,8 +436,10 @@ The builder's calls:
   public steps to run. When Steam refused it (expired, revoked), the summary ends
   `Sign-in: <why>; run steam-manager signin.` with code 1. A credential store that failed, a
   damaged sign-in, or Steam failing to answer the renewal ends it `Sign-in: <why>.`, also with
-  code 1, since signing in again wouldn't help. When the store failed to keep a refresh token Steam
-  had just replaced, `<why>` also says whether the sign-in was ended at Steam. A system with no credential store can't have kept one: the summary ends `Sign-in: <why>.`
+  code 1, since signing in again wouldn't help yet. When the store failed to keep a refresh token
+  Steam had just given in place of the old one, `<why>` also says whether the sign-in was ended at
+  Steam; signing in again is then what helps, once the store works. A system with no credential
+  store can't have kept one: the summary ends `Sign-in: <why>.`
   and the code stays 0. Naming `ignored` or `library` on a profile that isn't signed in, or on
   a system with no credential store, exits 1 before any request (the final review, 2026-12-02).
 - **An empty listing:** after a sync, each country whose latest archived listing holds no app
@@ -587,7 +593,9 @@ The builder's calls, where the owner set no value:
 - POST sends a form body, and is retried like GET: every POST the application sends reads, or does
   what repeating it would do again, such as a sign-in poll. One may not (part 1c): a renewal whose
   lost answer held a new refresh token. The retry sends the old one, which Steam can refuse, and the
-  summary then says to sign in again; giving up instead would lose the sign-in too. Headers can be
+  summary then says to sign in again; giving up instead would lose the sign-in too. The new token,
+  which nobody then holds, can stay among the account's authorized devices until it expires or is
+  removed there. Headers can be
   given per request, such as the store's login cookie, and never outlive it (milestone 2, part 1).
 - Failures in a row are counted per host, so an outage of one source doesn't stop another; a
   success resets the count. A host that stopped is refused at once, without a request, for the
