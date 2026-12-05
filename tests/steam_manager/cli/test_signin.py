@@ -3,7 +3,7 @@
 import sys
 from datetime import timedelta
 from io import StringIO
-from typing import TYPE_CHECKING, Final, NoReturn, override
+from typing import TYPE_CHECKING, Final
 
 import pytest
 import segno
@@ -11,7 +11,7 @@ from rich.console import Console
 
 from steam_manager.cli.signin import code_display, code_lines
 from steam_manager.credentials import SERVICE, SignIn, recall, remember
-from tests._fakes import MemoryStore
+from tests._fakes import FailingWrites, MemoryStore
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.cli.conftest import (
@@ -20,6 +20,7 @@ from tests.steam_manager.cli.conftest import (
     NO_STORE,
     NOW,
     OTHER,
+    REPLACEMENT,
     Auth,
     Terminal,
     add_profile,
@@ -289,20 +290,23 @@ def test_an_abandoned_signin_keeps_nothing(
 def test_no_output_ever_holds_a_token(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Signing in, refused or not, by code or by paste, and out, never prints a token."""
+    """Signing in, refused or not, by code or by paste, syncing and out, never prints a token."""
     add_profile(home)
     add_profile(home, OTHER)
     pasted = fake_token(OTHER, NOW + timedelta(hours=20))
     approvals = [Auth(), Auth(account=OTHER)]
+    approvals[0].replacement = REPLACEMENT
 
     run("signin", "--profile", str(GABEN), steam=FakeSteam(fail=approvals[0]))
     run("signin", "--profile", str(OTHER), steam=FakeSteam(fail=approvals[1]))
+    run("sync", "library", "--profile", str(GABEN), steam=FakeSteam(fail=approvals[0]))
     run("signin", "--profile", str(GABEN), "--token", typed=pasted)
     run("signin", "--profile", str(OTHER), "--token", steam=FakeSteam(fail=Auth()), typed=pasted)
     run("signout", "--profile", str(GABEN), steam=FakeSteam(fail=Auth()))
 
     shown = "".join(capsys.readouterr())
-    assert not [token for token in (pasted, ACCESS, approvals[0].refresh) if token in shown]
+    tokens = (pasted, ACCESS, approvals[0].refresh, REPLACEMENT)
+    assert not [token for token in tokens if token in shown]
 
 
 def test_signout_forgets_and_revokes(
@@ -318,6 +322,20 @@ def test_signout_forgets_and_revokes(
 
     assert capsys.readouterr().out == "Signed out.\nNot signed in.\n"
     assert auth.revoked == [auth.refresh]
+    assert recall(store, GABEN) is None
+
+
+def test_signout_ends_the_token_a_sync_replaced(run: Run, home: Path, store: MemoryStore) -> None:
+    """Once Steam replaced the refresh token during a sync, signing out revokes the new one."""
+    add_profile(home)
+    auth = Auth()
+    auth.replacement = REPLACEMENT
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+
+    assert run("sync", "library", steam=FakeSteam(fail=auth, token=ACCESS)) == 0
+    assert run("signout", steam=FakeSteam(fail=auth)) == 0
+
+    assert auth.revoked == [REPLACEMENT]
     assert recall(store, GABEN) is None
 
 
@@ -351,22 +369,6 @@ def test_signout_keeps_a_sign_in_steam_didnt_revoke(
         "remove steam-manager from the account's authorized devices on Steam\n"
     )
     assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
-
-
-class FailingWrites(MemoryStore):
-    """A credential store that reads but can't write, as a locked keychain can."""
-
-    @override
-    def set_password(self, service: str, username: str, password: str) -> NoReturn:
-        """
-        Fail.
-
-        :param service: The service it belongs to.
-        :param username: The user it belongs to.
-        :param password: Its secret.
-        :raise RuntimeError: Always.
-        """
-        raise RuntimeError
 
 
 def test_signout_clears_a_damaged_sign_in(
@@ -416,8 +418,8 @@ def test_another_account_whose_revocation_fails_is_named(
 @pytest.mark.parametrize(
     ("revocation", "ending"),
     [
-        ("1", "the new sign-in was ended at Steam"),
-        ("2", f"ending it at Steam failed: remove steam-manager from {AUTHORIZED}"),
+        ("1", "the sign-in was ended at Steam"),
+        ("2", f"ending the sign-in at Steam failed: remove steam-manager from {AUTHORIZED}"),
     ],
 )
 def test_a_store_that_fails_after_approval_ends_the_sign_in(

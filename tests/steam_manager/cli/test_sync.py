@@ -12,10 +12,10 @@ lazy import pytest
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.cli.sync import PlainProgress, RichProgress, progress_for
-from steam_manager.credentials import SignIn, remember
+from steam_manager.credentials import SERVICE, SignIn, remember
 from steam_manager.kaggle import RAW_FILE
 from steam_manager.profiles import ARCHIVE_FILE
-from tests._fakes import MemoryStore
+from tests._fakes import FailingWrites, MemoryStore
 from tests.steam_manager._kaggle import write_notebook
 from tests.steam_manager._steam import FakeSteam, sold
 from tests.steam_manager._tokens import fake_token
@@ -24,6 +24,7 @@ from tests.steam_manager.cli.conftest import (
     GABEN,
     NO_STORE,
     NOW,
+    REPLACEMENT,
     Auth,
     Terminal,
     add_profile,
@@ -512,6 +513,30 @@ def test_a_renewal_steam_doesnt_answer_still_syncs_the_public_steps(
     last = output.out.splitlines()[-1]
     assert last.startswith("Sign-in: POST ")
     assert "GenerateAccessTokenForApp" in last
+
+
+def test_a_replacement_the_store_cant_keep_still_syncs_the_public_steps(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A new refresh token nothing can keep is ended at Steam; the summary says so, exit 1."""
+    add_profile(home)
+    auth = Auth()
+    auth.replacement = REPLACEMENT
+    store = FailingWrites()
+    store.entries[SERVICE, str(GABEN)] = json.dumps({"token": auth.refresh, "renewable": True})
+    steam = FakeSteam(fail=auth, token=ACCESS)
+
+    assert run("sync", "wishlist", "library", steam=steam, credentials=store) == 1
+
+    assert "GetWishlist" in steam.methods()
+    assert "GetOwnedGames" not in steam.methods()
+    assert auth.revoked == [REPLACEMENT]
+    output = capsys.readouterr()
+    assert "sign-in: failed" in output.err.splitlines()
+    assert output.out.splitlines()[-1] == (
+        "Sign-in: the system's credential store failed (RuntimeError); "
+        "the sign-in was ended at Steam."
+    )
 
 
 def test_naming_a_signed_in_step_without_a_credential_store_fails(

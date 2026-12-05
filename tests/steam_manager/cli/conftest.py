@@ -34,6 +34,10 @@ NO_STORE: Final = NoStore()  # type: ignore[no-untyped-call]  # keyring leaves _
 """What ``keyring.get_keyring()`` gives on a system without a credential store."""
 ACCESS: Final = fake_token(GABEN, NOW + timedelta(days=1), audience=("web", "mobile"))
 """The access token every renewal gives."""
+REPLACEMENT: Final = fake_token(
+    GABEN, NOW + timedelta(days=400), audience=("web", "renew", "derive", "mobile")
+)
+"""A refresh token to put in an :class:`Auth`'s :attr:`~Auth.replacement`."""
 
 
 class Auth:
@@ -57,6 +61,8 @@ class Auth:
             audience=("web", "renew", "derive", "mobile"),
         )
         """The refresh token an approval gives."""
+        self.replacement: str | None = None
+        """The refresh token a renewal that lets Steam replace it gives; no recording has one."""
         self.polled: list[str] = []
         """The client id of each poll, in order."""
         self.revoked: list[str] = []
@@ -96,6 +102,9 @@ class Auth:
             eresult = self.revocation
         text = json.dumps(recorded(f"signin/{name}.json"))
         text = text.replace("REFRESH_TOKEN", self.refresh).replace("ACCESS_TOKEN", ACCESS)
+        if self.replacement is not None and posted.get("renewal_type") == 1:
+            answer = {"access_token": ACCESS, "refresh_token": self.replacement}
+            text = json.dumps({"response": answer})
         return httpx.Response(200, text=text, headers={"x-eresult": eresult})
 
 

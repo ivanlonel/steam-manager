@@ -1,5 +1,6 @@
 """Stand-ins for the network, the clock and the credential store, shared by the tests."""
 
+from typing import NoReturn, override
 lazy from collections.abc import Callable, Coroutine, Sequence
 
 import httpx
@@ -125,6 +126,31 @@ class MemoryStore:
         :param username: The user it belongs to.
         """
         del self.entries[service, username]
+
+
+class FailingWrites(MemoryStore):
+    """A credential store that reads but can't write, as a locked keychain can."""
+
+    def __init__(self, error: type[Exception] = RuntimeError) -> None:
+        """
+        Start empty; a test puts what it holds in :attr:`entries`.
+
+        :param error: What a write raises.
+        """
+        super().__init__()
+        self._error = error
+
+    @override
+    def set_password(self, service: str, username: str, password: str) -> NoReturn:
+        """
+        Fail.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        :param password: Its secret.
+        :raise Exception: Always, the error it was given.
+        """
+        raise self._error
 
 
 type Step = int | httpx.Response | type[httpx.RequestError]
