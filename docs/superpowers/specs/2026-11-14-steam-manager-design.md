@@ -258,12 +258,13 @@ Verified live on 2026-12-01 (milestone 2, part 1's spike):
   refresh token; a pasted token serves until it expires. That renewal lets Steam replace the
   refresh token, and the sync keeps the new one before it goes on (part 1c). `signout` so ends
   whichever is current, and its own renewal sends `renewal_type` 0, which leaves no new one
-  working. A new token the store fails to keep is revoked at Steam, as best it can. No lock guards
-  a sync's renewal, since a replacement is so rare. Two syncs of one profile renewing at once can
-  keep a token that no longer works. A `signout` or a `signin` during the renewal can be undone by
-  it: the sync keeps the new token after `signout` forgot the old one, or over the one `signin` had
-  just kept. Signing out once more ends the one kept; an overwritten one stays among the account's
-  authorized devices. Nothing else is written anywhere, and no token or account name is printed. A
+  working. A new token the store fails to keep is revoked at Steam, as best it can. So is one whose
+  old token the store no longer holds: a `signout`, a `signin` or another sync of the profile ran
+  during the renewal, and the sync goes on with what the store holds now. No lock guards the instant
+  between that check and the write, since a replacement is so rare: a command that writes in it is
+  undone. Two syncs renewing at once can also leave a token that Steam has replaced since, and the
+  next sync then says to sign in again. Nothing else is written anywhere, and no token or account
+  name is printed. A
   credential store's own error message is never shown, only its kind, since it could quote what it
   was given.
 - **Pasted token** (checked on 2026-12-02): `store.steampowered.com/pointssummary/ajaxgetasyncconfig`,
