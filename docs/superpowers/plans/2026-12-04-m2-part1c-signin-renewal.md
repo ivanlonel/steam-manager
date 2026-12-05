@@ -97,7 +97,12 @@ About 20 requests, 1 s apart, so the running sync doesn't notice. It stops on a 
 - [ ] **R8** always, also after an error: revoke every token the script got, then check each gets
   `x-eresult` 15. If one can't be revoked, tell the owner to remove `steam-manager spike` from the
   account's authorized devices.
-- [ ] Record the findings in this plan and pick the branch:
+- [ ] Record the findings in this plan and pick the branch. **Found on 2026-12-04, and the first row
+  below is the branch:** a brand-new refresh token lasts 211.8 days (claims `aud`, `exp`, `iat`,
+  `ip_confirmer`, `ip_subject`, `iss`, `jti`, `nbf`, `oat`, `per`, `sub`). `renewal_type` 1 is accepted
+  (`x-eresult` 1) and answers only `access_token`, at once and a minute later, as type 0 does. The access
+  token also says when the refresh token ends (`rt_exp`). `RevokeToken` ended the sign-in, and renewing
+  then got 15. R4 to R6 had nothing to check.
 
 | A brand-new sign-in asking for a replacement | What the sync does                                                                                    |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------- |

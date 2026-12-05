@@ -13,6 +13,7 @@ import pytest
 from steam_manager.steam.signin import (
     Approval,
     QrChallenge,
+    Renewal,
     SignInError,
     begin_qr,
     poll_qr,
@@ -30,6 +31,10 @@ EXPIRES: Final = datetime(2027, 6, 1, tzinfo=UTC)
 """When the refresh token expires."""
 REFRESH: Final = fake_token(STEAMID, EXPIRES, audience=("web", "renew", "derive", "mobile"))
 """A refresh token, as an approved sign-in gives one."""
+REPLACEMENT: Final = fake_token(
+    STEAMID, datetime(2027, 12, 1, tzinfo=UTC), audience=("web", "renew", "derive", "mobile")
+)
+"""The refresh token Steam puts in the place of :data:`REFRESH`."""
 ACCESS: Final = fake_token(STEAMID, datetime(2026, 12, 2, tzinfo=UTC), audience=("web", "mobile"))
 """An access token."""
 CHALLENGE: Final = QrChallenge(
@@ -164,17 +169,60 @@ def test_renew_access_returns_a_new_access_token() -> None:
     """The refresh token buys an access token, and stays as it is (renewal type 0)."""
     handler, requests = steam(signin_answer("renewal"))
 
-    token = asyncio.run(
+    renewal = asyncio.run(
         renew_access(transport_for(handler, FakeClock()), refresh_token=REFRESH, steamid=STEAMID)
     )
 
-    assert token == ACCESS
+    assert renewal == Renewal(ACCESS)
     assert requests[0].url.path == "/IAuthenticationService/GenerateAccessTokenForApp/v1/"
     assert posted(requests[0]) == {
         "refresh_token": REFRESH,
         "steamid": str(STEAMID),
         "renewal_type": 0,
     }
+
+
+def test_renew_access_returns_the_refresh_token_that_replaces_it() -> None:
+    """
+    Asked to (renewal type 1), Steam can replace the refresh token, and sends the new one.
+
+    The answer follows Steam's protobuf: the spike's new sign-in was never given a replacement.
+    """
+    body = {"response": {"access_token": ACCESS, "refresh_token": REPLACEMENT}}
+    handler, requests = steam(json.dumps(body))
+
+    renewal = asyncio.run(
+        renew_access(
+            transport_for(handler, FakeClock()),
+            refresh_token=REFRESH,
+            steamid=STEAMID,
+            replace=True,
+        )
+    )
+
+    assert renewal == Renewal(ACCESS, REPLACEMENT)
+    assert posted(requests[0]) == {
+        "refresh_token": REFRESH,
+        "steamid": str(STEAMID),
+        "renewal_type": 1,
+    }
+
+
+@pytest.mark.parametrize("given", [{}, {"refresh_token": ""}])
+def test_a_replacement_steam_doesnt_give_is_none(given: Mapping[str, str]) -> None:
+    """Steam decides when to replace a refresh token: a new sign-in only gets an access token."""
+    handler, _ = steam(json.dumps({"response": {"access_token": ACCESS, **given}}))
+
+    renewal = asyncio.run(
+        renew_access(
+            transport_for(handler, FakeClock()),
+            refresh_token=REFRESH,
+            steamid=STEAMID,
+            replace=True,
+        )
+    )
+
+    assert renewal == Renewal(ACCESS, None)
 
 
 def test_a_refused_refresh_token_raises_sign_in_error_at_once() -> None:
@@ -193,13 +241,18 @@ def test_a_refused_refresh_token_raises_sign_in_error_at_once() -> None:
 
 
 def test_revoke_ends_the_sign_in() -> None:
-    """Sign-out revokes the refresh token itself, with an access token it renews first."""
+    """
+    Sign-out revokes the refresh token itself, with an access token it renews first.
+
+    That renewal never lets Steam replace the token, which would leave the new one working.
+    """
     handler, requests = steam(signin_answer("renewal"), signin_answer("refused"))
 
     asyncio.run(
         revoke(transport_for(handler, FakeClock()), refresh_token=REFRESH, steamid=STEAMID)
     )
 
+    assert posted(requests[0])["renewal_type"] == 0
     assert requests[1].url.path == "/IAuthenticationService/RevokeToken/v1/"
     assert requests[1].url.params["access_token"] == ACCESS
     assert posted(requests[1]) == {"token": REFRESH, "revoke_action": 1}
@@ -257,8 +310,12 @@ def test_text_that_isnt_a_token_raises_without_echoing_it(text: str) -> None:
 
 
 def test_repr_never_shows_a_token() -> None:
-    """A refresh token or a request id, which polls for one, never shows in a repr."""
-    shown = repr(Approval(refresh_token=REFRESH)) + repr(CHALLENGE)
+    """A token or a request id, which polls for one, never shows in a repr."""
+    shown = (
+        repr(Approval(refresh_token=REFRESH))
+        + repr(CHALLENGE)
+        + repr(Renewal(ACCESS, REPLACEMENT))
+    )
 
-    assert REFRESH not in shown
+    assert not [token for token in (REFRESH, ACCESS, REPLACEMENT) if token in shown]
     assert CHALLENGE.request_id not in shown

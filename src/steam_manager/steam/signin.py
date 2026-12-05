@@ -20,6 +20,7 @@ __all__ = [
     "Approval",
     "Claims",
     "QrChallenge",
+    "Renewal",
     "SignInError",
     "begin_qr",
     "poll_qr",
@@ -67,6 +68,16 @@ class Approval:
     """The refresh token, once the sign-in is approved."""
     challenge: QrChallenge | None = None
     """The challenge to show and poll from now on, when Steam renewed the code."""
+
+
+@dataclass(frozen=True, slots=True)
+class Renewal:
+    """What renewing a sign-in brought: an access token, and at times a new refresh token."""
+
+    access_token: str = field(repr=False)
+    """The access token, which lasts a day."""
+    refresh_token: str | None = field(default=None, repr=False)
+    """The refresh token that replaces the one sent, when Steam gave one."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,14 +157,20 @@ async def poll_qr(transport: Transport, challenge: QrChallenge) -> Approval:
     return Approval(refresh_token=body.get("refresh_token"), challenge=renewed)
 
 
-async def renew_access(transport: Transport, *, refresh_token: str, steamid: int) -> str:
+async def renew_access(
+    transport: Transport, *, refresh_token: str, steamid: int, replace: bool = False
+) -> Renewal:
     """
-    Get a new access token with a refresh token, which stays as it is.
+    Get a new access token with a refresh token, and let Steam replace that one if asked to.
+
+    Steam decides when it does. The refresh token sent then stops working, as
+    DoctorMcKay/node-steam-session found, so the new one must be kept.
 
     :param transport: Sends the request.
     :param refresh_token: The sign-in's refresh token.
     :param steamid: The account it belongs to.
-    :return: The access token.
+    :param replace: Whether Steam may replace the refresh token; else it stays as it is.
+    :return: The access token, and the new refresh token when Steam gave one.
     :raise SignInError: When Steam refuses the refresh token: it expired or was revoked.
     """
     response = await call(
@@ -162,13 +179,18 @@ async def renew_access(transport: Transport, *, refresh_token: str, steamid: int
         "GenerateAccessTokenForApp",
         interval=INTERVAL,
         post=True,
-        input_json={"refresh_token": refresh_token, "steamid": str(steamid), "renewal_type": 0},
+        input_json={
+            "refresh_token": refresh_token,
+            "steamid": str(steamid),
+            "renewal_type": int(replace),  # ETokenRenewalType: 0 none, 1 allow
+        },
     )
-    token: str | None = response.json()["response"].get("access_token")
+    body = response.json()["response"]
+    token: str | None = body.get("access_token")
     if not _carried_out(response) or token is None:
         message = "Steam no longer accepts this sign-in, which expired or was revoked"
         raise SignInError(message)
-    return token
+    return Renewal(token, body.get("refresh_token") or None)
 
 
 async def revoke(transport: Transport, *, refresh_token: str, steamid: int) -> None:
@@ -183,7 +205,7 @@ async def revoke(transport: Transport, *, refresh_token: str, steamid: int) -> N
     :raise SignInError: When Steam doesn't revoke a sign-in it still renews.
     """
     try:
-        access = await renew_access(transport, refresh_token=refresh_token, steamid=steamid)
+        renewal = await renew_access(transport, refresh_token=refresh_token, steamid=steamid)
     except SignInError:
         return  # Steam accepts it no more: there is nothing left to revoke
     # RevokeRefreshToken would want the token's numeric id, which its jti isn't (EResult 8).
@@ -193,7 +215,7 @@ async def revoke(transport: Transport, *, refresh_token: str, steamid: int) -> N
         "RevokeToken",
         interval=INTERVAL,
         post=True,
-        params={"access_token": access},
+        params={"access_token": renewal.access_token},
         input_json={"token": refresh_token, "revoke_action": 1},  # 1: permanently
     )
     if not _carried_out(response):

@@ -212,6 +212,7 @@ async def access_token(
         return None
     if sign_in.renewable:
         with renewing():
-            return await renew_access(transport, refresh_token=sign_in.token, steamid=steamid)
+            renewal = await renew_access(transport, refresh_token=sign_in.token, steamid=steamid)
+        return renewal.access_token
     check_token(sign_in.token, steamid, now=now)
     return sign_in.token
