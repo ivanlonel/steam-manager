@@ -44,9 +44,10 @@ private ones included, once the library and ignored apps join them; profiles tha
 in get the wider set, and the docs and CHANGELOG say so.
 
 The owner's decision of 2026-12-02, on ArchiSteamFarm's example: part 1c starts with a spike.
-The renewal sends `renewal_type` `None` (0), so a QR sign-in dies after about seven months
-however often it syncs. With `Allow` (1, `ETokenRenewalType` on xpaw), Steam may answer with a
-new refresh token. The spike finds when it does. The stage then keeps that token in the
+The renewal sent `renewal_type` `None` (0), so a QR sign-in died after about seven months
+however often it synced. With `Allow` (1, `ETokenRenewalType` on xpaw), Steam may answer with a
+new refresh token. The spike of 2026-12-04 found that a sign-in just made gets none, so every sync
+asks and Steam decides when. The stage then keeps that token in the
 credential store during the sync, and `signout` ends whichever token is current. Its plan is
 `2026-12-04-m2-part1c-signin-renewal.md`.
 
@@ -87,6 +88,9 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 **Milestone 2**
 
+- Nobody here has seen Steam replace a refresh token yet. In the last two months of the owner's
+  sign-in (if it dates from part 1, it ends about 2027-07-01), see whether a sync moved the date
+  `profile show` gives, and correct the spec and `docs/usage/signin.md` either way.
 - IGDB's time-to-beat (the user's own Twitch client ID and secret; free for non-commercial use)
   and IsThereAnyDeal's prices at other stores and historical lows (the user's own key): the
   owner's choice of 2026-11-30, since HowLongToBeat forbids automated access.
