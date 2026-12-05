@@ -171,31 +171,48 @@ def forget(store: Credentials, steamid: int) -> bool:
     return True
 
 
-async def keep(transport: Transport, store: Credentials, steamid: int, refresh_token: str) -> None:
+async def keep(
+    transport: Transport,
+    store: Credentials,
+    steamid: int,
+    refresh_token: str,
+    *,
+    replaces: SignIn | None = None,
+) -> bool:
     """
-    Keep a refresh token Steam just gave, or end it at Steam when the store can't keep it.
+    Keep a refresh token Steam just gave, or end it at Steam when it can't be kept.
 
-    :param transport: Sends the revocation, when the store fails.
+    :param transport: Sends the revocation.
     :param store: The credential store.
     :param steamid: The profile's SteamID64.
     :param refresh_token: The refresh token.
-    :raise CredentialStoreError: When the store failed; it says whether the sign-in was ended.
+    :param replaces: The sign-in it replaces, if any. Once the store holds another, or none, a
+        command signed the profile in again, or out, and the refresh token is ended.
+    :return: Whether it was kept.
+    :raise CredentialStoreError: When the store failed, or Steam didn't end a refresh token not
+        kept; it says whether the sign-in was ended.
     """
+    failure: CredentialStoreError | None = None
     try:
-        remember(store, steamid, SignIn(refresh_token, renewable=True))
+        # ponytail: no lock, so a command that writes between this read and the write is undone.
+        if replaces is None or recall(store, steamid) == replaces:
+            remember(store, steamid, SignIn(refresh_token, renewable=True))
+            return True
     except CredentialStoreError as error:
-        try:
-            await revoke(transport, refresh_token=refresh_token, steamid=steamid)
-        except SignInError, FetchError:
-            ending = (
-                "ending the sign-in at Steam failed: remove steam-manager from the account's "
-                "authorized devices"
-            )
-        else:
-            ending = "the sign-in was ended at Steam"
-        # Never a NoCredentialStoreError: a sign-in there was, and it is lost.
-        message = f"{error}; {ending}"
+        failure = error
+    try:
+        await revoke(transport, refresh_token=refresh_token, steamid=steamid)
+    except SignInError, FetchError:
+        message = (
+            f"{failure or 'the profile was signed out, or in again, meanwhile'}; ending the "
+            "sign-in at Steam failed: remove steam-manager from the account's authorized devices"
+        )
         raise CredentialStoreError(message) from None
+    if failure is not None:
+        # Never a NoCredentialStoreError: a sign-in there was, and it is lost.
+        message = f"{failure}; the sign-in was ended at Steam"
+        raise CredentialStoreError(message) from None
+    return False
 
 
 def check_token(token: str, steamid: int, *, now: datetime) -> None:
@@ -240,16 +257,16 @@ async def access_token(
         refresh token, which is then ended at Steam.
     :raise SignInError: When Steam no longer accepts the sign-in, or a pasted token can't serve.
     """
-    sign_in = recall(store, steamid)
-    if sign_in is None:
-        return None
-    if sign_in.renewable:
+    while (sign_in := recall(store, steamid)) is not None and sign_in.renewable:
         with renewing():
             renewal = await renew_access(
                 transport, refresh_token=sign_in.token, steamid=steamid, replace=True
             )
-            if renewal.refresh_token is not None:
-                await keep(transport, store, steamid, renewal.refresh_token)
-        return renewal.access_token
+            new = renewal.refresh_token
+            if new is None or await keep(transport, store, steamid, new, replaces=sign_in):
+                return renewal.access_token
+        # Another command signed the profile out, or in again, meanwhile: look again.
+    if sign_in is None:
+        return None
     check_token(sign_in.token, steamid, now=now)
     return sign_in.token
