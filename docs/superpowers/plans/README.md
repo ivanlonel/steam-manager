@@ -47,7 +47,8 @@ The owner's decision of 2026-12-02, on ArchiSteamFarm's example: part 1c starts 
 The renewal sends `renewal_type` `None` (0), so a QR sign-in dies after about seven months
 however often it syncs. With `Allow` (1, `ETokenRenewalType` on xpaw), Steam may answer with a
 new refresh token. The spike finds when it does. The stage then keeps that token in the
-credential store during the sync, and `signout` ends whichever token is current.
+credential store during the sync, and `signout` ends whichever token is current. Its plan is
+`2026-12-04-m2-part1c-signin-renewal.md`.
 
 The owner's decision of 2026-12-02: part 1b follows part 1's last pull request and triages every
 deferred minor, and every owed item no later stage owns. The bugs a user can hit are fixed, the
