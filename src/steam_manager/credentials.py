@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 import keyring.errors
 
-from steam_manager.steam.signin import SignInError, renew_access, token_claims
+from steam_manager.steam.signin import SignInError, renew_access, revoke, token_claims
+from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -26,6 +27,7 @@ __all__ = [
     "access_token",
     "check_token",
     "forget",
+    "keep",
     "recall",
     "remember",
 ]
@@ -169,6 +171,33 @@ def forget(store: Credentials, steamid: int) -> bool:
     return True
 
 
+async def keep(transport: Transport, store: Credentials, steamid: int, refresh_token: str) -> None:
+    """
+    Keep a refresh token Steam just gave, or end it at Steam when the store can't keep it.
+
+    :param transport: Sends the revocation, when the store fails.
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :param refresh_token: The refresh token.
+    :raise CredentialStoreError: When the store failed; it says whether the sign-in was ended.
+    """
+    try:
+        remember(store, steamid, SignIn(refresh_token, renewable=True))
+    except CredentialStoreError as error:
+        try:
+            await revoke(transport, refresh_token=refresh_token, steamid=steamid)
+        except SignInError, FetchError:
+            ending = (
+                "ending the sign-in at Steam failed: remove steam-manager from the account's "
+                "authorized devices"
+            )
+        else:
+            ending = "the sign-in was ended at Steam"
+        # Never a NoCredentialStoreError: a sign-in there was, and it is lost.
+        message = f"{error}; {ending}"
+        raise CredentialStoreError(message) from None
+
+
 def check_token(token: str, steamid: int, *, now: datetime) -> None:
     """
     Check that a pasted token can serve a profile: it is its account's, and hasn't expired.
@@ -198,13 +227,17 @@ async def access_token(
     """
     Get an access token for a profile's sync, from its sign-in.
 
+    A sign-in that renews lets Steam replace its refresh token, and keeps the new one: without
+    it, the sign-in would end about seven months after its QR code was scanned.
+
     :param transport: Sends the renewal, when the sign-in renews.
     :param store: The credential store.
     :param steamid: The profile's SteamID64.
     :param now: The current time, in UTC.
     :param renewing: Gives the block the renewal runs in, as a progress shows it.
     :return: The access token, or ``None`` when the profile isn't signed in.
-    :raise CredentialStoreError: When the store is missing or failed.
+    :raise CredentialStoreError: When the store is missing or failed, such as at keeping a new
+        refresh token, which is then ended at Steam.
     :raise SignInError: When Steam no longer accepts the sign-in, or a pasted token can't serve.
     """
     sign_in = recall(store, steamid)
@@ -212,7 +245,11 @@ async def access_token(
         return None
     if sign_in.renewable:
         with renewing():
-            renewal = await renew_access(transport, refresh_token=sign_in.token, steamid=steamid)
+            renewal = await renew_access(
+                transport, refresh_token=sign_in.token, steamid=steamid, replace=True
+            )
+            if renewal.refresh_token is not None:
+                await keep(transport, store, steamid, renewal.refresh_token)
         return renewal.access_token
     check_token(sign_in.token, steamid, now=now)
     return sign_in.token

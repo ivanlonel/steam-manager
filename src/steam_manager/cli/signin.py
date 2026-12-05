@@ -16,6 +16,7 @@ from steam_manager.credentials import (
     SignIn,
     check_token,
     forget,
+    keep,
     recall,
     remember,
 )
@@ -136,24 +137,6 @@ async def _scanned(transport: Transport, steamid: int, console: Console) -> str:
     return refresh
 
 
-async def _end(transport: Transport, refresh: str, steamid: int) -> str:
-    """
-    End a sign-in at Steam as best it can, as one the credential store failed to keep.
-
-    :param transport: Talks to Steam.
-    :param refresh: The sign-in's refresh token.
-    :param steamid: The profile's SteamID64.
-    :return: What became of it, to follow the store's error.
-    """
-    try:
-        await revoke(transport, refresh_token=refresh, steamid=steamid)
-    except SignInError, FetchError:
-        return (
-            "ending it at Steam failed: remove steam-manager from the account's authorized devices"
-        )
-    return "the new sign-in was ended at Steam"
-
-
 async def sign_out(context: Context, steamid: int) -> bool:
     """
     End a profile's sign-in at Steam, then forget it.
@@ -232,10 +215,7 @@ class _Account:
                 console = Console(_environ=self._context.environ)
                 async with self._context.connect() as transport:
                     refresh = await _scanned(transport, steamid, console)
-                    try:
-                        remember(store, steamid, SignIn(refresh, renewable=True))
-                    except CredentialStoreError as error:
-                        return fail(f"{error}; {await _end(transport, refresh, steamid)}")
+                    await keep(transport, store, steamid, refresh)
         except (CredentialStoreError, SignInError, FetchError) as error:
             return fail(str(error))
         print("Signed in; the sign-in is kept in the system's credential store.")

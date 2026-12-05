@@ -14,6 +14,7 @@ from steam_manager.credentials import (
     SERVICE,
     CredentialStoreError,
     DamagedSignInError,
+    NoCredentialStoreError,
     SignIn,
     access_token,
     forget,
@@ -21,8 +22,10 @@ from steam_manager.credentials import (
     remember,
 )
 from steam_manager.steam.signin import SignInError
-from tests._fakes import FakeClock, MemoryStore, transport_for
+from tests._fakes import FailingWrites, FakeClock, MemoryStore, transport_for
+from tests.steam_manager._steam import FakeSteam, fake_transport
 from tests.steam_manager._tokens import fake_token
+from tests.steam_manager.cli.conftest import ACCESS, REPLACEMENT, Auth
 
 NO_STORE: Final = NoStore()  # type: ignore[no-untyped-call]  # keyring leaves __init__ bare
 """What ``keyring.get_keyring()`` gives on a system without a credential store."""
@@ -216,6 +219,80 @@ def test_a_renewable_sign_in_mints_an_access_token() -> None:
     token = asyncio.run(access_token(transport_for(handler, FakeClock()), store, STEAMID, now=NOW))
 
     assert token == fresh
+
+
+def test_a_refresh_token_steam_replaces_is_kept() -> None:
+    """A sync lets Steam replace the refresh token, and keeps the new one in its place."""
+    auth = Auth()
+    auth.replacement = REPLACEMENT
+    store = MemoryStore()
+    remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+
+    token = asyncio.run(
+        access_token(fake_transport(FakeSteam(fail=auth)), store, STEAMID, now=NOW)
+    )
+
+    assert token == ACCESS
+    assert recall(store, STEAMID) == SignIn(REPLACEMENT, renewable=True)
+
+
+def test_a_renewal_without_a_replacement_writes_nothing() -> None:
+    """Most renewals leave the refresh token as it is: a store that can't write still serves."""
+    store = FailingWrites()
+    store.entries[SERVICE, str(STEAMID)] = json.dumps({"token": TOKEN, "renewable": True})
+
+    token = asyncio.run(
+        access_token(fake_transport(FakeSteam(fail=Auth())), store, STEAMID, now=NOW)
+    )
+
+    assert token == ACCESS
+    assert recall(store, STEAMID) == SignIn(TOKEN, renewable=True)
+
+
+@pytest.mark.parametrize(
+    ("revocation", "ending"),
+    [
+        ("1", "the sign-in was ended at Steam"),
+        (
+            "2",
+            (
+                "ending the sign-in at Steam failed: remove steam-manager from the account's "
+                "authorized devices"
+            ),
+        ),
+    ],
+)
+def test_a_replacement_the_store_cant_keep_is_ended(revocation: str, ending: str) -> None:
+    """A new refresh token nothing keeps is revoked, not left working out of reach."""
+    auth = Auth()
+    auth.replacement = REPLACEMENT
+    auth.revocation = revocation
+    store = FailingWrites()
+    store.entries[SERVICE, str(STEAMID)] = json.dumps({"token": TOKEN, "renewable": True})
+
+    with pytest.raises(CredentialStoreError) as caught:
+        asyncio.run(access_token(fake_transport(FakeSteam(fail=auth)), store, STEAMID, now=NOW))
+
+    assert str(caught.value) == f"the system's credential store failed (RuntimeError); {ending}"
+    assert caught.value.__suppress_context__
+    assert auth.revoked == [REPLACEMENT]
+
+
+def test_a_store_gone_once_it_was_read_is_a_failure() -> None:
+    """
+    A store missing only when a new refresh token comes is a failed store, not a missing one.
+
+    With a missing one no sign-in can have been kept, which a sync ends with code 0.
+    """
+    auth = Auth()
+    auth.replacement = REPLACEMENT
+    store = FailingWrites(keyring.errors.NoKeyringError)
+    store.entries[SERVICE, str(STEAMID)] = json.dumps({"token": TOKEN, "renewable": True})
+
+    with pytest.raises(CredentialStoreError) as caught:
+        asyncio.run(access_token(fake_transport(FakeSteam(fail=auth)), store, STEAMID, now=NOW))
+
+    assert not isinstance(caught.value, NoCredentialStoreError)
 
 
 def test_a_pasted_token_is_used_until_it_expires() -> None:
