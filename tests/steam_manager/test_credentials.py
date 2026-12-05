@@ -274,8 +274,25 @@ def test_a_replacement_the_store_cant_keep_is_ended(revocation: str, ending: str
         asyncio.run(access_token(fake_transport(FakeSteam(fail=auth)), store, STEAMID, now=NOW))
 
     assert str(caught.value) == f"the system's credential store failed (RuntimeError); {ending}"
+    assert caught.value.__cause__ is None
     assert caught.value.__suppress_context__
     assert auth.revoked == [REPLACEMENT]
+
+
+def test_a_replacement_steam_doesnt_answer_to_end_is_to_be_removed_by_hand() -> None:
+    """When Steam can't be reached to end it either, the error says where to remove the sign-in."""
+    auth = Auth()
+    auth.replacement = REPLACEMENT
+    store = FailingWrites()
+    store.entries[SERVICE, str(STEAMID)] = json.dumps({"token": TOKEN, "renewable": True})
+
+    def unreachable(request: httpx.Request) -> int | httpx.Response | None:
+        return 503 if request.url.path.endswith("/RevokeToken/v1/") else auth(request)
+
+    steam = FakeSteam(fail=unreachable)
+
+    with pytest.raises(CredentialStoreError, match="; ending the sign-in at Steam failed: remove"):
+        asyncio.run(access_token(fake_transport(steam), store, STEAMID, now=NOW))
 
 
 def test_a_store_gone_once_it_was_read_is_a_failure() -> None:

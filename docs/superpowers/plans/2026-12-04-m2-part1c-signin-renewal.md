@@ -35,10 +35,10 @@ to write, leaves the profile with a dead token.
 
 ## Global Constraints
 
-**The owner's sync is running** (`sync --augmented-all --catalog-reviews`, from this checkout and its
-`.venv`, started 2026-12-04 13:31, over 36 hours left). Until the owner says it ended:
+**The owner's sync is running**, for more than a day yet, from the main checkout and its `.venv`. Until
+the owner says it ended:
 
-- All work happens in a worktree with its own `.venv`. In `D:\ivanl\git\steam-manager` itself: no
+- All work happens in a worktree with its own `.venv`. In the main checkout itself: no
   `uv`, `just` or `prek`, no edit, and no checkout, pull, merge or rebase. The `uv-sync` hook runs after
   those and would change the environment the sync runs in, and `src/` has lazy imports.
 - Never `just bootstrap` or `prek install` in the worktree: the git hooks are shared.
