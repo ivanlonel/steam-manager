@@ -238,7 +238,9 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         Send a POST request with a form body and return its answer, retried as a GET is.
 
         Every POST the application sends reads, or does what repeating it would do again, such
-        as a sign-in poll, so a retry is safe.
+        as a sign-in poll, so a retry is safe. The exception is a renewal whose lost answer held a
+        new refresh token: Steam can refuse the old one the retry sends, but giving up would lose
+        the sign-in too.
 
         :param url: The URL, without its query string.
         :param interval: The seconds to leave after the previous request to the same host ended.

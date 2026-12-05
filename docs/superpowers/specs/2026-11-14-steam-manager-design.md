@@ -232,8 +232,13 @@ Verified live on 2026-12-01 (milestone 2, part 1's spike):
 - **Tokens** are JWTs. The refresh token's audience is web, renew, derive and mobile, and it lasts
   about 210 days; an access token lasts a day. Since 2025-04-30 Steam renews only a mobile app's
   tokens over HTTPS (DoctorMcKay/node-steam-session), which is why the session is a mobile app's.
-  `GenerateAccessTokenForApp` (POST, `refresh_token`, `steamid`, `renewal_type` 0) answers a new
+  `GenerateAccessTokenForApp` (POST, `refresh_token`, `steamid`, `renewal_type`) answers a new
   access token; a refused refresh token gets 200, an empty `response` and `x-eresult` 15.
+- **Replacing the refresh token** (milestone 2, part 1c): with `renewal_type` 1 (`Allow`; 0 is
+  `None`) the answer can also hold a new `refresh_token`. Checked on 2026-12-04: Steam accepts 1
+  for a sign-in just made and gives it no new token, at once or a minute later. When it gives one is
+  up to Steam: "nearly expired", says node-steam-user's documentation, and node-steam-session's adds
+  that the old one then stops working. Neither was seen here yet.
 - **Sign-out** (checked again on 2026-12-02): `RevokeToken` (POST with the access token; `token`
   the refresh token itself, `revoke_action` 1) answers `x-eresult` 1, and renewing then gets 15.
   `RevokeRefreshToken` wants a numeric `token_id` (fixed64), which a token's `jti`
@@ -250,7 +255,12 @@ Verified live on 2026-12-01 (milestone 2, part 1's spike):
 - **Keeping it** (builder's calls, 2026-12-01): one credential-store entry per profile, service
   `steam-manager`, user name the SteamID64, holding `{"token": …, "renewable": true|false}`: the
   refresh token of a QR sign-in, or a pasted token. Each sync renews an access token from a
-  refresh token; a pasted token serves until it expires. Nothing else is written anywhere, and
+  refresh token; a pasted token serves until it expires. That renewal lets Steam replace the
+  refresh token, and the sync keeps the new one before it goes on (part 1c). `signout` so ends
+  whichever is current, and its own renewal sends `renewal_type` 0, which leaves no new one
+  working. A new token the store fails to keep is revoked at Steam, as best it can. Two syncs of
+  one profile renewing at once, or a `signout` during a sync's renewal, can still lose the new
+  token or leave it among the authorized devices: no lock guards a moment this rare. Nothing else is written anywhere, and
   no token or account name is printed. A credential store's own error message is never shown,
   only its kind, since it could quote what it was given.
 - **Pasted token** (checked on 2026-12-02): `store.steampowered.com/pointssummary/ajaxgetasyncconfig`,
@@ -422,7 +432,8 @@ The builder's calls:
   public steps to run. When Steam refused it (expired, revoked), the summary ends
   `Sign-in: <why>; run steam-manager signin.` with code 1. A credential store that failed, a
   damaged sign-in, or Steam failing to answer the renewal ends it `Sign-in: <why>.`, also with
-  code 1, since signing in again wouldn't help. A system with no credential store can't have kept one: the summary ends `Sign-in: <why>.`
+  code 1, since signing in again wouldn't help. When the store failed to keep a refresh token Steam
+  had just replaced, `<why>` also says whether the sign-in was ended at Steam. A system with no credential store can't have kept one: the summary ends `Sign-in: <why>.`
   and the code stays 0. Naming `ignored` or `library` on a profile that isn't signed in, or on
   a system with no credential store, exits 1 before any request (the final review, 2026-12-02).
 - **An empty listing:** after a sync, each country whose latest archived listing holds no app
@@ -574,7 +585,9 @@ The builder's calls, where the owner set no value:
   some, a renewed login cookie could be one, and a kept one would go with every later request to
   that host. The userdata's login cookie is the request's own header.
 - POST sends a form body, and is retried like GET: every POST the application sends reads, or does
-  what repeating it would do again, such as a sign-in poll or a token renewal. Headers can be
+  what repeating it would do again, such as a sign-in poll. One may not (part 1c): a renewal whose
+  lost answer held a new refresh token. The retry sends the old one, which Steam can refuse, and the
+  summary then says to sign in again; giving up instead would lose the sign-in too. Headers can be
   given per request, such as the store's login cookie, and never outlive it (milestone 2, part 1).
 - Failures in a row are counted per host, so an outage of one source doesn't stop another; a
   success resets the count. A host that stopped is refused at once, without a request, for the

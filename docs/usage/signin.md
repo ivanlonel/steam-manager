@@ -20,9 +20,11 @@ and approve. Steam renews the code every 20 seconds or so; the new one replaces 
 screen. Once approved, the command prints `Signed in`, and Steam lists **steam-manager** among
 the account's authorized devices.
 
-This sign-in renews itself for about seven months. The account that approves must be the
-profile's: another one is refused, and its sign-in ended at Steam. Signing in again ends the
-profile's earlier sign-in first.
+This sign-in lasts about seven months, or longer when Steam extends it during a sync. When it does
+is up to Steam; `steam-manager profile show` says until when the sign-in lasts.
+
+The account that approves must be the profile's: another one is refused, and its sign-in ended at
+Steam. Signing in again ends the profile's earlier sign-in first.
 
 ## By pasting a token
 

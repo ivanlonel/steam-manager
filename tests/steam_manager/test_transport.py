@@ -74,7 +74,7 @@ def test_post_sends_its_data_as_a_form() -> None:
 
 
 def test_a_post_is_retried_like_a_get() -> None:
-    """Every POST the application sends repeats safely, so a 503 is retried, body and all."""
+    """A POST is retried after a 503 as a GET is, body and all."""
     bodies: list[bytes] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
