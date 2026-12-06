@@ -821,7 +821,12 @@ The builder's calls:
   formula 29. Steam divides before it scales by 100, so 28.5 comes out a hair under the half;
   in that order, rounded half away from zero, the discount matched all 351,999 options of the
   Kaggle catalog of 2026-12-02 that have an original price, and the generated column and its
-  check now work it out so.
+  check now work it out so. An answer can send one offer's price twice, on the page and in a
+  short record, and the short record can leave fields out: a free-to-keep promotion's record
+  sent `discount_pct: 100` without the original price (2026-12-06). A price is written whole,
+  so the answer's rows for one offer and country merge into one first: the page's values stand,
+  and the record fills only their blanks. The discount is checked only against an option that
+  sends an original price.
 - Foreign keys are off while loading and `PRAGMA foreign_key_check` runs before the commit;
   a reference to an app nothing else describes gets a blank parent row. The check took 7.9 s
   after loading 26 million rows, a full catalog's import over an account's sync (checked

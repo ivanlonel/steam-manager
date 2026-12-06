@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Loader: when a store item sends an offer's price twice, on its page and in a shorter record that leaves fields out, the price keeps the page's values: a free promotion's original price and its 100% discount were lost, and the sync reported a `discount_pct` mismatch.
 - HTTP transport: no cookie a server sets is kept and sent again.
 - Credential store: an error a backend raises that keyring doesn't wrap, such as Windows' with no logon session under OpenSSH or a scheduled task, is a one-line error, not a traceback.
 - Command line: an unknown command lists every command, not only `profile`, and the help no longer shows negative flags that only restate a default (`--no-yes`, `--no-full`, `--empty-steps`).

@@ -121,11 +121,14 @@ def purchase_option(
         message = f"{path} names neither a package nor a bundle"
         raise MalformedAnswerError(message)
     kind, id_ = key
-    findings.same(
-        "offer_price.discount_pct",
-        option.discount_pct,
-        _discount_pct(option.original_price_in_cents, option.final_price_in_cents),
-    )
+    # A short record can send a discount without the original price it was taken from. The
+    # answer's other option for the offer sends it, and merge_prices keeps it in the row.
+    if option.original_price_in_cents is not None:
+        findings.same(
+            "offer_price.discount_pct",
+            option.discount_pct,
+            _discount_pct(option.original_price_in_cents, option.final_price_in_cents),
+        )
     recurrence = option.recurrence_info or RecurrenceInfo()
     findings.rest(
         recurrence,
@@ -219,6 +222,24 @@ def purchase_option(
         },
     )
     return key
+
+
+def merge_prices(rows: Rows) -> None:
+    """
+    Merge the prices an answer sends more than once for an offer and country into one row.
+
+    A short record can repeat an option the page lists with fewer fields, such as no original
+    price. A price is written whole, so the sparser row would blank the other's values: the
+    first row's values stand, and the later ones fill only its blanks.
+
+    :param rows: An answer's rows.
+    """
+    merged: dict[tuple[object, ...], dict[str, object]] = {}
+    for row in rows.tables.get("offer_price", ()):
+        kept = merged.setdefault((row["kind"], row["id"], row["country"]), {})
+        kept |= {name: value for name, value in row.items() if kept.get(name) is None}
+    if merged:
+        rows.tables["offer_price"] = list(merged.values())
 
 
 def included_offer(
