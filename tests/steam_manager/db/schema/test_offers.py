@@ -34,6 +34,10 @@ _FORMATTED: Final = (
 CHANGED_FROM_THE_NOTEBOOK: Final = {
     "offer": [
         "only declared: offer.fetched_at #20: TEXT notnull=0 pk=0 default=None hidden=0",
+        (
+            "only declared: offer.free_to_keep_base_package #22: INTEGER notnull=0 pk=0"
+            " default=None hidden=0"
+        ),
         "only declared: offer.home_fetched_at #21: TEXT notnull=0 pk=0 default=None hidden=0",
     ],
     "offer_app": [f"only in the notebook: offer_app {_COUNTRIES}"],
@@ -54,10 +58,19 @@ CHANGED_FROM_THE_NOTEBOOK: Final = {
             " hidden=0"
             for index, name in enumerate(_FORMATTED)
         ),
+        (
+            "only declared: offer_price.free_to_keep_ends #20: TEXT notnull=0 pk=0 default=None"
+            " hidden=0"
+        ),
+        (
+            "only declared: offer_price.is_free_to_keep #19: INTEGER notnull=0 pk=0 default=None"
+            " hidden=0"
+        ),
     ],
 }
 """What the spec changes: any country, Steam's own price strings, stored, the time that keeps a
-shared row's newest values, and a discount worked out in Steam's order."""
+shared row's newest values, a discount worked out in Steam's order, and the free-to-keep
+promotions Steam added."""
 
 
 @pytest.mark.parametrize("table", OFFER_TABLES)

@@ -561,6 +561,14 @@ The builder's calls, where the owner set no value:
       requires, the package that one is sold in, and its `required` flag, which was true on
       every one seen;
     - `dlc_for_purchase.packageid`, the DLC's own package, goes to `app.dlc_packageid`.
+  - seen on 2026-12-06, on a free-to-keep promotion: a package that gives another away for a
+    while, sold at 100% off.
+    - a purchase option's `is_free_to_keep` and `free_to_keep_ends` go to `offer_price`, since
+      a promotion can differ by country and ends: a later price without them blanks them;
+    - its `free_to_keep_base_package`, the package given away, goes to
+      `offer.free_to_keep_base_package`, a plain id as `app.dlc_packageid` is;
+    - an app's `is_free_temporarily`, sent with `is_free` while the promotion runs, goes to
+      `app.is_free_temporarily`.
 
 ### Transport
 

@@ -243,6 +243,17 @@ def test_a_free_app_counts_every_purchase() -> None:
     assert app["counts_all_purchases"] is True
 
 
+def test_an_app_free_for_a_while_says_so() -> None:
+    """An app given away for a while keeps that beside `is_free`."""
+    item = StoreItem.model_validate({"id": 900, "is_free": True, "is_free_temporarily": True})
+
+    found = describe(item, country="BR", category_types={})
+
+    [app] = found.rows.tables["app"]
+    assert app["is_free_temporarily"] is True
+    assert found.findings.unknown == Counter()
+
+
 def test_featured_creators_are_stored() -> None:
     """The creator pages a store page features have rows, in Steam's order."""
     found = described(FIXTURES / "store_item" / "546560-JP.json")

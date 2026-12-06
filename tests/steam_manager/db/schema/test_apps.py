@@ -34,6 +34,10 @@ CHANGED_FROM_THE_NOTEBOOK: Final = {
             " default=None hidden=0"
         ),
         (
+            "only declared: app.is_free_temporarily #89: INTEGER notnull=0 pk=0 default=None"
+            " hidden=0"
+        ),
+        (
             "only declared: app.running_time_minutes #87: INTEGER notnull=0 pk=0 default=None"
             " hidden=0"
         ),

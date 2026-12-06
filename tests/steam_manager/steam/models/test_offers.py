@@ -67,3 +67,20 @@ def test_a_discount_and_a_renewal_are_read() -> None:
     assert option.recurrence_info is not None
     assert option.recurrence_info.renewal_price_in_cents == 1999
     assert unknown_fields(option) == []
+
+
+def test_a_free_to_keep_promotion_is_read() -> None:
+    """A package given away for a while names when the offer ends and the package it gives."""
+    option = PurchaseOption.model_validate(
+        {
+            "packageid": 1,
+            "is_free_to_keep": True,
+            "free_to_keep_ends": 1798221600,
+            "free_to_keep_base_package": 2,
+        }
+    )
+
+    assert option.is_free_to_keep is True
+    assert option.free_to_keep_ends == 1798221600
+    assert option.free_to_keep_base_package == 2
+    assert unknown_fields(option) == []

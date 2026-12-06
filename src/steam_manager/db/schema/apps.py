@@ -214,6 +214,8 @@ class App(SteamBase):
     """How long it runs, in minutes, when it is a video."""
     dlc_packageid: Mapped[int | None]
     """For a DLC that requires others, the package its page sells it in, next to theirs."""
+    is_free_temporarily: Mapped[bool | None]
+    """Whether it is free only for a while, as a free-to-keep promotion."""
 
 
 class AppText(SteamBase):
