@@ -769,6 +769,10 @@ The builder's calls:
 - Each open compares every view with its report and rewrites only those that differ, after an
   upgrade or a change of home country. A current view is only read, so opening the database
   while a sync writes never waits for the sync's lock. Views of other names are left alone.
+- Every view column declares INTEGER, REAL or TEXT (2026-12-06). SQLite declares only a table's
+  column, so a column a report works out is cast to its storage type: a flag or a count to
+  INTEGER, a score or a price to REAL, a label, a date or a JSON list to TEXT. Without it, other
+  tools read the column as text. A column whose type can't be told is an error.
 - Each report is checked against the notebook's own view SQL (cell 7, run with no categories)
   on the same rows: the same columns in order after the owner's changes, and the same values
   where the home store described the app.

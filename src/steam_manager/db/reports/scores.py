@@ -10,16 +10,33 @@ row, which the notebooks measured at about 25 ms a row.
 from typing import TYPE_CHECKING, Any, Final
 lazy from collections.abc import Mapping
 
-from sqlalchemy import Select, and_, case, func, label, select
+from sqlalchemy import (
+    REAL,
+    Boolean,
+    ColumnElement,
+    Float,
+    Integer,
+    Select,
+    String,
+    Text,
+    and_,
+    case,
+    cast,
+    func,
+    label,
+    select,
+    type_coerce,
+)
 from sqlalchemy.orm import aliased
 lazy from sqlalchemy import SQLColumnExpression
 
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.base import Flag
 from steam_manager.db.schema.lookups import ReviewScore
 from steam_manager.db.schema.reviews import AppReviewSummary, AppReviewTotal, ReviewHistory
 
 if TYPE_CHECKING:
-    from sqlalchemy import ColumnElement
+    from sqlalchemy.types import TypeEngine
 
 __all__ = [
     "Columns",
@@ -41,12 +58,44 @@ type Report = Select[*tuple[Any, ...]]
 
 def labelled(columns: Columns) -> list[ColumnElement[Any]]:
     """
-    Name each column of a report.
+    Name each column of a report, and declare the type of each one worked out.
+
+    SQLite declares a view column's type only when it is a table's column, and tools reading
+    the view take a column without one for text. A column worked out is cast to its storage
+    type, which SQLite declares: a flag as INTEGER, read back as one, a number as INTEGER or
+    REAL, anything else as TEXT.
 
     :param columns: The columns, in order.
     :return: Each one labelled with its name.
     """
-    return [label(name, expression) for name, expression in columns.items()]
+    return [label(name, _declared(name, expression)) for name, expression in columns.items()]
+
+
+def _declared(name: str, expression: SQLColumnExpression[Any]) -> SQLColumnExpression[Any]:
+    """
+    Cast a column worked out to its storage type; leave a table's column as it is.
+
+    :param name: The column's name, for the error.
+    :param expression: What it holds.
+    :return: The expression, cast when it isn't a table's column.
+    :raise TypeError: When the expression's type is unknown, so no storage type fits.
+    """
+    if not isinstance(expression, ColumnElement):
+        return expression  # a table's column, whose type SQLite declares already
+    stored: TypeEngine[Any]
+    match expression.type:
+        case Boolean() | Flag():
+            stored = Flag()
+        case Integer():
+            stored = Integer()
+        case Float():
+            stored = REAL()
+        case String():
+            stored = Text()
+        case _:
+            message = f"column {name!r} has no type to declare: give the expression one"
+            raise TypeError(message)
+    return cast(expression, stored)
 
 
 Z: Final = 2.5758293035489004
@@ -109,7 +158,8 @@ def score_label(summary: type[AppReviewSummary]) -> ColumnElement[Any]:
         (summary.review_count > 0, summary.review_count.concat(" user reviews")),
         else_="No user reviews",
     )
-    return case((summary.review_score == 0, count), else_=named)
+    # The count's case would pass for an integer, review_count's type: it is text.
+    return type_coerce(case((summary.review_score == 0, count), else_=named), Text)
 
 
 def history_total(

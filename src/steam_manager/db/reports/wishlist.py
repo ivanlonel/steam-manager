@@ -7,7 +7,7 @@ with no price, and counts as not sold at home.
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import case, exists, func, join, literal, select
+from sqlalchemy import Integer, case, exists, func, join, literal, select
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.functions import coalesce
 
@@ -91,7 +91,7 @@ def wishlist(home_country: str) -> Report:
         "success": success,
         "visible": success == 1,
         "store_country": app.store_country,
-        "original_sort_order": func.row_number().over(order_by=order),
+        "original_sort_order": func.row_number(type_=Integer).over(order_by=order),
         "name": named.name,
         # The notebook made a column per category; one list holds any account's.
         "wishlist_categories": json_rows(

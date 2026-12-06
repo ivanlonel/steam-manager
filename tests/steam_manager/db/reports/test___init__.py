@@ -46,6 +46,53 @@ def test_views_are_replaced_and_others_kept(tmp_path: Path) -> None:
     assert "v_mine" in views
 
 
+def _declared(path: Path, view: str) -> dict[str, str]:
+    """
+    Read the type SQLite declares for each column of a view.
+
+    :param path: The database.
+    :param view: The view.
+    :return: Each column's declared type, empty when SQLite declares none.
+    """
+    with closing(sqlite3.connect(path)) as connection:
+        return {
+            name: kind for _, name, kind, *_ in connection.execute(f"PRAGMA table_info({view})")
+        }
+
+
+def test_every_view_column_declares_a_type(tmp_path: Path) -> None:
+    """Every report column declares a type, so other SQLite tools don't read a number as text."""
+    path = tmp_path / "steam.sqlite"
+    engine = open_database(path)
+    SteamBase.metadata.create_all(engine)
+    create_views(engine, home_country="BR")
+    engine.dispose()
+
+    untyped = {
+        view: [name for name, kind in _declared(path, view).items() if not kind]
+        for view in reports(home_country="BR")
+    }
+
+    assert {view: names for view, names in untyped.items() if names} == {}
+
+
+def test_games_figures_declare_numbers(tmp_path: Path) -> None:
+    """The games report's counts and flags are integers, its scores and price reals."""
+    path = tmp_path / "steam.sqlite"
+    engine = open_database(path)
+    SteamBase.metadata.create_all(engine)
+    create_views(engine, home_country="BR")
+    engine.dispose()
+
+    declared = _declared(path, "v_games")
+
+    integers = ["review_count", "percent_positive", "total_ratings", "wishlist", "owned"]
+    reals = ["avg_rating", "bayes_avg", "wilson_score", "price"]
+    assert {name: declared[name] for name in integers} == dict.fromkeys(integers, "INT")
+    assert {name: declared[name] for name in reals} == dict.fromkeys(reals, "REAL")
+    assert declared["steam_release_date"] == "TEXT"
+
+
 def test_current_views_are_left_without_writing(tmp_path: Path) -> None:
     """Opening a database during a sync's write doesn't wait for it: current views stay as is."""
     path = tmp_path / "steam.sqlite"
