@@ -10,7 +10,7 @@ store's data and no price, even when its offer has a price at home.
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Self
 
-from sqlalchemy import Integer, aggregate_order_by, and_, case, cast, func, join, select
+from sqlalchemy import Integer, Text, aggregate_order_by, and_, case, cast, func, join, select
 from sqlalchemy.orm import aliased
 
 from steam_manager.db.reports.scores import labelled, score_label
@@ -190,7 +190,12 @@ def json_rows(
     :return: The array.
     """
     gathered = aggregate_order_by(func.json_group_array(func.json(item)), order)
-    return select(func.nullif(gathered, "[]")).select_from(source).where(where).scalar_subquery()
+    return (
+        select(func.nullif(gathered, "[]", type_=Text))
+        .select_from(source)
+        .where(where)
+        .scalar_subquery()
+    )
 
 
 def _json_true(column: SQLColumnExpression[bool | None]) -> ColumnElement[Any]:
@@ -347,7 +352,8 @@ def genres(app: type[App]) -> ColumnElement[Any]:
     :return: The names, comma-separated.
     """
     name = aggregate_order_by(
-        func.group_concat(func.coalesce(Genre.name, AppGenre.genreid), ", "), AppGenre.position
+        func.group_concat(func.coalesce(Genre.name, AppGenre.genreid), ", ", type_=Text),
+        AppGenre.position,
     )
     return (
         select(name)
@@ -368,7 +374,7 @@ def _store_categories(app: type[App]) -> ColumnElement[Any]:
         func.json_group_array(StoreCategory.internal_name), StoreCategory.categoryid
     )
     return (
-        select(func.nullif(names, "[]"))
+        select(func.nullif(names, "[]", type_=Text))
         .select_from(join(AppCategory, StoreCategory))
         .where(AppCategory.appid == app.appid)
         .scalar_subquery()
@@ -382,7 +388,7 @@ def _slug(path: SQLColumnExpression[str | None]) -> ColumnElement[Any]:
     :param path: The store path.
     :return: What follows its last slash.
     """
-    return func.replace(path, func.rtrim(path, func.replace(path, "/", "")), "")
+    return func.replace(path, func.rtrim(path, func.replace(path, "/", "")), "", type_=Text)
 
 
 def store_columns(store: Store, home_country: str) -> dict[str, SQLColumnExpression[Any]]:
@@ -406,6 +412,7 @@ def store_columns(store: Store, home_country: str) -> dict[str, SQLColumnExpress
                     epoch(a.free_weekend_end),
                 ),
                 func.json_object("text", a.free_weekend_text, "appid", a.free_weekend_appid),
+                type_=Text,
             ),
         )
     )

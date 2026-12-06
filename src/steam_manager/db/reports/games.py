@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import and_, case, exists, func, select
+from sqlalchemy import Text, and_, case, exists, func, select
 from sqlalchemy.orm import aliased
 
 from steam_manager.db.reports.scores import labelled, scores
@@ -48,7 +48,7 @@ def games(home_country: str) -> Report:
         "counts_exact": totals.counts_exact,
         **scores(totals),
         "price": func.coalesce(price.original_price_in_cents, price.final_price_in_cents) / 100.0,
-        "steam_release_date": func.substr(app.steam_release_date, 1, 10),
+        "steam_release_date": func.substr(app.steam_release_date, 1, 10, type_=Text),
         **augmented_columns(),
         "wishlist": exists().where(WishlistItem.appid == totals.appid),
         "owned": exists().where(OwnedGame.appid == totals.appid),

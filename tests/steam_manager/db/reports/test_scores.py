@@ -2,6 +2,10 @@
 
 from typing import TYPE_CHECKING, Final
 
+import pytest
+from sqlalchemy import func
+
+from steam_manager.db.reports.scores import labelled
 from tests.steam_manager.db.reports._parity import mismatches, notebook_view, report_view
 
 if TYPE_CHECKING:
@@ -127,3 +131,9 @@ def test_no_rated_apps_gives_blank_scores(tmp_path: Path) -> None:
     (row,) = report_view(tmp_path, "v_app_scores", UNRATED).rows
 
     assert (row["avg_rating"], row["bayes_avg"], row["wilson_score"]) == (None, None, None)
+
+
+def test_a_column_of_unknown_type_is_refused() -> None:
+    """A report column whose type SQLAlchemy can't tell is an error, not an untyped view column."""
+    with pytest.raises(TypeError, match="'mystery'"):
+        labelled({"mystery": func.mystery()})
