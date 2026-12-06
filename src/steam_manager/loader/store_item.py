@@ -244,6 +244,7 @@ def describe(
         "store_url_path_override": item.store_url_path_override,
         "store_country": country,
         "is_free": item.is_free,
+        "is_free_temporarily": item.is_free_temporarily,
         "unlisted": item.unlisted,
         "unavailable_for_country_restriction": item.unvailable_for_country_restriction,
     }
@@ -318,6 +319,7 @@ def describe(
             "store_url_slug",  # checked
             "store_url_path_override",
             "is_free",
+            "is_free_temporarily",
             "unlisted",
             "unvailable_for_country_restriction",
             "is_early_access",

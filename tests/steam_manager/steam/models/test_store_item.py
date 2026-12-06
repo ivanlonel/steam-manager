@@ -89,3 +89,11 @@ def test_included_apps_are_store_items_too() -> None:
     assert item.included_items is not None
     assert item.included_items.included_apps[0].id == 323180
     assert unknown_fields(item) == ["included_items.included_apps[].odd"]
+
+
+def test_an_app_free_for_a_while_is_read() -> None:
+    """An app given away for a while says so beside `is_free`."""
+    item = StoreItem.model_validate({"id": 1, "is_free": True, "is_free_temporarily": True})
+
+    assert item.is_free_temporarily is True
+    assert unknown_fields(item) == []

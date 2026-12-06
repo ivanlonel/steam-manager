@@ -424,6 +424,8 @@ class StoreItem(SteamModel):
     """A store page that replaces the usual one."""
     is_free: bool | None = None
     """Whether it is free; absent unless true, and absent on delisted apps."""
+    is_free_temporarily: bool | None = None
+    """Whether it is free only for a while, as a free-to-keep promotion; absent unless true."""
     unlisted: bool | None = None
     """Whether its store page is hidden."""
     unvailable_for_country_restriction: bool | None = None

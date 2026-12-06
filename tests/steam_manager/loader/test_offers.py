@@ -63,6 +63,7 @@ def test_a_purchase_option_gives_its_offer_and_price() -> None:
             "renewal_time_period": None,
             "renewal_kind": None,
             "renewal_id": None,
+            "free_to_keep_base_package": None,
         }
     ]
     [price] = rows.tables["offer_price"]
@@ -161,6 +162,25 @@ def test_a_free_offer_derives_no_discount() -> None:
     purchase_option(option(final_price_in_cents=0), "o", "BR", Rows(), findings)
 
     assert not +findings.mismatches
+
+
+def test_a_free_to_keep_promotion_is_stored() -> None:
+    """Its end goes with the price, in the country that offers it; its package, with the offer."""
+    rows, findings = Rows(), Findings()
+    promotion = {
+        "is_free_to_keep": True,
+        "free_to_keep_ends": 1302566400,
+        "free_to_keep_base_package": 8,
+    }
+
+    purchase_option(option(**promotion), "o", "BR", rows, findings)
+
+    [offer] = rows.tables["offer"]
+    assert offer["free_to_keep_base_package"] == 8
+    [price] = rows.tables["offer_price"]
+    assert price["is_free_to_keep"] is True
+    assert price["free_to_keep_ends"] == "2011-04-12 00:00:00"
+    assert findings.unknown == Counter()
 
 
 def test_a_discount_without_an_original_price_is_not_checked() -> None:

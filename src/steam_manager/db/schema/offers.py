@@ -70,6 +70,8 @@ class Offer(SteamBase):
     home_fetched_at: Mapped[str | None]
     """When the newest answer from the home country that wrote it was fetched: the columns that
     depend on the country follow that answer. ``None`` before one."""
+    free_to_keep_base_package: Mapped[int | None]
+    """For a free-to-keep promotion, the package it gives away."""
 
 
 class OfferApp(SteamBase):
@@ -184,6 +186,10 @@ class OfferPrice(SteamBase):
     fetched_at: Mapped[str | None]
     """When the newest answer that wrote it was fetched, as the load's stamps give it; ``None``
     for a blank row."""
+    is_free_to_keep: Mapped[bool | None]
+    """Whether it gives a package away, to keep, for a while."""
+    free_to_keep_ends: Mapped[str | None]
+    """When that promotion ends."""
 
 
 class OfferDiscount(SteamBase):

@@ -80,3 +80,9 @@ class PurchaseOption(SteamModel):
     """The discounts running on it."""
     recurrence_info: RecurrenceInfo | None = None
     """How it renews, for a subscription."""
+    is_free_to_keep: bool | None = None
+    """Whether it gives a package away, to keep, for a while."""
+    free_to_keep_ends: int | None = None
+    """When that promotion ends, in epoch seconds."""
+    free_to_keep_base_package: int | None = None
+    """The package the promotion gives away."""

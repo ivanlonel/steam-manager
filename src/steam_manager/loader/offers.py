@@ -155,6 +155,7 @@ def purchase_option(
         renewal_time_period=recurrence.renewal_time_period,
         renewal_kind="package" if recurrence.packageid else None,
         renewal_id=recurrence.packageid,
+        free_to_keep_base_package=option.free_to_keep_base_package,
     )
     rows.add(
         OfferPrice,
@@ -175,6 +176,8 @@ def purchase_option(
         formatted_original_price=option.formatted_original_price,
         formatted_price_before_bundle_discount=option.formatted_price_before_bundle_discount,
         formatted_renewal_price=recurrence.formatted_renewal_price,
+        is_free_to_keep=option.is_free_to_keep,
+        free_to_keep_ends=iso(option.free_to_keep_ends),
     )
     rows.replace(OfferDiscount, kind, id_, country)  # a price without discounts ends them
     for position, discount in enumerate(option.active_discounts):
@@ -219,6 +222,9 @@ def purchase_option(
             "price_cannot_be_displayed_as_discount",
             "active_discounts",
             "recurrence_info",
+            "is_free_to_keep",
+            "free_to_keep_ends",
+            "free_to_keep_base_package",
         },
     )
     return key

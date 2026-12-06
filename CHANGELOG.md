@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Sync: the library and the ignored apps are account apps, so they get full entries, review histograms and, for a profile that turned Augmented Steam on, its figures, private apps included. A profile that already turned it on asks about these apps too from its first signed-in sync.
 - Reports: `v_owned`, `v_ignored`, `v_achievement_status` and `v_wishlist_category_size`; `v_games` says whether each app is owned or ignored, and `v_wishlist` lists each app's wishlist categories.
 - Reports: `v_games`, `v_wishlist`, `v_owned`, `v_followed` and `v_ignored` show what Augmented Steam says of each app: HowLongToBeat's three times, the day's and the all-time peak of players, and Metacritic users' and OpenCritic's scores.
+- Database schema: `offer_price.is_free_to_keep`, `offer_price.free_to_keep_ends`, `offer.free_to_keep_base_package` and `app.is_free_temporarily` keep a free-to-keep promotion: until when a package is given away, and which one. A sync no longer reports them as fields nothing stores. The schema changes, so the first open of this release rebuilds the database once.
 - Database schema: `app_dlc_dependency` and `app.dlc_packageid` keep what a DLC's store page has said since 2026-11-30: the other DLC it requires, with their packages, and its own package. A sync no longer reports them as fields nothing stores.
 
 ### Fixed
