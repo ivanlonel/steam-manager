@@ -190,6 +190,32 @@ def test_a_best_option_repeating_a_listed_one_is_compared_with_it() -> None:
     assert found.findings.mismatches["best_purchase_option"] == 1
 
 
+def test_a_short_record_repeating_an_option_fills_its_price_without_blanking_it() -> None:
+    """A price an answer sends twice is one row: the page's option stands, the record fills."""
+    option = {"packageid": 7, "final_price_in_cents": 0, "discount_pct": 100}
+    item = StoreItem.model_validate(
+        {
+            "id": 900,
+            "purchase_options": [{**option, "original_price_in_cents": 6227}],
+            "included_items": {
+                "included_packages": [
+                    {
+                        "id": 7,
+                        "best_purchase_option": {**option, "user_can_purchase_as_gift": False},
+                    }
+                ]
+            },
+        }
+    )
+
+    found = describe(item, country="BR", category_types={})
+
+    [price] = found.rows.tables["offer_price"]
+    assert price["original_price_in_cents"] == 6227
+    assert price["user_can_purchase_as_gift"] is False
+    assert found.findings.mismatches["offer_price.discount_pct"] == 0
+
+
 def test_portal_2_gives_the_notebooks_rows() -> None:
     """Portal 2's entry fills the app row, its best offer and its credits."""
     path = FIXTURES / "store_item" / "620-BR.json"

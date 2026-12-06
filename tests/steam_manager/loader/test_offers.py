@@ -163,6 +163,15 @@ def test_a_free_offer_derives_no_discount() -> None:
     assert not +findings.mismatches
 
 
+def test_a_discount_without_an_original_price_is_not_checked() -> None:
+    """A short record can send a discount without the original price: the page's option has it."""
+    findings = Findings()
+
+    purchase_option(option(final_price_in_cents=0, discount_pct=100), "o", "BR", Rows(), findings)
+
+    assert not +findings.mismatches
+
+
 @given(st.integers(-200_000, 200_000).map(lambda tenths: tenths / 10))
 def test_sql_round_rounds_as_sqlite(value: float) -> None:
     """The check derives what the generated column holds, halves included."""

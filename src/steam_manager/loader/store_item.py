@@ -68,6 +68,7 @@ from steam_manager.loader.offers import (
     CATEGORY_LISTS,
     SHORT_RECORD_FIELDS,
     included_offer,
+    merge_prices,
     purchase_option,
 )
 from steam_manager.loader.rows import (
@@ -292,6 +293,7 @@ def describe(
             found,
         )
     )
+    merge_prices(rows)
     app["parent_appid"] = _related(
         appid, item.related_items, join(path, "related_items"), rows, findings
     )
