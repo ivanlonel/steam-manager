@@ -399,10 +399,11 @@ The builder's calls:
   approval, it says where to approve and polls; without Steam Guard it polls at once; offered
   anything else alone, it names the numbers and stops. An empty answer, or input that ended, ends
   it. The account Steam names must be the profile's before any code is asked, so another one is
-  refused with no sign-in to end; the profile's earlier sign-in ends once Steam accepts the
-  password, so a mistyped one keeps it. The encryption is the standard library's arithmetic, with
-  no RSA dependency, and no machine token is kept: a mobile app's sign-in has none. `--token` and
-  `--password` together are an error.
+  refused with no sign-in to end. The profile's earlier sign-in ends once Steam accepts the
+  password and asks for a confirmation steam-manager can give, so a mistyped password, or a
+  confirmation it can't give, keeps it (review of #46). The encryption is the standard library's
+  arithmetic, with no RSA dependency, and no machine token is kept: a mobile app's sign-in has
+  none. `--token` and `--password` together are an error.
 - **`signout`** revokes a QR or password sign-in at Steam, then forgets it; a sign-in Steam no
   longer renews is only forgotten, and a pasted token too, as it can't be revoked from here. A
   sign-in Steam didn't revoke stays kept, and the command exits 1 pointing at the account's
