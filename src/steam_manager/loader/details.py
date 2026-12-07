@@ -33,7 +33,9 @@ if TYPE_CHECKING:
 
     from steam_manager.loader.rows import Columns, Findings, Rows
     from steam_manager.steam.models.details import (
+        DlcDependency,
         DlcForPurchase,
+        DlcOffer,
         ExtraDetails,
         HardwareCompatibility,
         LinksAndInfo,
@@ -313,12 +315,17 @@ def _dlc(
     descriptors: dict[int | None, list[int]] = {
         app.id: sorted(app.content_descriptorids) for app in nested
     }
+    offers: dict[int | None, DlcOffer] = {}
     for position, offer in enumerate(dlc.dlc):
         findings.rest(
             offer,
             join(at, "dlc[]"),
             {"appid", "packageid", "highlight_reason", "content_descriptorids"},
         )
+        if offer.appid in offers:  # the first is kept; a repeat that differs is reported
+            findings.same("dlc_for_purchase.dlc[] repeats", offer, offers[offer.appid])
+            continue
+        offers[offer.appid] = offer
         rows.add(
             AppDlc,
             appid=appid,
@@ -333,8 +340,17 @@ def _dlc(
                 sorted(offer.content_descriptorids),
                 descriptors[offer.appid],
             )
+    dependencies: dict[int | None, DlcDependency] = {}
     for dependency in dlc.dependencies:
         findings.rest(dependency, join(at, "dependencies[]"), {"appid", "packageid", "required"})
+        if dependency.appid in dependencies:
+            findings.same(
+                "dlc_for_purchase.dependencies[] repeats",
+                dependency,
+                dependencies[dependency.appid],
+            )
+            continue
+        dependencies[dependency.appid] = dependency
         rows.add(
             AppDlcDependency,
             appid=appid,

@@ -86,6 +86,34 @@ def test_no_extra_details_give_nothing() -> None:
     assert not rows.tables
 
 
+def test_a_dlc_or_dependency_repeated_in_an_answer_is_reported() -> None:
+    """A DLC or dependency an answer repeats keeps its first row; a repeat that differs counts."""
+    dlc = DlcForPurchase.model_validate(
+        {
+            "dlc": [
+                {"appid": 20, "packageid": 21},
+                {"appid": 20, "packageid": 22},
+                {"appid": 40, "packageid": 41},
+            ],
+            "dependencies": [{"appid": 30, "packageid": 31}, {"appid": 30, "packageid": 31}],
+        }
+    )
+    rows, findings = Rows(), Findings()
+
+    extra_details(
+        10, ExtraDetails(dlc_for_purchase=dlc), "extra_details", rows, findings, nested=()
+    )
+
+    assert [(row["dlc_appid"], row["packageid"]) for row in rows.tables["app_dlc"]] == [
+        (20, 21),
+        (40, 41),
+    ]
+    assert [row["dependency_appid"] for row in rows.tables["app_dlc_dependency"]] == [30]
+    assert findings.mismatches == Counter(
+        {"dlc_for_purchase.dlc[] repeats": 1, "dlc_for_purchase.dependencies[] repeats": 0}
+    )
+
+
 def test_a_dlc_count_past_steams_list_is_kept() -> None:
     """Steam lists 200 DLC at most, so an app's count of them is stored, not derived."""
     dlc = DlcForPurchase.model_validate(
