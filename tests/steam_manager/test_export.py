@@ -154,6 +154,14 @@ def test_parquet_types_a_column_no_row_fills(
     assert not [field.name for field in read.schema if pyarrow.types.is_null(field.type)]
 
 
+def test_every_table_and_report_exports_as_parquet(engine: Engine) -> None:
+    """Each name exports as Parquet, a generated column, such as discount_pct, included."""
+    for name in exportable(engine):
+        read = pyarrow.parquet.read_table(io.BytesIO(exported(engine, name, Format.PARQUET)))
+
+        assert read.num_rows == count(engine, name), name
+
+
 def test_xlsx_reads_back(engine: Engine) -> None:
     """Excel's sheet holds a header row, then a row per row."""
     with zipfile.ZipFile(io.BytesIO(exported(engine, "app_tag", Format.XLSX))) as workbook:
