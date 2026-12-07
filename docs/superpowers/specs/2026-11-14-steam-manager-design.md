@@ -229,6 +229,21 @@ Verified live on 2026-12-01 (milestone 2, part 1's spike):
   `had_remote_interaction`. About every 20 s it adds a `new_challenge_url` and a `new_client_id`,
   which later polls send. Once approved, it answers `refresh_token`, `access_token` and
   `account_name`.
+- **Password sign-in** (milestone 2, part 2; verified live on 2026-12-06):
+  `GetPasswordRSAPublicKey` (GET, `input_json` `account_name`) answers `publickey_mod`,
+  `publickey_exp` (hexadecimal) and `timestamp` (a JSON string). The password goes encrypted by
+  that key, padded by PKCS #1 v1.5, in base64. `BeginAuthSessionViaCredentials` (POST) began a
+  sign-in sent as plain form fields: `device_friendly_name`, `platform_type` 3, `account_name`,
+  `encrypted_password`, `encryption_timestamp`, `remember_login` true, `persistence` 1 and
+  `website_id` `Mobile`; `input_json` was tried only with a mistyped password, which gets
+  `x-eresult` 5. It answers `client_id`, `request_id`, `interval` (5 s), `steamid`, `weak_token`
+  and `allowed_confirmations[]`, each a `confirmation_type` (`EAuthSessionGuardType`: 1 none, 2 an
+  emailed code, 3 the mobile app's code, 4 an approval in the app, 5 an emailed link).
+  `UpdateAuthSessionWithSteamGuardCode` (POST, `client_id`, `steamid`, `code`, `code_type`)
+  answered a wrong code 88 (an email's gets 65, by node-steam-session) and the right one 29
+  (DuplicateRequest), the mobile app having seen the sign-in; the QR sign-in's poll then gave the
+  tokens. The refresh token is a QR sign-in's kind: the same claims and audience, about 210 days,
+  renewed by `GenerateAccessTokenForApp`.
 - **Tokens** are JWTs. The refresh token's audience is web, renew, derive and mobile, and it lasts
   about 210 days; an access token lasts a day. Since 2025-04-30 Steam renews only a mobile app's
   tokens over HTTPS (DoctorMcKay/node-steam-session), which is why the session is a mobile app's.
@@ -254,19 +269,18 @@ Verified live on 2026-12-01 (milestone 2, part 1's spike):
   A refused token gets a 401 from the Web API, but a 200 with empty lists from the userdata.
 - **Keeping it** (builder's calls, 2026-12-01): one credential-store entry per profile, service
   `steam-manager`, user name the SteamID64, holding `{"token": …, "renewable": true|false}`: the
-  refresh token of a QR sign-in, or a pasted token. Each sync renews an access token from a
-  refresh token; a pasted token serves until it expires. That renewal lets Steam replace the
+  refresh token of a QR or password sign-in, or a pasted token. Each sync renews an access token
+  from a refresh token; a pasted token serves until it expires. That renewal lets Steam replace the
   refresh token, and the sync keeps the new one before it goes on (part 1c). `signout` so ends
   whichever is current, and its own renewal sends `renewal_type` 0, which leaves no new one
   working. A new token the store fails to keep is revoked at Steam, as best it can. So is one whose
   old token the store no longer holds: a `signout`, a `signin` or another sync of the profile ran
-  during the renewal, and the sync goes on with what the store holds now. No lock guards the instant
-  between that check and the write, since a replacement is so rare: a command that writes in it is
-  undone. Two syncs renewing at once can also leave a token that Steam has replaced since, and the
-  next sync then says to sign in again. Nothing else is written anywhere, and no token or account
-  name is printed. A
-  credential store's own error message is never shown, only its kind, since it could quote what it
-  was given.
+  during the renewal, and the sync goes on with what the store holds now. No lock guards the
+  instant between that check and the write, since a replacement is so rare: a command that writes
+  in it is undone. Two syncs renewing at once can also leave a token that Steam has replaced since,
+  and the next sync then says to sign in again. Nothing else is written anywhere, and no token or
+  account name is printed. A credential store's own error message is never shown, only its kind,
+  since it could quote what it was given.
 - **Pasted token** (checked on 2026-12-02): `store.steampowered.com/pointssummary/ajaxgetasyncconfig`,
   whose `webapi_token` the account-data notebook used from 2026-11-05, now serves the points
   history page. The store's `steamLoginSecure` cookie, `<steamid>%7C%7C<token>`, holds a token of
@@ -329,7 +343,7 @@ holds public data.
 steam-manager profile add <steamid | profile url> --country BR [--fallback US] [--language english]
                           [--augmented-steam]
 steam-manager profile list | show | remove
-steam-manager signin [--token]              # keep a sign-in: a QR code, or a pasted token
+steam-manager signin [--token | --password] # keep a sign-in: by QR code, password or token
 steam-manager signout                       # end the sign-in at Steam and forget it
 steam-manager sync [lookups | wishlist | followed | ignored | library | augmented | catalog | apps
                    | reviews] [--force] [--augmented-all]
@@ -379,11 +393,21 @@ The builder's calls:
   standard input, never as an argument. It takes the `steamLoginSecure` cookie's value whole
   (`<steamid>%7C%7C<token>`, or decoded) or the token alone, checks the token's account and
   expiry, and asks Steam nothing. Ctrl-C while the code waits exits 130, as cyclopts ends any command, and keeps nothing.
-- **`signout`** revokes a QR sign-in at Steam, then forgets it; a sign-in Steam no longer renews
-  is only forgotten, and a pasted token too, as it can't be revoked from here. A sign-in Steam
-  didn't revoke stays kept, and the command exits 1 pointing at the account's authorized
-  devices: a working sign-in never ends up out of reach, but for the rare losses of a replaced token
-  that *Keeping it* and *Transport* name. `profile remove` signs out first, and
+  `--password` (part 2, 2026-12-06) asks for the account name, shown as typed, then the password,
+  unseen through `--token`'s reader, then a Steam Guard code, shown: an email's when Steam offers
+  one, else the mobile app's, in capitals, and asked again after a wrong one. Offered only an
+  approval, it says where to approve and polls; without Steam Guard it polls at once; offered
+  anything else alone, it names the numbers and stops. An empty answer, or input that ended, ends
+  it. The account Steam names must be the profile's before any code is asked, so another one is
+  refused with no sign-in to end; the profile's earlier sign-in ends once Steam accepts the
+  password, so a mistyped one keeps it. The encryption is the standard library's arithmetic, with
+  no RSA dependency, and no machine token is kept: a mobile app's sign-in has none. `--token` and
+  `--password` together are an error.
+- **`signout`** revokes a QR or password sign-in at Steam, then forgets it; a sign-in Steam no
+  longer renews is only forgotten, and a pasted token too, as it can't be revoked from here. A
+  sign-in Steam didn't revoke stays kept, and the command exits 1 pointing at the account's
+  authorized devices: a working sign-in never ends up out of reach, but for the rare losses of a
+  replaced token that *Keeping it* and *Transport* name. `profile remove` signs out first, and
   keeps the profile when that fails, except on a system with no credential store. `profile show`
   ends with `Signed in: until <UTC time>`, `Signed in: no`, `Signed in: no, the pasted token expired at <UTC time>`, or `Signed in: unknown, <why>` when the store failed.
 - **A damaged sign-in** (part 1b, 2026-12-02): an entry in the store that isn't a sign-in as

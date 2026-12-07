@@ -26,6 +26,25 @@ is up to Steam; `steam-manager profile show` says until when the sign-in lasts.
 The account that approves must be the profile's: another one is refused, and its sign-in ended at
 Steam. Signing in again ends the profile's earlier sign-in first.
 
+## By account name and password
+
+```text
+steam-manager signin --password
+```
+
+asks for the account's sign-in name: the one the Steam client's sign-in box takes, shown at the
+top of **Account details** on the store, which is often not the name in the profile's URL. Then it
+asks for the password, which isn't shown as you type. When the account has Steam Guard, it asks for
+a code: the one the Steam Mobile App shows under **Steam Guard**, or the one Steam emails. A wrong
+or stale code is asked for again. An account Steam Guard confirms only by an approval is told
+where to approve, and the command waits for it.
+
+This sign-in renews itself as a QR code's does, and Steam lists **steam-manager** among the
+account's authorized devices. The name and the password are never kept, and never arguments of
+the command. The name must be the profile's account: another one is refused before any code is
+asked. The profile's earlier sign-in ends once Steam accepts the password, so a mistyped password
+leaves it as it was.
+
 ## By pasting a token
 
 Where the mobile app isn't at hand, a browser signed in to the Steam store holds a token that
@@ -59,7 +78,7 @@ A token of another account, or one that expired, is refused.
 steam-manager signout
 ```
 
-ends a QR sign-in at Steam and forgets it. A pasted token is only forgotten: it expires within the
+ends a QR or password sign-in at Steam and forgets it. A pasted token is only forgotten: it expires within the
 day. If Steam can't be reached or doesn't end the sign-in, it stays kept and the command says
 so; remove **steam-manager** from the account's authorized devices on Steam, or try again.
 `profile remove` signs a profile out before deleting it.

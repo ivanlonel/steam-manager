@@ -29,15 +29,15 @@ normative; each stage's plan sits next to this file.
 
 The owner's order (2026-12-01):
 
-| Part | Stage                                                          | Pull request |
-| ---: | -------------------------------------------------------------- | ------------ |
-|    1 | Sign-in (QR code, pasted token) and the signed-in account data | #31–#34      |
-|   1b | Pay down the deferred minors and the owed items                | #35–#41      |
-|   1c | Keep a QR sign-in alive: take the refresh token Steam renews   | #42          |
-|    2 | Sign-in by username, password and Steam Guard                  |              |
-|    3 | Tracking status and custom lists                               |              |
-|    4 | IGDB's time-to-beat                                            |              |
-|    5 | IsThereAnyDeal's prices                                        |              |
+| Part | Stage                                                                                           | Pull request |
+| ---: | ----------------------------------------------------------------------------------------------- | ------------ |
+|    1 | Sign-in (QR code, pasted token) and the signed-in account data                                  | #31–#34      |
+|   1b | Pay down the deferred minors and the owed items                                                 | #35–#41      |
+|   1c | Keep a QR sign-in alive: take the refresh token Steam renews                                    | #42          |
+|    2 | Sign-in by username, password and Steam Guard (two pull requests: the sign-in, then the minors) | #46          |
+|    3 | Tracking status and custom lists                                                                |              |
+|    4 | IGDB's time-to-beat                                                                             |              |
+|    5 | IsThereAnyDeal's prices                                                                         |              |
 
 The owner's decisions of 2026-12-01: this order, and Augmented Steam asks every account app,
 private ones included, once the library and ignored apps join them; profiles that already opted
@@ -59,7 +59,9 @@ to the owner's to-dos. The rule in step 2 below keeps the lists from growing bac
 The owner's decisions of 2026-12-06, for part 2: a live spike comes first, as in part 1c, and the
 option is `signin --password`. Of part 1b's deferred minors, `app.dlc_packageid` stays, and
 `app_dlc_dependency` joins the sync's references. Its plan is
-`2026-12-06-m2-part2-password-signin.md`.
+`2026-12-06-m2-part2-password-signin.md`. The spike of 2026-12-06 found that plain form fields
+begin a password sign-in, that the right Steam Guard code gets EResult 29, and that the refresh
+token renews as a QR sign-in's does.
 
 ## How a stage runs
 
