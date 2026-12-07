@@ -37,7 +37,7 @@ from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppGenre
 from steam_manager.db.schema.library import OwnedGame
 from steam_manager.db.schema.lookups import Genre
-from steam_manager.db.schema.relations import AppDlc, AppRelated
+from steam_manager.db.schema.relations import AppDlc, AppDlcDependency, AppRelated
 from steam_manager.db.schema.reviews import AppReviewSummary
 from steam_manager.loader import LoadReport, load
 from steam_manager.loader.reviews import EXACT_UP_TO
@@ -111,12 +111,14 @@ _ACCOUNT: Final = union(
     select(IgnoredApp.appid),
 )
 # The apps the account apps point at, one level deep: an included app comes with its short
-# record, and bundles are out. The parent game sits on the app's own row.
+# record, and bundles are out. The parent game sits on the app's own row; a DLC's page names
+# the DLC it requires.
 _REFERENCES: Final[CompoundSelect[int]] = union(
     select(AppRelated.related_appid).where(
         AppRelated.appid.in_(_ACCOUNT), AppRelated.kind != "included_app"
     ),
     select(AppDlc.dlc_appid).where(AppDlc.appid.in_(_ACCOUNT)),
+    select(AppDlcDependency.dependency_appid).where(AppDlcDependency.appid.in_(_ACCOUNT)),
     select(App.parent_appid).where(App.appid.in_(_ACCOUNT), App.parent_appid.is_not(None)),
 )
 

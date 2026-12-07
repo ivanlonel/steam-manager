@@ -957,7 +957,8 @@ The builder's calls (2026-11-28):
 - The owner decided on 2026-11-28 that the apps the account apps point at get a full entry
   too, one level deep: their related apps of every kind but `included_app` (parent game,
   demos, playtests, season pass, free-to-play version, engine) and the DLC their store page
-  lists. An included app already comes with a short record, and bundles are out.
+  lists. An included app already comes with a short record, and bundles are out. The owner
+  added on 2026-12-06 the DLC a DLC's page says it requires (`app_dlc_dependency`).
 
 The builder's calls (2026-11-28):
 
