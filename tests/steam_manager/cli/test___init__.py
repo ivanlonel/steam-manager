@@ -4,10 +4,10 @@ import asyncio
 import io
 import sqlite3
 from contextlib import closing
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import pytest
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from steam_manager.archive import ARCHIVE_VERSION, Archive
 from steam_manager.cli import ask_secret, connect_to_steam, main
@@ -107,6 +107,32 @@ def test_main_reports_files_another_program_is_writing(
     )
 
 
+@pytest.mark.parametrize(
+    ("name", "command"),
+    [
+        (ARCHIVE_FILE, ("status",)),
+        (DATABASE_FILE, ("export", "app")),
+        (DATABASE_FILE, ("rebuild",)),
+    ],
+)
+def test_main_reports_a_file_that_isnt_sqlite(
+    monkeypatch: pytest.MonkeyPatch,
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    command: tuple[str, ...],
+) -> None:
+    """A profile file that isn't SQLite at all is one line and code 1, not a traceback."""
+    (add_profile(home) / name).write_bytes(b"not a database, " * 512)
+
+    assert run_main(monkeypatch, home, *command) == 1
+
+    assert capsys.readouterr().err == (
+        "error: this profile's archive or database can't be read as SQLite"
+        " (file is not a database)\n"
+    )
+
+
 def test_main_lets_any_other_database_error_through(
     monkeypatch: pytest.MonkeyPatch, home: Path
 ) -> None:
@@ -117,6 +143,19 @@ def test_main_lets_any_other_database_error_through(
         connection.execute("DROP TABLE answer")
 
     with pytest.raises(OperationalError, match="no such table"):
+        run_main(monkeypatch, home, "status")
+
+
+def test_main_lets_an_integrity_error_through(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+    """A statement SQLite refuses, unlike a file it can't read, is a bug to see whole."""
+    refused = IntegrityError("INSERT", {}, sqlite3.IntegrityError("UNIQUE constraint failed"))
+
+    def refusing(**_kwargs: object) -> NoReturn:
+        raise refused
+
+    monkeypatch.setattr("steam_manager.cli.make_app", refusing)
+
+    with pytest.raises(IntegrityError):
         run_main(monkeypatch, home, "status")
 
 
