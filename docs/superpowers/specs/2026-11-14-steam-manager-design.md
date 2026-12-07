@@ -449,7 +449,9 @@ The builder's calls:
   line and code 1. So do files another program writes for longer than SQLite's 5 s of waiting, such
   as a sync's long load: `another program is writing this profile's files: try again once it ends`,
   never the database's own message, which holds the statement and its values (milestone 2, part
-  1b).
+  1b). An archive or database that isn't SQLite at all, or is damaged, ends any command with
+  `this profile's archive or database can't be read as SQLite (<SQLite's reason>)`; any other
+  error SQLite reports is a bug, and its traceback is shown (part 2, 2026-12-06).
 - **`sync`** runs the steps named, or all of them, in their own order. Its progress goes to
   standard error: on a terminal (a tty, whatever `FORCE_COLOR` says) a bar per part, with its count and time left, left on screen
   when the part ends; otherwise one plain ASCII line per part as it ends, with no escape code: `<part>: <done> of <total>`, `<part>: <done>` for a part without a total, or `<part>: done` for one that counted nothing, as a load. A part that failed adds `, failed` to its count, reads `<part>: failed` when it has no total, and its bar says `(failed)`; a bar ends finished, one without a total taking its count as its total. A catalog part's total ends as the apps it listed, since a store can gain or lose one between two pages. Renewing the sign-in is a part of its own, `sign-in`. The summary goes to standard output: the

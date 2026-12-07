@@ -2,6 +2,7 @@
 
 import getpass
 import os
+import sqlite3
 import sys
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import keyring
 from cyclopts import App, CycloptsError, Parameter
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DatabaseError, OperationalError
 
 from steam_manager import __version__
 from steam_manager.archive import ArchiveLayoutError, ArchiveVersionError
@@ -107,6 +108,8 @@ def main() -> None:
 
     :raise sqlalchemy.exc.OperationalError: When the database fails for anything but another
         program's lock: a bug, to be seen whole.
+    :raise sqlalchemy.exc.DatabaseError: When SQLite refuses a statement, as an integrity
+        error does, rather than a file that isn't SQLite: a bug, to be seen whole.
     """
     try:
         app = make_app(
@@ -126,4 +129,12 @@ def main() -> None:
             raise
         # Never the error's own text: it holds the statement and its parameters.
         message = "another program is writing this profile's files: try again once it ends"
+        sys.exit(fail(message))
+    except DatabaseError as error:
+        # Exactly the driver's DatabaseError: a subclass, such as IntegrityError, is a bug.
+        exact = type(error.orig) is sqlite3.DatabaseError  # pylint: disable=unidiomatic-typecheck  # not a subclass
+        if not exact:
+            raise
+        # The driver's text alone, such as "file is not a database": the error's holds the SQL.
+        message = f"this profile's archive or database can't be read as SQLite ({error.orig})"
         sys.exit(fail(message))
