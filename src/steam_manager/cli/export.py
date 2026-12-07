@@ -75,8 +75,9 @@ def _clear_parts(output: Path, now: datetime) -> None:
     """
     Delete the part files that killed exports to a file left beside it.
 
-    One a day old is no running export's: each write to it renews its time. One that can't be
-    deleted is left for a later export.
+    One a day old is no running export's: a text export renews its time with each write, and
+    Parquet and Excel write theirs at the end, of rows read in well under a day. One that can't
+    be deleted is left for a later export.
 
     :param output: The file.
     :param now: The time, in UTC.
