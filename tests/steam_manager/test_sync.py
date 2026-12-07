@@ -727,6 +727,17 @@ def test_account_apps_and_their_references_get_full_entries(tmp_path: Path) -> N
     assert not {104600, 240, 10, 80, 2778590, 2855520} & set(asked)
 
 
+def test_a_dlc_an_account_dlc_requires_gets_a_full_entry(tmp_path: Path) -> None:
+    """The DLC an account DLC requires gets a full entry, as the account app's own DLC do."""
+    dependency = {"appid": 6, "packageid": 7, "required": True}
+    details = {"dlc_for_purchase": {"dependencies": [dependency]}}
+    steam = FakeSteam(wishlist=[5], followed=[], items={(5, "BR"): sold(5, extra_details=details)})
+    with opened(tmp_path, ["BR"]) as profile:
+        run(profile, steam, steps={Step.WISHLIST, Step.APPS})
+
+    assert steam.items_asked("BR") == [5, 6]
+
+
 def test_fallbacks_ask_only_what_earlier_countries_dont_sell(tmp_path: Path) -> None:
     """A fallback asks for what no earlier country sells; what nobody sells, every one asks."""
     items = {(620, "BR"): sold(620), (12170, "US"): sold(12170)}
