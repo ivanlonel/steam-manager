@@ -869,9 +869,10 @@ The builder's calls:
 - Foreign keys are off while loading and `PRAGMA foreign_key_check` runs before the commit;
   a reference to an app nothing else describes gets a blank parent row. The check took 7.9 s
   after loading 26 million rows, a full catalog's import over an account's sync (checked
-  2026-12-03). A load takes the write
-  lock before anything else (`BEGIN IMMEDIATE`), so it waits for another process's write instead
-  of failing at once.
+  2026-12-03). A load takes the write lock (`BEGIN IMMEDIATE`) before its first write, so it
+  waits up to 5 s for another process's write instead of failing at once. It reads
+  `loaded_country` and `loaded_archive` and turns foreign keys off before that, since the
+  pragma does nothing inside a transaction.
 
 The builder's calls (2026-11-28):
 
