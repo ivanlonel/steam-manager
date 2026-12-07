@@ -551,19 +551,20 @@ def test_a_guard_it_cant_satisfy_is_named(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A confirmation steam-manager can't give, such as a machine token, is named."""
+    """A confirmation steam-manager can't give is named, and the earlier sign-in is kept."""
     add_profile(home)
+    auth = Auth(confirmations=(6,))
+    kept = SignIn(fake_token(GABEN, NOW + timedelta(days=100)), renewable=True)
+    remember(store, GABEN, kept)
     typing(monkeypatch, "secret-name\n")
 
-    assert (
-        run("signin", "--password", steam=FakeSteam(fail=Auth(confirmations=(6,))), typed=TYPED)
-        == 1
-    )
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 1
 
     assert capsys.readouterr().err == (
         "error: Steam asks for a confirmation steam-manager can't give (EAuthSessionGuardType 6)\n"
     )
-    assert recall(store, GABEN) is None
+    assert recall(store, GABEN) == kept
+    assert not auth.revoked
 
 
 def test_password_and_token_together_ask_nothing(

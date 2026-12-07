@@ -43,7 +43,7 @@ This sign-in renews itself as a QR code's does, and Steam lists **steam-manager*
 account's authorized devices. The name and the password are never kept, and never arguments of
 the command. The name must be the profile's account: another one is refused before any code is
 asked. The profile's earlier sign-in ends once Steam accepts the password, so a mistyped password
-leaves it as it was.
+leaves it as it was, and so does a Steam Guard confirmation steam-manager can't give.
 
 ## By pasting a token
 

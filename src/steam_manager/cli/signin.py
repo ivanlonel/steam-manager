@@ -196,8 +196,8 @@ async def _typed(context: Context, transport: Transport, steamid: int) -> str:
     """
     Sign in by account name and password, waiting until Steam Guard confirms it.
 
-    The sign-in the profile had is ended once Steam accepts the password, so a mistyped one
-    keeps it.
+    The sign-in the profile had is ended once Steam accepts the password and asks for a
+    confirmation this can give, so a mistyped password keeps it.
 
     :param context: What the command runs with.
     :param transport: Talks to Steam.
@@ -217,9 +217,16 @@ async def _typed(context: Context, transport: Transport, steamid: int) -> str:
             "nothing was kept"
         )
         raise SignInError(message)
-    await sign_out(context, steamid)  # none left working out of reach
     codes = [guard for guard in CODE if guard in challenge.guards]
     approvals = [guard for guard in APPROVE if guard in challenge.guards]
+    if not codes and not approvals and Guard.NONE not in challenge.guards:
+        numbers = ", ".join(map(str, sorted(challenge.guards)))
+        message = (
+            "Steam asks for a confirmation steam-manager can't give "
+            f"(EAuthSessionGuardType {numbers})"
+        )
+        raise SignInError(message)
+    await sign_out(context, steamid)  # none left working out of reach
     if codes:
         while not await submit_code(
             transport, challenge, _asked(CODE[codes[0]], "code").upper(), codes[0]
@@ -227,13 +234,6 @@ async def _typed(context: Context, transport: Transport, steamid: int) -> str:
             print("Steam refused that code; try again.")
     elif approvals:
         print(APPROVE[approvals[0]])
-    elif Guard.NONE not in challenge.guards:
-        numbers = ", ".join(map(str, sorted(challenge.guards)))
-        message = (
-            "Steam asks for a confirmation steam-manager can't give "
-            f"(EAuthSessionGuardType {numbers})"
-        )
-        raise SignInError(message)
     refresh = None
     while refresh is None:
         refresh = await poll_password(transport, challenge)
@@ -302,7 +302,8 @@ class _Account:
             renewed.
         :param password: Sign in with the account name and password instead, then a Steam Guard
             code when Steam asks for one. The password is typed unseen; none of them is an
-            argument. The sign-in renews itself as a QR code's does.
+            argument. The sign-in renews itself as a QR code's does. The one the profile had ends
+            once Steam accepts the password.
         :return: The exit code.
         """
         if token and password:
