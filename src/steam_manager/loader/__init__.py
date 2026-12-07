@@ -115,7 +115,7 @@ from steam_manager.steam.webapi import STEAM
 lazy from steam_manager.kaggle import ReviewTotalsAnswer
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Generator, Iterable, Sequence
+    from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
 
     from pydantic import BaseModel
     from sqlalchemy import ColumnElement, Connection, Engine, Row, Select
@@ -802,13 +802,15 @@ class _Load:
             if appid not in filled and appid not in written:
                 holders.setdefault(stamp, set()).add(appid)
         nested.clear()
+        failed = written - filled
+        failed_holders = self._holders(failed)  # before a short record rewrites a holder
         batch: list[tuple[Described, StampRow]] = []
         read = (
             (found, stamp)
             for stamp, appids in holders.items()
             for found in self._short_records(stamp, appids)
         )
-        for found, stamp in itertools.chain(read, self._held(written - filled)):
+        for found, stamp in itertools.chain(read, self._held(failed_holders, failed)):
             batch.append((found, stamp))
             if len(batch) >= LOAD_BATCH:
                 self._write(batch)
@@ -816,13 +818,12 @@ class _Load:
         if batch:
             self._write(batch)
 
-    def _held(self, appids: Collection[int]) -> Generator[tuple[Described, StampRow]]:
+    def _holders(self, appids: Collection[int]) -> dict[str, set[int]]:
         """
-        Find the short records of apps a failed answer describes, in all their holders' entries.
+        Find the full entries that hold short records of some apps.
 
-        :param appids: The apps, each written from a failed answer.
-        :yield: Each app's best short record, by its holder's place, then its key, with the
-            holder's stamp.
+        :param appids: The apps.
+        :return: The apps each holder's key holds.
         """
         holders: dict[str, set[int]] = {}
         for chunk in itertools.batched(appids, LOAD_BATCH, strict=False):
@@ -831,6 +832,20 @@ class _Load:
             )
             for holder, appid in self._connection.execute(query):
                 holders.setdefault(str(holder), set()).add(appid)
+        return holders
+
+    def _held(
+        self, holders: Mapping[str, set[int]], appids: Collection[int]
+    ) -> Generator[tuple[Described, StampRow]]:
+        """
+        Find the short records of apps a failed answer describes, in all their holders' entries.
+
+        :param holders: The apps each holder's key holds, read before any short record was
+            written, since one can rewrite a holder.
+        :param appids: The apps, each written from a failed answer.
+        :yield: Each app's best short record, by its holder's place, then its key, with the
+            holder's stamp.
+        """
         stamps: list[StampRow] = []
         for keys in itertools.batched(holders, LOAD_BATCH, strict=False):
             query = select(*_STAMP.c).where(_STAMP.c.kind == _FULL, _STAMP.c.key.in_(keys))

@@ -659,6 +659,37 @@ def test_a_nameless_full_entry_leaves_its_app_to_a_better_holder(
     assert loaded == named(engine)[104600] == ("Portal 2 - The Final Hours", "BR", 1)
 
 
+def test_a_failed_apps_holder_rewritten_by_a_short_record_still_fills_it(
+    archive: Archive, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed app's nameless holder, which a short record rewrites in the same load, fills it."""
+
+    def as_nameless_621(answer: dict[str, object]) -> None:
+        answer.update(id=621, appid=621)
+        del answer["name"]
+
+    def as_1621_holding_621(answer: dict[str, object]) -> None:
+        included = answer["included_items"]
+        assert isinstance(included, dict)
+        short_record = dict(included["included_apps"][0], id=621, appid=621, name="Holder")
+        answer.update(id=1621, appid=1621, included_items={"included_apps": [short_record]})
+
+    put(archive, Kind.STORE_ITEM, "621", "BR", changed("store_item/620-BR.json", as_nameless_621))
+    load(archive, engine, countries=COUNTRIES)
+    holding = changed("store_item/620-BR.json", as_1621_holding_621)
+    put(archive, Kind.STORE_ITEM, "1621", "BR", holding, at=LATER)
+    put(archive, Kind.STORE_ITEM, "104600", "BR", '{"id": 104600, "success": 15}', at=LATER)
+    monkeypatch.setattr(loader, "LOAD_BATCH", 1)  # the short record is written at once
+
+    load(archive, engine, countries=COUNTRIES)
+
+    loaded = named(engine).get(104600)
+    rebuild(archive, engine, countries=COUNTRIES)
+    assert loaded == named(engine).get(104600)
+    assert loaded is not None
+    assert loaded[0] == "Portal 2 - The Final Hours"
+
+
 def test_short_records_of_one_place_tie_the_same_way_in_any_batch(
     archive: Archive, engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
