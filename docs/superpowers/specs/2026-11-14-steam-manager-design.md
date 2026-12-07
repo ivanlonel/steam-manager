@@ -549,7 +549,8 @@ The builder's calls, where the owner set no value:
     - `extra_details.dlc_for_purchase` goes to the table `app_dlc`. Its total price goes to
       `app.dlc_formatted_total_price`, and its count to `app.dlc_count`, since Steam lists 200
       DLC at most. Each DLC's content descriptors are checked against its short record, when
-      the answer holds one;
+      the answer holds one. A DLC listed twice keeps its first row, and a repeat that differs
+      from it is a mismatch, `dlc_for_purchase.dlc[] repeats` (2026-12-06);
     - `reviews.counts_all_purchases` goes to `app.counts_all_purchases`;
     - the store categories' `show_in_search` goes to `store_category.show_in_search`;
   - seen on 2026-11-28:
@@ -584,7 +585,8 @@ The builder's calls, where the owner set no value:
     predates both fields.
     - `dlc_for_purchase.dependencies` goes to the table `app_dlc_dependency`: each DLC it
       requires, the package that one is sold in, and its `required` flag, which was true on
-      every one seen;
+      every one seen. A repeated one is handled as a repeated DLC is, under
+      `dlc_for_purchase.dependencies[] repeats`;
     - `dlc_for_purchase.packageid`, the DLC's own package, goes to `app.dlc_packageid`.
   - seen on 2026-12-06, on a free-to-keep promotion: a package that gives another away for a
     while, sold at 100% off.
