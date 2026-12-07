@@ -287,13 +287,16 @@ def test_a_first_franchise_without_franchises_is_no_mismatch() -> None:
     assert app["first_franchise_creator_id"] == 9
 
 
-def grouped(group: str, *, renews: bool = False, listed: bool = True) -> Described:
+def grouped(
+    group: str, *, renews: bool = False, listed: bool = True, blank_renewal: bool = False
+) -> Described:
     """
     Describe Portal 2 with its first included package's best option in a given group.
 
     :param group: The group the option names.
     :param renews: Whether the option is a subscription that renews.
     :param listed: Whether Portal 2's page lists that group among its own.
+    :param blank_renewal: Whether the option sends its renewal as ``{}``.
     :return: Its rows and findings.
     """
     path = FIXTURES / "store_item" / "620-BR.json"
@@ -313,6 +316,8 @@ def grouped(group: str, *, renews: bool = False, listed: bool = True) -> Describ
             "renewal_price_in_cents": 2999,
             "formatted_renewal_price": "R$ 29,99",
         }
+    if blank_renewal:
+        option["recurrence_info"] = {}
     if not listed:
         page_groups = payload["package_groups"]
         assert isinstance(page_groups, list)
@@ -323,6 +328,13 @@ def grouped(group: str, *, renews: bool = False, listed: bool = True) -> Describ
 def test_a_subscription_sits_in_subscriptions_whatever_the_page_lists() -> None:
     """A renewing option sits in subscriptions, a group its page may not list: no mismatch."""
     found = grouped("subscriptions", renews=True, listed=False)
+
+    assert found.findings.mismatches["included_offer.package_group"] == 0
+
+
+def test_a_renewal_sent_empty_renews_nothing() -> None:
+    """A renewal sent as ``{}`` is none: its option sitting in default is no mismatch."""
+    found = grouped("default", blank_renewal=True)
 
     assert found.findings.mismatches["included_offer.package_group"] == 0
 
