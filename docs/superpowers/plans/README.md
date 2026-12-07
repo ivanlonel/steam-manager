@@ -29,15 +29,15 @@ normative; each stage's plan sits next to this file.
 
 The owner's order (2026-12-01):
 
-| Part | Stage                                                                                           | Pull request |
-| ---: | ----------------------------------------------------------------------------------------------- | ------------ |
-|    1 | Sign-in (QR code, pasted token) and the signed-in account data                                  | #31–#34      |
-|   1b | Pay down the deferred minors and the owed items                                                 | #35–#41      |
-|   1c | Keep a QR sign-in alive: take the refresh token Steam renews                                    | #42          |
-|    2 | Sign-in by username, password and Steam Guard (two pull requests: the sign-in, then the minors) | #46–#47      |
-|    3 | Tracking status and custom lists                                                                |              |
-|    4 | IGDB's time-to-beat                                                                             |              |
-|    5 | IsThereAnyDeal's prices                                                                         |              |
+| Part | Stage                                                                                             | Pull request |
+| ---: | ------------------------------------------------------------------------------------------------- | ------------ |
+|    1 | Sign-in (QR code, pasted token) and the signed-in account data                                    | #31–#34      |
+|   1b | Pay down the deferred minors and the owed items                                                   | #35–#41      |
+|   1c | Keep a QR sign-in alive: take the refresh token Steam renews                                      | #42          |
+|    2 | Sign-in by username, password and Steam Guard (the sign-in, the minors, then the first run's fix) | #46–#47, #49 |
+|    3 | Tracking status and custom lists                                                                  |              |
+|    4 | IGDB's time-to-beat                                                                               |              |
+|    5 | IsThereAnyDeal's prices                                                                           |              |
 
 The owner's decisions of 2026-12-01: this order, and Augmented Steam asks every account app,
 private ones included, once the library and ignored apps join them; profiles that already opted
@@ -95,10 +95,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 **Milestone 2**
 
-- The owner's first `signin --password` on the real profile, with no sync running: whether the
-  Steam Mobile App asks to approve the sign-in while the command asks for a code (the spike was
-  offered both). If it does, Enter after approving ends the command, with the earlier sign-in
-  already ended: let an empty code poll when an approval is offered too.
 - Nobody here has seen Steam replace a refresh token yet. In the last two months of the owner's
   sign-in (if it dates from part 1, it ends about 2027-07-01), see whether a sync moved the date
   `profile show` gives, and correct the spec and `docs/usage/signin.md` either way.
