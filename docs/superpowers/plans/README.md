@@ -34,7 +34,7 @@ The owner's order (2026-12-01):
 |    1 | Sign-in (QR code, pasted token) and the signed-in account data                                  | #31–#34      |
 |   1b | Pay down the deferred minors and the owed items                                                 | #35–#41      |
 |   1c | Keep a QR sign-in alive: take the refresh token Steam renews                                    | #42          |
-|    2 | Sign-in by username, password and Steam Guard (two pull requests: the sign-in, then the minors) | #46          |
+|    2 | Sign-in by username, password and Steam Guard (two pull requests: the sign-in, then the minors) | #46–#47      |
 |    3 | Tracking status and custom lists                                                                |              |
 |    4 | IGDB's time-to-beat                                                                             |              |
 |    5 | IsThereAnyDeal's prices                                                                         |              |
@@ -95,6 +95,10 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 **Milestone 2**
 
+- The owner's first `signin --password` on the real profile, with no sync running: whether the
+  Steam Mobile App asks to approve the sign-in while the command asks for a code (the spike was
+  offered both). If it does, Enter after approving ends the command, with the earlier sign-in
+  already ended: let an empty code poll when an approval is offered too.
 - Nobody here has seen Steam replace a refresh token yet. In the last two months of the owner's
   sign-in (if it dates from part 1, it ends about 2027-07-01), see whether a sync moved the date
   `profile show` gives, and correct the spec and `docs/usage/signin.md` either way.
@@ -111,34 +115,20 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-**Milestone 2, part 1b, the last minors (pull request 4a)**
+**Milestone 2, part 2 (pull request #46)**
 
-- An app only short records describe keeps the first that filled it until a rebuild, even when a
-  better placed one, such as the home store's, arrives later. The spec says so.
-- `_held` reads `app_related` lazily, after some short records may be written, so a nameless
-  holder's `included_app` rows may already be gone; it used to read them first.
-- The spec says a load takes the write lock "before anything else"; it reads `loaded_country`
-  and `loaded_archive` and turns foreign keys off first: "before its first write, for up to
-  5 s".
-- `_clear_parts` says each write renews a part file's time; Parquet and Excel write theirs only
-  at the end, which the one-day margin covers.
-- A Parquet export types Augmented Steam's seven columns as `null` while no app has figures, so
-  the file's schema changes once one does.
-- An archive or database that isn't SQLite still ends `export` and `sync` in a traceback:
-  `main` doesn't catch `DatabaseError`, which pull request 1 caught only in `db check`.
-
-**Milestone 2, part 1b, the live findings (pull request 4b)**
-
-- `app.dlc_packageid` equals the DLC page's best option on both pages seen: check it instead of
-  storing it once public DLC pages show more, or keep it. The owner's call.
-- A DLC a page requires isn't a referenced app, so the sync fetches no full entry for it: add
-  `app_dlc_dependency` to `_REFERENCES` in `sync.py`, or say so beside the decision of
-  2026-11-28. The owner's call.
-- A dependency, or a DLC in `app_dlc`, repeated in one answer keeps its first row without a
-  report.
-- `recurrence_info` sent as `{}` would count as a renewal in the package group check.
-- `test_store_item.py`'s US case looks up the BR file by name, so a US-only fixture without one
-  would raise `KeyError`.
+- An `allowed_confirmations` sent empty gives `(EAuthSessionGuardType )`, with no number.
+- End of input at the hidden prompt (Ctrl-D at `getpass` on Linux and macOS) prints a traceback,
+  for `--token` too: catch `EOFError` in `ask_secret`.
+- On a console that isn't a tty, such as mintty without ConPTY, `ask_secret` shows no prompt and
+  the password echoes.
+- An EResult 84 on a Steam Guard code gets `Steam refused the code`, not the rate limit's text.
+- The spec says a retried POST does what repeating it would do again; a retried
+  `BeginAuthSessionViaCredentials` begins a second sign-in and sends the password again.
+- `_encrypted` has no length check: a password over 245 bytes builds a block Steam refuses as
+  EResult 5.
+- `_typed`'s docstring leaves out `FetchError` and `CredentialStoreError`; no test pins the
+  revocation before the first code; the test modulus is defined in two test modules.
 
 ## The owner's to-dos
 

@@ -18,17 +18,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Reports: `v_games`, `v_wishlist`, `v_owned`, `v_followed` and `v_ignored` show what Augmented Steam says of each app: HowLongToBeat's three times, the day's and the all-time peak of players, and Metacritic users' and OpenCritic's scores.
 - Database schema: `offer_price.is_free_to_keep`, `offer_price.free_to_keep_ends`, `offer.free_to_keep_base_package` and `app.is_free_temporarily` keep a free-to-keep promotion: until when a package is given away, and which one. A sync no longer reports them as fields nothing stores. The schema changes, so the first open of this release rebuilds the database once.
 - Database schema: `app_dlc_dependency` and `app.dlc_packageid` keep what a DLC's store page has said since 2026-11-30: the other DLC it requires, with their packages, and its own package. A sync no longer reports them as fields nothing stores.
+- Sync: the DLC an account DLC requires gets a full entry, as the account app's own DLC do.
 
 ### Fixed
 
 - Loader: when a store item sends an offer's price twice, on its page and in a shorter record that leaves fields out, the price keeps the page's values: a free promotion's original price and its 100% discount were lost, and the sync reported a `discount_pct` mismatch.
 - HTTP transport: no cookie a server sets is kept and sent again.
+- Export: a Parquet column no row fills, such as Augmented Steam's figures before any app has them, takes its declared type instead of `null`, so the file's schema no longer changes once a row fills it.
 - Credential store: an error a backend raises that keyring doesn't wrap, such as Windows' with no logon session under OpenSSH or a scheduled task, is a one-line error, not a traceback.
 - Command line: an unknown command lists every command, not only `profile`, and the help no longer shows negative flags that only restate a default (`--no-yes`, `--no-full`, `--empty-steps`).
 - Command line: an unknown SteamID in `STEAM_MANAGER_PROFILE` names the variable; without `LOCALAPPDATA` the data folder is found in the user's `AppData\Local`; end of input at `profile remove`'s question keeps the profile.
 - Command line: `profile add` checks its settings before asking Steam, a failed lookup is an error line, and a lookup answered with a page that isn't the profile's, such as a rate limit, is retried instead of read as "no profile".
 - Command line: `profile list` shows the readable profiles when one `settings.json` is broken, names it, and exits 1.
-- Command line: `db check` on a file that isn't SQLite is an error line, not a traceback.
+- Command line: an archive or database that isn't SQLite, or is damaged, is an error line in every command, not a traceback.
 - Sync: a part that failed says so (", failed" on a pipe, "(failed)" on a bar); a part without a total shows its count; ended bars are whole. An unreadable listing no longer stops the summary, `catalog fetch --full` on a profile never listed says to list first, Ctrl-C during a load waits for it, as does a second one, and the sign-in renewal shows as a part.
 - Sync: an app whose batch failed in the home store is no longer asked of the fallback stores in the same run, which could describe it from the wrong store; the next sync asks the home store again.
 - Sync: a catalog part ends at the number of apps the store listed, where it could end at "205838 of 205837".
@@ -47,7 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - HTTP transport: a `Retry-After` date counts from the answer's own `Date`, not this computer's clock; a redirect is never followed, even through a client set to follow them; an error's endpoint keeps its port.
 - Raw archive: a SQLite file holding other tables is refused instead of made an archive, and so is a time UTC can't hold; the WAL is cut back to 64 MiB once a long read let it grow; a file kept in another journal mode is used with a warning; two processes opening a new or an older archive take turns; a current archive opens without waiting for a sync that is writing it; a refused file is left as it was, and the error says to move it.
 - Database: `offer_price.discount_pct` divides before it scales, as Steam does, so a bundle exactly 28.5% off shows 28% as on Steam, and a full catalog's import no longer reports it as a mismatch.
-- Loader: a subscription that a short record includes is checked against its renewal, not against the groups its page lists, so a full catalog's import no longer reports nine `included_offer.package_group` mismatches that were none.
+- Loader: a subscription that a short record includes is checked against its renewal, not against the groups its page lists, so a full catalog's import no longer reports nine `included_offer.package_group` mismatches that were none; a renewal sent empty is none.
 - Docs: the install commands follow the release instead of naming v0.1.0, the usage pages link the Commands page, and the front page and README no longer say there is no sign-in.
 - Steam: a batch's items are dated when its answer arrived; a batch that leaves out apps names them, achievement progress included; a field Steam adds beside every batch's items is reported once a run, not once a batch; genres are asked in the home country.
 - Database: a flag refuses a value that only looks like one, such as `"1"` or `2`; a file kept in another journal mode is used with a warning; two processes opening right after an upgrade rebuild the Steam tables once, in one transaction that an interruption rolls back; a current database opens without waiting for a sync that is loading it.
