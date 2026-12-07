@@ -91,7 +91,7 @@ class SignIn:
     """What a profile keeps of its sign-in."""
 
     token: str = field(repr=False)
-    """A refresh token from a QR sign-in, or a pasted access token."""
+    """A refresh token from a QR or password sign-in, or a pasted access token."""
     renewable: bool
     """Whether the token is a refresh token, which buys access tokens until it expires."""
 
@@ -245,7 +245,7 @@ async def access_token(
     Get an access token for a profile's sync, from its sign-in.
 
     A sign-in that renews lets Steam replace its refresh token, and keeps the new one: without
-    it, the sign-in would end about seven months after its QR code was scanned.
+    it, the sign-in would end about seven months after it was made.
 
     :param transport: Sends the renewal, when the sign-in renews.
     :param store: The credential store.
