@@ -50,7 +50,8 @@ def test_an_app_sold_in_the_us_alone_is_recorded_from_both_stores() -> None:
         and item.success == 1
         and item.best_purchase_option is not None
         and item.best_purchase_option.final_price_in_cents
-        and items[stem.replace("-US", "-BR")].success == 15
+        and (br := items.get(stem.replace("-US", "-BR"))) is not None
+        and br.success == 15
     ]
 
     assert us_only
