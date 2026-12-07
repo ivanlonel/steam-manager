@@ -194,13 +194,38 @@ def _json(
     return written
 
 
-def _parquet(columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[bytes]) -> int:
+def _arrow_type(declared: str) -> str:
+    """
+    Name the Arrow type of a column's values, as SQLite's affinity reads its declared type.
+
+    :param declared: The declared type, such as ``INTEGER``.
+    :return: ``int64``, ``float64`` or ``string``.
+    """
+    kind = declared.upper()
+    if "INT" in kind:
+        return "int64"
+    if any(real in kind for real in ("REAL", "FLOAT", "DOUBLE")):
+        return "float64"
+    return "string"
+
+
+def _parquet(
+    columns: Sequence[str],
+    rows: Iterable[Sequence[Any]],
+    output: IO[bytes],
+    *,
+    declared: Sequence[str],
+) -> int:
     """
     Write the rows as Parquet, from memory.
+
+    A column no row fills takes its declared type, so the file's schema doesn't change once a
+    row does.
 
     :param columns: The column names.
     :param rows: The rows.
     :param output: Where they go.
+    :param declared: Each column's declared type.
     :return: The rows written.
     """
     import pyarrow as pa  # noqa: PLC0415  # the core runs without the extra
@@ -209,7 +234,12 @@ def _parquet(columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[b
     # ponytail: the rows are held in memory; the full catalog, about 200,000 rows, fits. Write
     # in batches with pyarrow.parquet.ParquetWriter if a table ever doesn't.
     held = list(rows)
-    data = {column: [row[place] for row in held] for place, column in enumerate(columns)}
+    data = {}
+    for place, (column, kind) in enumerate(zip(columns, declared, strict=True)):
+        array = pa.array([row[place] for row in held])
+        if pa.types.is_null(array.type):
+            array = array.cast(pa.type_for_alias(_arrow_type(kind)))
+        data[column] = array
     pq.write_table(pa.table(data), output)
     return len(held)
 
@@ -254,12 +284,13 @@ def _xlsx(columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[byte
 
 type _Writer = Callable[[Sequence[str], Iterable[Sequence[Any]], IO[bytes]], int]
 
+_DECLARED: Final = text("SELECT type FROM pragma_table_info(:name) ORDER BY cid")
+"""Each column's declared type, in order."""
 _WRITERS: Final[dict[Format, _Writer]] = {
     Format.CSV: partial(_delimited, delimiter=","),
     Format.TSV: partial(_delimited, delimiter="\t"),
     Format.JSON: partial(_json, lines=False),
     Format.JSONL: partial(_json, lines=True),
-    Format.PARQUET: _parquet,
     Format.XLSX: _xlsx,
 }
 
@@ -291,5 +322,10 @@ def export(
             rows = connection.execute(select(func.count()).select_from(source)).scalar_one()
             if rows > excel_rows:
                 raise TooManyRowsError(rows, excel_rows)
+        if fmt is Format.PARQUET:  # the one format that types its columns
+            declared = connection.scalars(_DECLARED, {"name": name}).all()
+            writer: _Writer = partial(_parquet, declared=declared)
+        else:
+            writer = _WRITERS[fmt]
         result = connection.execute(select(text("*")).select_from(source))
-        return _WRITERS[fmt](list(result.keys()), result, output)
+        return writer(list(result.keys()), result, output)

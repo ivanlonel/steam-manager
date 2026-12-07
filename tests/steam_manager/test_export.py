@@ -136,6 +136,24 @@ def test_parquet_reads_back(engine: Engine) -> None:
     assert read.column_names[:2] == ["appid", "tagid"]
 
 
+@pytest.mark.parametrize(
+    ("name", "column", "declared"),
+    [
+        ("v_games", "hltb_story_minutes", pyarrow.int64()),
+        ("v_owned", "bayes_avg", pyarrow.float64()),  # empty without a sign-in
+        ("v_owned", "name", pyarrow.string()),
+    ],
+)
+def test_parquet_types_a_column_no_row_fills(
+    engine: Engine, name: str, column: str, declared: pyarrow.DataType
+) -> None:
+    """A column no row fills takes its declared type, the one it has once a row fills it."""
+    read = pyarrow.parquet.read_table(io.BytesIO(exported(engine, name, Format.PARQUET)))
+
+    assert read.schema.field(column).type == declared
+    assert not [field.name for field in read.schema if pyarrow.types.is_null(field.type)]
+
+
 def test_xlsx_reads_back(engine: Engine) -> None:
     """Excel's sheet holds a header row, then a row per row."""
     with zipfile.ZipFile(io.BytesIO(exported(engine, "app_tag", Format.XLSX))) as workbook:
