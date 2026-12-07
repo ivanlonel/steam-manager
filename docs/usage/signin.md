@@ -36,8 +36,9 @@ asks for the account's sign-in name: the one the Steam client's sign-in box take
 top of **Account details** on the store, which is often not the name in the profile's URL. Then it
 asks for the password, which isn't shown as you type. When the account has Steam Guard, it asks for
 a code: the one the Steam Mobile App shows under **Steam Guard**, or the one Steam emails. A wrong
-or stale code is asked for again. An account Steam Guard confirms only by an approval is told
-where to approve, and the command waits for it.
+or stale code is asked for again. The Steam Mobile App may also ask you to approve the sign-in:
+approve it there and press Enter at the code's prompt, or type the code. An account Steam Guard
+confirms only by an approval is told where to approve, and the command waits for it.
 
 This sign-in renews itself as a QR code's does, and Steam lists **steam-manager** among the
 account's authorized devices. The name and the password are never kept, and never arguments of

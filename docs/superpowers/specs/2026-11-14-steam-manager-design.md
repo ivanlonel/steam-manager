@@ -397,10 +397,12 @@ The builder's calls:
   expiry, and asks Steam nothing. Ctrl-C while the code waits exits 130, as cyclopts ends any command, and keeps nothing.
   `--password` (part 2, 2026-12-06) asks for the account name, shown as typed, then the password,
   unseen through `--token`'s reader, then a Steam Guard code, shown: an email's when Steam offers
-  one, else the mobile app's, in capitals, and asked again after a wrong one. Offered only an
-  approval, it says where to approve and polls; without Steam Guard it polls at once; offered
-  anything else alone, it names the numbers and stops. An empty answer, or input that ended, ends
-  it. The account Steam names must be the profile's before any code is asked, so another one is
+  one, else the mobile app's, in capitals, and asked again after a wrong one. Offered an approval
+  beside the code, the code's prompt adds `, or Enter once the sign-in is approved`, and Enter
+  polls: the mobile app asks for that approval at once (the owner's first run, 2026-12-07).
+  Offered only an approval, it says where to approve and polls; without Steam Guard it polls at
+  once; offered anything else alone, it names the numbers and stops. Any other empty answer, or
+  input that ended, ends it. The account Steam names must be the profile's before any code is asked, so another one is
   refused with no sign-in to end. The profile's earlier sign-in ends once Steam accepts the
   password and asks for a confirmation steam-manager can give, so a mistyped password, or a
   confirmation it can't give, keeps it (review of #46). The encryption is the standard library's
