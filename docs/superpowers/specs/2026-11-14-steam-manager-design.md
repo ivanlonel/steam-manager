@@ -398,8 +398,7 @@ The builder's calls:
   `--password` (part 2, 2026-12-06) asks for the account name, shown as typed, then the password,
   unseen through `--token`'s reader, then a Steam Guard code, shown: an email's when Steam offers
   one, else the mobile app's, in capitals, and asked again after a wrong one. Offered an approval
-  beside the code, the code's prompt adds `, or Enter once the sign-in is approved`, and Enter
-  polls: the mobile app asks for that approval at once (the owner's first run, 2026-12-07).
+  beside the code, the code's prompt adds `, or Enter once approved in the app` (or `by the email's link`), and Enter polls: the mobile app asks for that approval at once (the owner's first run, 2026-12-07).
   Offered only an approval, it says where to approve and polls; without Steam Guard it polls at
   once; offered anything else alone, it names the numbers and stops. Any other empty answer, or
   input that ended, ends it. The account Steam names must be the profile's before any code is asked, so another one is
