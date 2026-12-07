@@ -293,7 +293,9 @@ def included_offer(
         findings.same(
             "included_offer.package_group",
             stored=option.package_group or "default",
-            derived="subscriptions" if option.recurrence_info else "default",
+            derived="subscriptions"
+            if option.recurrence_info not in (None, RecurrenceInfo())
+            else "default",
         )
         key = purchase_option(
             option, f"{path}.{name}", country, rows, findings, caller=_SHORT_RECORD_CALLER
