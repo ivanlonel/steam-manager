@@ -130,6 +130,16 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - `_typed`'s docstring leaves out `FetchError` and `CredentialStoreError`; no test pins the
   revocation before the first code; the test modulus is defined in two test modules.
 
+**Milestone 2, part 2 (pull request #47)**
+
+- The error for a profile file that isn't SQLite doesn't say whether the archive or the database
+  can't be read, though the database can be rebuilt and the archive can't.
+- `_held`'s `holders` is a `Mapping[str, set[int]]`; rule 5 wants `AbstractSet[int]` inside.
+- `_arrow_type`'s docstring says it reads a type as SQLite's affinity does; NUMERIC and BLOB map
+  to text, and SQLite's shortened float spellings aren't matched.
+- `docs/usage/sync.md`'s list of the apps that get full entries doesn't name the DLC an account
+  DLC requires.
+
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository
