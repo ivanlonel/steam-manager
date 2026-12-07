@@ -21,7 +21,17 @@ from steam_manager.credentials import (
     remember,
 )
 from steam_manager.profiles import read_settings
-from steam_manager.steam.signin import SignInError, begin_qr, poll_qr, revoke, token_claims
+from steam_manager.steam.signin import (
+    Guard,
+    SignInError,
+    begin_password,
+    begin_qr,
+    poll_password,
+    poll_qr,
+    revoke,
+    submit_code,
+    token_claims,
+)
 from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
@@ -40,6 +50,18 @@ SCAN: Final = (
 """What a QR sign-in asks of the user."""
 PROMPT: Final = "Token (the value of store.steampowered.com's steamLoginSecure cookie): "
 """What a pasted sign-in asks of the user."""
+ACCOUNT: Final = "Steam account name: "
+"""What a password sign-in asks first, shown as typed."""
+CODE: Final = {
+    Guard.EMAIL_CODE: "Steam Guard code from the email Steam sent: ",
+    Guard.DEVICE_CODE: "Steam Guard code from the Steam Mobile App: ",
+}
+"""What a password sign-in asks for each kind of Steam Guard code, in the order it prefers them."""
+APPROVE: Final = {
+    Guard.DEVICE_CONFIRMATION: "Approve the sign-in in the Steam Mobile App.",
+    Guard.EMAIL_CONFIRMATION: "Approve the sign-in by the link in the email Steam sent.",
+}
+"""What a password sign-in says when Steam Guard takes an approval instead of a code."""
 
 
 def code_lines(url: str) -> list[str]:
@@ -121,6 +143,20 @@ async def _scanned(transport: Transport, steamid: int, console: Console) -> str:
             if approval.challenge is not None:
                 challenge = approval.challenge
                 show(challenge.url)
+    return await _owned(transport, refresh, steamid)
+
+
+async def _owned(transport: Transport, refresh: str, steamid: int) -> str:
+    """
+    Check that a new sign-in is the profile's account's, ending it at Steam when it isn't.
+
+    :param transport: Talks to Steam.
+    :param refresh: The new sign-in's refresh token.
+    :param steamid: The profile's SteamID64.
+    :return: The refresh token, the profile's account's.
+    :raise SignInError: When another account approved: its sign-in is ended, or the error says
+        how to end it.
+    """
     owner = token_claims(refresh).steamid
     if owner != steamid:
         wrong = f"the account that approved is {owner}, not this profile's {steamid}"
@@ -135,6 +171,73 @@ async def _scanned(transport: Transport, steamid: int, console: Console) -> str:
         message = f"{wrong}: nothing was kept"
         raise SignInError(message)
     return refresh
+
+
+def _asked(prompt: str, what: str) -> str:
+    """
+    Ask the user for something shown as it is typed, such as the account name.
+
+    :param prompt: What to ask.
+    :param what: What it is, for the error.
+    :return: The answer, without surrounding spaces.
+    :raise SignInError: When nothing was typed, or the input ended.
+    """
+    try:
+        answer = input(prompt).strip()
+    except EOFError:
+        answer = ""
+    if not answer:
+        message = f"no {what} was given"
+        raise SignInError(message)
+    return answer
+
+
+async def _typed(context: Context, transport: Transport, steamid: int) -> str:
+    """
+    Sign in by account name and password, waiting until Steam Guard confirms it.
+
+    The sign-in the profile had is ended once Steam accepts the password, so a mistyped one
+    keeps it.
+
+    :param context: What the command runs with.
+    :param transport: Talks to Steam.
+    :param steamid: The profile's SteamID64.
+    :return: The refresh token.
+    :raise SignInError: When nothing was typed, Steam refused the sign-in or a code, the name is
+        another account's, or Steam asks for a confirmation this can't give.
+    """
+    name = _asked(ACCOUNT, "account name")
+    if not (password := context.read_secret("Password: ")):
+        message = "no password was given"
+        raise SignInError(message)
+    challenge = await begin_password(transport, account_name=name, password=password)
+    if challenge.steamid != steamid:
+        message = (
+            f"the account name is account {challenge.steamid}'s, not this profile's {steamid}: "
+            "nothing was kept"
+        )
+        raise SignInError(message)
+    await sign_out(context, steamid)  # none left working out of reach
+    codes = [guard for guard in CODE if guard in challenge.guards]
+    approvals = [guard for guard in APPROVE if guard in challenge.guards]
+    if codes:
+        while not await submit_code(
+            transport, challenge, _asked(CODE[codes[0]], "code").upper(), codes[0]
+        ):
+            print("Steam refused that code; try again.")
+    elif approvals:
+        print(APPROVE[approvals[0]])
+    elif Guard.NONE not in challenge.guards:
+        numbers = ", ".join(map(str, sorted(challenge.guards)))
+        message = (
+            "Steam asks for a confirmation steam-manager can't give "
+            f"(EAuthSessionGuardType {numbers})"
+        )
+        raise SignInError(message)
+    refresh = None
+    while refresh is None:
+        refresh = await poll_password(transport, challenge)
+    return await _owned(transport, refresh, steamid)
 
 
 async def sign_out(context: Context, steamid: int) -> bool:
@@ -182,7 +285,9 @@ class _Account:
         """
         self._context = context
 
-    async def signin(self, *, profile: str | None = None, token: bool = False) -> int:
+    async def signin(
+        self, *, profile: str | None = None, token: bool = False, password: bool = False
+    ) -> int:
         """
         Sign a profile in, so each sync also reads what only its account sees, such as its library.
 
@@ -195,8 +300,13 @@ class _Account:
         :param token: Paste a token instead: the value of the ``steamLoginSecure`` cookie a
             browser signed in to store.steampowered.com keeps. It lasts at most a day and isn't
             renewed.
+        :param password: Sign in with the account name and password instead, then a Steam Guard
+            code when Steam asks for one. The password is typed unseen; none of them is an
+            argument. The sign-in renews itself as a QR code's does.
         :return: The exit code.
         """
+        if token and password:
+            return fail("--token and --password can't be used together")
         steamid = read_settings(self._context.profile(profile)).steamid
         store = self._context.credentials()
         try:
@@ -210,6 +320,12 @@ class _Account:
                 check_token(pasted, steamid, now=self._context.now())
                 await sign_out(self._context, steamid)  # none left working out of reach
                 remember(store, steamid, SignIn(pasted, renewable=False))
+            elif password:
+                async with self._context.connect() as transport:
+                    # ponytail: sign_out opens a second client meanwhile; pass this transport in
+                    # if pacing the two ever matters.
+                    refresh = await _typed(self._context, transport, steamid)
+                    await keep(transport, store, steamid, refresh)
             else:
                 await sign_out(self._context, steamid)  # none left working out of reach
                 console = Console(_environ=self._context.environ)
