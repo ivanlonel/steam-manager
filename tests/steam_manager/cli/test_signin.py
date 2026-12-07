@@ -42,7 +42,7 @@ AUTHORIZED: Final = "the account's authorized devices"
 TYPED: Final = "secret-password"
 """What the user types, unseen, as the password."""
 OR_APPROVED: Final = (
-    "Steam Guard code from the Steam Mobile App, or Enter once the sign-in is approved: "
+    "Steam Guard code from the Steam Mobile App, or Enter once approved in the app: "
 )
 """What a password sign-in asks when Steam takes the mobile app's code or its approval."""
 
@@ -528,6 +528,24 @@ def test_enter_once_approved_in_the_app_waits_for_the_approval(
     assert OR_APPROVED in capsys.readouterr().out
     assert not auth.codes
     assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+
+
+def test_a_code_prompt_says_where_an_approval_goes(
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Offered an emailed code and an emailed link, the prompt names the link as the approval."""
+    add_profile(home)
+    typing(monkeypatch, "secret-name\nBCDFG\n")
+
+    assert (
+        run("signin", "--password", steam=FakeSteam(fail=Auth(confirmations=(2, 5))), typed=TYPED)
+        == 0
+    )
+
+    assert (
+        "Steam Guard code from the email Steam sent, or Enter once approved by the email's link: "
+        in capsys.readouterr().out
+    )
 
 
 def test_enter_is_no_code_when_steam_takes_no_approval(

@@ -57,8 +57,11 @@ CODE: Final = {
     Guard.DEVICE_CODE: "Steam Guard code from the Steam Mobile App",
 }
 """What a password sign-in asks for each kind of Steam Guard code, in the order it prefers them."""
-OR_APPROVED: Final = ", or Enter once the sign-in is approved"
-"""What a code's prompt adds when Steam would take an approval instead."""
+OR_APPROVED: Final = {
+    Guard.DEVICE_CONFIRMATION: ", or Enter once approved in the app",
+    Guard.EMAIL_CONFIRMATION: ", or Enter once approved by the email's link",
+}
+"""What a code's prompt adds for each approval Steam would take instead."""
 APPROVE: Final = {
     Guard.DEVICE_CONFIRMATION: "Approve the sign-in in the Steam Mobile App.",
     Guard.EMAIL_CONFIRMATION: "Approve the sign-in by the link in the email Steam sent.",
@@ -234,7 +237,7 @@ async def _typed(context: Context, transport: Transport, steamid: int) -> str:
         guard = codes[0]
         # Offered an approval too, the app asks for it while this asks for the code (seen on
         # 2026-12-07): Enter once it is given waits for it.
-        prompt = f"{CODE[guard]}{OR_APPROVED if approvals else ''}: "
+        prompt = f"{CODE[guard]}{OR_APPROVED[approvals[0]] if approvals else ''}: "
         while code := _asked(prompt, "code", empty=bool(approvals)).upper():
             if await submit_code(transport, challenge, code, guard):
                 break
