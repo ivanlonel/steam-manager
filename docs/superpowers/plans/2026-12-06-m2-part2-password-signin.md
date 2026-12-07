@@ -195,7 +195,24 @@ with `uv run python <script>` in their own terminal, from the checkout of Task 0
   - Any other string value is replaced by `"REDACTED"`.
   - Read every file before `git add`.
 
-- [ ] Record the findings here, and choose the branch:
+- [x] Record the findings here, and choose the branch. **Found on 2026-12-06** (three runs; the first two
+  sent a mistyped password, which forms A and B both got EResult 5 for, with an empty
+  `extended_error_message`):
+
+  - S1: the key answers 1, a 2048-bit modulus and a timestamp that is a JSON string.
+  - S2: form C, plain form fields as steampy sends them, began (1) with the right password; form A
+    wasn't tried with it. The answer holds `allowed_confirmations` 3 and 4 (no
+    `associated_message`), `client_id`, `interval` 5, `request_id`, `steamid` (the profile's) and
+    `weak_token`.
+  - S3: the wrong code got 88. The right code got 29, twice, and so did its repeat, with the poll
+    then approved at once and `had_remote_interaction` true.
+  - S4: the first poll held `access_token`, `account_name`, `had_remote_interaction` and
+    `refresh_token`; no `new_guard_data`.
+  - S5: the refresh token has the QR one's claims and `aud` (web, renew, derive, mobile) and lasts
+    211.9 days.
+  - S6: renewing answers 1; `EnumerateTokens` lists one `steam-manager spike`, platform type 3.
+  - S7: revoked (1), and renewing then got 15.
+  - **The branch:** form C for `BeginAuthSessionViaCredentials`, and `submit_code` counts 29 as accepted.
 
 | What the spike finds                                         | What the code sends                                     |
 | ------------------------------------------------------------ | ------------------------------------------------------- |
