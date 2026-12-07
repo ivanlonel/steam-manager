@@ -41,6 +41,10 @@ AUTHORIZED: Final = "the account's authorized devices"
 """Where a sign-in steam-manager couldn't end is removed by hand."""
 TYPED: Final = "secret-password"
 """What the user types, unseen, as the password."""
+OR_APPROVED: Final = (
+    "Steam Guard code from the Steam Mobile App, or Enter once the sign-in is approved: "
+)
+"""What a password sign-in asks when Steam takes the mobile app's code or its approval."""
 
 
 def typing(monkeypatch: pytest.MonkeyPatch, lines: str) -> None:
@@ -368,7 +372,7 @@ def test_signin_password_keeps_the_refresh_token(
     assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 0
 
     out = capsys.readouterr().out
-    assert out.startswith("Steam account name: Steam Guard code from the Steam Mobile App: ")
+    assert out.startswith(f"Steam account name: {OR_APPROVED}")
     assert out.endswith(f"{SIGNED_IN}\n")
     assert auth.codes == ["BCDFG"]
     assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
@@ -505,6 +509,41 @@ def test_a_lower_case_code_is_sent_in_capitals(
     assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 0
 
     assert auth.codes == ["BCDFG"]
+
+
+def test_enter_once_approved_in_the_app_waits_for_the_approval(
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Offered a code and an approval, as Steam offers both, Enter once approved waits for it."""
+    add_profile(home)
+    auth = Auth()
+    typing(monkeypatch, "secret-name\n\n")
+
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 0
+
+    assert OR_APPROVED in capsys.readouterr().out
+    assert not auth.codes
+    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+
+
+def test_enter_is_no_code_when_steam_takes_no_approval(
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Offered a code alone, Enter gives no code and ends the command: nothing would approve."""
+    add_profile(home)
+    auth = Auth(confirmations=(3,))
+    typing(monkeypatch, "secret-name\n\n")
+
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 1
+
+    out, err = capsys.readouterr()
+    assert out.endswith("Steam Guard code from the Steam Mobile App: ")
+    assert err == "error: no code was given\n"
+    assert not auth.codes
 
 
 def test_an_approval_in_the_app_is_waited_for(

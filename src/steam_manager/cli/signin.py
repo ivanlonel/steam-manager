@@ -53,10 +53,12 @@ PROMPT: Final = "Token (the value of store.steampowered.com's steamLoginSecure c
 ACCOUNT: Final = "Steam account name: "
 """What a password sign-in asks first, shown as typed."""
 CODE: Final = {
-    Guard.EMAIL_CODE: "Steam Guard code from the email Steam sent: ",
-    Guard.DEVICE_CODE: "Steam Guard code from the Steam Mobile App: ",
+    Guard.EMAIL_CODE: "Steam Guard code from the email Steam sent",
+    Guard.DEVICE_CODE: "Steam Guard code from the Steam Mobile App",
 }
 """What a password sign-in asks for each kind of Steam Guard code, in the order it prefers them."""
+OR_APPROVED: Final = ", or Enter once the sign-in is approved"
+"""What a code's prompt adds when Steam would take an approval instead."""
 APPROVE: Final = {
     Guard.DEVICE_CONFIRMATION: "Approve the sign-in in the Steam Mobile App.",
     Guard.EMAIL_CONFIRMATION: "Approve the sign-in by the link in the email Steam sent.",
@@ -173,20 +175,21 @@ async def _owned(transport: Transport, refresh: str, steamid: int) -> str:
     return refresh
 
 
-def _asked(prompt: str, what: str) -> str:
+def _asked(prompt: str, what: str, *, empty: bool = False) -> str:
     """
     Ask the user for something shown as it is typed, such as the account name.
 
     :param prompt: What to ask.
     :param what: What it is, for the error.
+    :param empty: Whether Enter alone is an answer.
     :return: The answer, without surrounding spaces.
-    :raise SignInError: When nothing was typed, or the input ended.
+    :raise SignInError: When the input ended, or nothing was typed where Enter alone isn't one.
     """
     try:
         answer = input(prompt).strip()
-    except EOFError:
-        answer = ""
-    if not answer:
+    except EOFError:  # input that ended answers nothing, even where Enter would
+        answer = None
+    if answer is None or (not answer and not empty):
         message = f"no {what} was given"
         raise SignInError(message)
     return answer
@@ -228,9 +231,13 @@ async def _typed(context: Context, transport: Transport, steamid: int) -> str:
         raise SignInError(message)
     await sign_out(context, steamid)  # none left working out of reach
     if codes:
-        while not await submit_code(
-            transport, challenge, _asked(CODE[codes[0]], "code").upper(), codes[0]
-        ):
+        guard = codes[0]
+        # Offered an approval too, the app asks for it while this asks for the code (seen on
+        # 2026-12-07): Enter once it is given waits for it.
+        prompt = f"{CODE[guard]}{OR_APPROVED if approvals else ''}: "
+        while code := _asked(prompt, "code", empty=bool(approvals)).upper():
+            if await submit_code(transport, challenge, code, guard):
+                break
             print("Steam refused that code; try again.")
     elif approvals:
         print(APPROVE[approvals[0]])
