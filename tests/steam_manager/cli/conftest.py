@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from io import StringIO
 from typing import TYPE_CHECKING, Final, Protocol, override
-from urllib.parse import parse_qs
+from urllib.parse import parse_qsl
 
 import httpx
 import pytest
@@ -38,23 +38,41 @@ REPLACEMENT: Final = fake_token(
     GABEN, NOW + timedelta(days=400), audience=("web", "renew", "derive", "mobile")
 )
 """A refresh token to put in an :class:`Auth`'s :attr:`~Auth.replacement`."""
+KEY: Final = f"{(2**521 - 1) * (2**607 - 1):x}"
+"""The modulus of the RSA key a password sign-in is given: two Mersenne primes'."""
 
 
-class Auth:
+class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one answer
     """Answers Steam's sign-in methods as the spike recorded them, as FakeSteam's ``fail``."""
 
     def __init__(
-        self, polls: Sequence[str] = ("poll_pending", "poll_approved"), *, account: int = GABEN
+        self,
+        polls: Sequence[str] = ("poll_pending", "poll_approved"),
+        *,
+        account: int = GABEN,
+        confirmations: Sequence[int] | None = None,
     ) -> None:
         """
         Script the sign-in.
 
         :param polls: The recorded answer to each poll, under ``signin/``, the last repeated;
             ``expired`` for a sign-in Steam ended, ``interrupt`` for a Ctrl-C.
-        :param account: The account that approves.
+        :param account: The account that approves, or whose account name is typed.
+        :param confirmations: The Steam Guard confirmations a password sign-in is offered; the
+            recorded ones when ``None``.
         """
         self.polls = list(polls)
         """The answers to the polls still to come."""
+        self.account = account
+        """The account that approves, or whose account name is typed."""
+        self.confirmations = confirmations
+        """The Steam Guard confirmations a password sign-in is offered, or the recorded ones."""
+        self.begin_eresult = "1"
+        """The ``x-eresult`` a password sign-in's beginning gets: 5 for a wrong password."""
+        self.code = "BCDFG"
+        """The right Steam Guard code; any other gets 88."""
+        self.codes: list[str] = []
+        """Each Steam Guard code sent, in order."""
         self.refresh = fake_token(
             account,
             NOW + timedelta(days=200),
@@ -81,15 +99,24 @@ class Auth:
         interface, method = request.url.path.split("/")[1:3]
         if interface != "IAuthenticationService":
             return None
-        posted = json.loads(parse_qs(request.content.decode())["input_json"][0])
+        sent = dict(request.url.params) | dict(parse_qsl(request.content.decode()))
+        posted = json.loads(sent["input_json"]) if "input_json" in sent else sent
         eresult, name = (
             "1",
             {
                 "BeginAuthSessionViaQR": "begin_qr",
                 "GenerateAccessTokenForApp": "renewal",
                 "RevokeToken": "refused",
+                "GetPasswordRSAPublicKey": "rsa_key",
             }.get(method, ""),
         )
+        if method == "BeginAuthSessionViaCredentials":
+            return self._begun()
+        if method == "UpdateAuthSessionWithSteamGuardCode":
+            self.codes.append(posted["code"])
+            eresult, name = (
+                ("1", "code_accepted") if posted["code"] == self.code else ("88", "code_refused")
+            )
         if method == "PollAuthSessionStatus":
             self.polled.append(posted["client_id"])
             name = self.polls.pop(0) if len(self.polls) > 1 else self.polls[0]
@@ -102,10 +129,30 @@ class Auth:
             eresult = self.revocation
         text = json.dumps(recorded(f"signin/{name}.json"))
         text = text.replace("REFRESH_TOKEN", self.refresh).replace("ACCESS_TOKEN", ACCESS)
+        text = text.replace("MODULUS", KEY)
         if self.replacement is not None and posted.get("renewal_type") == 1:
             answer = {"access_token": ACCESS, "refresh_token": self.replacement}
             text = json.dumps({"response": answer})
         return httpx.Response(200, text=text, headers={"x-eresult": eresult})
+
+    def _begun(self) -> httpx.Response:
+        """
+        Answer the beginning of a password sign-in.
+
+        :return: The recorded answer, naming :attr:`account` and offering
+            :attr:`confirmations`, or a refusal with :attr:`begin_eresult`.
+        """
+        headers = {"x-eresult": self.begin_eresult}
+        if self.begin_eresult != "1":
+            return httpx.Response(200, json=recorded("signin/begin_refused.json"), headers=headers)
+        answer = recorded("signin/begin_password.json")
+        assert answer is not None
+        answer["response"]["steamid"] = str(self.account)
+        if self.confirmations is not None:
+            answer["response"]["allowed_confirmations"] = [
+                {"confirmation_type": confirmation} for confirmation in self.confirmations
+            ]
+        return httpx.Response(200, json=answer, headers=headers)
 
 
 class Run(Protocol):

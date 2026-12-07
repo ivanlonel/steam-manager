@@ -1,4 +1,4 @@
-"""Tests for signing a profile in, by QR code or pasted token, and signing it out."""
+"""Tests for signing a profile in, by QR code, password or pasted token, and signing it out."""
 
 import sys
 from datetime import timedelta
@@ -39,6 +39,28 @@ SIGNED_IN: Final = "Signed in; the sign-in is kept in the system's credential st
 """What a successful sign-in prints last."""
 AUTHORIZED: Final = "the account's authorized devices"
 """Where a sign-in steam-manager couldn't end is removed by hand."""
+TYPED: Final = "secret-password"
+"""What the user types, unseen, as the password."""
+
+
+def typing(monkeypatch: pytest.MonkeyPatch, lines: str) -> None:
+    """
+    Type the answers a password sign-in asks for in sight: the account name, then the codes.
+
+    :param monkeypatch: pytest's patcher.
+    :param lines: The answers, each ended by a line break.
+    """
+    monkeypatch.setattr("sys.stdin", Terminal(lines))
+
+
+def asked(steam: FakeSteam) -> list[str]:
+    """
+    Name the sign-in methods asked, in order.
+
+    :param steam: The fake Steam.
+    :return: Each request's method.
+    """
+    return [path.split("/")[2] for path, _ in steam.asked]
 
 
 def test_a_code_is_drawn_two_rows_per_line() -> None:
@@ -288,9 +310,13 @@ def test_an_abandoned_signin_keeps_nothing(
 
 
 def test_no_output_ever_holds_a_token(
-    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Signing in, refused or not, by code or by paste, syncing and out, never prints a token."""
+    """
+    Signing in, refused or not, by code, password or paste, syncing and out, never prints a token.
+
+    Nor the account name or password a password sign-in is given.
+    """
     add_profile(home)
     add_profile(home, OTHER)
     pasted = fake_token(OTHER, NOW + timedelta(hours=20))
@@ -303,10 +329,282 @@ def test_no_output_ever_holds_a_token(
     run("signin", "--profile", str(GABEN), "--token", typed=pasted)
     run("signin", "--profile", str(OTHER), "--token", steam=FakeSteam(fail=Auth()), typed=pasted)
     run("signout", "--profile", str(GABEN), steam=FakeSteam(fail=Auth()))
+    typing(monkeypatch, "secret-name\nWRONG\nBCDFG\n")
+    run(
+        "signin",
+        "--profile",
+        str(GABEN),
+        "--password",
+        steam=FakeSteam(fail=approvals[0]),
+        typed=TYPED,
+    )
+    typing(monkeypatch, "secret-name\n")
+    run(
+        "signin",
+        "--profile",
+        str(GABEN),
+        "--password",
+        steam=FakeSteam(fail=approvals[1]),
+        typed=TYPED,
+    )
 
     shown = "".join(capsys.readouterr())
-    tokens = (pasted, ACCESS, approvals[0].refresh, REPLACEMENT)
+    tokens = (pasted, ACCESS, approvals[0].refresh, REPLACEMENT, "secret-name", TYPED)
     assert not [token for token in tokens if token in shown]
+
+
+def test_signin_password_keeps_the_refresh_token(
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The account name, the password and the mobile app's code give a renewable sign-in."""
+    add_profile(home)
+    auth = Auth()
+    typing(monkeypatch, "secret-name\nBCDFG\n")
+
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith("Steam account name: Steam Guard code from the Steam Mobile App: ")
+    assert out.endswith(f"{SIGNED_IN}\n")
+    assert auth.codes == ["BCDFG"]
+    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+
+
+def test_signin_password_ends_the_earlier_sign_in_once_the_password_is_accepted(
+    run: Run, home: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The profile's earlier sign-in is revoked after Steam accepts the password, not before."""
+    add_profile(home)
+    auth = Auth()
+    old = fake_token(GABEN, NOW + timedelta(days=100), audience=("web", "renew"))
+    remember(store, GABEN, SignIn(old, renewable=True))
+    steam = FakeSteam(fail=auth)
+    typing(monkeypatch, "secret-name\nBCDFG\n")
+
+    assert run("signin", "--password", steam=steam, typed=TYPED) == 0
+
+    methods = asked(steam)
+    assert auth.revoked == [old]
+    assert methods.index("BeginAuthSessionViaCredentials") < methods.index("RevokeToken")
+    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+
+
+def test_a_refused_password_keeps_the_earlier_sign_in(
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A mistyped password changes nothing: no code is asked for, and nothing is revoked."""
+    add_profile(home)
+    auth = Auth()
+    auth.begin_eresult = "5"
+    kept = SignIn(fake_token(GABEN, NOW + timedelta(days=100)), renewable=True)
+    remember(store, GABEN, kept)
+    typing(monkeypatch, "secret-name\nBCDFG\n")
+
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 1
+
+    assert capsys.readouterr().err == (
+        "error: Steam refused the account name or password (EResult 5)\n"
+    )
+    assert recall(store, GABEN) == kept
+    assert (auth.codes, auth.revoked) == ([], [])
+
+
+def test_another_accounts_name_is_refused_before_any_code(
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The name of another account is refused before Steam Guard: no sign-in exists to end."""
+    add_profile(home)
+    auth = Auth(account=OTHER)
+    kept = SignIn(fake_token(GABEN, NOW + timedelta(days=100)), renewable=True)
+    remember(store, GABEN, kept)
+    typing(monkeypatch, "secret-name\nBCDFG\n")
+
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 1
+
+    assert capsys.readouterr().err == (
+        f"error: the account name is account {OTHER}'s, not this profile's {GABEN}: "
+        "nothing was kept\n"
+    )
+    assert recall(store, GABEN) == kept
+    assert (auth.codes, auth.revoked) == ([], [])
+
+
+def test_a_wrong_code_is_asked_for_again(
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A mistyped or stale code is asked for again, and the next one completes the sign-in."""
+    add_profile(home)
+    auth = Auth()
+    typing(monkeypatch, "secret-name\nWRONG\nBCDFG\n")
+
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 0
+
+    assert auth.codes == ["WRONG", "BCDFG"]
+    assert "Steam refused that code; try again.\n" in capsys.readouterr().out
+    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+
+
+def test_no_code_ends_the_sign_in(
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Input that ends where a code is asked for ends the command, never a loop of tries."""
+    add_profile(home)
+    auth = Auth()
+    typing(monkeypatch, "secret-name\n")
+
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 1
+
+    assert capsys.readouterr().err == "error: no code was given\n"
+    assert not auth.codes
+    assert recall(store, GABEN) is None
+
+
+def test_an_email_code_is_asked_for_as_such(
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An account whose Steam Guard emails a code is asked for that code, sent as an email's."""
+    add_profile(home)
+    steam = FakeSteam(fail=Auth(confirmations=(2,)))
+    typing(monkeypatch, "secret-name\nBCDFG\n")
+
+    assert run("signin", "--password", steam=steam, typed=TYPED) == 0
+
+    assert "Steam Guard code from the email Steam sent: " in capsys.readouterr().out
+    sent = [params for path, params in steam.asked if "SteamGuardCode" in path]
+    assert sent[0]["input_json"]["code_type"] == 2
+
+
+def test_a_lower_case_code_is_sent_in_capitals(
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Steam Guard codes are capitals and digits, so a code typed in lower case still works."""
+    add_profile(home)
+    auth = Auth()
+    typing(monkeypatch, "secret-name\n bcdfg \n")
+
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 0
+
+    assert auth.codes == ["BCDFG"]
+
+
+def test_an_approval_in_the_app_is_waited_for(
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Offered only an approval in the mobile app, the sign-in says so and waits for it."""
+    add_profile(home)
+    auth = Auth(confirmations=(4,))
+    typing(monkeypatch, "secret-name\n")
+
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 0
+
+    assert "Approve the sign-in in the Steam Mobile App.\n" in capsys.readouterr().out
+    assert not auth.codes
+    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+
+
+def test_an_account_without_steam_guard_signs_in_at_once(
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An account without Steam Guard is asked for no code."""
+    add_profile(home)
+    auth = Auth(confirmations=(1,))
+    typing(monkeypatch, "secret-name\n")
+
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 0
+
+    assert "Steam Guard" not in capsys.readouterr().out
+    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+
+
+def test_a_guard_it_cant_satisfy_is_named(
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A confirmation steam-manager can't give, such as a machine token, is named."""
+    add_profile(home)
+    typing(monkeypatch, "secret-name\n")
+
+    assert (
+        run("signin", "--password", steam=FakeSteam(fail=Auth(confirmations=(6,))), typed=TYPED)
+        == 1
+    )
+
+    assert capsys.readouterr().err == (
+        "error: Steam asks for a confirmation steam-manager can't give (EAuthSessionGuardType 6)\n"
+    )
+    assert recall(store, GABEN) is None
+
+
+def test_password_and_token_together_ask_nothing(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A sign-in is one kind or the other: both is an error before anything is asked."""
+    add_profile(home)
+    steam = FakeSteam(fail=Auth())
+
+    assert run("signin", "--password", "--token", steam=steam, typed=TYPED) == 1
+
+    assert capsys.readouterr().err == "error: --token and --password can't be used together\n"
+    assert not steam.asked
+
+
+@pytest.mark.parametrize(
+    ("lines", "typed", "missing"),
+    [
+        ("", TYPED, "account name"),
+        ("  \n", TYPED, "account name"),
+        ("secret-name\n", "", "password"),
+    ],
+)
+def test_nothing_typed_asks_steam_nothing(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # pytest passes them by name
+    run: Run,
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    lines: str,
+    typed: str,
+    missing: str,
+) -> None:
+    """An account name or password left empty, or input that ended, asks Steam nothing."""
+    add_profile(home)
+    steam = FakeSteam(fail=Auth())
+    typing(monkeypatch, lines)
+
+    assert run("signin", "--password", steam=steam, typed=typed) == 1
+
+    assert capsys.readouterr().err == f"error: no {missing} was given\n"
+    assert not steam.asked
 
 
 def test_signout_forgets_and_revokes(
