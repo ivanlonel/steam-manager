@@ -56,6 +56,11 @@ deferred minor, and every owed item no later stage owns. The bugs a user can hit
 one-liners go in one pull request, the obsolete ones are deleted, and repository settings move
 to the owner's to-dos. The rule in step 2 below keeps the lists from growing back.
 
+The owner's decisions of 2026-12-06, for part 2: a live spike comes first, as in part 1c, and the
+option is `signin --password`. Of part 1b's deferred minors, `app.dlc_packageid` stays, and
+`app_dlc_dependency` joins the sync's references. Its plan is
+`2026-12-06-m2-part2-password-signin.md`.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
