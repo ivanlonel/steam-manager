@@ -284,8 +284,10 @@ def _xlsx(columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[byte
 
 type _Writer = Callable[[Sequence[str], Iterable[Sequence[Any]], IO[bytes]], int]
 
-_DECLARED: Final = text("SELECT type FROM pragma_table_info(:name) ORDER BY cid")
-"""Each column's declared type, in order."""
+_DECLARED: Final = text(
+    "SELECT type FROM pragma_table_xinfo(:name) WHERE hidden != 1 ORDER BY cid"
+)
+"""Each column's declared type, in order: table_xinfo, as table_info leaves out generated ones."""
 _WRITERS: Final[dict[Format, _Writer]] = {
     Format.CSV: partial(_delimited, delimiter=","),
     Format.TSV: partial(_delimited, delimiter="\t"),
