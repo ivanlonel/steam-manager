@@ -311,7 +311,9 @@ The builder's calls (2026-11-29):
 - Excel: an export past a sheet's 1,048,575 rows below its header is refused before anything
   is written, never cut short. Text past a cell's 32,767 characters is cut, and a warning counts
   the cells cut; text stays text, never a formula or a link.
-- Parquet is built from the rows in memory: a full catalog's fit.
+- Parquet is built from the rows in memory: a full catalog's fit. A column no row fills takes
+  its declared type (`INT` an integer, `REAL` a float, the rest text), so the file's schema
+  doesn't change once a row does (2026-12-06).
 - JSON and JSON Lines escape text outside ASCII: a raw U+2028, which some store names hold,
   breaks a line for some JSON Lines readers.
 
