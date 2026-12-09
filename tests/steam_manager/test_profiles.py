@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Final, NoReturn, cast
 
 import pytest
 from pydantic import ValidationError
@@ -444,3 +444,46 @@ def test_opening_without_loading_still_loads_recreated_tables(tmp_path: Path) ->
         names = connection.scalars(select(App.name).where(App.appid == 620)).all()
 
     assert names == ["Portal 2"]
+
+
+def test_opening_without_loading_loads_what_an_interrupted_rebuild_left_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Steam tables a new release recreated but whose load stopped are loaded, even skipping it."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    with open_profile(folder):
+        pass
+    _age_steam_tables(folder)
+
+    def stopped(*_args: object, **_kwargs: object) -> NoReturn:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr("steam_manager.profiles.load", stopped)
+        with pytest.raises(KeyboardInterrupt), open_profile(folder):
+            pass
+
+    with open_profile(folder, skip_load=True) as profile, profile.engine.connect() as connection:
+        names = connection.scalars(select(App.name).where(App.appid == 620)).all()
+
+    assert names == ["Portal 2"]
+
+
+def test_a_rebuild_asked_for_is_never_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked both to rebuild and to skip the load, opening rebuilds: the rebuild was asked for."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    with open_profile(folder):
+        pass
+    rebuilt: list[bool] = []
+    monkeypatch.setattr(
+        "steam_manager.profiles.rebuild", lambda *_args, **_kwargs: rebuilt.append(True)
+    )
+
+    with open_profile(folder, rebuild_all=True, skip_load=True):
+        pass
+
+    assert rebuilt == [True]
