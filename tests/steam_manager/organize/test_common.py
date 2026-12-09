@@ -126,3 +126,20 @@ def test_a_row_the_csv_reader_refuses_is_named(tmp_path: Path) -> None:
 
     with pytest.raises(ImportFileError, match=r"apps\.csv: line 2: field larger than field limit"):
         read_csv(path)
+
+
+def test_a_column_named_twice_is_refused(tmp_path: Path) -> None:
+    """A file naming a column twice is refused, since either could be the one meant."""
+    path = tmp_path / "apps.csv"
+    path.write_bytes(b"appid,tracking_status,appid\n620,playing,440\n")
+
+    with pytest.raises(ImportFileError, match=r"apps\.csv names the column appid twice$"):
+        read_csv(path)
+
+
+def test_columns_without_a_name_are_ignored(tmp_path: Path) -> None:
+    """Empty header cells, as a spreadsheet can leave at a row's end, are no columns."""
+    path = tmp_path / "apps.csv"
+    path.write_bytes(b"appid,note,,\n620,a,,\n")
+
+    assert read_csv(path).rows == [(2, {"appid": "620", "note": "a", "": ""})]

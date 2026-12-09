@@ -83,6 +83,24 @@ class CsvTable:
                 raise ImportFileError(message)
 
 
+def _columns(path: Path, cells: Sequence[str]) -> tuple[str, ...]:
+    """
+    Read a CSV file's columns from its first line.
+
+    :param path: The file.
+    :param cells: The first line's cells.
+    :return: The columns' names, without the spaces around them.
+    :raise ImportFileError: When one name is given twice; an empty one, as a spreadsheet can
+        leave at a row's end, names no column.
+    """
+    header = tuple(cell.strip() for cell in cells)
+    named = [name for name in header if name]
+    if twice := next((name for name in named if named.count(name) > 1), None):
+        message = f"{path} names the column {twice} twice"
+        raise ImportFileError(message)
+    return header
+
+
 def read_csv(path: Path) -> CsvTable:
     """
     Read a CSV file to import, as a spreadsheet saves one.
@@ -92,8 +110,8 @@ def read_csv(path: Path) -> CsvTable:
 
     :param path: The file.
     :return: Its columns and rows.
-    :raise ImportFileError: When it can't be read, isn't UTF-8, has no first line, or has a
-        row Python's CSV reader can't read, named by its line.
+    :raise ImportFileError: When it can't be read, isn't UTF-8, has no first line, names a
+        column twice, or has a row Python's CSV reader can't read, named by its line.
     """
     try:
         with path.open(encoding="utf-8-sig", newline="") as stream:
@@ -118,7 +136,7 @@ def read_csv(path: Path) -> CsvTable:
     rows: list[tuple[int, dict[str, str]]] = []
     start = 1
     try:
-        header = tuple(cell.strip() for cell in next(reader))
+        header = _columns(path, next(reader))
         while True:
             start = reader.line_num + 1
             cells = next(reader, None)
