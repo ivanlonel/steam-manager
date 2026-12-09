@@ -18,11 +18,13 @@ from pydantic import (
     ValidationInfo,
     field_validator,
 )
+from sqlalchemy import select
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.db.engine import open_database
 from steam_manager.db.reports import create_views
+from steam_manager.db.schema.progress import LoadedArchive
 from steam_manager.db.steam_schema import ensure_steam_schema
 from steam_manager.db.user_schema import upgrade_user_tables
 from steam_manager.loader import LoadReport, load, rebuild
@@ -296,6 +298,17 @@ class OpenProfile:
     """What opening it loaded: answers a sync archived but didn't load, after an interruption."""
 
 
+def _loaded_before(engine: Engine) -> bool:
+    """
+    Tell whether a load has filled the Steam tables, which a schema change or a stop can undo.
+
+    :param engine: The profile database.
+    :return: Whether they record the archive a load reflected.
+    """
+    with engine.connect() as connection:
+        return connection.scalar(select(LoadedArchive.archive_id).limit(1)) is not None
+
+
 @contextmanager
 def open_profile(
     folder: Path, *, rebuild_all: bool = False, skip_load: bool = False
@@ -312,8 +325,9 @@ def open_profile(
     :param rebuild_all: Rebuild the Steam tables from the whole archive instead of loading what
         changed, so a rebuild loads once and runs when a load would fail.
     :param skip_load: Leave what the archive holds that's new for a later open, as a command
-        on the user's own data does while a sync runs. Steam tables just recreated are loaded
-        all the same, or the database would hold no app.
+        on the user's own data does while a sync runs. Steam tables no load has filled yet, such
+        as those a new release recreated, are loaded all the same, or the database would hold no
+        app; and a rebuild asked for is never skipped.
     :yield: The open profile.
     """
     settings = read_settings(folder)
@@ -321,10 +335,10 @@ def open_profile(
         engine = open_database(folder / DATABASE_FILE)
         try:
             upgrade_user_tables(engine)
-            recreated = ensure_steam_schema(engine)
+            ensure_steam_schema(engine)
             report = (
                 LoadReport()
-                if skip_load and not recreated
+                if skip_load and not rebuild_all and _loaded_before(engine)
                 else (rebuild if rebuild_all else load)(
                     archive, engine, countries=settings.countries
                 )
