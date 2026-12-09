@@ -6,10 +6,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from steam_manager.cli.common import PROFILE_ENV, Context, ProfileChoiceError
+from steam_manager.cli.common import PROFILE_ENV, Context, ProfileChoiceError, app_count, confirm
 from steam_manager.profiles import SETTINGS_FILE
 from tests._fakes import MemoryStore
-from tests.steam_manager.cli.conftest import GABEN, OTHER, add_profile
+from tests.steam_manager.cli.conftest import GABEN, OTHER, Terminal, add_profile
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -121,3 +121,27 @@ def test_the_choices_are_the_folders(home: Path) -> None:
 
     with pytest.raises(ProfileChoiceError, match=rf"{GABEN}, {GABEN}\.bak$"):
         context(home).profile(None)
+
+
+@pytest.mark.parametrize("typed", ["y\n", " YES\n"])
+def test_confirm_agrees_on_a_yes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], typed: str
+) -> None:
+    """Only y or yes, in any case and spaced, agrees, after the question."""
+    monkeypatch.setattr("sys.stdin", Terminal(typed))
+
+    assert confirm("Go? [y/N] ")
+    assert capsys.readouterr().out == "Go? [y/N] "
+
+
+@pytest.mark.parametrize("typed", ["n\n", "\n", "sure\n", ""])
+def test_confirm_refuses_anything_else(monkeypatch: pytest.MonkeyPatch, typed: str) -> None:
+    """Anything but a yes, Enter alone or input that ended included, doesn't agree."""
+    monkeypatch.setattr("sys.stdin", Terminal(typed))
+
+    assert not confirm("Go? [y/N] ")
+
+
+def test_apps_counts_in_words() -> None:
+    """A count of apps reads as English does."""
+    assert [app_count(count) for count in (0, 1, 2)] == ["0 apps", "1 app", "2 apps"]

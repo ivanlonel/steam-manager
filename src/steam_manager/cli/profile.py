@@ -2,14 +2,13 @@
 
 import asyncio
 import shutil
-import sys
 from typing import TYPE_CHECKING, Annotated
 lazy from collections.abc import Sequence  # cyclopts reads the annotations of a command
 
 from cyclopts import App, Parameter
 from pydantic import ValidationError
 
-from steam_manager.cli.common import fail
+from steam_manager.cli.common import asked, fail
 from steam_manager.cli.signin import sign_out
 from steam_manager.credentials import CredentialStoreError, NoCredentialStoreError, recall
 from steam_manager.profiles import Settings, create_profile, list_profiles, read_settings
@@ -156,27 +155,28 @@ class _Profiles:
 
     def remove(self, *, profile: str | None = None, yes: bool = False) -> int:
         """
-        Remove a profile, its archive and its database, signing it out first.
+        Remove a profile, its archive and its database with its tracking statuses and custom lists.
+
+        It signs the profile out first.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :param yes: Remove it without asking.
         :return: The exit code.
         """
         folder = self._context.profile(profile)
-        if not yes:
-            if not sys.stdin.isatty():
-                return fail(
-                    f"removing {folder} deletes its archive, which takes hours to fetch again; "
-                    "confirm with --yes"
-                )
-            try:
-                answer = input(f"Remove {folder}, its archive and its database? [y/N] ")
-            except EOFError:  # input ended, as with Ctrl-D: no answer is a no
-                print()
-                answer = ""
-            if answer.strip().lower() not in {"y", "yes"}:
-                print(f"Kept {folder}.")
-                return 0
+        question = (
+            f"Remove {folder}, its archive, its database and its tracking statuses and custom"
+            " lists? [y/N] "
+        )
+        agreed = asked(question, yes=yes)
+        if agreed is None:
+            return fail(
+                f"removing {folder} deletes its archive, which takes hours to fetch again, and its"
+                " tracking statuses and custom lists; confirm with --yes"
+            )
+        if not agreed:
+            print(f"Kept {folder}.")
+            return 0
         try:
             # Named by its folder, whose settings may be what is broken.
             asyncio.run(sign_out(self._context, int(folder.name)))

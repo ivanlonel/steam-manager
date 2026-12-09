@@ -15,7 +15,7 @@ from sqlalchemy.exc import DatabaseError, OperationalError
 
 from steam_manager import __version__
 from steam_manager.archive import ArchiveLayoutError, ArchiveVersionError
-from steam_manager.cli import database, export, profile, signin, sync
+from steam_manager.cli import database, export, lists, profile, signin, sync, tracking
 from steam_manager.cli.common import Context, ProfileChoiceError, fail
 from steam_manager.db.engine import is_busy
 from steam_manager.db.user_schema import DatabaseVersionError
@@ -35,12 +35,14 @@ __all__ = [
     "connect_to_steam",
     "database",
     "export",
+    "lists",
     "main",
     "make_app",
     "output",
     "profile",
     "signin",
     "sync",
+    "tracking",
 ]
 
 
@@ -71,7 +73,7 @@ def make_app(
         default_parameter=Parameter(negative_bool=(), negative_iterable=()),
     )
     app.command(profile.commands(context))
-    for module in (database, signin, sync, export):
+    for module in (database, signin, sync, tracking, lists, export):
         module.register(app, context)
     return app
 
