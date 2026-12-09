@@ -1,19 +1,19 @@
 """Tracking statuses: the set the user customizes, and the status each app has."""
 
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 
 from steam_manager.db.schema.apps import App
 from steam_manager.db.user_tables import TrackedApp, TrackingStatus
-from steam_manager.organize.common import clean_name, writing
+from steam_manager.organize.common import Naming, writing
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from datetime import date
 
-    from sqlalchemy import Connection, Engine
+    from sqlalchemy import Engine
 
 __all__ = [
     "StatusError",
@@ -27,11 +27,21 @@ __all__ = [
     "tracked",
 ]
 
-_WHAT = "tracking status"
-
 
 class StatusError(ValueError):
     """A tracking status can't be used or changed as asked; the message says why."""
+
+
+_NAMING: Final = Naming(
+    TrackingStatus,
+    TrackingStatus.name,
+    TrackingStatus.position,
+    StatusError,
+    "tracking status",
+    "status",
+    "statuses",
+    "there are no statuses: add one with steam-manager tracking add-status",
+)
 
 
 class Tracked(NamedTuple):
@@ -47,48 +57,6 @@ class Tracked(NamedTuple):
     """The day the user last changed it, as ``YYYY-MM-DD``."""
 
 
-def _names(connection: Connection) -> list[str]:
-    """
-    Read the statuses' names.
-
-    :param connection: The profile database.
-    :return: The names, in order.
-    """
-    return list(connection.scalars(select(TrackingStatus.name).order_by(TrackingStatus.position)))
-
-
-def _known(connection: Connection, name: str) -> str:
-    """
-    Check that a status exists.
-
-    :param connection: The profile database.
-    :param name: The status, as typed.
-    :return: The status.
-    :raise StatusError: When it doesn't, naming the ones there are.
-    """
-    names = _names(connection)
-    if name in names:
-        return name
-    if not names:
-        message = "there are no statuses: add one with steam-manager tracking add-status"
-        raise StatusError(message)
-    message = f'no status "{name}"; the statuses are: {", ".join(names)}'
-    raise StatusError(message)
-
-
-def _free(connection: Connection, name: str) -> None:
-    """
-    Check that no status has a name yet.
-
-    :param connection: The profile database.
-    :param name: The name.
-    :raise StatusError: When one has.
-    """
-    if name in _names(connection):
-        message = f'there is already a status "{name}"'
-        raise StatusError(message)
-
-
 def listed(engine: Engine) -> list[tuple[str, int]]:
     """
     List the tracking statuses, with how many apps have each.
@@ -96,15 +64,7 @@ def listed(engine: Engine) -> list[tuple[str, int]]:
     :param engine: The profile database.
     :return: Each status and its count of apps, in order.
     """
-    count = func.count(TrackedApp.appid)
-    query = (
-        select(TrackingStatus.name, count)
-        .outerjoin(TrackedApp, TrackedApp.tracking_status == TrackingStatus.name)
-        .group_by(TrackingStatus.name, TrackingStatus.position)
-        .order_by(TrackingStatus.position)
-    )
-    with engine.connect() as connection:
-        return [(row[0], row[1]) for row in connection.execute(query)]
+    return _NAMING.counted(engine, TrackedApp.tracking_status)
 
 
 def add(engine: Engine, name: str) -> str:
@@ -116,9 +76,9 @@ def add(engine: Engine, name: str) -> str:
     :return: The name, without the spaces around it.
     :raise StatusError: When a status has that name already.
     """
-    name = clean_name(name, _WHAT)
+    name = _NAMING.clean(name)
     with writing(engine) as connection:
-        _free(connection, name)
+        _NAMING.free(connection, name)
         last = connection.scalar(select(func.max(TrackingStatus.position))) or 0
         connection.execute(insert(TrackingStatus).values(name=name, position=last + 1))
     return name
@@ -134,16 +94,7 @@ def rename(engine: Engine, name: str, new: str) -> str:
     :return: The new name, without the spaces around it.
     :raise StatusError: When the status doesn't exist, or another has the new name.
     """
-    new = clean_name(new, _WHAT)
-    with writing(engine) as connection:
-        _known(connection, name)
-        if new != name:
-            _free(connection, new)
-        # The apps follow: their foreign key cascades the rename.
-        connection.execute(
-            update(TrackingStatus).where(TrackingStatus.name == name).values(name=new)
-        )
-    return new
+    return _NAMING.rename(engine, name, new)
 
 
 def remove(engine: Engine, name: str, *, to: str | None, today: date) -> int:
@@ -159,13 +110,13 @@ def remove(engine: Engine, name: str, *, to: str | None, today: date) -> int:
         have it and *to* is ``None``.
     """
     with writing(engine) as connection:
-        _known(connection, name)
+        _NAMING.known(connection, name)
         moved = 0
         if to is not None:
             if to == name:
                 message = "--to names the status being removed"
                 raise StatusError(message)
-            _known(connection, to)
+            _NAMING.known(connection, to)
             moving = (
                 update(TrackedApp)
                 .where(TrackedApp.tracking_status == name)
@@ -194,7 +145,7 @@ def give(engine: Engine, status: str, appids: Iterable[int], today: date) -> tup
     """
     wanted = set(appids)
     with writing(engine) as connection:
-        _known(connection, status)
+        _NAMING.known(connection, status)
         query = select(TrackedApp.appid).where(
             TrackedApp.appid.in_(wanted), TrackedApp.tracking_status == status
         )
@@ -254,5 +205,5 @@ def tracked(engine: Engine, status: str | None = None) -> list[Tracked]:
     )
     with engine.connect() as connection:
         if status is not None:
-            query = query.where(TrackedApp.tracking_status == _known(connection, status))
+            query = query.where(TrackedApp.tracking_status == _NAMING.known(connection, status))
         return [Tracked(*row) for row in connection.execute(query)]
