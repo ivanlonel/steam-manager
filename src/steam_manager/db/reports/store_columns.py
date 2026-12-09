@@ -30,9 +30,10 @@ from steam_manager.db.schema.offers import AppOffer, Offer, OfferPrice
 from steam_manager.db.schema.relations import AppRelated
 from steam_manager.db.schema.reviews import AppReviewSummary, AppReviewTotal
 from steam_manager.db.schema.store_lists import AppSteamAward
+from steam_manager.db.user_tables import CustomListApp, TrackedApp
 
 if TYPE_CHECKING:
-    from sqlalchemy import ColumnElement, FromClause, SQLColumnExpression
+    from sqlalchemy import ColumnElement, FromClause, SQLColumnExpression, Subquery
 
     from steam_manager.db.reports.scores import Columns, Report
     from steam_manager.db.schema.account import FollowedApp, IgnoredApp, WishlistItem
@@ -47,6 +48,7 @@ __all__ = [
     "json_rows",
     "related_ids",
     "store_columns",
+    "tracking_columns",
 ]
 
 
@@ -56,7 +58,7 @@ class Store:  # pylint: disable=too-many-instance-attributes
     """The tables a store report reads about each app it lists, under the notebook's aliases."""
 
     listed: type[App]
-    """The app the list names (``n``), which always exists."""
+    """The app the list names (``n``): blank for an app the user organized before any sync."""
     app: type[App]
     """The same app's store data (``a``)."""
     text: type[AppText]
@@ -99,14 +101,17 @@ class Store:  # pylint: disable=too-many-instance-attributes
     def report(
         self,
         columns: Columns,
-        item: type[WishlistItem | FollowedApp | IgnoredApp | OwnedGame],
+        item: type[WishlistItem | FollowedApp | IgnoredApp | OwnedGame] | Subquery,
+        appid: SQLColumnExpression[int],
         home_country: str,
     ) -> Report:
         """
         Select *columns* for every app on a list, joined to its store data.
 
-        :param columns: The report's columns; Augmented Steam's figures follow them.
-        :param item: The list's alias (``w``).
+        :param columns: The report's columns; Augmented Steam's figures follow them, then the
+            tracking status and custom lists, unless *columns* names them already.
+        :param item: The list's alias or subquery (``w``).
+        :param appid: Its appid column.
         :param home_country: The profile's home country: prices join for apps it described.
         :return: The report's query.
         """
@@ -117,10 +122,11 @@ class Store:  # pylint: disable=too-many-instance-attributes
             (self.unfiltered, "unfiltered"),
         )
         query = (
-            select(*labelled({**columns, **augmented_columns()}))
+            select(*labelled({**columns, **augmented_columns(), **tracking_columns(appid)}))
             .select_from(item)
-            .join(self.listed, self.listed.appid == item.appid)
-            .outerjoin(app, app.appid == item.appid)
+            # Outer: the user can organize an app no sync fetched; Steam's lists hold known apps.
+            .outerjoin(self.listed, self.listed.appid == appid)
+            .outerjoin(app, app.appid == appid)
             .outerjoin(self.text, self.text.appid == app.appid)
         )
         for summary, scope in summaries:
@@ -161,6 +167,32 @@ def augmented_columns() -> dict[str, SQLColumnExpression[Any]]:
         "peak_players_all_time": figures.peak_players_all_time,
         "metacritic_user_score": figures.metacritic_user_score,
         "opencritic_score": figures.opencritic_score,
+    }
+
+
+def tracking_columns(appid: SQLColumnExpression[int]) -> dict[str, SQLColumnExpression[Any]]:
+    """
+    Name the user's own organisation of an app: its tracking status, since when, its lists.
+
+    Each one is looked up by the app, so no report gains a row, and an app the user never
+    organized shows blanks.
+
+    :param appid: The app's appid in the report.
+    :return: The status, the date it last changed, and the custom lists' names as a JSON array
+        in name order, by column name.
+    """
+    tracked = select(TrackedApp).where(TrackedApp.appid == appid)
+    return {
+        "tracking_status": tracked.with_only_columns(TrackedApp.tracking_status).scalar_subquery(),
+        "tracking_status_changed": tracked.with_only_columns(
+            TrackedApp.tracking_status_changed
+        ).scalar_subquery(),
+        "custom_lists": json_rows(
+            func.json_quote(CustomListApp.custom_list),
+            CustomListApp.custom_list,
+            CustomListApp,
+            CustomListApp.appid == appid,
+        ),
     }
 
 

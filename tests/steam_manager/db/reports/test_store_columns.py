@@ -10,6 +10,8 @@ from tests.steam_manager.db.reports._samples import (
     AUGMENTED_COLUMNS,
     FALLBACK_WITH_HOME_PRICE,
     FULL_GAME,
+    TRACKED,
+    TRACKING_COLUMNS,
 )
 
 if TYPE_CHECKING:
@@ -40,20 +42,42 @@ def test_store_categories_lists_internal_names(tmp_path: Path) -> None:
     ]
 
 
-@pytest.mark.parametrize("view", ["v_wishlist", "v_owned", "v_followed", "v_ignored"])
-def test_the_lists_show_augmented_steams_figures(tmp_path: Path, view: str) -> None:
-    """An app Augmented Steam was asked about shows its figures, and any other blanks."""
+def _on_every_list(sample: Sample) -> Sample:
+    """
+    Put the full game sample's two apps on every list of the account, beside *sample*.
+
+    :param sample: More rows, such as Augmented Steam's.
+    :return: The rows.
+    """
     rows = [{"appid": 70}, {"appid": 620}]
-    sample: Sample = {
+    return {
         **FULL_GAME,
-        **AUGMENTED,
+        **sample,
         "wishlist_item": [{**row, "position": place} for place, row in enumerate(rows, 1)],
         "owned_game": rows,
         "followed_app": rows,
         "ignored_app": [{**row, "reason": "not interested"} for row in rows],
     }
 
-    shown = report_view(tmp_path, view, sample).rows
+
+@pytest.mark.parametrize("view", ["v_wishlist", "v_owned", "v_followed", "v_ignored"])
+def test_the_lists_show_the_tracking_status_and_lists_last(tmp_path: Path, view: str) -> None:
+    """An app's tracking status, its date and its custom lists end each list; others are blank."""
+    shown = report_view(tmp_path, view, _on_every_list(TRACKED))
+
+    assert shown.columns[-3:] == list(TRACKING_COLUMNS)
+    assert [
+        (row["appid"], *(row[column] for column in TRACKING_COLUMNS)) for row in shown.rows
+    ] == [
+        (70, None, None, None),
+        (620, "playing", "2026-12-08", '["Backlog picks","Co-op"]'),
+    ]
+
+
+@pytest.mark.parametrize("view", ["v_wishlist", "v_owned", "v_followed", "v_ignored"])
+def test_the_lists_show_augmented_steams_figures(tmp_path: Path, view: str) -> None:
+    """An app Augmented Steam was asked about shows its figures, and any other blanks."""
+    shown = report_view(tmp_path, view, _on_every_list(AUGMENTED)).rows
 
     assert [(row["appid"], *(row[column] for column in AUGMENTED_COLUMNS)) for row in shown] == [
         (70, *[None] * 7),

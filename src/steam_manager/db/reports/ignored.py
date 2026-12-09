@@ -26,4 +26,4 @@ def ignored(home_country: str) -> Report:
     :return: The query behind ``v_ignored``.
     """
     item = aliased(IgnoredApp, name="w")
-    return catalog_report(item, home_country, {"ignored_reason": item.reason})
+    return catalog_report(item, item.appid, home_country, {"ignored_reason": item.reason})

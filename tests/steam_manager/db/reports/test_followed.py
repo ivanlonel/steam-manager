@@ -3,7 +3,12 @@
 from typing import TYPE_CHECKING
 
 from tests.steam_manager.db.reports._parity import mismatches, notebook_view, report_view
-from tests.steam_manager.db.reports._samples import AUGMENTED_COLUMNS, FALLBACK_ONLY, FULL_GAME
+from tests.steam_manager.db.reports._samples import (
+    AUGMENTED_COLUMNS,
+    FALLBACK_ONLY,
+    FULL_GAME,
+    TRACKING_COLUMNS,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -17,6 +22,7 @@ def test_followed_has_the_notebooks_columns_plus_store_categories(tmp_path: Path
         *notebooks,
         "store_categories",
         *AUGMENTED_COLUMNS,
+        *TRACKING_COLUMNS,
     ]
 
 

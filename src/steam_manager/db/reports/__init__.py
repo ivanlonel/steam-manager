@@ -18,6 +18,7 @@ from steam_manager.db.reports import (
     library,
     scores,
     store_columns,
+    tracked,
     wishlist,
 )
 
@@ -35,6 +36,7 @@ __all__ = [
     "reports",
     "scores",
     "store_columns",
+    "tracked",
     "wishlist",
 ]
 
@@ -55,6 +57,7 @@ def reports(*, home_country: str) -> dict[str, Report]:
         "v_achievement_status": library.achievement_status(),
         "v_ignored": ignored.ignored(home_country),
         "v_followed": followed.followed(home_country),
+        "v_tracked": tracked.tracked(home_country),
     }
 
 

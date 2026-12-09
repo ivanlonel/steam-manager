@@ -25,7 +25,7 @@ from steam_manager.db.schema.classification import AppRatingDescriptor
 from steam_manager.db.schema.offers import OfferDiscount
 
 if TYPE_CHECKING:
-    from sqlalchemy import SQLColumnExpression
+    from sqlalchemy import SQLColumnExpression, Subquery
 
     from steam_manager.db.reports.scores import Columns, Report
 
@@ -109,12 +109,16 @@ def catalog_columns(store: Store, home_country: str) -> dict[str, SQLColumnExpre
 
 
 def catalog_report(
-    item: type[FollowedApp | IgnoredApp], home_country: str, after_name: Columns
+    item: type[FollowedApp | IgnoredApp] | Subquery,
+    appid: SQLColumnExpression[int],
+    home_country: str,
+    after_name: Columns,
 ) -> Report:
     """
     Build a report of a list's apps with the catalog columns, then the other store columns.
 
-    :param item: The list's alias (``w``).
+    :param item: The list's alias or subquery (``w``).
+    :param appid: Its appid column.
     :param home_country: The profile's home country.
     :param after_name: The list's own columns, shown after the app's name.
     :return: The report's query.
@@ -122,7 +126,7 @@ def catalog_report(
     store = Store.aliases()
     catalog = catalog_columns(store, home_country)
     columns: Columns = {
-        "appid": item.appid,
+        "appid": appid,
         "name": store.listed.name,
         **after_name,
         **catalog,
@@ -132,7 +136,7 @@ def catalog_report(
             if name not in catalog
         },
     }
-    return store.report(columns, item, home_country)
+    return store.report(columns, item, appid, home_country)
 
 
 def followed(home_country: str) -> Report:
@@ -142,4 +146,5 @@ def followed(home_country: str) -> Report:
     :param home_country: The profile's home country.
     :return: The query behind ``v_followed``.
     """
-    return catalog_report(aliased(FollowedApp, name="w"), home_country, {})
+    item = aliased(FollowedApp, name="w")
+    return catalog_report(item, item.appid, home_country, {})

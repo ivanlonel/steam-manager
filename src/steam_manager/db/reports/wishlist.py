@@ -107,7 +107,7 @@ def wishlist(home_country: str) -> Report:
         **scored_store_columns(store, home_country),
         **history_and_players(store),
     }
-    return store.report(columns, item, home_country).order_by(*order)
+    return store.report(columns, item, item.appid, home_country).order_by(*order)
 
 
 def wishlist_category_size() -> Report:
