@@ -1,5 +1,5 @@
 """
-The user's own organisation of apps: tracking statuses and custom lists.
+The user's own organization of apps: tracking statuses and custom lists.
 
 The command line calls these, and the web interface will. Each change is one transaction that
 takes the write lock before it reads anything, so two programs changing the same profile take

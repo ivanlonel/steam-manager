@@ -51,7 +51,7 @@ Branch coverage must stay at or above 90%. Tests that talk to Steam or Augmented
 
 ## The user's own tables
 
-The tables holding the user's own data, such as the tracking statuses, are never rebuilt: Alembic migrates them. A change to one in `src/steam_manager/db/user_tables.py` needs a new revision, written by hand, in `src/steam_manager/db/migrations/versions/`, whose `down_revision` is the latest one. `test_the_migrations_build_the_declared_tables` fails until the migrations build exactly the declared tables. SQLite refuses to rename a table while a view names a missing one, so a revision that alters a table drops the reports' views first; opening the profile writes them again.
+The tables holding the user's own data, such as the tracking statuses, are never rebuilt: Alembic migrates them. A change to one in `src/steam_manager/db/user_tables.py` needs a new revision, written by hand, in `src/steam_manager/db/migrations/versions/`, whose `down_revision` is the latest one. `test_the_migrations_build_the_declared_tables` fails until the migrations build exactly the declared tables. SQLite refuses to rename a table while any view names a missing one, the user's own views included, so a revision that alters a table runs its batch operations with `PRAGMA legacy_alter_table = ON`, which lets the rename through; opening the profile writes the reports' views again.
 
 ## Documentation
 

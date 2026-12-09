@@ -16,6 +16,7 @@ usage/getting-started
 usage/profiles
 usage/signin
 usage/sync
+usage/tracking
 usage/reports
 ```
 

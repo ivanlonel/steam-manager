@@ -35,7 +35,7 @@ The owner's order (2026-12-01):
 |   1b | Pay down the deferred minors and the owed items                                                   | #35–#41      |
 |   1c | Keep a QR sign-in alive: take the refresh token Steam renews                                      | #42          |
 |    2 | Sign-in by username, password and Steam Guard (the sign-in, the minors, then the first run's fix) | #46–#47, #49 |
-|    3 | Tracking status and custom lists                                                                  |              |
+|    3 | Tracking status and custom lists (the tables, reports and sync, then the commands and import)     | #50–#51      |
 |    4 | IGDB's time-to-beat                                                                               |              |
 |    5 | IsThereAnyDeal's prices                                                                           |              |
 
@@ -62,6 +62,13 @@ option is `signin --password`. Of part 1b's deferred minors, `app.dlc_packageid`
 `2026-12-06-m2-part2-password-signin.md`. The spike of 2026-12-06 found that plain form fields
 begin a password sign-in, that the right Steam Guard code gets EResult 29, and that the refresh
 token renews as a QR sign-in's does.
+
+The owner's decisions of 2026-12-08, for part 3: commands, plus a CSV import that replaces
+after saying what changes and asking; no importer for the notebook's `list_entry`; the tracking
+status, its date and the custom lists in `v_games`, the account reports and a new `v_tracked`;
+apps named by appid or store URL, one no sync knows accepted and fetched by the next; a status
+apps have removed only by moving them with `--to`; custom lists that exist on their own. Its
+plan is `2026-12-08-m2-part3-tracking-and-lists.md`.
 
 ## How a stage runs
 
@@ -101,11 +108,12 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 - IGDB's time-to-beat (the user's own Twitch client ID and secret; free for non-commercial use)
   and IsThereAnyDeal's prices at other stores and historical lows (the user's own key): the
   owner's choice of 2026-11-30, since HowLongToBeat forbids automated access.
-- The tracking status in `v_games` (never `on_notion`), with part 3.
-- Alembic's baseline with the first table of the user's own data. A stale view blocks SQLite
-  renaming the tables it reads, so a release that retires a report drops its view by name.
+- The first migration that alters a user table: SQLite refuses to rename a table while any view
+  names a missing one, the user's own views included, so it runs its batch operations with
+  `PRAGMA legacy_alter_table = ON`, as CONTRIBUTING says; the open writes the reports' views
+  again. A release that retires a report drops its view by name.
 - `wishlist_item_category` will reference a Steam table that gets recreated; a table moving
-  from Steam data to user data; a busy timeout once there are concurrent writers.
+  from Steam data to user data.
 
 ## Deferred minors
 
@@ -114,10 +122,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 **Milestone 2, part 2 (pull request #46)**
 
 - An `allowed_confirmations` sent empty gives `(EAuthSessionGuardType )`, with no number.
-- End of input at the hidden prompt (Ctrl-D at `getpass` on Linux and macOS) prints a traceback,
-  for `--token` too: catch `EOFError` in `ask_secret`.
-- On a console that isn't a tty, such as mintty without ConPTY, `ask_secret` shows no prompt and
-  the password echoes.
 - An EResult 84 on a Steam Guard code gets `Steam refused the code`, not the rate limit's text.
 - The spec says a retried POST does what repeating it would do again; a retried
   `BeginAuthSessionViaCredentials` begins a second sign-in and sends the password again.
@@ -128,13 +132,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 2, part 2 (pull request #47)**
 
-- The error for a profile file that isn't SQLite doesn't say whether the archive or the database
-  can't be read, though the database can be rebuilt and the archive can't.
-- `_held`'s `holders` is a `Mapping[str, set[int]]`; rule 5 wants `AbstractSet[int]` inside.
 - `_arrow_type`'s docstring says it reads a type as SQLite's affinity does; NUMERIC and BLOB map
   to text, and SQLite's shortened float spellings aren't matched.
-- `docs/usage/sync.md`'s list of the apps that get full entries doesn't name the DLC an account
-  DLC requires.
 
 ## The owner's to-dos
 

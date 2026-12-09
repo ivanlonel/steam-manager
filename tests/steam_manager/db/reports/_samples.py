@@ -313,7 +313,7 @@ AUGMENTED_COLUMNS: Final = (
 """The columns of Augmented Steam's figures, which the notebook's reports don't have."""
 
 TRACKING_COLUMNS: Final = ("tracking_status", "tracking_status_changed", "custom_lists")
-"""The columns of the user's own organisation of an app, which no notebook report has."""
+"""The columns of the user's own organization of an app, which no notebook report has."""
 
 TRACKED: Final[Sample] = {
     "custom_list": [{"name": "Co-op"}, {"name": "Backlog picks"}],

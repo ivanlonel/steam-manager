@@ -1,4 +1,4 @@
-"""Fixtures for the user's own organisation: a profile database as an open leaves it."""
+"""Fixtures for the user's own organization: a profile database as an open leaves it."""
 
 from typing import TYPE_CHECKING
 

@@ -1,1 +1,1 @@
-"""Tests for the user's own organisation of apps."""
+"""Tests for the user's own organization of apps."""

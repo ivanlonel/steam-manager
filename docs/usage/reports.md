@@ -86,16 +86,17 @@ peaks, as its server sends them, and blanks for the rest. The grades and each si
 `v_games`, `v_wishlist`, `v_owned`, `v_followed`, `v_ignored` and `v_tracked` show how you
 organized each app:
 
-| Column                    | What it holds                                                   |
-| ------------------------- | --------------------------------------------------------------- |
-| `tracking_status`         | Its tracking status, such as `playing`                          |
-| `tracking_status_changed` | The day you last changed it, as `YYYY-MM-DD`, on your own clock |
-| `custom_lists`            | The custom lists it is in: a JSON array of their names, A to Z  |
+| Column                    | What it holds                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------ |
+| `tracking_status`         | Its tracking status, such as `playing`                                         |
+| `tracking_status_changed` | The day you last changed it, as `YYYY-MM-DD`, on your own clock                |
+| `custom_lists`            | The custom lists it is in: a JSON array of their names, sorted, capitals first |
 
 An app you didn't organize shows blanks. The columns come last, except in `v_games`, where they
 follow `followed`, and in `v_tracked`, where they follow `name`. The tables behind them,
 `tracking_status`, `tracked_app`, `custom_list` and `custom_list_app`, hold your own data:
-nothing a sync fetches can rebuild them.
+nothing a sync fetches can rebuild them. [Tracking statuses and custom lists](tracking.md) says
+how to set them.
 
 ## Exports
 

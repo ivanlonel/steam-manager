@@ -362,6 +362,13 @@ steam-manager rebuild                       # replay the archive through the loa
 steam-manager status                        # what is archived, how old, what is stale
 steam-manager export <table or report> [--format csv|tsv|json|jsonl|parquet|xlsx] [--output FILE]
 steam-manager db path | check               # where the database is; integrity and foreign keys
+steam-manager tracking set <status> <app>... | clear <app>... | show [<status>]
+                       | import <file> [--yes]   # apps' tracking statuses; a CSV file replaces them
+steam-manager tracking statuses | add-status <name> | rename-status <name> <new>
+                       | remove-status <name> [--to <status>]
+steam-manager lists create <name> | delete <name> [--yes] | rename <name> <new>
+                    | add <list> <app>... | remove <list> <app>... | show [<list>]
+                    | import <file> [--yes]      # custom lists; a CSV file replaces their apps
 ```
 
 A profile is chosen with `--profile` or `STEAM_MANAGER_PROFILE`; with a single profile it is
@@ -373,7 +380,8 @@ Decided with the owner (2026-11-28):
 - **Exit codes:** 0 when a command finishes, a sync whose requests partly failed included (it
   lists them); 1 when it stopped early or its input was wrong, a command line that can't be
   parsed included (cyclopts' own code would be 2).
-- **`profile remove`** asks first, since the archive it deletes takes hours to fetch again;
+- **`profile remove`** asks first, since the archive it deletes takes hours to fetch again, and
+  the database holds the tracking statuses and custom lists, which nothing can fetch (2026-12-08);
   `--yes` skips the question.
 
 Builder's calls (2026-11-29):
@@ -438,6 +446,27 @@ The builder's calls:
   can't answer the question, and a guess would delete. Answering no keeps the profile and
   exits 0. The folder is moved aside before it is deleted: on Windows, a file another program
   holds open fails the move, and the profile stays whole.
+- **`tracking` and `lists`** (milestone 2, part 3). The owner's decisions of 2026-12-08:
+  commands, and a CSV import, which replaces after saying what changes and asking, `--yes`
+  skipping the question and needed without a terminal; a status apps have is removed only by
+  moving them with `--to`, dated today; a custom list exists on its own. The builder's calls:
+  - An app is named by its appid or its store page's URL (`store.steampowered.com/app/<id>`,
+    `agecheck` included); anything else is refused, named without a query string or fragment.
+    An app no sync has fetched is accepted, and the command names those the next sync fetches.
+  - Names lose their surrounding spaces and match exactly, case included. `tracking set` and
+    `lists add` refuse an unknown status or list, naming those there are; only an import
+    creates what it names, and says so before it asks.
+  - Each change is one transaction that takes the write lock before it reads. The commands
+    open the profile without loading what a sync archived, unless no load has filled the Steam
+    tables yet; while a load holds the lock, they wait SQLite's 5 s, then end with the
+    "another program is writing" line.
+  - An import reads a CSV file by its header: `appid` and `tracking_status`, or `appid` and
+    `custom_list`, or `custom_lists` as `v_tracked` writes it; other columns are ignored, so
+    one export of `v_tracked` imports both. UTF-8, with a byte order mark or without; commas,
+    semicolons or tabs, as its first line has them. Every bad row is named by its line, ten and
+    then how many more, and nothing changes. It dates what it adds or changes today and reads
+    no date. A list the file leaves out is kept, empty.
+  - `lists delete` asks only when the list holds apps.
 - **Commands that never read the tables** (`profile`, `status`, `db path`, `db check`) don't
   open the profile, and don't load. `db check` opens the database file as it is.
 - **`status`** reads the archive, never the database (opening it upgrades an older layout in
@@ -833,7 +862,7 @@ The builder's calls:
   `augmented_app`: HowLongToBeat's three times, the two peaks of players, and Metacritic users'
   and OpenCritic's scores. The table joins by appid, so no report gains a row, and an app never
   asked about shows blanks. An app its server doesn't know has peaks of 0, as it sends them.
-- The user's own organisation (milestone 2, part 3, the owner's decision of 2026-12-08):
+- The user's own organization (milestone 2, part 3, the owner's decision of 2026-12-08):
   `v_games`, `v_wishlist`, `v_owned`, `v_followed` and `v_ignored` show
   `tracking_status`, `tracking_status_changed` and `custom_lists`, a JSON array of the lists'
   names in name order, blank when there are none. In `v_games` they follow `followed`, where
