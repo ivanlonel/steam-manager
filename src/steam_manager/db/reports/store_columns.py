@@ -172,7 +172,7 @@ def augmented_columns() -> dict[str, SQLColumnExpression[Any]]:
 
 def tracking_columns(appid: SQLColumnExpression[int]) -> dict[str, SQLColumnExpression[Any]]:
     """
-    Name the user's own organisation of an app: its tracking status, since when, its lists.
+    Name the user's own organization of an app: its tracking status, since when, its lists.
 
     Each one is looked up by the app, so no report gains a row, and an app the user never
     organized shows blanks.

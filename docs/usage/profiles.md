@@ -50,8 +50,9 @@ export STEAM_MANAGER_PROFILE=76561197960287930
 `--profile` wins over the variable. `steam-manager profile list` shows the profiles there are.
 
 `steam-manager profile remove` deletes a profile's folder after asking. Since its archive can take
-hours to fetch again, a script must confirm with `--yes`: without a terminal to ask on, the
-command refuses. A signed-in profile is signed out first, its sign-in ended at Steam; when that
+hours to fetch again, and its database holds your tracking statuses and custom lists, which
+nothing can fetch again ([Tracking statuses and custom lists](tracking.md)), a script must confirm
+with `--yes`: without a terminal to ask on, the command refuses. A signed-in profile is signed out first, its sign-in ended at Steam; when that
 fails, the profile is kept and the command says why.
 
 ## The settings file
