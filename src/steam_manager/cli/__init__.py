@@ -92,10 +92,13 @@ def ask_secret(prompt: str) -> str:
     Ask the user for a secret: typed without echo at a terminal, else the first line piped in.
 
     :param prompt: What to ask, shown at a terminal.
-    :return: The secret, without its line break.
+    :return: The secret, without its line break; empty when the input ended.
     """
     if sys.stdin.isatty():
-        return getpass.getpass(prompt)
+        try:
+            return getpass.getpass(prompt)
+        except EOFError:  # input that ended, as with Ctrl-D: no answer, as from a pipe
+            return ""
     return sys.stdin.readline().rstrip("\r\n")
 
 

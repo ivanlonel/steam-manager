@@ -17,11 +17,14 @@ from steam_manager.db.steam_schema import ensure_steam_schema
 from steam_manager.db.user_schema import upgrade_user_tables
 from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE, SETTINGS_FILE
 from steam_manager.transport import Transport
+from tests._fakes import MemoryStore
 from tests.steam_manager._locks import write_locked
 from tests.steam_manager.cli.conftest import NO_STORE, Terminal, add_profile
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from steam_manager.credentials import Credentials
 
 
 def test_connect_opens_the_applications_transport() -> None:
@@ -34,18 +37,21 @@ def test_connect_opens_the_applications_transport() -> None:
     assert asyncio.run(opened())
 
 
-def run_main(monkeypatch: pytest.MonkeyPatch, home: Path, *tokens: str) -> int | str | None:
+def run_main(
+    monkeypatch: pytest.MonkeyPatch, home: Path, *tokens: str, store: Credentials = NO_STORE
+) -> int | str | None:
     r"""
     Run :func:`main` as the installed script runs it, in the data folder *home*.
 
     :param monkeypatch: Sets the process's arguments and environment.
     :param home: The data folder.
     :param \*tokens: The command line, without the program's name.
+    :param store: The credential store, never the real one: by default, none at all.
     :return: The code it exits with.
     """
     monkeypatch.setenv("STEAM_MANAGER_HOME", str(home))
     monkeypatch.delenv(PROFILE_ENV, raising=False)
-    monkeypatch.setattr("keyring.get_keyring", lambda: NO_STORE)  # never the real store
+    monkeypatch.setattr("keyring.get_keyring", lambda: store)
     monkeypatch.setattr("sys.argv", ["steam-manager", *tokens])
     with pytest.raises(SystemExit) as caught:
         main()
@@ -260,3 +266,28 @@ def test_main_reports_a_database_from_a_newer_release(
     )
     with closing(sqlite3.connect(folder / DATABASE_FILE)) as connection:
         assert connection.execute("SELECT appid FROM app").fetchall() == [(620,)]
+
+
+def _ended(_prompt: str) -> NoReturn:
+    """
+    Answer a hidden prompt as a terminal whose input ended does, with Ctrl-D on Linux.
+
+    :param _prompt: The prompt, unused.
+    :raise EOFError: Always.
+    """
+    raise EOFError
+
+
+def test_end_of_input_at_a_hidden_prompt_is_an_empty_answer(
+    monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Input that ends at a hidden prompt answers nothing, so the command ends in one line."""
+    monkeypatch.setattr("sys.stdin", Terminal())
+    monkeypatch.setattr("getpass.getpass", _ended)
+    add_profile(home)
+
+    assert ask_secret("Token: ") == ""
+    assert run_main(monkeypatch, home, "signin", "--token", store=MemoryStore()) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("error: ")
+    assert error.count("\n") == 1
