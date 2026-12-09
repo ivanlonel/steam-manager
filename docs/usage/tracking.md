@@ -78,6 +78,12 @@ steam-manager lists import tracked.csv
 - Other columns are ignored, and `appid` may hold a store page's address too.
 - Save the file as *CSV UTF-8*. Commas, semicolons and tabs all work.
 
+In Excel, open the export through *Data*, *From Text/CSV*, with the file origin *65001: Unicode
+(UTF-8)* and the comma as delimiter. Opened by a double-click, the file is read in Windows' older
+encoding: an accented name such as `Coleção` turns into `ColeÃ§Ã£o`, and importing the file
+saved back would create that name and move every app to it. Where Excel separates with
+semicolons, a double-click also puts each line in one cell; the import then refuses the file.
+
 An import replaces everything: an app the file leaves out loses its status, and a list the file
 leaves out is emptied, though kept. Before it changes anything, it says what it would add, change
 and clear, and which statuses or lists it would create, and asks; a script confirms with
