@@ -107,3 +107,22 @@ def test_a_missing_column_is_named(tmp_path: Path) -> None:
         match=r"has no column tracking_status; it needs appid and tracking_status$",
     ):
         read_csv(path).require("appid", "tracking_status")
+
+
+def test_old_mac_line_endings_are_read(tmp_path: Path) -> None:
+    """A file whose lines end in a carriage return alone, as Excel for Mac can save, reads."""
+    path = tmp_path / "apps.csv"
+    path.write_bytes(b"appid,note\r620,a\r440,b\r")
+
+    table = read_csv(path)
+
+    assert table.rows == [(2, {"appid": "620", "note": "a"}), (3, {"appid": "440", "note": "b"})]
+
+
+def test_a_row_the_csv_reader_refuses_is_named(tmp_path: Path) -> None:
+    """A row Python's CSV reader can't read, such as an oversized cell, is one error naming it."""
+    path = tmp_path / "apps.csv"
+    path.write_bytes(b"appid,note\n620," + b"x" * 140_000 + b"\n")
+
+    with pytest.raises(ImportFileError, match=r"apps\.csv: line 2: field larger than field limit"):
+        read_csv(path)
