@@ -130,6 +130,23 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - `_typed`'s docstring leaves out `FetchError` and `CredentialStoreError`; no test pins the
   revocation before the first code; the test modulus is defined in two test modules.
 
+**Milestone 2, part 3 (pull request #51)**
+
+- `lists add` says "2 apps was in it already"; more than one needs "were".
+- `lists import`'s question counts memberships as apps: one app joining two lists reads as 2.
+- `cli/tracking.py`'s `_NONE` is unused, `"(not fetched yet)"` is written in both command
+  modules, and neither constant is `Final`.
+- `appid_from`: an argument over 4,300 digits gets Python's integer-limit message, `\d` takes
+  non-ASCII digits in a URL, and a URL's `user:password@` stays in the error.
+- `refusing` catches every `ValueError`: a loader bug met while a command loads recreated Steam
+  tables prints as an error line, not a traceback.
+- Imported status and list names aren't checked for control characters, and an export writes a
+  name, or any app's name, that begins with `=`, `+`, `-` or `@` as it is, which a spreadsheet
+  reads as a formula.
+- No test pins `Context.today()` as the local date rather than UTC's: the tests' clock is noon
+  UTC.
+- `docs/usage/profiles.md`'s `profile remove` paragraph has a 140-character line.
+
 **Milestone 2, part 2 (pull request #47)**
 
 - `_arrow_type`'s docstring says it reads a type as SQLite's affinity does; NUMERIC and BLOB map
