@@ -161,6 +161,8 @@ The builder's calls (2026-11-28):
   - The account apps include the library and the ignored apps once signed in, private ones too
     (the owner, 2026-12-01): a profile that opted in before signing in asks about them from its
     first signed-in sync. Which apps are private never leaves the profile's folder unasked.
+    From milestone 2's part 3 they also include the apps the user gave a tracking status or put
+    in a custom list, as the glossary always counted them (builder's call, 2026-12-08).
   - Stored, one row per app in `augmented_app` (the owner, 2026-11-30): HowLongToBeat's times,
     in whole minutes as the server floors HLTB's seconds, and its page; the day's and the
     all-time peak of players; Metacritic users' and OpenCritic's score, verdict and page; the
@@ -217,8 +219,13 @@ The builder's calls (2026-11-28):
   (a SteamID or profile URL gives public data only).
 - The refresh token is kept in the operating system's credential store and nowhere else.
 - A **tracking status** is one-or-none per app, from a customizable set whose defaults are
-  backlog, playing, played, dropped and on-hold. It keeps the date the user last changed it.
-- A **custom list** is a named set of apps; an app can be in many.
+  backlog, playing, played, dropped and on-hold. It keeps the date the user last changed it:
+  the local date, as `YYYY-MM-DD`, and setting the status an app already has keeps it
+  (builder's call, 2026-12-08).
+- A **custom list** is a named set of apps; an app can be in many. A list exists on its own,
+  and stays while empty until it is deleted (the owner, 2026-12-08).
+- An app can have a tracking status, or be in a custom list, before any sync has fetched it. It
+  is an account app, so the next sync fetches it (the owner, 2026-12-08).
 
 Verified live on 2026-12-01 (milestone 2, part 1's spike):
 
@@ -757,6 +764,26 @@ The builder's calls:
   the archive. Tables holding the user's own data are migrated with Alembic, whose baseline
   arrives with the first such table in milestone 2 (builder's call: milestone 1 has none).
 
+- Milestone 2's part 3 brings that baseline (builder's calls, 2026-12-08). Its tables, STRICT
+  and WITHOUT ROWID, sit on a declarative base of their own, so the Steam tables' drop and
+  fingerprint never see them:
+
+  - `tracking_status`: the statuses, each with its position; the baseline adds the five
+    defaults, and a status added goes last;
+  - `tracked_app`: an app's status and `tracking_status_changed`, the date it last changed; a
+    status renamed is renamed on its apps, and one an app holds can't be deleted;
+  - `custom_list`, and `custom_list_app`, keyed by appid first; a list renamed or deleted takes
+    its apps along.
+
+  No user table references a Steam table: an app can be organized before any sync knows it, and
+  a rebuild never touches them. The migrations, in `steam_manager/db/migrations`, are written by
+  hand, and a test checks them against the declared tables. Every open runs them first, before
+  the Steam tables are checked: a file at this release's revision is only read; otherwise the
+  check, made again, and the migrations are one transaction under the write lock. A revision this
+  release doesn't know, a newer release's, ends the command with
+  `the database was migrated by a newer release (revision <id>); upgrade steam-manager to open it`,
+  and nothing changes.
+
 - A file records each Steam table it holds, with a SHA-256 fingerprint of the DDL that built
   them. Opening it with a release whose fingerprint differs drops the recorded and the declared
   Steam tables, and only those, creates them again and has the caller replay the archive. A
@@ -792,7 +819,7 @@ The owner's decisions (2026-11-16):
   category, and milestone 6's saved rankings replace it.
 - `v_games` gains `owned`, `ignored` and the tracking status with their data in milestone 2,
   and never `on_notion`, which names the owner's personal Notion database. `owned` and
-  `ignored` came with the signed-in sync (milestone 2, part 1).
+  `ignored` came with the signed-in sync (milestone 2, part 1), the tracking status with part 3.
 
 The builder's calls:
 
@@ -806,6 +833,15 @@ The builder's calls:
   `augmented_app`: HowLongToBeat's three times, the two peaks of players, and Metacritic users'
   and OpenCritic's scores. The table joins by appid, so no report gains a row, and an app never
   asked about shows blanks. An app its server doesn't know has peaks of 0, as it sends them.
+- The user's own organisation (milestone 2, part 3, the owner's decision of 2026-12-08):
+  `v_games`, `v_wishlist`, `v_owned`, `v_followed` and `v_ignored` show
+  `tracking_status`, `tracking_status_changed` and `custom_lists`, a JSON array of the lists'
+  names in name order, blank when there are none. In `v_games` they follow `followed`, where
+  the notebook had `status`: the glossary's term replaces the notebook's name (builder's call).
+  The other reports show them last. `v_tracked` lists every app with a tracking status or in a
+  custom list, by appid, those no sync has fetched included, with blank store columns: the appid
+  and the name, the three columns, then `v_followed`'s. Each is looked up by appid, so no report
+  gains a row, and the account reports join the app they list by an outer join.
 - Each open compares every view with its report and rewrites only those that differ, after an
   upgrade or a change of home country. A current view is only read, so opening the database
   while a sync writes never waits for the sync's lock. Views of other names are left alone.
@@ -867,8 +903,10 @@ The builder's calls:
   so the answer's rows for one offer and country merge into one first: the page's values stand,
   and the record fills only their blanks. The discount is checked only against an option that
   sends an original price.
-- Foreign keys are off while loading and `PRAGMA foreign_key_check` runs before the commit;
-  a reference to an app nothing else describes gets a blank parent row. The check took 7.9 s
+- Foreign keys are off while loading and `PRAGMA foreign_key_check` runs before the commit, on
+  the Steam tables, the only ones a load writes: a user row another tool broke never stops a
+  sync, and `db check` still checks every table (2026-12-08). A reference to an app nothing
+  else describes gets a blank parent row. The check took 7.9 s
   after loading 26 million rows, a full catalog's import over an account's sync (checked
   2026-12-03). A load takes the write lock (`BEGIN IMMEDIATE`) before its first write, so it
   waits up to 5 s for another process's write instead of failing at once. It reads
@@ -982,7 +1020,8 @@ The builder's calls (2026-11-28):
   first of them that fails ends the step: a refused token fails each alike, and a run of failures
   would stop the host for the later steps. Then it asks the achievement progress of every owned
   app, 100 apps a request, and the notes of each game the latest list names. The account apps
-  are the wishlist's, the followed, the library's and the ignored ones.
+  are the wishlist's, the followed, the library's and the ignored ones, and from part 3 those
+  the user gave a tracking status or put in a custom list (2026-12-08).
 - **Country passes:** full entries are asked a country at a time. The home country is asked
   for every stale app; fallback country *n* for the stale apps no earlier country sells. An
   earlier country's answer in the same run decides; for an app no earlier pass asked, the

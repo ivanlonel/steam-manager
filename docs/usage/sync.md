@@ -21,7 +21,8 @@ wishlist step reads a private profile's wishlist too, and also the wishlist's ca
 : Signed in only: the library with its play times, the apps marked private and the games with
 notes; then each owned app's achievement progress and each game's notes.
 
-The wishlist's, the followed, the library's and the ignored apps are the **account apps**.
+The wishlist's, the followed, the library's and the ignored apps, and those you gave a tracking
+status or put in a custom list, are the **account apps**.
 
 `augmented`
 : Augmented Steam's figures for the account apps, private ones included, when the profile turned
@@ -31,8 +32,8 @@ it on ([Profiles](profiles.md#augmented-steam)). It runs alongside the steps aft
 : The apps each of the profile's stores lists, with a **light entry** for each.
 
 `apps`
-: A **full entry** for each account app and for the apps it points at (its DLC, demos, base game,
-soundtrack and the like), asked from the home store first and then from each fallback store for
+: A **full entry** for each account app and for the apps it points at (its DLC, the DLC it
+requires, demos, base game, soundtrack and the like), asked from the home store first and then from each fallback store for
 the apps the earlier ones don't sell. Then the account apps' current players, and the names of
 genres the store hasn't named yet.
 
@@ -211,7 +212,8 @@ steam-manager sync reviews --catalog-reviews
 ## Rebuilding and checking
 
 `steam-manager rebuild` empties the database's Steam tables and loads the whole archive into them
-again, asking Steam nothing. It prints what the load found, as a sync's summary does.
+again, asking Steam nothing. It prints what the load found, as a sync's summary does. Your
+tracking statuses and custom lists aren't Steam's, and a rebuild keeps them.
 
 `steam-manager db check` runs SQLite's integrity and foreign-key checks on the database and exits
 1 when either fails.

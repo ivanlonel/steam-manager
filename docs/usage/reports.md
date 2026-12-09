@@ -27,9 +27,14 @@ same store data. Signed in.
 `v_followed`
 : Every app the account follows, with the same store data.
 
+`v_tracked`
+: Every app you gave a tracking status or put in a custom list, with the same store data. An app
+no sync has fetched yet is there too, its store data blank until one does.
+
 `v_games`
 : Every app with review totals: its type, whether the store lists it, its reviews and scores,
-its price, its release date, and whether it is on the wishlist, owned, ignored or followed.
+its price, its release date, whether it is on the wishlist, owned, ignored or followed, and its
+tracking status and custom lists.
 
 `v_app_scores`
 : Every app's review summary, totals and scores.
@@ -75,6 +80,22 @@ users' and OpenCritic's scores, and its Widescreen Gaming Forum grades. `v_games
 An app that was never asked about shows blanks. One Augmented Steam doesn't know shows 0 for both
 peaks, as its server sends them, and blanks for the rest. The grades and each site's page are in
 `augmented_app` alone: export the table itself.
+
+### Tracking statuses and custom lists
+
+`v_games`, `v_wishlist`, `v_owned`, `v_followed`, `v_ignored` and `v_tracked` show how you
+organized each app:
+
+| Column                    | What it holds                                                   |
+| ------------------------- | --------------------------------------------------------------- |
+| `tracking_status`         | Its tracking status, such as `playing`                          |
+| `tracking_status_changed` | The day you last changed it, as `YYYY-MM-DD`, on your own clock |
+| `custom_lists`            | The custom lists it is in: a JSON array of their names, A to Z  |
+
+An app you didn't organize shows blanks. The columns come last, except in `v_games`, where they
+follow `followed`, and in `v_tracked`, where they follow `name`. The tables behind them,
+`tracking_status`, `tracked_app`, `custom_list` and `custom_list_app`, hold your own data:
+nothing a sync fetches can rebuild them.
 
 ## Exports
 
