@@ -3,9 +3,6 @@
 import os
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
-from threading import Barrier, BrokenBarrierError
 from typing import TYPE_CHECKING
 
 import pytest
@@ -26,7 +23,7 @@ from steam_manager.db.engine import open_database
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppTag
 from steam_manager.db.steam_schema import ensure_steam_schema, fingerprint
-from tests.steam_manager._locks import write_locked
+from tests.steam_manager._locks import race, write_locked
 from tests.steam_manager.db.schema.test_base import STEAM_TABLES
 
 if TYPE_CHECKING:
@@ -230,32 +227,8 @@ def test_two_threads_upgrading_recreate_once(tmp_path: Path) -> None:
     with older.begin() as connection:
         _age(connection)
     older.dispose()
-    starting = Barrier(2, timeout=10)
-    dropping = Barrier(2, timeout=0.5)
 
-    def meet(*arguments: object) -> None:
-        # Both have found the tables old when they go for the lock; only the first drops them.
-        if str(arguments[2]).startswith("BEGIN IMMEDIATE"):
-            starting.wait()
-        elif str(arguments[2]).lstrip().startswith("DROP TABLE"):
-            with suppress(BrokenBarrierError):
-                dropping.wait()
-
-    def upgrade(_: int) -> bool:
-        engine = open_database(path)
-        try:
-            return ensure_steam_schema(engine)
-        finally:
-            engine.dispose()
-
-    event.listen(Engine, "before_cursor_execute", meet)
-    try:
-        with ThreadPoolExecutor(2) as pool:
-            recreated = sorted(pool.map(upgrade, range(2)))
-    finally:
-        event.remove(Engine, "before_cursor_execute", meet)
-
-    assert recreated == [False, True]
+    assert race(path, ensure_steam_schema, "DROP TABLE") == [False, True]
 
 
 def test_the_fingerprint_is_the_same_across_processes() -> None:
