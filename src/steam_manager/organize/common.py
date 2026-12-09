@@ -1,5 +1,7 @@
 """What the tracking statuses and the custom lists share: names, unknown apps and writing."""
 
+import csv
+import io
 import itertools
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -8,18 +10,148 @@ from typing import TYPE_CHECKING, Any, Final
 from sqlalchemy import func, select, update
 
 from steam_manager.db.schema.apps import App
+from steam_manager.steam.store import appid_from
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable
+    from collections.abc import Generator, Iterable, Mapping, MutableSequence, Sequence
+    from pathlib import Path
 
     from sqlalchemy import Connection, Engine
     from sqlalchemy.orm import InstrumentedAttribute
 
     from steam_manager.db.user_tables import UserBase
 
-__all__ = ["Naming", "clean_name", "unknown_apps", "writing"]
+__all__ = [
+    "BATCH",
+    "Changes",
+    "CsvTable",
+    "ImportFileError",
+    "Naming",
+    "appid_in",
+    "bad_rows",
+    "clean_name",
+    "read_csv",
+    "unknown_apps",
+    "writing",
+]
 
-_BATCH: Final = 500
+BATCH: Final = 500
+"""How many apps one statement names at most, well within SQLite's limit on parameters."""
+_SHOWN: Final = 10
+_SEPARATORS: Final = ",;\t"
+
+
+class ImportFileError(ValueError):
+    """A file to import can't be: unreadable, not UTF-8, without a column, or with bad rows."""
+
+
+@dataclass(frozen=True, slots=True)
+class Changes:
+    """What importing a file changes, or would."""
+
+    added: int = 0
+    """The apps given a status, or the memberships, it adds."""
+    changed: int = 0
+    """The apps whose status it changes."""
+    removed: int = 0
+    """The apps whose status it clears, or the memberships it takes away."""
+    created: tuple[str, ...] = ()
+    """The statuses or lists it creates, in the order the file names them."""
+
+
+@dataclass(frozen=True, slots=True)
+class CsvTable:
+    """A CSV file read for an import: its columns, and its rows by column."""
+
+    path: Path
+    """The file."""
+    header: tuple[str, ...]
+    """Its columns' names."""
+    rows: list[tuple[int, dict[str, str]]]
+    """Each row that isn't blank, with the line it starts on; a missing cell is empty."""
+
+    def require(self, *columns: str) -> None:
+        r"""
+        Check that the file has the columns an import reads.
+
+        :param \*columns: Their names.
+        :raise ImportFileError: When one is missing, naming it and every one needed.
+        """
+        for column in columns:
+            if column not in self.header:
+                message = f"{self.path} has no column {column}; it needs {' and '.join(columns)}"
+                raise ImportFileError(message)
+
+
+def read_csv(path: Path) -> CsvTable:
+    """
+    Read a CSV file to import, as a spreadsheet saves one.
+
+    Its first line names the columns. The separator is a comma, a semicolon, as Excel writes in
+    some languages, or a tab, whichever that line uses; a byte order mark is ignored.
+
+    :param path: The file.
+    :return: Its columns and rows.
+    :raise ImportFileError: When it can't be read, isn't UTF-8, or has no first line.
+    """
+    try:
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            text = stream.read()
+    except UnicodeDecodeError:
+        message = f"{path} isn't UTF-8 text: save it as CSV UTF-8"
+        raise ImportFileError(message) from None
+    except OSError as error:
+        message = f"can't read {path}: {error.strerror or error}"
+        raise ImportFileError(message) from error
+    first = text.partition("\n")[0].strip()
+    if not first:
+        message = f"{path} is empty: it needs a header line naming its columns"
+        raise ImportFileError(message)
+    try:
+        separator = csv.Sniffer().sniff(first, delimiters=_SEPARATORS).delimiter
+    except csv.Error:  # one column, or none of them: a comma, which a missing column names
+        separator = ","
+    reader = csv.reader(io.StringIO(text), delimiter=separator)
+    header = tuple(cell.strip() for cell in next(reader))
+    rows: list[tuple[int, dict[str, str]]] = []
+    while True:
+        start = reader.line_num + 1
+        cells = next(reader, None)
+        if cells is None:
+            break
+        if any(cell.strip() for cell in cells):
+            filled = [*cells, *[""] * (len(header) - len(cells))]
+            rows.append((start, dict(zip(header, filled, strict=False))))
+    return CsvTable(path, header, rows)
+
+
+def appid_in(row: Mapping[str, str], line: int, problems: MutableSequence[str]) -> int | None:
+    """
+    Read a row's app from its ``appid`` cell, as a command reads one, noting a bad cell.
+
+    :param row: The row, by column.
+    :param line: The line it starts on.
+    :param problems: Where a bad cell is noted, as ``line <n>: <why>``.
+    :return: The appid, or ``None`` when the cell names no app.
+    """
+    try:
+        return appid_from(row["appid"])
+    except ValueError as error:
+        problems.append(f"line {line}: {error}")
+        return None
+
+
+def bad_rows(path: Path, problems: Sequence[str]) -> ImportFileError:
+    """
+    Name a file's bad rows in one error: the first ten, then how many more.
+
+    :param path: The file.
+    :param problems: Each bad row's ``line <n>: <why>``, in order.
+    :return: The error, to raise.
+    """
+    shown = "; ".join(problems[:_SHOWN])
+    more = f"; and {len(problems) - _SHOWN} more" if len(problems) > _SHOWN else ""
+    return ImportFileError(f"{path}: {shown}{more}")
 
 
 def clean_name(text: str, what: str) -> str:
@@ -49,7 +181,7 @@ def unknown_apps(engine: Engine, appids: Iterable[int]) -> list[int]:
     wanted = sorted(set(appids))
     known: set[int] = set()
     with engine.connect() as connection:
-        for chunk in itertools.batched(wanted, _BATCH, strict=False):
+        for chunk in itertools.batched(wanted, BATCH, strict=False):
             known.update(connection.scalars(select(App.appid).where(App.appid.in_(chunk))))
     return [appid for appid in wanted if appid not in known]
 

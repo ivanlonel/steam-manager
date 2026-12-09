@@ -9,9 +9,12 @@ from sqlalchemy import insert, select
 from steam_manager.db.schema.apps import App
 from steam_manager.db.user_tables import TrackedApp
 from steam_manager.organize import statuses
+from steam_manager.organize.common import Changes, ImportFileError
 from steam_manager.organize.statuses import StatusError, Tracked
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sqlalchemy import Engine
 
 TODAY: Final = date(2026, 12, 8)
@@ -213,3 +216,103 @@ def test_listed_counts_the_apps_each_status_has(engine: Engine) -> None:
         ("dropped", 0),
         ("on-hold", 0),
     ]
+
+
+def _file(tmp_path: Path, text: str) -> Path:
+    """
+    Write a CSV file to import.
+
+    :param tmp_path: Where it goes.
+    :param text: Its text.
+    :return: The file.
+    """
+    path = tmp_path / "statuses.csv"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_an_excel_csv_imports(tmp_path: Path) -> None:
+    """Excel's file reads by column name, other columns ignored, an empty status as none."""
+    path = tmp_path / "statuses.csv"
+    path.write_bytes(
+        b"\xef\xbb\xbfappid;name;tracking_status\r\n620;Portal 2;playing\r\n440;TF2;\r\n"
+    )
+
+    assert statuses.read_import(path) == {620: "playing"}
+
+
+def test_an_app_is_read_from_its_store_url_too(tmp_path: Path) -> None:
+    """An appid cell may hold the app's store URL, as a command argument may."""
+    path = _file(
+        tmp_path, "appid,tracking_status\nhttps://store.steampowered.com/app/620/,played\n"
+    )
+
+    assert statuses.read_import(path) == {620: "played"}
+
+
+def test_bad_rows_are_named_by_line(tmp_path: Path) -> None:
+    """Every bad row is named by its line, and the file gives nothing."""
+    path = _file(
+        tmp_path,
+        "appid,tracking_status\n620,playing\nportal,playing\n440,playing\n70,backlog\n10,x\n440,dropped\n440,playing\n",
+    )
+
+    with pytest.raises(ImportFileError) as error:
+        statuses.read_import(path)
+
+    assert str(error.value) == (
+        f"{path}: line 3: 'portal' isn't an appid or a store URL such as"
+        " https://store.steampowered.com/app/620/; line 7: app 440 has the status"
+        ' "playing" on line 4'
+    )
+
+
+def test_more_than_ten_bad_rows_are_counted(tmp_path: Path) -> None:
+    """The first ten bad rows are named, the rest counted."""
+    path = _file(tmp_path, "appid,tracking_status\n" + "x,playing\n" * 12)
+
+    with pytest.raises(ImportFileError, match=r"; line 11: .*; and 2 more$"):
+        statuses.read_import(path)
+
+
+def test_changes_counts_what_a_replacement_would_do(engine: Engine) -> None:
+    """Added, changed and cleared apps are counted, and the statuses the file would create."""
+    statuses.give(engine, "playing", [620], EARLIER)
+    statuses.give(engine, "backlog", [440], EARLIER)
+    statuses.give(engine, "dropped", [10], EARLIER)
+    wanted = {620: "playing", 440: "played", 70: "finished", 730: "next", 80: "finished"}
+
+    assert statuses.changes(engine, wanted) == Changes(
+        added=3, changed=1, removed=1, created=("finished", "next")
+    )
+    assert _rows(engine) == [
+        (10, "dropped", "2026-11-30"),
+        (440, "backlog", "2026-11-30"),
+        (620, "playing", "2026-11-30"),
+    ]
+
+
+def test_replacing_keeps_the_dates_of_unchanged_statuses(engine: Engine) -> None:
+    """The file becomes every status: unchanged ones keep their date, new ones go last."""
+    statuses.give(engine, "playing", [620], EARLIER)
+    statuses.give(engine, "backlog", [440], EARLIER)
+    statuses.give(engine, "dropped", [10], EARLIER)
+
+    changes = statuses.replace(engine, {620: "playing", 440: "played", 70: "finished"}, TODAY)
+
+    assert changes == Changes(added=1, changed=1, removed=1, created=("finished",))
+    assert _rows(engine) == [
+        (70, "finished", "2026-12-08"),
+        (440, "played", "2026-12-08"),
+        (620, "playing", "2026-11-30"),
+    ]
+    assert [name for name, _ in statuses.listed(engine)] == [*DEFAULTS, "finished"]
+
+
+def test_replacing_with_the_statuses_apps_have_changes_nothing(engine: Engine) -> None:
+    """A file giving every app the status it has creates, adds and clears nothing."""
+    statuses.give(engine, "playing", [620], EARLIER)
+
+    assert statuses.replace(engine, {620: "playing"}, TODAY) == Changes()
+
+    assert _rows(engine) == [(620, "playing", "2026-11-30")]

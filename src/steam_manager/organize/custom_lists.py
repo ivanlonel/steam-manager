@@ -1,19 +1,44 @@
 """Custom lists: named sets of apps the user keeps, each until it is deleted."""
 
+import itertools
+import json
 from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import delete, func, insert, select
 
 from steam_manager.db.schema.apps import App
 from steam_manager.db.user_tables import CustomList, CustomListApp
-from steam_manager.organize.common import Naming, writing
+from steam_manager.organize.common import (
+    BATCH,
+    Changes,
+    ImportFileError,
+    Naming,
+    appid_in,
+    bad_rows,
+    read_csv,
+    writing,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
+    from collections.abc import Set as AbstractSet
+    from pathlib import Path
 
-    from sqlalchemy import Engine
+    from sqlalchemy import Connection, Engine
 
-__all__ = ["ListError", "add", "create", "delete_list", "listed", "members", "remove", "rename"]
+__all__ = [
+    "ListError",
+    "add",
+    "changes",
+    "create",
+    "delete_list",
+    "listed",
+    "members",
+    "read_import",
+    "remove",
+    "rename",
+    "replace",
+]
 
 
 class ListError(ValueError):
@@ -149,3 +174,144 @@ def members(engine: Engine, name: str) -> list[tuple[int, str | None]]:
     with engine.connect() as connection:
         _NAMING.known(connection, name)
         return [(row[0], row[1]) for row in connection.execute(query)]
+
+
+def _names_in(cell: str) -> list[str] | None:
+    """
+    Read the lists a ``custom_lists`` cell names, as ``v_tracked`` writes them.
+
+    :param cell: A JSON array of names.
+    :return: The names, without surrounding spaces and empty ones, or ``None`` when the cell
+        isn't such an array.
+    """
+    try:
+        names = json.loads(cell)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        return None
+    return [name.strip() for name in names if name.strip()]
+
+
+def read_import(path: Path) -> dict[str, frozenset[int]]:
+    """
+    Read the custom lists' apps a CSV file gives.
+
+    The file has an ``appid`` column, and either ``custom_list``, a row per membership, as an
+    export of ``custom_list_app`` has it, or ``custom_lists``, a JSON array of names per app, as
+    an export of ``v_tracked`` has it. Other columns are ignored, and a row naming no list is
+    skipped.
+
+    :param path: The file.
+    :return: Each list's apps, lists in the file's order.
+    :raise ImportFileError: When the file can't be read or lacks a column, or rows are bad: an
+        appid that isn't one, or a ``custom_lists`` cell that isn't an array of names. Every
+        bad row is named.
+    """
+    table = read_csv(path)
+    arrays = "custom_list" not in table.header and "custom_lists" in table.header
+    column = "custom_lists" if arrays else "custom_list"
+    for needed in ("appid", column):
+        if needed not in table.header:
+            message = (
+                f"{path} has no column {needed}; it needs appid and custom_list,"
+                " or custom_lists as v_tracked has it"
+            )
+            raise ImportFileError(message)
+    found: dict[str, set[int]] = {}
+    problems: list[str] = []
+    for line, row in table.rows:
+        cell = row[column].strip()
+        if not cell:
+            continue
+        names = _names_in(cell) if arrays else [cell]
+        if names is None:
+            problems.append(f"line {line}: custom_lists isn't a JSON array of names")
+            continue
+        appid = appid_in(row, line, problems)
+        if appid is None:
+            continue
+        for name in names:
+            found.setdefault(name, set()).add(appid)
+    if problems:
+        raise bad_rows(path, problems)
+    return {name: frozenset(appids) for name, appids in found.items()}
+
+
+def _memberships(connection: Connection) -> set[tuple[str, int]]:
+    """
+    Read every list's apps.
+
+    :param connection: The profile database.
+    :return: Each list and app in it.
+    """
+    query = select(CustomListApp.custom_list, CustomListApp.appid)
+    return {(row[0], row[1]) for row in connection.execute(query)}
+
+
+def _compare(
+    current: AbstractSet[tuple[str, int]],
+    names: Iterable[str],
+    wanted: Mapping[str, frozenset[int]],
+) -> tuple[Changes, set[tuple[str, int]]]:
+    """
+    Count what giving every list its wanted apps, and only those, changes.
+
+    :param current: Each list and app in it now.
+    :param names: The lists there are.
+    :param wanted: Each list's apps wanted.
+    :return: The memberships added and removed and the lists created, and the memberships
+        wanted.
+    """
+    pairs = {(name, appid) for name, appids in wanted.items() for appid in appids}
+    there = set(names)
+    created = tuple(name for name in wanted if name not in there)
+    return Changes(
+        added=len(pairs - current), removed=len(current - pairs), created=created
+    ), pairs
+
+
+def changes(engine: Engine, wanted: Mapping[str, frozenset[int]]) -> Changes:
+    """
+    Count what replacing every list's apps with *wanted* would change, changing nothing.
+
+    :param engine: The profile database.
+    :param wanted: Each list's apps wanted, as :func:`read_import` reads them.
+    :return: The memberships it would add and remove, and the lists it would create.
+    """
+    with engine.connect() as connection:
+        return _compare(_memberships(connection), _NAMING.names(connection), wanted)[0]
+
+
+def replace(engine: Engine, wanted: Mapping[str, frozenset[int]]) -> Changes:
+    """
+    Replace every list's apps with *wanted*: a list it leaves out is kept, empty.
+
+    A list it names that doesn't exist is created.
+
+    :param engine: The profile database.
+    :param wanted: Each list's apps wanted, as :func:`read_import` reads them.
+    :return: The memberships it added and removed, and the lists it created.
+    """
+    with writing(engine) as connection:
+        current = _memberships(connection)
+        found, pairs = _compare(current, _NAMING.names(connection), wanted)
+        if found.created:
+            connection.execute(insert(CustomList), [{"name": name} for name in found.created])
+        gone: dict[str, list[int]] = {}
+        for name, appid in sorted(current - pairs):
+            gone.setdefault(name, []).append(appid)
+        for name, appids in gone.items():
+            for chunk in itertools.batched(appids, BATCH, strict=False):
+                connection.execute(
+                    delete(CustomListApp).where(
+                        CustomListApp.custom_list == name, CustomListApp.appid.in_(chunk)
+                    )
+                )
+        adding = sorted(pairs - current)
+        if adding:
+            connection.execute(
+                insert(CustomListApp),
+                [{"custom_list": name, "appid": appid} for name, appid in adding],
+            )
+    return found

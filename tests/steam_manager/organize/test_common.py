@@ -6,9 +6,11 @@ import pytest
 from sqlalchemy import insert
 
 from steam_manager.db.schema.apps import App
-from steam_manager.organize.common import clean_name, unknown_apps
+from steam_manager.organize.common import ImportFileError, clean_name, read_csv, unknown_apps
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sqlalchemy import Engine
 
 
@@ -29,3 +31,79 @@ def test_unknown_apps_are_those_no_sync_fetched(engine: Engine) -> None:
         connection.execute(insert(App), [{"appid": 620, "name": "Portal 2"}])
 
     assert unknown_apps(engine, [999, 620, 440, 999]) == [440, 999]
+
+
+def test_a_csv_is_read_by_column_with_its_line_numbers(tmp_path: Path) -> None:
+    """Rows come with the line each starts on and their cells by column; blank rows are skipped."""
+    path = tmp_path / "apps.csv"
+    path.write_bytes(b'appid,note\n620,"two\nlines"\n\n440\n')
+
+    table = read_csv(path)
+
+    assert table.header == ("appid", "note")
+    assert table.rows == [
+        (2, {"appid": "620", "note": "two\nlines"}),
+        (5, {"appid": "440", "note": ""}),
+    ]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"\xef\xbb\xbfappid;note\r\n620;a,b\r\n", b"appid\tnote\n620\ta,b\n"],
+    ids=["excel", "tsv"],
+)
+def test_the_separator_and_a_bom_are_found(tmp_path: Path, content: bytes) -> None:
+    """Excel's byte order mark and semicolons, or tabs, are read as such: a comma is a cell's."""
+    path = tmp_path / "apps.csv"
+    path.write_bytes(content)
+
+    table = read_csv(path)
+
+    assert (table.header, table.rows) == (
+        ("appid", "note"),
+        [(2, {"appid": "620", "note": "a,b"})],
+    )
+
+
+def test_a_single_column_is_read_with_commas(tmp_path: Path) -> None:
+    """A header of one column has no separator to find: the comma is taken."""
+    path = tmp_path / "apps.csv"
+    path.write_bytes(b"appid\n620\n")
+
+    table = read_csv(path)
+
+    assert (table.header, table.rows) == (("appid",), [(2, {"appid": "620"})])
+
+
+def test_a_file_that_isnt_utf8_is_refused(tmp_path: Path) -> None:
+    """A file in another encoding, as Excel's plain CSV is, says how to save it."""
+    path = tmp_path / "apps.csv"
+    path.write_bytes("appid,note\n620,jogando é\n".encode("cp1252"))
+
+    with pytest.raises(
+        ImportFileError, match=r"apps\.csv isn't UTF-8 text: save it as CSV UTF-8$"
+    ):
+        read_csv(path)
+
+
+def test_an_empty_file_or_a_folder_is_refused(tmp_path: Path) -> None:
+    """A file with no header, or a path that can't be read as a file, is named."""
+    empty = tmp_path / "empty.csv"
+    empty.write_bytes(b"")
+
+    with pytest.raises(ImportFileError, match=r"empty\.csv is empty: it needs a header line"):
+        read_csv(empty)
+    with pytest.raises(ImportFileError, match=r"^can't read "):
+        read_csv(tmp_path)
+
+
+def test_a_missing_column_is_named(tmp_path: Path) -> None:
+    """A file without a column the import needs names it, and every column needed."""
+    path = tmp_path / "apps.csv"
+    path.write_text("appid,status\n620,playing\n", encoding="utf-8")
+
+    with pytest.raises(
+        ImportFileError,
+        match=r"has no column tracking_status; it needs appid and tracking_status$",
+    ):
+        read_csv(path).require("appid", "tracking_status")
