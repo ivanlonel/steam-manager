@@ -19,7 +19,7 @@ SteamID64, holding three files:
 - `settings.json`: the profile's settings, described below.
 - `steam.sqlite`: the database the reports and exports read.
 - `archive.sqlite`: the raw archive, the latest answer to each request, from Steam, Augmented
-  Steam or an import, as it was sent. The database is built from it, so `steam-manager rebuild` can fill the database again without asking Steam. It grows
+  Steam or an import, as it was sent. The database is built from it, so `steam-manager rebuild` can fill the database again without asking Steam, all but your tracking statuses and custom lists, which only the database holds. It grows
   to gigabytes with a full catalog.
 
 `steam-manager profile show` prints a profile's folder, its settings, and whether it is signed in
@@ -137,7 +137,8 @@ peaks of players, Metacritic users' and OpenCritic's scores, and the Widescreen 
 grades. With `augmented_steam` on, each sync asks it about each account app whose answer is
 stale, and the database keeps them in the `augmented_app` table. Signed in, the account apps
 include the library and the ignored apps, private ones too: a profile that turned it on before
-signing in asks about them from its first signed-in sync.
+signing in asks about them from its first signed-in sync. They also include the apps you gave a
+tracking status or put in a custom list.
 
 It is off by default because each request tells that server one of your account apps' ids, from
 your address. Turn it on when you add the profile:

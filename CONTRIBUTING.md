@@ -49,6 +49,10 @@ just test -k version  # arguments go to pytest
 
 Branch coverage must stay at or above 90%. Tests that talk to Steam or Augmented Steam carry the `live` marker and never run unless asked for with `-m live`.
 
+## The user's own tables
+
+The tables holding the user's own data, such as the tracking statuses, are never rebuilt: Alembic migrates them. A change to one in `src/steam_manager/db/user_tables.py` needs a new revision, written by hand, in `src/steam_manager/db/migrations/versions/`, whose `down_revision` is the latest one. `test_the_migrations_build_the_declared_tables` fails until the migrations build exactly the declared tables. SQLite refuses to rename a table while a view names a missing one, so a revision that alters a table drops the reports' views first; opening the profile writes them again.
+
 ## Documentation
 
 The site is built with [Sphinx](https://www.sphinx-doc.org/) from `docs/`, and any warning fails the build.

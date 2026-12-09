@@ -19,9 +19,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Database schema: `offer_price.is_free_to_keep`, `offer_price.free_to_keep_ends`, `offer.free_to_keep_base_package` and `app.is_free_temporarily` keep a free-to-keep promotion: until when a package is given away, and which one. A sync no longer reports them as fields nothing stores. The schema changes, so the first open of this release rebuilds the database once.
 - Database schema: `app_dlc_dependency` and `app.dlc_packageid` keep what a DLC's store page has said since 2026-11-30: the other DLC it requires, with their packages, and its own package. A sync no longer reports them as fields nothing stores.
 - Sync: the DLC an account DLC requires gets a full entry, as the account app's own DLC do.
+- Database: the first tables of the user's own data, `tracking_status`, `tracked_app`, `custom_list` and `custom_list_app`, which keep each app's tracking status, the day it changed and the custom lists it is in. A new profile starts with the statuses backlog, playing, played, dropped and on-hold. Nothing rebuilds these tables: `rebuild` and a new release's schema keep them, and Alembic migrates them. A database a newer release migrated is refused with one line.
+- Reports: `v_games`, `v_wishlist`, `v_owned`, `v_followed` and `v_ignored` show each app's tracking status, the day it changed and its custom lists; `v_tracked` lists every app with a tracking status or in a custom list, apps no sync has fetched yet included.
+- Sync: an app with a tracking status or in a custom list is an account app: it gets a full entry, its figures and, for a profile that turned Augmented Steam on, that server's.
 
 ### Fixed
 
+- Command line: end of input at a hidden prompt (Ctrl-D on Linux and macOS), such as `signin --token`'s, ends the command with one line instead of a traceback.
 - Loader: when a store item sends an offer's price twice, on its page and in a shorter record that leaves fields out, the price keeps the page's values: a free promotion's original price and its 100% discount were lost, and the sync reported a `discount_pct` mismatch.
 - HTTP transport: no cookie a server sets is kept and sent again.
 - Export: a Parquet column no row fills, such as Augmented Steam's figures before any app has them, takes its declared type instead of `null`, so the file's schema no longer changes once a row fills it.
