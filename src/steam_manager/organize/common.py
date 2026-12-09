@@ -92,7 +92,8 @@ def read_csv(path: Path) -> CsvTable:
 
     :param path: The file.
     :return: Its columns and rows.
-    :raise ImportFileError: When it can't be read, isn't UTF-8, or has no first line.
+    :raise ImportFileError: When it can't be read, isn't UTF-8, has no first line, or has a
+        row Python's CSV reader can't read, named by its line.
     """
     try:
         with path.open(encoding="utf-8-sig", newline="") as stream:
@@ -103,7 +104,8 @@ def read_csv(path: Path) -> CsvTable:
     except OSError as error:
         message = f"can't read {path}: {error.strerror or error}"
         raise ImportFileError(message) from error
-    first = text.partition("\n")[0].strip()
+    lines = text.splitlines()
+    first = lines[0].strip() if lines else ""
     if not first:
         message = f"{path} is empty: it needs a header line naming its columns"
         raise ImportFileError(message)
@@ -111,17 +113,23 @@ def read_csv(path: Path) -> CsvTable:
         separator = csv.Sniffer().sniff(first, delimiters=_SEPARATORS).delimiter
     except csv.Error:  # one column, or none of them: a comma, which a missing column names
         separator = ","
-    reader = csv.reader(io.StringIO(text), delimiter=separator)
-    header = tuple(cell.strip() for cell in next(reader))
+    # Universal newlines: a carriage return alone ends a line too, as old Mac files have it.
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator)
     rows: list[tuple[int, dict[str, str]]] = []
-    while True:
-        start = reader.line_num + 1
-        cells = next(reader, None)
-        if cells is None:
-            break
-        if any(cell.strip() for cell in cells):
-            filled = [*cells, *[""] * (len(header) - len(cells))]
-            rows.append((start, dict(zip(header, filled, strict=False))))
+    start = 1
+    try:
+        header = tuple(cell.strip() for cell in next(reader))
+        while True:
+            start = reader.line_num + 1
+            cells = next(reader, None)
+            if cells is None:
+                break
+            if any(cell.strip() for cell in cells):
+                filled = [*cells, *[""] * (len(header) - len(cells))]
+                rows.append((start, dict(zip(header, filled, strict=False))))
+    except csv.Error as error:  # such as a cell longer than the reader's limit
+        message = f"{path}: line {start}: {error}"
+        raise ImportFileError(message) from error
     return CsvTable(path, header, rows)
 
 
