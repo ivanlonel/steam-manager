@@ -1,15 +1,21 @@
 """Tests for the custom lists: named sets of apps, each kept until it is deleted."""
 
+from datetime import date
 from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import insert
 
+from steam_manager.db.reports import create_views
 from steam_manager.db.schema.apps import App
-from steam_manager.organize import custom_lists
+from steam_manager.export import Format, export
+from steam_manager.organize import custom_lists, statuses
+from steam_manager.organize.common import Changes, ImportFileError
 from steam_manager.organize.custom_lists import ListError
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sqlalchemy import Engine
 
 
@@ -126,3 +132,95 @@ def test_members_come_by_appid_unknown_ones_without_a_name(engine: Engine) -> No
     custom_lists.add(engine, "Co-op", [999, 620])
 
     assert custom_lists.members(engine, "Co-op") == [(620, "Portal 2"), (999, None)]
+
+
+def test_a_file_names_each_membership_once(tmp_path: Path) -> None:
+    """A row per membership; a repeated one counts once, and a row without a list is skipped."""
+    path = tmp_path / "lists.csv"
+    path.write_text(
+        "custom_list,appid\nCo-op,620\nCo-op,620\n,440\nFavorites,440\n", encoding="utf-8"
+    )
+
+    assert custom_lists.read_import(path) == {
+        "Co-op": frozenset({620}),
+        "Favorites": frozenset({440}),
+    }
+
+
+def test_a_file_with_custom_lists_arrays_reads_them(tmp_path: Path) -> None:
+    """Without a custom_list column, custom_lists' JSON arrays name each app's lists."""
+    path = tmp_path / "lists.csv"
+    path.write_text(
+        'appid,custom_lists\n620,"[""Co-op"",""Favorites""]"\n440,\n', encoding="utf-8"
+    )
+
+    assert custom_lists.read_import(path) == {
+        "Co-op": frozenset({620}),
+        "Favorites": frozenset({620}),
+    }
+
+
+def test_bad_list_rows_are_named_by_line(tmp_path: Path) -> None:
+    """A cell that isn't a JSON array of names, or a bad appid, is named by its line."""
+    path = tmp_path / "lists.csv"
+    path.write_text('appid,custom_lists\n620,Co-op\nx,"[""Co-op""]"\n70,"[1]"\n', encoding="utf-8")
+
+    with pytest.raises(ImportFileError) as error:
+        custom_lists.read_import(path)
+
+    assert str(error.value) == (
+        f"{path}: line 2: custom_lists isn't a JSON array of names; line 3: 'x' isn't an appid"
+        " or a store URL such as https://store.steampowered.com/app/620/; line 4: custom_lists"
+        " isn't a JSON array of names"
+    )
+
+
+def test_a_file_without_a_list_column_names_both(tmp_path: Path) -> None:
+    """A file with neither list column says which it needs."""
+    path = tmp_path / "lists.csv"
+    path.write_text("appid,list\n620,Co-op\n", encoding="utf-8")
+
+    with pytest.raises(
+        ImportFileError,
+        match=r"no column custom_list; it needs appid and custom_list, or custom_lists as v_",
+    ):
+        custom_lists.read_import(path)
+
+
+def test_replacing_lists_creates_new_ones_and_empties_the_rest(engine: Engine) -> None:
+    """The file becomes every membership: lists it names are created, others kept empty."""
+    for name in ("Co-op", "Favorites"):
+        custom_lists.create(engine, name)
+    custom_lists.add(engine, "Co-op", [620])
+    custom_lists.add(engine, "Favorites", [440])
+    wanted = {"Co-op": frozenset({620, 70}), "New": frozenset({10})}
+
+    expected = Changes(added=2, changed=0, removed=1, created=("New",))
+    assert custom_lists.changes(engine, wanted) == expected
+    assert custom_lists.replace(engine, wanted) == expected
+
+    assert custom_lists.listed(engine) == [("Co-op", 2), ("Favorites", 0), ("New", 1)]
+
+
+def test_replacing_lists_with_what_they_hold_changes_nothing(engine: Engine) -> None:
+    """A file giving every list the apps it has creates, adds and removes nothing."""
+    custom_lists.create(engine, "Co-op")
+    custom_lists.add(engine, "Co-op", [620])
+
+    assert custom_lists.replace(engine, {"Co-op": frozenset({620})}) == Changes()
+
+    assert custom_lists.members(engine, "Co-op") == [(620, None)]
+
+
+def test_a_tracked_export_imports_both(engine: Engine, tmp_path: Path) -> None:
+    """One export of v_tracked gives the statuses and, through custom_lists, the memberships."""
+    create_views(engine, home_country="BR")
+    statuses.give(engine, "playing", [620], date(2026, 12, 8))
+    custom_lists.create(engine, "Co-op")
+    custom_lists.add(engine, "Co-op", [620, 440])
+    path = tmp_path / "tracked.csv"
+    with path.open("wb") as stream:
+        export(engine, "v_tracked", Format.CSV, stream)
+
+    assert statuses.read_import(path) == {620: "playing"}
+    assert custom_lists.read_import(path) == {"Co-op": frozenset({440, 620})}
