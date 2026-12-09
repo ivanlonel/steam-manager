@@ -24,7 +24,8 @@ from steam_manager.archive import Archive
 from steam_manager.db.engine import open_database
 from steam_manager.db.reports import create_views
 from steam_manager.db.steam_schema import ensure_steam_schema
-from steam_manager.loader import load, rebuild
+from steam_manager.db.user_schema import upgrade_user_tables
+from steam_manager.loader import LoadReport, load, rebuild
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.store import API_LANGUAGES
 
@@ -32,8 +33,6 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
 
     from sqlalchemy import Engine
-
-    from steam_manager.loader import LoadReport
 
 # The docs list only these; the names imported from Pydantic and the standard library stay out.
 __all__ = [
@@ -298,25 +297,37 @@ class OpenProfile:
 
 
 @contextmanager
-def open_profile(folder: Path, *, rebuild_all: bool = False) -> Generator[OpenProfile]:
+def open_profile(
+    folder: Path, *, rebuild_all: bool = False, skip_load: bool = False
+) -> Generator[OpenProfile]:
     """
     Open a profile, bringing its database up to date with this release and its archive.
 
-    The Steam tables are recreated when this release's differ, the archive is loaded into them,
-    and the reports are written as views. Both files are closed when the block ends.
+    The user's own tables are migrated first, so a database from a newer release is refused
+    before anything changes. The Steam tables are recreated when this release's differ, the
+    archive is loaded into them, and the reports are written as views. Both files are closed
+    when the block ends.
 
     :param folder: The profile's folder.
     :param rebuild_all: Rebuild the Steam tables from the whole archive instead of loading what
         changed, so a rebuild loads once and runs when a load would fail.
+    :param skip_load: Leave what the archive holds that's new for a later open, as a command
+        on the user's own data does while a sync runs. Steam tables just recreated are loaded
+        all the same, or the database would hold no app.
     :yield: The open profile.
     """
     settings = read_settings(folder)
     with Archive(folder / ARCHIVE_FILE) as archive:
         engine = open_database(folder / DATABASE_FILE)
         try:
-            ensure_steam_schema(engine)
-            report = (rebuild if rebuild_all else load)(
-                archive, engine, countries=settings.countries
+            upgrade_user_tables(engine)
+            recreated = ensure_steam_schema(engine)
+            report = (
+                LoadReport()
+                if skip_load and not recreated
+                else (rebuild if rebuild_all else load)(
+                    archive, engine, countries=settings.countries
+                )
             )
             create_views(engine, home_country=settings.home_country)
             yield OpenProfile(folder, settings, archive, engine, report)

@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Final, override
 
 import pytest
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, insert, select
 
 from steam_manager import loader
 from steam_manager.answers import Kind
@@ -43,6 +43,7 @@ from steam_manager.db.schema.reviews import (
     ReviewEvent,
     ReviewHistory,
 )
+from steam_manager.db.user_tables import TrackedApp
 from steam_manager.kaggle import KAGGLE
 from steam_manager.loader import (
     ForeignKeyViolationError,
@@ -1719,3 +1720,21 @@ def test_merge_adds_every_field() -> None:
 
     assert report == other
     assert dict(report.mismatches) == {"x": 1, "y": 0}  # Counter's == reads a missing key as 0
+
+
+def test_a_broken_user_reference_doesnt_stop_a_load(archive: Archive, engine: Engine) -> None:
+    """A load checks only the references of the tables it writes; db check checks the user's."""
+    with engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys = OFF")  # as another tool may have it
+        row = {"appid": 620, "tracking_status": "gone", "tracking_status_changed": "2026-12-08"}
+        connection.execute(insert(TrackedApp), [row])
+        connection.commit()
+        connection.exec_driver_sql("PRAGMA foreign_keys = ON")
+    put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+
+    load(archive, engine, countries=COUNTRIES)
+
+    with engine.connect() as connection:
+        assert connection.scalars(select(App.name).where(App.appid == 620)).all() == ["Portal 2"]
+        with pytest.raises(writing.ForeignKeyViolationError, match="tracked_app"):
+            writing.check_foreign_keys(connection)
