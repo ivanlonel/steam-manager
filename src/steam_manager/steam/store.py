@@ -1,6 +1,7 @@
 """Ask the Steam store: the catalog listing, the store items, and the names they refer to."""
 
 import itertools
+import re
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
@@ -45,6 +46,10 @@ FULL_DATA_REQUEST: Final[Mapping[str, bool | int]] = {
     "include_trailers": True,
 }
 """What a full entry asks for: every data flag the notebooks set."""
+_STORE_PAGE: Final = re.compile(
+    r"(?:https?://)?store\.steampowered\.com/(?:agecheck/)?app/(\d+)(?:[/?#].*)?", re.IGNORECASE
+)
+_LAST_APPID: Final = 2**32 - 1
 LIGHT_DATA_REQUEST: Final[Mapping[str, bool]] = {"include_reviews": True}
 """What a light entry asks for; the name, type and a few more fields come anyway."""
 API_LANGUAGES: Final[Mapping[str, int]] = MappingProxyType(
@@ -134,6 +139,26 @@ class ListingMismatchError(ValueError):
         """How many different apps the pages held."""
         self.total: int = total
         """How many Steam said there are."""
+
+
+def appid_from(text: str) -> int:
+    """
+    Read an app as a user names it: by its appid, or by its store page's URL.
+
+    :param text: Such as ``620`` or ``https://store.steampowered.com/app/620/Portal_2/``.
+    :return: The appid.
+    :raise ValueError: When *text* is neither, or names no possible appid. The message never
+        shows a query string or fragment, which a pasted URL can carry a token in.
+    """
+    found = text.strip()
+    if not (found.isascii() and found.isdigit()):
+        page = _STORE_PAGE.fullmatch(found)
+        found = page[1] if page else ""
+    if found and 0 < int(found) <= _LAST_APPID:
+        return int(found)
+    shown = re.split(r"[?#]", text.strip(), maxsplit=1)[0]
+    message = f"{shown!r} isn't an appid or a store URL such as {STORE}/app/620/"
+    raise ValueError(message)
 
 
 def _requires(keys: Sequence[str]) -> Callable[[httpx.Response], str | None]:

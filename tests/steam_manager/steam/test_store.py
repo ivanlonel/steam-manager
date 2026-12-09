@@ -15,6 +15,7 @@ from steam_manager.steam.store import (
     FULL_DATA_REQUEST,
     ListingMismatchError,
     app_genres,
+    appid_from,
     current_players,
     get_items,
     list_apps,
@@ -582,3 +583,43 @@ def test_api_languages_match_the_loaders_names() -> None:
     assert len(API_LANGUAGES) == 30
     assert (API_LANGUAGES["brazilian"], API_LANGUAGES["latam"]) == (22, 27)
     assert sorted(API_LANGUAGES.values()) == sorted(LANGUAGES)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "620",
+        " 620 ",
+        "https://store.steampowered.com/app/620/Portal_2/",
+        "http://store.steampowered.com/app/620",
+        "store.steampowered.com/app/620/?snr=1_7",
+        "https://store.steampowered.com/agecheck/app/620/",
+    ],
+)
+def test_an_app_is_named_by_appid_or_store_url(text: str) -> None:
+    """An appid, or the store page's URL in any of its forms, names the app."""
+    assert appid_from(text) == 620
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("0", "0"),
+        ("-5", "-5"),
+        ("4294967296", "4294967296"),
+        ("portal", "portal"),
+        ("https://steamcommunity.com/app/620", "https://steamcommunity.com/app/620"),
+        (
+            "https://store.steampowered.com/sub/123?secret=1#x",
+            "https://store.steampowered.com/sub/123",
+        ),
+    ],
+)
+def test_anything_else_is_refused(text: str, shown: str) -> None:
+    """Anything else is refused, named without the query string or fragment a token can be in."""
+    with pytest.raises(
+        ValueError, match=r"such as https://store\.steampowered\.com/app/620/$"
+    ) as error:
+        appid_from(text)
+
+    assert str(error.value).startswith(f"{shown!r} isn't an appid or a store URL")
