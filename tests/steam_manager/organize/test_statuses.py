@@ -1,0 +1,215 @@
+"""Tests for the tracking statuses: the set the user customizes, and each app's status."""
+
+from datetime import date
+from typing import TYPE_CHECKING, Final
+
+import pytest
+from sqlalchemy import insert, select
+
+from steam_manager.db.schema.apps import App
+from steam_manager.db.user_tables import TrackedApp
+from steam_manager.organize import statuses
+from steam_manager.organize.statuses import StatusError, Tracked
+
+if TYPE_CHECKING:
+    from sqlalchemy import Engine
+
+TODAY: Final = date(2026, 12, 8)
+"""The day the tests change statuses on."""
+EARLIER: Final = date(2026, 11, 30)
+"""A day before it."""
+DEFAULTS: Final = ["backlog", "playing", "played", "dropped", "on-hold"]
+"""The statuses a profile starts with, in order."""
+
+
+def _rows(engine: Engine) -> list[tuple[int, str, str]]:
+    """
+    Read every tracked app.
+
+    :param engine: The database.
+    :return: Each app, its status and the day it changed, by appid.
+    """
+    query = select(
+        TrackedApp.appid, TrackedApp.tracking_status, TrackedApp.tracking_status_changed
+    ).order_by(TrackedApp.appid)
+    with engine.connect() as connection:
+        return [(row[0], row[1], row[2]) for row in connection.execute(query)]
+
+
+def test_giving_a_status_dates_it_today(engine: Engine) -> None:
+    """Apps given a status get it with today's date, and the count of those it changed."""
+    assert statuses.give(engine, "playing", [620, 440], TODAY) == (2, 0)
+
+    assert _rows(engine) == [(440, "playing", "2026-12-08"), (620, "playing", "2026-12-08")]
+
+
+def test_giving_the_status_an_app_has_keeps_its_date(engine: Engine) -> None:
+    """An app given the status it has is left as it was, and counted apart."""
+    statuses.give(engine, "playing", [620], EARLIER)
+
+    assert statuses.give(engine, "playing", [620, 440], TODAY) == (1, 1)
+
+    assert _rows(engine) == [(440, "playing", "2026-12-08"), (620, "playing", "2026-11-30")]
+
+
+def test_giving_apps_the_status_they_have_changes_nothing(engine: Engine) -> None:
+    """Apps given the status each has already are all counted as unchanged."""
+    statuses.give(engine, "playing", [620], EARLIER)
+
+    assert statuses.give(engine, "playing", [620], TODAY) == (0, 1)
+
+    assert _rows(engine) == [(620, "playing", "2026-11-30")]
+
+
+def test_giving_another_status_changes_it_and_its_date(engine: Engine) -> None:
+    """An app given another status takes it with today's date."""
+    statuses.give(engine, "playing", [620], EARLIER)
+
+    statuses.give(engine, "played", [620], TODAY)
+
+    assert _rows(engine) == [(620, "played", "2026-12-08")]
+
+
+def test_an_unknown_status_names_the_statuses(engine: Engine) -> None:
+    """A status that doesn't exist is refused, naming the ones there are, and nothing changes."""
+    with pytest.raises(StatusError) as error:
+        statuses.give(engine, "finished", [620], TODAY)
+
+    assert str(error.value) == (
+        'no status "finished"; the statuses are: backlog, playing, played, dropped, on-hold'
+    )
+    assert _rows(engine) == []
+
+
+def test_with_no_status_left_the_error_says_how_to_add_one(engine: Engine) -> None:
+    """With every status removed, the error says how to add one."""
+    for name in DEFAULTS:
+        statuses.remove(engine, name, to=None, today=TODAY)
+
+    with pytest.raises(
+        StatusError,
+        match=r"^there are no statuses: add one with steam-manager tracking add-status$",
+    ):
+        statuses.give(engine, "playing", [620], TODAY)
+
+
+def test_a_status_added_goes_last_without_its_spaces(engine: Engine) -> None:
+    """A status added comes after the others, named as typed but for its surrounding spaces."""
+    assert statuses.add(engine, " finished ") == "finished"
+
+    assert statuses.listed(engine) == [(name, 0) for name in [*DEFAULTS, "finished"]]
+
+
+def test_a_status_needs_a_name(engine: Engine) -> None:
+    """A status of spaces alone is refused."""
+    with pytest.raises(ValueError, match=r"needs a name"):
+        statuses.add(engine, "  ")
+
+
+def test_a_name_taken_is_refused(engine: Engine) -> None:
+    """Adding or renaming to a status that exists is refused, naming it."""
+    with pytest.raises(StatusError, match=r'^there is already a status "playing"$'):
+        statuses.add(engine, "playing")
+    with pytest.raises(StatusError, match=r'^there is already a status "played"$'):
+        statuses.rename(engine, "playing", "played")
+
+
+def test_renaming_a_status_carries_its_apps(engine: Engine) -> None:
+    """A status renamed keeps its place, and its apps keep it, with their dates."""
+    statuses.give(engine, "playing", [620], EARLIER)
+
+    assert statuses.rename(engine, "playing", " in progress ") == "in progress"
+
+    assert statuses.listed(engine)[1] == ("in progress", 1)
+    assert _rows(engine) == [(620, "in progress", "2026-11-30")]
+
+
+def test_renaming_a_status_to_its_own_name_changes_nothing(engine: Engine) -> None:
+    """Renaming a status to the name it has is no conflict, and leaves it as it was."""
+    assert statuses.rename(engine, "playing", "playing ") == "playing"
+
+    assert [name for name, _ in statuses.listed(engine)] == DEFAULTS
+
+
+def test_renaming_an_unknown_status_is_refused(engine: Engine) -> None:
+    """A status that doesn't exist can't be renamed."""
+    with pytest.raises(StatusError, match=r'^no status "finished"'):
+        statuses.rename(engine, "finished", "done")
+
+
+def test_removing_a_status_apps_have_is_refused(engine: Engine) -> None:
+    """A status apps have stays, and the error says how many and how to move them."""
+    statuses.give(engine, "on-hold", [620, 440], TODAY)
+    statuses.give(engine, "dropped", [10], TODAY)
+
+    with pytest.raises(StatusError) as error:
+        statuses.remove(engine, "on-hold", to=None, today=TODAY)
+    with pytest.raises(StatusError, match=r'^1 app has the status "dropped"'):
+        statuses.remove(engine, "dropped", to=None, today=TODAY)
+
+    assert str(error.value) == '2 apps have the status "on-hold": move them with --to <status>'
+    assert [name for name, _ in statuses.listed(engine)] == DEFAULTS
+
+
+def test_removing_a_status_with_to_moves_its_apps_today(engine: Engine) -> None:
+    """With another status to move them to, the apps move, dated today, and the status goes."""
+    statuses.give(engine, "on-hold", [620, 440], EARLIER)
+
+    assert statuses.remove(engine, "on-hold", to="dropped", today=TODAY) == 2
+
+    assert "on-hold" not in [name for name, _ in statuses.listed(engine)]
+    assert _rows(engine) == [(440, "dropped", "2026-12-08"), (620, "dropped", "2026-12-08")]
+
+
+def test_removing_a_status_to_itself_or_an_unknown_one_is_refused(engine: Engine) -> None:
+    """Moving a status's apps to that status, or to one that doesn't exist, is refused."""
+    with pytest.raises(StatusError, match=r"^--to names the status being removed$"):
+        statuses.remove(engine, "on-hold", to="on-hold", today=TODAY)
+    with pytest.raises(StatusError, match=r'^no status "finished"'):
+        statuses.remove(engine, "on-hold", to="finished", today=TODAY)
+
+
+def test_removing_an_empty_status(engine: Engine) -> None:
+    """A status no app has is removed, moving nothing."""
+    assert statuses.remove(engine, "on-hold", to=None, today=TODAY) == 0
+
+    assert [name for name, _ in statuses.listed(engine)] == DEFAULTS[:-1]
+
+
+def test_clearing_counts_only_apps_that_had_a_status(engine: Engine) -> None:
+    """Clearing takes the status away, counting the apps that had one."""
+    statuses.give(engine, "playing", [620], TODAY)
+
+    assert statuses.clear(engine, [620, 440]) == 1
+
+    assert _rows(engine) == []
+
+
+def test_tracked_apps_come_by_status_then_appid_with_their_names(engine: Engine) -> None:
+    """The tracked apps come in the statuses' order, then by appid, unknown ones without a name."""
+    with engine.begin() as connection:
+        connection.execute(insert(App), [{"appid": 620, "name": "Portal 2"}])
+    statuses.give(engine, "played", [620], EARLIER)
+    statuses.give(engine, "backlog", [999, 440], TODAY)
+
+    assert statuses.tracked(engine) == [
+        Tracked(440, None, "backlog", "2026-12-08"),
+        Tracked(999, None, "backlog", "2026-12-08"),
+        Tracked(620, "Portal 2", "played", "2026-11-30"),
+    ]
+    assert statuses.tracked(engine, "played") == [Tracked(620, "Portal 2", "played", "2026-11-30")]
+    with pytest.raises(StatusError, match=r'^no status "finished"'):
+        statuses.tracked(engine, "finished")
+
+
+def test_listed_counts_the_apps_each_status_has(engine: Engine) -> None:
+    """Each status comes in order with how many apps have it."""
+    statuses.give(engine, "playing", [620, 440], TODAY)
+
+    assert statuses.listed(engine) == [
+        ("backlog", 0),
+        ("playing", 2),
+        ("played", 0),
+        ("dropped", 0),
+        ("on-hold", 0),
+    ]
