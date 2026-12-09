@@ -1,12 +1,18 @@
-"""Hold a SQLite file's write lock, as another process writing to it does."""
+"""Hold a SQLite file's write lock, or race for it, as other processes writing to it do."""
 
 import sqlite3
 import threading
-from contextlib import closing, contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager, suppress
+from threading import Barrier, BrokenBarrierError
 from typing import TYPE_CHECKING
 
+from sqlalchemy import Engine, event
+
+from steam_manager.db.engine import open_database
+
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
     from pathlib import Path
 
 
@@ -30,3 +36,41 @@ def write_locked(path: Path, *, seconds: float | None = None) -> Generator[None]
             yield
         finally:
             release.join()
+
+
+def race(path: Path, upgrade: Callable[[Engine], bool], contested: str) -> list[bool]:
+    """
+    Upgrade a database in two threads at once, as two processes opening it together do.
+
+    Both have found it old when they go for the write lock. The first to hold it lingers at the
+    contested statement, so the other waits for its turn and must check again.
+
+    :param path: The database file.
+    :param upgrade: Upgrades a database, telling whether it changed anything.
+    :param contested: How the statement the first lingers at starts, such as ``DROP TABLE``.
+    :return: What each upgrade returned, sorted.
+    """
+    starting = Barrier(2, timeout=10)
+    lingering = Barrier(2, timeout=0.5)
+
+    def meet(*arguments: object) -> None:
+        statement = str(arguments[2]).lstrip()
+        if statement.startswith("BEGIN IMMEDIATE"):
+            starting.wait()
+        elif statement.startswith(contested):
+            with suppress(BrokenBarrierError):
+                lingering.wait()
+
+    def run(_: int) -> bool:
+        engine = open_database(path)
+        try:
+            return upgrade(engine)
+        finally:
+            engine.dispose()
+
+    event.listen(Engine, "before_cursor_execute", meet)
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            return sorted(pool.map(run, range(2)))
+    finally:
+        event.remove(Engine, "before_cursor_execute", meet)

@@ -24,6 +24,7 @@ classifiers = [
 ]
 # A runtime dependency is declared by the change that first imports it (deptry enforces this).
 dependencies = [
+  "alembic~=1.20.1",
   "cyclopts~=5.5.3",
   "httpx~=0.28.1",
   "keyring~=25.7.0",
@@ -124,6 +125,9 @@ lint.per-file-ignores."scripts/*.py" = [
 lint.per-file-ignores."src/steam_manager/cli/*.py" = [
   "T201", # The command line reports to its user by printing
 ]
+lint.per-file-ignores."src/steam_manager/db/migrations/**/*.py" = [
+  "INP001", # Alembic loads its scripts by path, not as part of a package
+]
 lint.per-file-ignores."tests/**/*.py" = [
   "PLR2004", # Magic values are OK in tests
   "S101",    # assert is a first class citizen in pytest tests
@@ -134,6 +138,7 @@ lint.flake8-type-checking.runtime-evaluated-base-classes = [
   "pydantic.RootModel",
   "sqlalchemy.orm.DeclarativeBase",
   "steam_manager.db.schema.base.SteamBase",
+  "steam_manager.db.user_tables.UserBase",
   "steam_manager.steam.models.base.SteamModel",
 ]
 lint.mccabe.max-complexity = 12  # default 10  # C901
