@@ -127,7 +127,7 @@ Part 2 is merged (#46, #47, #49). Part 3 is next in the owner's order of 2026-12
 1. **An app tracked before any sync knows it** shows in `v_tracked` with blank store columns, and the next sync
    fetches it. Task 3 and Task 4.
 
----
+______________________________________________________________________
 
 ## Pull request A: the tables, the reports and the sync
 
@@ -159,16 +159,21 @@ Part 2 is merged (#46, #47, #49). Part 3 is next in the owner's order of 2026-12
 **Interfaces (produces):**
 
 - `UserBase(DeclarativeBase)`, with `SteamBase`'s `type_annotation_map`.
+
 - Mapped classes:
+
   - `TrackingStatus.name` and `.position`.
   - `TrackedApp.appid`, `.tracking_status` and `.tracking_status_changed`.
   - `CustomList.name`.
   - `CustomListApp.custom_list` and `.appid`.
+
 - `upgrade_user_tables(engine: Engine) -> bool` returns `True` when it migrated.
+
 - `DatabaseVersionError(RuntimeError)` takes `(revision: str)`. Its message:
   `the database was migrated by a newer release (revision <revision>); upgrade steam-manager to open it`.
 
 - [ ] **Failing tests**, all in `test_user_schema.py` unless marked:
+
   - `test_a_new_database_gets_the_user_tables_and_the_default_statuses`: the first call returns `True`, and the
     statuses by position are `[("backlog", 1), ("playing", 2), ("played", 3), ("dropped", 4), ("on-hold", 5)]`.
   - `test_the_migrations_build_the_declared_tables`:
@@ -189,9 +194,12 @@ Part 2 is merged (#46, #47, #49). Part 3 is next in the owner's order of 2026-12
   - `test_user_tables.py::test_user_tables_reference_no_steam_table`:
     - `UserBase.metadata.tables` and `SteamBase.metadata.tables` are disjoint.
     - Every foreign key's target table is in `UserBase.metadata`.
+
 - [ ] Run `uv run pytest tests/steam_manager/db/test_user_schema.py tests/steam_manager/db/test_user_tables.py`. They
   fail on the imports.
+
 - [ ] **Implement.**
+
   - `upgrade_user_tables` follows `ensure_steam_schema`'s shape:
     - Build a `Config()` with `script_location` set to `"steam_manager.db:migrations"`.
     - Read `MigrationContext.configure(connection).get_current_revision()` and
@@ -206,7 +214,9 @@ Part 2 is merged (#46, #47, #49). Part 3 is next in the owner's order of 2026-12
     - `revision = "0001"` and `down_revision = None`.
     - `op.create_table` for each table, with `sqlite_strict=True` and `sqlite_with_rowid=False`.
     - `op.bulk_insert` adds the five statuses, which the migration keeps as its own literal copy.
+
 - [ ] Run the same command again; the tests pass. Then run `uv run pytest tests/steam_manager/db`.
+
 - [ ] Commit `feat(db): keep tracking statuses and custom lists in tables of their own`.
 
 ### Task 2: Open a profile with its user tables
@@ -231,11 +241,15 @@ The test engines that will query a report must have the user tables. Call `upgra
 `UserBase.metadata.create_all`, which would leave out the five statuses that a sample's `tracked_app` row needs:
 
 - `tests/steam_manager/loader/conftest.py:41`, the `engine` fixture, for `loader/test___init__.py:1188-1194`;
+
 - `tests/steam_manager/db/reports/_parity.py:110`;
+
 - `tests/steam_manager/db/reports/test___init__.py:67` and `:83`;
+
 - `tests/steam_manager/db/reports/test_games.py:208-220`.
 
 - [ ] **Failing tests:**
+
   - `test_opening_a_profile_from_before_the_user_tables_adds_them`:
     - Build the database the way the last release did: `ensure_steam_schema` alone.
     - `open_profile` adds the four tables.
@@ -262,15 +276,21 @@ The test engines that will query a report must have the user tables. Call `upgra
   - `cli/test___init__.py::test_end_of_input_at_a_hidden_prompt_is_an_empty_answer` (part 2's minor):
     - `getpass` raises `EOFError`, and `ask_secret` returns `""`.
     - `signin --token` then ends with its empty-answer error, not a traceback.
+
 - [ ] Run them and see them fail.
+
 - [ ] **Implement:**
+
   - In `open_profile`, call `upgrade_user_tables` first and add `skip_load`.
   - Limit the load's foreign key check, and retype `_held`.
   - In `main`, catch `DatabaseVersionError` with `ArchiveVersionError`.
   - In `ask_secret`, return `""` on `EOFError`.
+
 - [ ] Run `uv run pytest tests/steam_manager/test_profiles.py tests/steam_manager/cli tests/steam_manager/loader`; they pass.
+
 - [ ] Commit `feat(profiles): add the user tables when a profile opens`. It includes the foreign key check, since
   without it a user row would stop the load.
+
 - [ ] Commit `fix(cli): read end of input at a hidden prompt as no answer`. It is a separate commit, since the
   change is unrelated.
 
@@ -294,16 +314,21 @@ The test engines that will query a report must have the user tables. Call `upgra
   keyed on *appid*, so no report gains a row. `custom_lists` is
   `json_rows(func.json_quote(CustomListApp.custom_list), CustomListApp.custom_list, …)`, as `wishlist.py:98` quotes
   names. `json_rows` wraps each item in `json()`, and a bare name isn't JSON.
+
 - `Store.report(columns, item, appid, home_country)` takes the list's alias or subquery and its appid column. It
   joins `listed` with an outer join, which gives the same rows for Steam's lists: their foreign key guarantees
   the app. `Store.listed`'s docstring stops saying the app always exists. It ends with `augmented_columns()`, then `tracking_columns(appid)`.
+
 - `catalog_report(item, appid, home_country, after_name)`.
+
 - `tracked(home_country: str) -> Report` is `catalog_report` over
   `union(select(TrackedApp.appid), select(CustomListApp.appid)).subquery("w")`, with
   `after_name=tracking_columns(w.c.appid)`. The merge keeps those three columns after `name`.
+
 - `reports()` gains `"v_tracked"`.
 
 - [ ] **Failing tests:**
+
   - `test_account_reports_show_the_tracking_status_and_lists_last`, parametrized over `v_wishlist`, `v_owned`,
     `v_followed` and `v_ignored`:
     - The listed app has status `playing`, dated `2026-12-08`, in lists `Co-op` and `Backlog picks`.
@@ -317,10 +342,14 @@ The test engines that will query a report must have the user tables. Call `upgra
     shows with its status and lists, and its `name` is `None`.
   - The existing tests in `test___init__.py` cover the new view: `test_every_report_becomes_a_view` and
     `test_every_view_column_declares_a_type`. Each new column declares TEXT.
+
 - [ ] Run `uv run pytest tests/steam_manager/db/reports` and see the new tests fail.
+
 - [ ] Implement. Update `ACCOUNT_COLUMNS`' docstring: Notion's flag is the only notebook column left out, and the
   tracking status is now `tracking_status`.
+
 - [ ] Run it again; everything passes.
+
 - [ ] Commit `feat(reports): show the tracking status and custom lists, and v_tracked`.
 
 ### Task 4: The sync fetches the tracked and listed apps
@@ -412,10 +441,13 @@ Branch `feat/tracking-commands` from `main` once A is merged.
 **Interfaces (produces):**
 
 - `common`:
+
   - `clean_name(text: str, what: str) -> str` strips the name. An empty one raises `ValueError(f"a {what} needs a name")`.
   - `unknown_apps(engine: Engine, appids: Iterable[int]) -> list[int]` returns, sorted, the appids with no `app`
     row.
+
 - `statuses`:
+
   - `StatusError(ValueError)`.
   - `Tracked(NamedTuple)`: `appid: int`, `name: str | None`, `status: str` and `changed: str`.
   - `listed(engine) -> list[tuple[str, int]]` gives each status and the number of apps holding it, by position.
@@ -425,13 +457,16 @@ Branch `feat/tracking-commands` from `main` once A is merged.
     apps that already had the status.
   - `clear(engine, appids) -> int`.
   - `tracked(engine, status: str | None = None) -> list[Tracked]` is ordered by the status's position, then appid.
+
 - Messages:
+
   - An unknown status: `no status "<name>"; the statuses are: backlog, playing, …`, or `there are no statuses: add one with steam-manager tracking add-status`.
   - A taken name: `there is already a status "<name>"`.
   - Removing a status that apps hold: `<n> apps have the status "<name>": move them with --to <status>`.
   - `--to` naming the same status: `--to names the status being removed`.
 
 - [ ] **Failing tests**, one per behaviour, in `test_statuses.py`:
+
   - `give` dates its changes with *today*. A status an app already has keeps its date and counts as unchanged.
   - An unknown status gives the message above.
   - `add` strips the name and puts the status last. An empty name and a taken name are refused.
@@ -441,8 +476,10 @@ Branch `feat/tracking-commands` from `main` once A is merged.
   - `clear` counts only the apps that had a status.
   - `tracked` gives a missing `app` row a `None` name, and follows the position order.
   - In `test_common.py`: `clean_name` and `unknown_apps`.
+
 - [ ] Run them and see them fail. Implement each operation as one transaction that starts with
   `BEGIN IMMEDIATE`, before any read (see *Builder's calls*). Run them again.
+
 - [ ] Commit `feat(organize): give apps a tracking status`.
 
 ### Task 8: Custom lists
@@ -452,22 +489,31 @@ Branch `feat/tracking-commands` from `main` once A is merged.
 **Interfaces:**
 
 - `ListError(ValueError)`.
+
 - `listed(engine) -> list[tuple[str, int]]` gives each list and its number of apps, by name.
+
 - `create(engine, name) -> str`, `delete(engine, name) -> int` (the apps the list held) and
   `rename(engine, name, new) -> str`.
+
 - `add(engine, name, appids) -> int` and `remove(engine, name, appids) -> int`. Each counts only the apps it changed.
+
 - `members(engine, name) -> list[tuple[int, str | None]]` is ordered by appid.
+
 - Messages:
+
   - An unknown list: `no list "<name>"; the lists are: …`, or `there are no lists yet: create one with steam-manager lists create`.
   - A taken name: `there is already a list "<name>"`.
 
 - [ ] **Failing tests**, one per behaviour:
+
   - Create, rename (the apps follow) and delete (the apps go, and the count is returned).
   - `add` and `remove` count only the changes.
   - An unknown list and a taken name are refused.
   - `members` gives a missing `app` row a `None` name.
   - An empty list stays.
+
 - [ ] Run them and see them fail. Implement. Run them again.
+
 - [ ] Commit `feat(organize): keep custom lists`.
 
 ### Task 9: The CSV import
@@ -497,19 +543,26 @@ The fixtures are written by the tests, never recorded from Steam.
 **Rules:**
 
 - **The file:**
+
   - The first line is a header, and columns are found by name. Other columns are ignored, so an export of
     `v_tracked`, `tracked_app` or `custom_list_app` imports as it is.
   - The separator is sniffed from the header line among `,`, `;` and a tab (`csv.Sniffer`).
   - The text is UTF-8, with or without a BOM (`utf-8-sig`).
   - An appid cell is read as `appid_from` reads one.
+
 - **The rows:**
+
   - An empty `tracking_status` means no status, and an empty `custom_list` skips the row.
   - One appid given two different statuses is an error. A repeated membership counts once.
+
 - **Errors:**
+
   - A file that can't be opened, isn't UTF-8 (`<path> isn't UTF-8 text: save it as CSV UTF-8`) or lacks a column
     (`<path> has no column <name>; it needs <columns>`) raises `ImportFileError`.
   - Bad rows are collected and reported together, as `line <n>: <why>`: the first ten, then `and <k> more`.
+
 - **Replacing:**
+
   - The file becomes the whole set, in one transaction.
   - Statuses and lists that the file names but the database lacks are created, statuses in order of first
     appearance.
@@ -517,6 +570,7 @@ The fixtures are written by the tests, never recorded from Steam.
   - Unchanged statuses keep their date, and added or changed ones take *today*.
 
 - [ ] **Failing tests:**
+
   - `test_an_excel_csv_imports`: a BOM, `;`, CRLF and extra columns.
   - `test_a_file_that_isnt_utf8_is_refused`: cp1252 bytes, such as `é`.
   - `test_a_missing_column_is_named`.
@@ -527,7 +581,9 @@ The fixtures are written by the tests, never recorded from Steam.
   - The lists' equivalents: `test_replacing_lists_creates_new_ones_and_empties_the_rest` and a repeated membership.
   - `test_a_tracked_export_imports_both`: one export of `v_tracked` gives `statuses.read_import` the statuses and
     `custom_lists.read_import` the memberships, through its `custom_lists` column.
+
 - [ ] Run them and see them fail. Implement. Run them again.
+
 - [ ] Commit `feat(organize): import tracking statuses and custom lists from CSV`.
 
 ### Task 10: The `tracking` and `lists` commands
@@ -563,30 +619,40 @@ input is a no. The caller checks `sys.stdin.isatty()` first and refuses without 
 **Behaviour:**
 
 - Every command opens with `open_profile(folder, skip_load=True)`.
+
 - *today* is `context.now().astimezone().date()`.
+
 - `StatusError`, `ListError`, `ImportFileError` and `appid_from`'s `ValueError` end the command with `fail(str(error))`,
   code 1. A bad `<app>` is found before anything is written.
+
 - `tracking set` and `lists add` end with
   `Not in the database yet; the next sync fetches them: <appids>` when `unknown_apps` finds any.
+
 - **Imports:**
+
   - An import first prints its `Changes`, then asks `Replace the tracking statuses? [y/N] ` or
     `Replace the custom lists' apps? [y/N] `.
   - When the file would change nothing, it prints `Nothing to change.` and exits 0.
   - Without a terminal and without `--yes`:
     `importing replaces every tracking status (or every list's apps); confirm with --yes`.
   - A no prints `Kept the tracking statuses.` (or `Kept the custom lists.`) and exits 0.
+
 - **`lists delete`** asks `Delete the list <name> and its <n> apps? [y/N] ` only when the list holds apps. Without a
   terminal: `deleting <name> takes its <n> apps out of it; confirm with --yes`.
+
 - **`profile remove`** asks `Remove <folder>, its archive, its database and its tracking statuses and custom lists? [y/N] `.
   Without a terminal:
   `removing <folder> deletes its archive, which takes hours to fetch again, and its tracking statuses and custom lists; confirm with --yes`.
+
 - `import` is a Python keyword. The methods are `import_`, registered with `name="import"`, as `list_` is at
   `cli/profile.py:210`.
+
 - Other success lines are the builder's to word, in the glossary's terms. One line each.
 
 - [ ] **Failing tests**, a few per command, through the `run` fixture, with `capsys` and a `Terminal` stdin for the
   questions. The `run` fixture's `NOW` is 12:00 UTC, so the expected date is `NOW.astimezone().date()`, whatever
   the machine's time zone:
+
   - `set` with a store URL.
   - The unknown-app note.
   - An unknown status: code 1, and nothing written.
@@ -596,7 +662,9 @@ input is a no. The caller checks `sys.stdin.isatty()` first and refuses without 
   - `show` with a not-yet-fetched app.
   - `confirm` in `test_common.py`.
   - `profile remove`'s new question.
+
 - [ ] Run them and see them fail. Implement. Run `uv run pytest tests/steam_manager/cli`.
+
 - [ ] Commit `feat(cli): set tracking statuses and custom lists`.
 
 ### Task 11: Docs for pull request B, the roadmap, then the pull request
