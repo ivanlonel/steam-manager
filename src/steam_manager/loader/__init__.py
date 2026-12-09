@@ -116,6 +116,7 @@ lazy from steam_manager.kaggle import ReviewTotalsAnswer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
+    from collections.abc import Set as AbstractSet
 
     from pydantic import BaseModel
     from sqlalchemy import ColumnElement, Connection, Engine, Row, Select
@@ -478,7 +479,9 @@ class _Load:
         if self._known.listed is not None:
             # Last: any step can add an app row, as a blank parent or for its player count.
             self._relist(everything=self._known.listing_changed)
-        check_foreign_keys(self._connection)
+        # The tables it writes, never the user's: a row another tool broke there mustn't stop
+        # every sync. db check checks them all.
+        check_foreign_keys(self._connection, SteamBase.metadata.tables)
         self._record()
         self._report.add(self._writer.findings)
         self._report.loaded.update(self._writer.loaded)
@@ -835,7 +838,7 @@ class _Load:
         return holders
 
     def _held(
-        self, holders: Mapping[str, set[int]], appids: Collection[int]
+        self, holders: Mapping[str, AbstractSet[int]], appids: Collection[int]
     ) -> Generator[tuple[Described, StampRow]]:
         """
         Find the short records of apps a failed answer describes, in all their holders' entries.

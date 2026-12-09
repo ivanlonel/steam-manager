@@ -12,6 +12,9 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from steam_manager.archive import ARCHIVE_VERSION, Archive
 from steam_manager.cli import ask_secret, connect_to_steam, main
 from steam_manager.cli.common import PROFILE_ENV
+from steam_manager.db.engine import open_database
+from steam_manager.db.steam_schema import ensure_steam_schema
+from steam_manager.db.user_schema import upgrade_user_tables
 from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE, SETTINGS_FILE
 from steam_manager.transport import Transport
 from tests.steam_manager._locks import write_locked
@@ -233,3 +236,27 @@ def test_main_exits_1_on_a_command_line_it_cant_parse(
     """An unknown command is wrong input: code 1, with cyclopts' message."""
     assert run_main(monkeypatch, home, "no-such-command") == 1
     assert "no-such-command" in capsys.readouterr().err
+
+
+def test_main_reports_a_database_from_a_newer_release(
+    monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A database a newer release migrated is one line and code 1, and none of it changes."""
+    folder = add_profile(home)
+    engine = open_database(folder / DATABASE_FILE)
+    upgrade_user_tables(engine)
+    ensure_steam_schema(engine)
+    with engine.begin() as connection:
+        connection.exec_driver_sql("INSERT INTO app (appid) VALUES (620)")
+        connection.exec_driver_sql("UPDATE alembic_version SET version_num = '9999'")
+        connection.exec_driver_sql("UPDATE steam_schema SET fingerprint = 'newer'")
+    engine.dispose()
+
+    assert run_main(monkeypatch, home, "export", "app") == 1
+
+    assert capsys.readouterr().err == (
+        "error: the database was migrated by a newer release (revision 9999);"
+        " upgrade steam-manager to open it\n"
+    )
+    with closing(sqlite3.connect(folder / DATABASE_FILE)) as connection:
+        assert connection.execute("SELECT appid FROM app").fetchall() == [(620,)]

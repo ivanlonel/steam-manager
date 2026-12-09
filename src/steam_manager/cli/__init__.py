@@ -18,6 +18,7 @@ from steam_manager.archive import ArchiveLayoutError, ArchiveVersionError
 from steam_manager.cli import database, export, profile, signin, sync
 from steam_manager.cli.common import Context, ProfileChoiceError, fail
 from steam_manager.db.engine import is_busy
+from steam_manager.db.user_schema import DatabaseVersionError
 from steam_manager.profiles import SettingsError, default_home
 from steam_manager.transport import Transport, make_client
 
@@ -122,7 +123,13 @@ def main() -> None:
         app(sys.argv[1:], exit_on_error=False)
     except CycloptsError:
         sys.exit(1)
-    except (ProfileChoiceError, ArchiveVersionError, ArchiveLayoutError, SettingsError) as error:
+    except (
+        ProfileChoiceError,
+        ArchiveVersionError,
+        ArchiveLayoutError,
+        DatabaseVersionError,
+        SettingsError,
+    ) as error:
         sys.exit(fail(str(error)))
     except OperationalError as error:
         if not is_busy(error):

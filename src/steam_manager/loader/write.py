@@ -67,14 +67,21 @@ class ForeignKeyViolationError(RuntimeError):
         """How many broken references each table holds."""
 
 
-def check_foreign_keys(connection: Connection) -> None:
+def check_foreign_keys(connection: Connection, tables: Iterable[str] | None = None) -> None:
     """
-    Check every reference in the database, as the spec asks before a load commits.
+    Check the references in the database, as the spec asks before a load commits.
 
-    :param connection: The load's connection.
+    :param connection: The connection.
+    :param tables: The tables whose references to check, as a load checks only those it writes;
+        every table when ``None``.
     :raise ForeignKeyViolationError: When a reference points at a row that doesn't exist.
     """
-    violations = Counter(row[0] for row in connection.exec_driver_sql("PRAGMA foreign_key_check"))
+    if tables is None:
+        rows = connection.exec_driver_sql("PRAGMA foreign_key_check").all()
+    else:
+        check = 'SELECT "table" FROM pragma_foreign_key_check(?)'
+        rows = [row for table in tables for row in connection.exec_driver_sql(check, (table,))]
+    violations = Counter(row[0] for row in rows)
     if violations:
         raise ForeignKeyViolationError(violations)
 

@@ -1,17 +1,23 @@
 """Tests for profiles: their settings, their folders, and where those folders live."""
 
 import json
+import sqlite3
+from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import insert, select
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
+from steam_manager.db.engine import open_database
 from steam_manager.db.schema.apps import App
+from steam_manager.db.steam_schema import ensure_steam_schema
+from steam_manager.db.user_tables import CustomList, CustomListApp, TrackedApp, TrackingStatus
+from steam_manager.loader import LoadReport
 from steam_manager.profiles import (
     ARCHIVE_FILE,
     DATABASE_FILE,
@@ -30,6 +36,8 @@ from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:
     from collections.abc import Callable, MutableMapping
+
+    from sqlalchemy import Engine
 
 STEAMID: Final = INDIVIDUAL_BASE + 1234
 """An individual's SteamID64."""
@@ -304,3 +312,135 @@ def test_opening_closes_both_files(tmp_path: Path) -> None:
     folder.rename(tmp_path / "moved")
 
     assert (tmp_path / "moved" / ARCHIVE_FILE).exists()
+
+
+def _age_steam_tables(folder: Path) -> None:
+    """
+    Make a profile's Steam tables look built by an older release, whose schema was different.
+
+    :param folder: The profile's folder.
+    """
+    with closing(sqlite3.connect(folder / DATABASE_FILE)) as connection:
+        connection.execute("UPDATE steam_schema SET fingerprint = 'older'")
+        connection.commit()
+
+
+def _organize(engine: Engine) -> None:
+    """
+    Give app 620 a tracking status and put it in a custom list, as the user would.
+
+    :param engine: The profile database.
+    """
+    with engine.begin() as connection:
+        connection.execute(
+            insert(TrackedApp),
+            [
+                {
+                    "appid": 620,
+                    "tracking_status": "playing",
+                    "tracking_status_changed": "2026-12-08",
+                }
+            ],
+        )
+        connection.execute(insert(CustomList), [{"name": "Co-op"}])
+        connection.execute(insert(CustomListApp), [{"custom_list": "Co-op", "appid": 620}])
+
+
+def _organized(engine: Engine) -> tuple[list[tuple[int, str, str]], list[tuple[str, int]]]:
+    """
+    Read what the user organized.
+
+    :param engine: The profile database.
+    :return: The tracked apps, and the lists' apps.
+    """
+    tracked = select(
+        TrackedApp.appid, TrackedApp.tracking_status, TrackedApp.tracking_status_changed
+    )
+    listed = select(CustomListApp.custom_list, CustomListApp.appid)
+    with engine.connect() as connection:
+        return (
+            [(row[0], row[1], row[2]) for row in connection.execute(tracked)],
+            [(row[0], row[1]) for row in connection.execute(listed)],
+        )
+
+
+def test_opening_a_profile_from_before_the_user_tables_adds_them(tmp_path: Path) -> None:
+    """A profile the last release built gains the user's tables, and keeps its Steam tables."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    engine = open_database(folder / DATABASE_FILE)
+    ensure_steam_schema(engine)
+    with engine.begin() as connection:
+        connection.execute(insert(App), [{"appid": 620, "name": "Portal 2"}])
+    engine.dispose()
+
+    with open_profile(folder) as profile, profile.engine.connect() as connection:
+        statuses = connection.scalars(select(TrackingStatus.name)).all()
+        names = connection.scalars(select(App.name)).all()
+
+    assert len(statuses) == 5
+    assert names == ["Portal 2"]
+
+
+def test_a_steam_schema_change_keeps_the_users_own_data(tmp_path: Path) -> None:
+    """Recreating the Steam tables for a new release leaves every status and list as it was."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    with open_profile(folder) as profile:
+        _organize(profile.engine)
+        with profile.engine.begin() as connection:
+            connection.execute(insert(App), [{"appid": 440}])
+    _age_steam_tables(folder)
+
+    with open_profile(folder) as profile:
+        with profile.engine.connect() as connection:
+            apps = connection.scalars(select(App.appid)).all()
+        organized = _organized(profile.engine)
+
+    assert apps == []
+    assert organized == ([(620, "playing", "2026-12-08")], [("Co-op", 620)])
+
+
+def test_a_rebuild_keeps_the_users_own_data(tmp_path: Path) -> None:
+    """A rebuild empties and refills the Steam tables, never the user's."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    with open_profile(folder) as profile:
+        _organize(profile.engine)
+
+    with open_profile(folder, rebuild_all=True) as profile:
+        organized = _organized(profile.engine)
+
+    assert organized == ([(620, "playing", "2026-12-08")], [("Co-op", 620)])
+
+
+def test_opening_without_loading_leaves_the_archive_for_later(tmp_path: Path) -> None:
+    """A command on the user's own data doesn't load what a sync archived; the next open does."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    with open_profile(folder):
+        pass
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+
+    with open_profile(folder, skip_load=True) as profile, profile.engine.connect() as connection:
+        skipped = connection.scalars(select(App.name)).all()
+    with open_profile(folder) as later, later.engine.connect() as connection:
+        loaded = connection.scalars(select(App.name).where(App.appid == 620)).all()
+
+    assert profile.report == LoadReport()
+    assert skipped == []
+    assert loaded == ["Portal 2"]
+
+
+def test_opening_without_loading_still_loads_recreated_tables(tmp_path: Path) -> None:
+    """Steam tables a new release recreated empty are loaded even when the load was skipped."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    with open_profile(folder):
+        pass
+    _age_steam_tables(folder)
+
+    with open_profile(folder, skip_load=True) as profile, profile.engine.connect() as connection:
+        names = connection.scalars(select(App.name).where(App.appid == 620)).all()
+
+    assert names == ["Portal 2"]
