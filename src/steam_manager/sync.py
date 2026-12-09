@@ -39,6 +39,7 @@ from steam_manager.db.schema.library import OwnedGame
 from steam_manager.db.schema.lookups import Genre
 from steam_manager.db.schema.relations import AppDlc, AppDlcDependency, AppRelated
 from steam_manager.db.schema.reviews import AppReviewSummary
+from steam_manager.db.user_tables import CustomListApp, TrackedApp
 from steam_manager.loader import LoadReport, load
 from steam_manager.loader.reviews import EXACT_UP_TO
 from steam_manager.steam.account import (
@@ -109,6 +110,9 @@ _ACCOUNT: Final = union(
     select(FollowedApp.appid),
     select(OwnedGame.appid),
     select(IgnoredApp.appid),
+    # The apps the user organized, which no sync may have fetched yet.
+    select(TrackedApp.appid),
+    select(CustomListApp.appid),
 )
 # The apps the account apps point at, one level deep: an included app comes with its short
 # record, and bundles are out. The parent game sits on the app's own row; a DLC's page names
