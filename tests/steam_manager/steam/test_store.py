@@ -622,4 +622,6 @@ def test_anything_else_is_refused(text: str, shown: str) -> None:
     ) as error:
         appid_from(text)
 
-    assert str(error.value).startswith(f"{shown!r} isn't an appid or a store URL")
+    assert str(error.value) == (
+        f"{shown!r} isn't an appid or a store URL such as https://store.steampowered.com/app/620/"
+    )
