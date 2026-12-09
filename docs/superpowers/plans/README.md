@@ -70,6 +70,14 @@ apps named by appid or store URL, one no sync knows accepted and fetched by the 
 apps have removed only by moving them with `--to`; custom lists that exist on their own. Its
 plan is `2026-12-08-m2-part3-tracking-and-lists.md`.
 
+The owner's decisions of 2026-12-09, for part 4: the Twitch app's client ID and secret live in
+the system's credential store, one entry per profile, kept by a new command that reads the
+secret unseen; keeping them is the opt-in, and forgetting them turns IGDB off. The reports show
+IGDB's three times in minutes, the number of submissions behind them, and the matched IGDB
+game's id and name. A sync asks about every catalog app, not only the account apps. A live
+spike comes first, with the Twitch app notion-videogames uses. Its plan is
+`2026-12-09-m2-part4-igdb-time-to-beat.md`.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
