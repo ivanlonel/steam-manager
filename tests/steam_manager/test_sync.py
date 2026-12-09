@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Final, NoReturn
 
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 
 from steam_manager.answers import Answer, Kind
 from steam_manager.archive import Archive
@@ -30,6 +30,7 @@ from steam_manager.db.schema.account import (
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.library import AchievementProgress, GameNote, OwnedGame, PrivateApp
+from steam_manager.db.user_tables import CustomList, CustomListApp, TrackedApp
 from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
@@ -725,6 +726,30 @@ def test_account_apps_and_their_references_get_full_entries(tmp_path: Path) -> N
     assert len(asked) == len(set(asked))
     # Apps 620 and 2778580 include, and nothing points at otherwise.
     assert not {104600, 240, 10, 80, 2778590, 2855520} & set(asked)
+
+
+def test_an_app_with_a_tracking_status_or_in_a_list_is_an_account_app(tmp_path: Path) -> None:
+    """An app the user only tracks or only lists gets what every account app gets."""
+    steam = FakeSteam(wishlist=[], followed=[])
+    with opened(tmp_path, ["BR"], augmented=True) as profile:
+        with profile.engine.begin() as connection:
+            row = {
+                "appid": 620,
+                "tracking_status": "playing",
+                "tracking_status_changed": "2026-12-08",
+            }
+            connection.execute(insert(TrackedApp), [row])
+            connection.execute(insert(CustomList), [{"name": "Co-op"}])
+            connection.execute(insert(CustomListApp), [{"custom_list": "Co-op", "appid": 440}])
+
+        run(profile, steam, steps={Step.APPS, Step.REVIEWS, Step.AUGMENTED})
+
+        histograms = archived(profile, Kind.REVIEW_HISTOGRAM)
+    asked = steam.items_asked("BR")
+    assert asked[:2] == [440, 620]
+    assert 323180 in asked[2:]  # 620's DLC, an app it points at
+    assert {"440", "620"} <= histograms
+    assert steam.augmented_asked() == [440, 620]
 
 
 def test_a_dlc_an_account_dlc_requires_gets_a_full_entry(tmp_path: Path) -> None:
