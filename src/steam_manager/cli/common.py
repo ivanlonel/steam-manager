@@ -1,5 +1,6 @@
 """What every command shares: the environment it runs in, and choosing the profile it works on."""
 
+import functools
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
@@ -8,16 +9,35 @@ from typing import TYPE_CHECKING, Final
 lazy from collections.abc import Callable
 lazy from contextlib import AbstractAsyncContextManager
 
-from steam_manager.profiles import SETTINGS_FILE
+from steam_manager.organize.common import Changes, unknown_apps
+from steam_manager.profiles import SETTINGS_FILE, open_profile
 lazy from steam_manager.credentials import Credentials
 lazy from steam_manager.transport import Transport
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-    from datetime import datetime
+    from collections.abc import Iterable, Mapping
+    from contextlib import AbstractContextManager
+    from datetime import date, datetime
     from pathlib import Path
 
-__all__ = ["PROFILE_ENV", "Connect", "Context", "ProfileChoiceError", "fail"]
+    from sqlalchemy import Engine
+
+    from steam_manager.profiles import OpenProfile
+
+__all__ = [
+    "PROFILE_ENV",
+    "Connect",
+    "Context",
+    "ProfileChoiceError",
+    "app_count",
+    "asked",
+    "confirm",
+    "fail",
+    "organizing",
+    "refusing",
+    "replace_after_asking",
+    "report_unknown",
+]
 
 type Connect = Callable[[], AbstractAsyncContextManager[Transport]]
 """Open the transport a command talks to Steam through, closed when its block ends."""
@@ -76,6 +96,14 @@ class Context:
         message = f"choose a profile with --profile or {PROFILE_ENV}: {', '.join(found)}"
         raise ProfileChoiceError(message)
 
+    def today(self) -> date:
+        """
+        Tell the day on this computer's clock, as the user's own data records a change.
+
+        :return: The local date.
+        """
+        return self.now().astimezone().date()
+
 
 def fail(message: str) -> int:
     """
@@ -86,3 +114,129 @@ def fail(message: str) -> int:
     """
     print(f"error: {message}", file=sys.stderr)
     return 1
+
+
+def app_count(count: int) -> str:
+    """
+    Count apps in words.
+
+    :param count: How many.
+    :return: Such as ``1 app`` or ``2 apps``.
+    """
+    return f"{count} app{'' if count == 1 else 's'}"
+
+
+def confirm(question: str) -> bool:
+    """
+    Ask a question at a terminal, where only a yes agrees.
+
+    :param question: The question, ending with ``[y/N]`` and a space.
+    :return: Whether the answer was ``y`` or ``yes``, in any case; input that ended is a no.
+    """
+    try:
+        answer = input(question)
+    except EOFError:  # input ended, as with Ctrl-D: no answer is a no
+        print()
+        return False
+    return answer.strip().lower() in {"y", "yes"}
+
+
+def asked(question: str, *, yes: bool) -> bool | None:
+    """
+    Ask before a change that can't be undone, unless ``--yes`` agreed already.
+
+    :param question: The question, ending with ``[y/N]`` and a space.
+    :param yes: Whether ``--yes`` was given.
+    :return: Whether to go on, or ``None`` when standard input isn't a terminal: a script
+        can't answer, and a guess would change what it shouldn't.
+    """
+    if yes:
+        return True
+    if not sys.stdin.isatty():
+        return None
+    return confirm(question)
+
+
+def refusing[**P](command: Callable[P, int]) -> Callable[P, int]:
+    """
+    End a command with one error line when what it was asked can't be done.
+
+    The user's own data says so with a ``ValueError``: an unknown status or list, a name
+    taken, an argument that names no app, a file that can't be imported.
+
+    :param command: The command.
+    :return: The command, returning 1 after the error line instead of raising.
+    """
+
+    @functools.wraps(command)
+    def run(*args: P.args, **kwargs: P.kwargs) -> int:
+        try:
+            return command(*args, **kwargs)
+        except ValueError as error:
+            return fail(str(error))
+
+    return run
+
+
+def organizing(context: Context, profile: str | None) -> AbstractContextManager[OpenProfile]:
+    """
+    Open a profile to change the user's own data in it.
+
+    What a sync archived isn't loaded first, so a change made while a sync runs doesn't wait
+    for that sync's load.
+
+    :param context: What the command runs with.
+    :param profile: The profile's SteamID, or ``None`` for the only one.
+    :return: The open profile, closed when its block ends.
+    """
+    return open_profile(context.profile(profile), skip_load=True)
+
+
+def report_unknown(engine: Engine, appids: Iterable[int]) -> None:
+    """
+    Name the apps no sync has fetched yet, which the next sync fetches.
+
+    :param engine: The profile database.
+    :param appids: The apps.
+    """
+    if unknown := unknown_apps(engine, appids):
+        print(
+            f"Not in the database yet; the next sync fetches them: {', '.join(map(str, unknown))}"
+        )
+
+
+def replace_after_asking(
+    found: Changes,
+    *,
+    summary: str,
+    replaced: str,
+    kept: str,
+    refusal: str,
+    replace: Callable[[], object],
+    yes: bool,
+) -> int:
+    """
+    Import a file in place of the user's own data, once the user agrees.
+
+    :param found: What the file would change.
+    :param summary: The sentence saying so.
+    :param replaced: What is replaced, such as ``the tracking statuses``.
+    :param kept: What is kept on a no, such as ``the custom lists``.
+    :param refusal: The error without a terminal or ``--yes``.
+    :param replace: Replaces it.
+    :param yes: Whether ``--yes`` was given.
+    :return: The exit code.
+    """
+    if found == Changes():
+        print("Nothing to change.")
+        return 0
+    print(summary)
+    agreed = asked(f"Replace {replaced}? [y/N] ", yes=yes)
+    if agreed is None:
+        return fail(refusal)
+    if not agreed:
+        print(f"Kept {kept}.")
+        return 0
+    replace()
+    print(f"Replaced {replaced}.")
+    return 0
