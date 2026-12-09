@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, Final
 
 from tests.steam_manager.db.reports._parity import mismatches, notebook_view, report_view
-from tests.steam_manager.db.reports._samples import AUGMENTED_COLUMNS, FULL_GAME
+from tests.steam_manager.db.reports._samples import AUGMENTED_COLUMNS, FULL_GAME, TRACKING_COLUMNS
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -49,7 +49,7 @@ def test_owned_has_the_notebooks_columns_with_the_owners_changes(tmp_path: Path)
     expected = list(notebook_view("v_owned", {}).columns)
     expected.insert(expected.index("visible") + 1, "store_country")
     expected.insert(expected.index("extra.season_pass.appid") + 1, "store_categories")
-    expected.extend(AUGMENTED_COLUMNS)
+    expected.extend((*AUGMENTED_COLUMNS, *TRACKING_COLUMNS))
 
     assert report_view(tmp_path, "v_owned", {}).columns == expected
 

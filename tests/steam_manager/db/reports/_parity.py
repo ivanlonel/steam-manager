@@ -9,6 +9,7 @@ lazy from pathlib import Path
 from steam_manager.db.engine import open_database
 from steam_manager.db.reports import create_views
 from steam_manager.db.schema import SteamBase
+from steam_manager.db.user_schema import upgrade_user_tables
 from tests.steam_manager.db.schema._notebook import NOTEBOOK_SCHEMA
 
 if TYPE_CHECKING:
@@ -98,7 +99,7 @@ def _notebook(sample: Sample) -> sqlite3.Connection:
 
 def _ours(folder: Path, sample: Sample, *, home_country: str) -> sqlite3.Connection:
     """
-    Build the Steam tables and the reports' views in a file, holding *sample*.
+    Build the Steam tables, the user's and the reports' views in a file, holding *sample*.
 
     :param folder: Where the file goes.
     :param sample: The rows.
@@ -108,6 +109,7 @@ def _ours(folder: Path, sample: Sample, *, home_country: str) -> sqlite3.Connect
     path = folder / "steam.sqlite"
     engine = open_database(path)
     SteamBase.metadata.create_all(engine)
+    upgrade_user_tables(engine)
     with engine.begin() as connection:
         _load(connection, sample)
     create_views(engine, home_country=home_country)

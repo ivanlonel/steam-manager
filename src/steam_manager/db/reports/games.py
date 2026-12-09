@@ -6,7 +6,7 @@ from sqlalchemy import Text, and_, case, exists, func, select
 from sqlalchemy.orm import aliased
 
 from steam_manager.db.reports.scores import labelled, scores
-from steam_manager.db.reports.store_columns import augmented_columns
+from steam_manager.db.reports.store_columns import augmented_columns, tracking_columns
 from steam_manager.db.schema.account import FollowedApp, IgnoredApp, WishlistItem
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
@@ -26,7 +26,7 @@ def games(home_country: str) -> Report:
 
     The price shows only for apps the home store described, in its currency, as the notebook
     showed only Brazilian prices. The library and ignored apps are known only to a sync signed
-    in; the tracking status arrives with the user's own data.
+    in. The tracking status and custom lists are the user's own data.
 
     :param home_country: The profile's home country.
     :return: The query behind ``v_games``.
@@ -54,6 +54,8 @@ def games(home_country: str) -> Report:
         "owned": exists().where(OwnedGame.appid == totals.appid),
         "ignored": exists().where(IgnoredApp.appid == totals.appid),
         "followed": exists().where(FollowedApp.appid == totals.appid),
+        # Where the notebook had its status: the glossary's term, and when and in what lists.
+        **tracking_columns(totals.appid),
     }
     return (
         select(*labelled(columns))

@@ -64,7 +64,7 @@ def owned(home_country: str) -> Report:
         **history_and_players(store),
     }
     return (
-        store.report(columns, item, home_country)
+        store.report(columns, item, item.appid, home_country)
         .outerjoin(played, played.appid == item.appid)
         .order_by(item.appid)
     )

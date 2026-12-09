@@ -10,11 +10,14 @@ from steam_manager.db.schema import SteamBase
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.offers import AppOffer, Offer, OfferPrice
 from steam_manager.db.schema.reviews import AppReviewTotal
+from steam_manager.db.user_schema import upgrade_user_tables
 from tests.steam_manager.db.reports._parity import mismatches, notebook_view, report_view
 from tests.steam_manager.db.reports._samples import (
     AUGMENTED,
     AUGMENTED_COLUMNS,
     FALLBACK_WITH_HOME_PRICE,
+    TRACKED,
+    TRACKING_COLUMNS,
 )
 
 if TYPE_CHECKING:
@@ -22,8 +25,8 @@ if TYPE_CHECKING:
 
     from tests.steam_manager.db.reports._parity import Sample
 
-ACCOUNT_COLUMNS: Final = ("status", "on_notion")
-"""The notebook's columns that are the owner's own: tracking status comes later, Notion never."""
+ACCOUNT_COLUMNS: Final = ("on_notion",)
+"""The notebook's column that is the owner's own: Notion's flag, never shown."""
 
 
 def _priced(appid: int, store_country: str, prices: dict[str, tuple[int, int]]) -> Sample:
@@ -135,13 +138,30 @@ GAMES: Final[Sample] = {
 
 
 def test_games_has_the_notebooks_columns_less_the_owners_own(tmp_path: Path) -> None:
-    """The notebook's columns but the tracking status and Notion's flag, with Augmented Steam's."""
-    notebooks = notebook_view("v_games", {}).columns
+    """The notebook's columns but Notion's flag, the tracking status's three in its place."""
+    notebooks = list(notebook_view("v_games", {}).columns)
+    status = notebooks.index("status")
+    notebooks[status : status + 1] = TRACKING_COLUMNS
     expected = [column for column in notebooks if column not in ACCOUNT_COLUMNS]
     after = expected.index("steam_release_date") + 1
     expected[after:after] = AUGMENTED_COLUMNS
 
     assert report_view(tmp_path, "v_games", {}).columns == expected
+
+
+def test_games_shows_the_tracking_status_after_followed(tmp_path: Path) -> None:
+    """An app's tracking status, its date and its custom lists follow the followed flag."""
+    shown = report_view(tmp_path, "v_games", {**GAMES, **TRACKED})
+
+    followed = shown.columns.index("followed")
+    assert shown.columns[followed + 1 : followed + 4] == list(TRACKING_COLUMNS)
+    assert [
+        (row["appid"], *(row[column] for column in TRACKING_COLUMNS)) for row in shown.rows
+    ] == [
+        (70, None, None, None),
+        (400, None, None, None),
+        (620, "playing", "2026-12-08", '["Backlog picks","Co-op"]'),
+    ]
 
 
 def test_games_shows_augmented_steams_figures(tmp_path: Path) -> None:
@@ -206,6 +226,7 @@ def test_a_new_home_country_replaces_the_views(tmp_path: Path) -> None:
     """
     engine = open_database(tmp_path / "steam.sqlite")
     SteamBase.metadata.create_all(engine)
+    upgrade_user_tables(engine)
     sample = _priced(620, "BR", {"BR": (3699, 3699), "US": (999, 999)})
     with engine.begin() as connection:
         for model in (App, AppReviewTotal, Offer, AppOffer, OfferPrice):

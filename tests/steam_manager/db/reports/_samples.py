@@ -312,6 +312,21 @@ AUGMENTED_COLUMNS: Final = (
 )
 """The columns of Augmented Steam's figures, which the notebook's reports don't have."""
 
+TRACKING_COLUMNS: Final = ("tracking_status", "tracking_status_changed", "custom_lists")
+"""The columns of the user's own organisation of an app, which no notebook report has."""
+
+TRACKED: Final[Sample] = {
+    "custom_list": [{"name": "Co-op"}, {"name": "Backlog picks"}],
+    "custom_list_app": [
+        {"custom_list": "Co-op", "appid": 620},
+        {"custom_list": "Backlog picks", "appid": 620},
+    ],
+    "tracked_app": [
+        {"appid": 620, "tracking_status": "playing", "tracking_status_changed": "2026-12-08"}
+    ],
+}
+"""Portal 2 alone given a tracking status, playing since 2026-12-08, and put in two lists."""
+
 AUGMENTED: Final[Sample] = {
     "augmented_app": [
         {
