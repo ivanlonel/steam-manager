@@ -59,6 +59,11 @@ the account apps, every app a listing named, and the apps they point at. IGDB ge
 250 to a request, at most four requests a second. The first sync of a large catalog sends a few
 thousand requests; after that, the whole catalog goes stale together once a month.
 
+Until a sync has listed a store's catalog (the `catalog` step, which a plain
+`steam-manager sync` runs before `igdb`), the step asks nothing: IGDB would get the account's
+apps alone, and with them, through the client ID, which apps are yours. The summary then ends
+`IGDB: the catalog isn't listed yet; run steam-manager sync catalog.`
+
 First the step asks Twitch for a token, which the sync holds in memory alone and never keeps; a
 step with nothing stale asks for none. When Twitch refuses the Twitch app, the step ends, the
 other steps run, and the summary ends with:

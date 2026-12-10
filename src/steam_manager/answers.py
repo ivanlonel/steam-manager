@@ -73,8 +73,9 @@ class Answer:
     """The store country it was asked in, or ``""`` when the answer doesn't depend on one."""
     body: str
     """
-    The JSON text the source sent; a batched answer's item is its own share of it, and a
-    listing is the JSON this application built from the ids of its pages.
+    The JSON text the source sent; a batched answer's item is its own share of it, a listing is
+    the JSON this application built from the ids of its pages, and an IGDB answer about an app
+    is its share of IGDB's two answers, built the same way.
     """
     fetched_at: datetime
     """When it arrived, in UTC."""

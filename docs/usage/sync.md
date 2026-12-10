@@ -134,13 +134,14 @@ It can also hold:
 - `Skipped <kind> <key> <country>: <reason>`: an answer that can't be loaded, which the sync asks
   for again once it is stale.
 - `IGDB: <reason>.`: Twitch refused the profile's Twitch app, so IGDB wasn't asked
-  ([IGDB's time to beat](igdb.md#what-a-sync-asks)), or the credential store failed to give it.
-  It comes before the `Sign-in:` line.
+  ([IGDB's time to beat](igdb.md#what-a-sync-asks)), or the credential store failed to give it;
+  either exits 1. `IGDB: the catalog isn't listed yet; run steam-manager sync catalog.` says
+  IGDB waits for a listing, and isn't a failure. It comes before the `Sign-in:` line.
 - `Sign-in: <reason>…`: see [above](#signed-in).
 
 A sync exits with code 0 when it ran to the end, even when some requests failed. It exits 1
 when a host stopped, when the profile's sign-in no longer works, when Twitch refused its Twitch
-app, and when it couldn't start: a command line it can't read, no profile it can choose, a
+app or the credential store failed to give it, and when it couldn't start: a command line it can't read, no profile it can choose, a
 `settings.json` with a mistake, `augmented` or `--augmented-all` asked of a profile that hasn't
 turned Augmented Steam on, `ignored` or `library` asked of a profile that isn't signed in, or
 `igdb` asked of a profile that keeps no Twitch app.

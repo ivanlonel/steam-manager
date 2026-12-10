@@ -267,7 +267,7 @@ def showing(progress: Progress, name: str, total: int | None) -> Generator[Part]
 
 
 @dataclass
-class SyncReport:
+class SyncReport:  # pylint: disable=too-many-instance-attributes  # a field per line it reports
     """What a sync fetched, what failed, and what its loads found."""
 
     fetched: Counter[str] = field(default_factory=Counter)
@@ -293,6 +293,11 @@ class SyncReport:
     """
     igdb_refused: str = ""
     """Why Twitch refused the Twitch app's client ID and secret, which ended the igdb step."""
+    igdb_unlisted: bool = False
+    """
+    Whether the igdb step asked nothing because no store's catalog is listed yet: IGDB would have
+    learned the account's apps alone.
+    """
 
 
 def _now() -> datetime:
@@ -907,11 +912,19 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         """
         Ask IGDB about every stale app in the catalog, in batches, with a token minted for it.
 
+        Nothing is asked until a store's catalog is listed: the account's apps alone would tell
+        IGDB, and Twitch, which apps are the account's.
+
         :param app: The profile's Twitch app.
         """
-        keys = self._stale(
-            Kind.IGDB_APP, map(str, sorted(self._appids(select(App.appid)))), source=IGDB
+        archive, countries = self._profile.archive, self._profile.settings.countries
+        # Only among a listed catalog's apps does IGDB learn nothing about the account.
+        listed = any(
+            archive.get(STEAM, Kind.LISTING, "", country) is not None for country in countries
         )
+        self.report.igdb_unlisted = not listed
+        catalog = map(str, sorted(self._appids(select(App.appid)))) if listed else ()
+        keys = self._stale(Kind.IGDB_APP, catalog, source=IGDB)
         with self._part("igdb", len(keys)) as part:
             if not keys:
                 return  # no token minted: Twitch caps a Twitch app's live tokens
@@ -1046,7 +1059,7 @@ async def sync(  # noqa: PLR0913  # one keyword per option and credential the co
     :param transport: Sends the requests.
     :param steps: The steps to run; they run in :class:`Step`'s order, whatever order this is.
         ``augmented`` runs only when the profile opted in, ``ignored`` and ``library`` only
-        with *access_token*.
+        with *access_token*, and ``igdb`` only with *igdb*.
     :param force: Whether to fetch fresh answers too.
     :param catalog_reviews: Whether to fetch exact review totals for every app with enough
         reviews, not only for the account apps.
