@@ -29,7 +29,7 @@ from steam_manager.steam.signin import (
 )
 from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._steam import recorded
-from tests.steam_manager._tokens import fake_token
+from tests.steam_manager._tokens import MODULUS, P, Q, fake_token
 
 STEAMID: Final = 76561197960287930
 """Steam's documented example SteamID64."""
@@ -50,12 +50,6 @@ CHALLENGE: Final = QrChallenge(
     interval=5.0,
 )
 """The challenge ``signin/begin_qr.json`` starts."""
-P: Final = 2**521 - 1
-"""A Mersenne prime, one factor of the test key."""
-Q: Final = 2**607 - 1
-"""Another Mersenne prime, the test key's other factor."""
-MODULUS: Final = P * Q
-"""The test key's modulus, standing in for Steam's: two known primes need no RSA library."""
 PRIVATE: Final = pow(65537, -1, (P - 1) * (Q - 1))
 """The test key's private exponent, which undoes the public one."""
 TYPED: Final = "secret-pässwörd"
@@ -295,6 +289,44 @@ def test_a_wrong_code_is_not_accepted(eresult: str) -> None:
             transport_for(handler, FakeClock()), PASSWORD_CHALLENGE, "BBBBB", Guard.EMAIL_CODE
         )
     )
+
+
+def test_a_throttled_code_says_so() -> None:
+    """Too many codes from one address get the rate limit's words, as a throttled password does."""
+    handler, _ = replying((signin_answer("refused"), "84"))
+
+    with pytest.raises(SignInError) as caught:
+        asyncio.run(
+            submit_code(
+                transport_for(handler, FakeClock()), PASSWORD_CHALLENGE, "BCDFG", Guard.DEVICE_CODE
+            )
+        )
+
+    assert str(caught.value) == THROTTLED
+
+
+def test_a_password_longer_than_the_key_holds_is_refused_before_the_sign_in() -> None:
+    """A password the key can't carry whole is refused before it is sent, naming the limit."""
+    limit = (MODULUS.bit_length() + 7) // 8 - 11
+    handler, requests = replying(*begins())
+    fits, _ = replying(*begins())
+
+    with pytest.raises(SignInError) as caught:
+        asyncio.run(
+            begin_password(
+                transport_for(handler, FakeClock()), account_name="a", password="é" * limit
+            )
+        )
+    asyncio.run(
+        begin_password(transport_for(fits, FakeClock()), account_name="a", password="x" * limit)
+    )
+
+    assert str(caught.value) == (
+        f"the password is longer than the {limit} bytes Steam's key can carry"
+    )
+    assert [request.url.path for request in requests] == [
+        "/IAuthenticationService/GetPasswordRSAPublicKey/v1/"
+    ]
 
 
 def test_another_refusal_of_a_code_raises() -> None:

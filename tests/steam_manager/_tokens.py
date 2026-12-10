@@ -1,9 +1,17 @@
-"""Fake Steam tokens: JWTs whose claims a test chooses, and which no source text can match."""
+"""Fake Steam tokens, and the test key a password sign-in is given in place of Steam's."""
 
 import base64
 import json
+from typing import Final
 lazy from collections.abc import Sequence
 lazy from datetime import datetime
+
+P: Final = 2**521 - 1
+"""A Mersenne prime, one factor of the test key."""
+Q: Final = 2**607 - 1
+"""Another Mersenne prime, the test key's other factor."""
+MODULUS: Final = P * Q
+"""The test key's modulus, standing in for Steam's: two known primes need no RSA library."""
 
 
 def _part(value: object) -> str:

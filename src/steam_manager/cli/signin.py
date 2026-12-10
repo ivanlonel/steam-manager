@@ -207,7 +207,9 @@ async def _typed(context: Context, transport: Transport, steamid: int) -> str:
     :param steamid: The profile's SteamID64.
     :return: The refresh token.
     :raise SignInError: When nothing was typed, Steam refused the sign-in or a code, the name is
-        another account's, or Steam asks for a confirmation this can't give.
+        another account's, or Steam asks for a confirmation this can't give, or none.
+    :raise FetchError: When Steam can't be reached.
+    :raise CredentialStoreError: When the store fails as the earlier sign-in ends.
     """
     name = _asked(ACCOUNT, "account name")
     if not (password := context.read_secret("Password: ")):
@@ -222,6 +224,9 @@ async def _typed(context: Context, transport: Transport, steamid: int) -> str:
         raise SignInError(message)
     codes = [guard for guard in CODE if guard in challenge.guards]
     approvals = [guard for guard in APPROVE if guard in challenge.guards]
+    if not challenge.guards:
+        message = "Steam offered no way to confirm the sign-in"
+        raise SignInError(message)
     if not codes and not approvals and Guard.NONE not in challenge.guards:
         numbers = ", ".join(map(str, sorted(challenge.guards)))
         message = (

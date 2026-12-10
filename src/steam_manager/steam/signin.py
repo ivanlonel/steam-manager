@@ -230,12 +230,16 @@ def _encrypted(password: str, modulus: str, exponent: str) -> str:
     :param modulus: The key's modulus, in hexadecimal.
     :param exponent: The key's public exponent, in hexadecimal.
     :return: The encrypted password, in base64.
+    :raise SignInError: When the password is longer than the key can carry with its padding.
     """
     # ponytail: textbook PKCS #1 v1.5 from the standard library. Only the user's own password goes
     # through it, on their own machine, so the timing of pow tells nobody else anything.
     key = int(modulus, 16)
     size = (key.bit_length() + 7) // 8
     message = password.encode()
+    if len(message) > (limit := size - 11):  # PKCS #1 v1.5 pads with at least 11 bytes
+        refusal = f"the password is longer than the {limit} bytes Steam's key can carry"
+        raise SignInError(refusal)
     padding = bytes(secrets.choice(range(1, 256)) for _ in range(size - len(message) - 3))
     block = int.from_bytes(b"\x00\x02" + padding + b"\x00" + message)
     return base64.b64encode(pow(block, int(exponent, 16), key).to_bytes(size)).decode()
@@ -264,7 +268,8 @@ async def begin_password(
     :param account_name: The name the account signs in with.
     :param password: Its password, sent only encrypted by Steam's key.
     :return: The sign-in, waiting for its confirmation.
-    :raise SignInError: When Steam refuses the account name, the password or the sign-in.
+    :raise SignInError: When Steam refuses the account name, the password or the sign-in, or
+        the password is longer than Steam's key can carry; then nothing but the key is asked.
     """
     key = await call(
         transport,
@@ -337,7 +342,8 @@ async def submit_code(
         return False
     if eresult in ACCEPTED_CODES:
         return True
-    message = f"Steam refused the code (EResult {eresult})"
+    refusal = _REFUSALS["84"] if eresult == "84" else "Steam refused the code"
+    message = f"{refusal} (EResult {eresult})"
     raise SignInError(message)
 
 

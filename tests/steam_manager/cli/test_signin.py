@@ -601,6 +601,42 @@ def test_an_account_without_steam_guard_signs_in_at_once(
     assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
 
 
+def test_no_confirmation_offered_says_so(
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Steam offering no confirmation at all says so, without an empty list of numbers."""
+    add_profile(home)
+    auth = Auth(confirmations=())
+    typing(monkeypatch, "secret-name\n")
+
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 1
+
+    assert capsys.readouterr().err == "error: Steam offered no way to confirm the sign-in\n"
+    assert not auth.revoked
+
+
+def test_the_earlier_sign_in_ends_before_the_first_code_is_asked(
+    run: Run, home: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Once Steam accepts the password, the earlier sign-in ends before any code is asked for."""
+    add_profile(home)
+    auth = Auth()
+    old = fake_token(GABEN, NOW + timedelta(days=100), audience=("web", "renew"))
+    remember(store, GABEN, SignIn(old, renewable=True))
+    answers = iter(["secret-name", "BCDFG"])
+    revoked_by: list[list[str]] = []
+
+    def answering(_prompt: str) -> str:
+        revoked_by.append(list(auth.revoked))
+        return next(answers)
+
+    monkeypatch.setattr("builtins.input", answering)
+
+    assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 0
+
+    assert revoked_by == [[], [old]]
+
+
 def test_a_guard_it_cant_satisfy_is_named(
     run: Run,
     home: Path,
