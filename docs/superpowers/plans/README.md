@@ -164,6 +164,9 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - One appid with 500 rows fails its whole batch of 250, on every sync.
 - No test pins `profile remove` keeping the profile when forgetting the Twitch app fails after
   the sign-out.
+- Part 2's fixes are pinned loosely: the password-length test refuses twice the limit, so a limit
+  one byte off passes; no test pins that EResult 5 on a code keeps "Steam refused the code"; and
+  the no-confirmation test checks that nothing was revoked with no earlier sign-in kept.
 - `sync igdb` with a damaged entry says "the profile has no Twitch app for IGDB, and the Twitch
   app kept for … is damaged", which contradicts itself; a hand-edited entry with empty strings
   reads as a Twitch app.
