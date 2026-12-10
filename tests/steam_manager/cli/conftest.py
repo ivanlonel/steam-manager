@@ -15,7 +15,7 @@ from steam_manager.cli import make_app
 from steam_manager.profiles import Settings, create_profile
 from tests._fakes import MemoryStore
 from tests.steam_manager._steam import FakeSteam, fake_transport, recorded
-from tests.steam_manager._tokens import fake_token
+from tests.steam_manager._tokens import MODULUS, fake_token
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Mapping, Sequence
@@ -38,8 +38,8 @@ REPLACEMENT: Final = fake_token(
     GABEN, NOW + timedelta(days=400), audience=("web", "renew", "derive", "mobile")
 )
 """A refresh token to put in an :class:`Auth`'s :attr:`~Auth.replacement`."""
-KEY: Final = f"{(2**521 - 1) * (2**607 - 1):x}"
-"""The modulus of the RSA key a password sign-in is given: two Mersenne primes'."""
+KEY: Final = f"{MODULUS:x}"
+"""The modulus of the RSA key a password sign-in is given, in hexadecimal."""
 
 
 class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one answer
