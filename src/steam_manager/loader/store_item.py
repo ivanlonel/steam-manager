@@ -475,6 +475,8 @@ def _basic_info(
             )
     for position, creator_id in enumerate(basic.featured_creator_home_clan_account_ids):
         found.rows.add(AppFeaturedCreator, appid=appid, position=position, creator_id=creator_id)
+    for featured in basic.featured_creator_home_apps:
+        findings.rest(featured, join(at, "featured_creator_home_apps[]"), {"appid"})
     texts = read_columns(
         basic,
         at,

@@ -116,6 +116,21 @@ def test_a_new_field_is_reported_at_its_path() -> None:
     assert found.findings.unknown == Counter({"extra_details.new_field": 1})
 
 
+def test_a_new_field_in_a_featured_app_is_reported() -> None:
+    """The featured apps aren't stored, but a field Steam adds inside one is still reported."""
+    path = FIXTURES / "store_item" / "223750-BR.json"
+    payload = read(path)
+    basic = payload["basic_info"]
+    assert isinstance(basic, dict)
+    basic["featured_creator_home_apps"][0]["new_field"] = 1
+
+    found = described(path, payload)
+
+    assert found.findings.unknown == Counter(
+        {"basic_info.featured_creator_home_apps[].new_field": 1}
+    )
+
+
 def test_a_new_field_in_a_nested_record_names_its_place() -> None:
     """A short record's field is reported at its path in the answer that holds it."""
     item = StoreItem.model_validate({"id": 400, "new_field": 1})

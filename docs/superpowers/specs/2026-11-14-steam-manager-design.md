@@ -706,7 +706,8 @@ The builder's calls, where the owner set no value:
     - `basic_info.featured_creator_home_apps` (a list of `{appid}`) and
       `basic_info.featured_creator_home_first_app_reason` (Steam's code) are hints for Steam's
       own page, which apps the featured creators' home pages show beside this one and why the
-      first: declared and not stored, named in the loader so a sync stops reporting them.
+      first: declared and not stored, named in the loader so a sync stops reporting them; a
+      field Steam adds inside a featured app is still reported.
 
 ### Transport
 
@@ -745,8 +746,10 @@ The builder's calls, where the owner set no value:
   summary then says to sign in again; giving up instead would lose the sign-in too. The new token,
   which nobody then holds, can stay among the account's authorized devices until it expires or is
   removed there. A retried `BeginAuthSessionViaCredentials` is the other exception (the review
-  of #46, recorded in part 4): a retry after a lost answer begins a second sign-in, which is never
-  approved and lapses, and sends the encrypted password again to the same endpoint. It is kept:
+  of #46, recorded in part 4): a retry after a lost answer sends the encrypted password again and
+  begins a second sign-in, the one the command goes on with; the first, whose answer was lost, is
+  never approved and lapses. Offered an approval in the app, the user may see both, and
+  approving the lost one leaves the command waiting until its own sign-in lapses. It is kept:
   stopping that retry would need a per-request option, for one rare loss. Headers can be
   given per request, such as the store's login cookie, and never outlive it (milestone 2, part 1).
 - Failures in a row are counted per host, so an outage of one source doesn't stop another; a
