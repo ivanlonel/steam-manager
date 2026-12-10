@@ -37,12 +37,17 @@ requires, demos, base game, soundtrack and the like), asked from the home store 
 the apps the earlier ones don't sell. Then the account apps' current players, and the names of
 genres the store hasn't named yet.
 
+`igdb`
+: IGDB's game and time to beat for every app in the catalog, when the profile keeps a Twitch app
+([IGDB's time to beat](igdb.md)).
+
 `reviews`
 : Exact positive and negative review totals for the account apps with more than 100 reviews, the
 most reviewed first, then the account apps' review history. Up to 100 reviews, the store's own
 figures give the totals exactly already.
 
-`steam-manager sync` runs every step, the signed-in ones only when the profile is signed in.
+`steam-manager sync` runs every step, the signed-in ones only when the profile is signed in, and
+`igdb` only when it keeps a Twitch app.
 Name steps to run only those, still in their order:
 
 ```text
@@ -128,13 +133,17 @@ It can also hold:
   [issue](https://github.com/ivanlonel/steam-manager/issues).
 - `Skipped <kind> <key> <country>: <reason>`: an answer that can't be loaded, which the sync asks
   for again once it is stale.
+- `IGDB: <reason>.`: Twitch refused the profile's Twitch app, so IGDB wasn't asked
+  ([IGDB's time to beat](igdb.md#what-a-sync-asks)), or the credential store failed to give it.
+  It comes before the `Sign-in:` line.
 - `Sign-in: <reason>…`: see [above](#signed-in).
 
 A sync exits with code 0 when it ran to the end, even when some requests failed. It exits 1
-when a host stopped, when the profile's sign-in no longer works, and when it couldn't start: a
-command line it can't read, no profile it can choose, a `settings.json` with a mistake,
-`augmented` or `--augmented-all` asked of a profile that hasn't turned Augmented Steam on, or
-`ignored` or `library` asked of a profile that isn't signed in.
+when a host stopped, when the profile's sign-in no longer works, when Twitch refused its Twitch
+app, and when it couldn't start: a command line it can't read, no profile it can choose, a
+`settings.json` with a mistake, `augmented` or `--augmented-all` asked of a profile that hasn't
+turned Augmented Steam on, `ignored` or `library` asked of a profile that isn't signed in, or
+`igdb` asked of a profile that keeps no Twitch app.
 
 A store that lists no app at all is warned about after the sync: Steam answers a country code it
 doesn't know, such as `UK` (the United Kingdom is `GB`), with an empty store rather than an error.
@@ -220,9 +229,11 @@ tracking statuses and custom lists aren't Steam's, and a rebuild keeps them.
 
 ## What leaves your computer
 
-Only requests: to `store.steampowered.com`, `api.steampowered.com` and `steamcommunity.com`, and,
-when the profile turned it on, to `api.augmentedsteam.com`. None carries a password or an API
-key, and no cookie a server set is kept. Signed in, the requests that read the account carry its
+Only requests: to `store.steampowered.com`, `api.steampowered.com` and `steamcommunity.com`;
+when the profile turned it on, to `api.augmentedsteam.com`; and when it keeps a Twitch app, to
+`id.twitch.tv` and `api.igdb.com`. None carries a password, and no cookie a server set is kept.
+The Twitch app's secret goes to Twitch's token request alone, in its body; IGDB gets appids,
+the client ID and the token. Signed in, the requests that read the account carry its
 access token, to Steam alone: the store's userdata page in its login cookie, the others as a
 parameter. The profile's files stay in its folder; an export is written only where you ask.
 

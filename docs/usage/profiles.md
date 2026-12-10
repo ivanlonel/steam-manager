@@ -22,9 +22,12 @@ SteamID64, holding three files:
   Steam or an import, as it was sent. The database is built from it, so `steam-manager rebuild` can fill the database again without asking Steam, all but your tracking statuses and custom lists, which only the database holds. It grows
   to gigabytes with a full catalog.
 
-`steam-manager profile show` prints a profile's folder, its settings, and whether it is signed in
-([Signing in](signin.md)): `Signed in: until <date> UTC`, `Signed in: no`, `Signed in: no, the pasted token expired at <date> UTC`, or `Signed in: unknown, <reason>` when the credential store
-can't be read.
+`steam-manager profile show` prints a profile's folder, its settings, whether it asks IGDB, and
+whether it is signed in. The IGDB line says `IGDB: on` while the profile keeps a Twitch app
+([IGDB's time to beat](igdb.md)), `IGDB: off`, or `IGDB: unknown, <reason>` when the credential
+store can't be read. The last line says `Signed in: until <date> UTC`, `Signed in: no`,
+`Signed in: no, the pasted token expired at <date> UTC`, or `Signed in: unknown, <reason>`
+([Signing in](signin.md)).
 
 ## Choosing a profile
 
@@ -52,8 +55,9 @@ export STEAM_MANAGER_PROFILE=76561197960287930
 `steam-manager profile remove` deletes a profile's folder after asking. Since its archive can take
 hours to fetch again, and its database holds your tracking statuses and custom lists, which
 nothing can fetch again ([Tracking statuses and custom lists](tracking.md)), a script must confirm
-with `--yes`: without a terminal to ask on, the command refuses. A signed-in profile is signed out first, its sign-in ended at Steam; when that
-fails, the profile is kept and the command says why.
+with `--yes`: without a terminal to ask on, the command refuses. A signed-in profile is signed
+out first, its sign-in ended at Steam, and its Twitch app is forgotten; when either fails, the
+profile is kept and the command says why.
 
 ## The settings file
 
