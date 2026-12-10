@@ -1167,7 +1167,7 @@ def test_a_malformed_igdb_answer_keeps_the_row(archive: Archive, engine: Engine)
     assert [(problem.kind, problem.key) for problem in report.malformed] == [("igdb_app", "620")]
     with engine.connect() as connection:
         stored = connection.execute(select(IgdbApp.appid, IgdbApp.igdb_normally_minutes)).all()
-    assert [tuple(row) for row in stored] == [(620, 660)]
+    assert [tuple(row) for row in stored] == [(620, 621)]
 
 
 def wishlisted(engine: Engine) -> list[tuple[int, int]]:
