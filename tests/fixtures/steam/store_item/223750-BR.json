@@ -1,0 +1,31 @@
+{
+  "item_type": 0,
+  "id": 223750,
+  "success": 1,
+  "visible": true,
+  "name": "DCS World Steam Edition",
+  "store_url_path": "app/223750/DCS_World_Steam_Edition",
+  "store_url_slug": "DCS_World_Steam_Edition",
+  "appid": 223750,
+  "type": 0,
+  "basic_info": {
+    "featured_creator_home_apps": [
+      {
+        "appid": 411950
+      },
+      {
+        "appid": 240500
+      },
+      {
+        "appid": 411890
+      },
+      {
+        "appid": 411893
+      }
+    ],
+    "featured_creator_home_first_app_reason": 5
+  },
+  "extra_details": {
+    "public_branch_time_updated": 1796838939
+  }
+}

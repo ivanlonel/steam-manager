@@ -38,6 +38,10 @@ CHANGED_FROM_THE_NOTEBOOK: Final = {
             " hidden=0"
         ),
         (
+            "only declared: app.public_branch_time_updated #90: TEXT notnull=0 pk=0"
+            " default=None hidden=0"
+        ),
+        (
             "only declared: app.running_time_minutes #87: INTEGER notnull=0 pk=0 default=None"
             " hidden=0"
         ),

@@ -486,6 +486,10 @@ def _basic_info(
             "franchises",
             "featured_creator_home_clan_account_ids",
             "first_franchise_clan_account_id",
+            # Hints for Steam's own page: which apps the featured creators' homes show beside
+            # this one, and why the first. Not stored.
+            "featured_creator_home_apps",
+            "featured_creator_home_first_app_reason",
         ),
     )
     return {"first_franchise_creator_id": basic.first_franchise_clan_account_id}, texts

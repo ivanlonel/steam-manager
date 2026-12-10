@@ -20,6 +20,23 @@ RECORDED: Final = sorted(
 """Every recorded store item, full and light."""
 
 
+def test_the_fields_steam_began_sending_are_read() -> None:
+    """The featured creators' apps, why the first is featured, and the public branch's update."""
+    item = StoreItem.model_validate_json((FIXTURES / "store_item" / "223750-BR.json").read_bytes())
+
+    assert item.basic_info is not None
+    assert [app.appid for app in item.basic_info.featured_creator_home_apps] == [
+        411950,
+        240500,
+        411890,
+        411893,
+    ]
+    assert item.basic_info.featured_creator_home_first_app_reason == 5
+    assert item.extra_details is not None
+    assert item.extra_details.public_branch_time_updated == 1796838939
+    assert unknown_fields(item) == []
+
+
 @pytest.mark.parametrize("path", RECORDED, ids=attrgetter("stem"))
 def test_a_recorded_store_item_has_no_unknown_fields(path: Path) -> None:
     """Every field Steam sends is declared; a new one would show up here first."""

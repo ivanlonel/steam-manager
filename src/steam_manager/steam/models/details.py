@@ -432,3 +432,6 @@ class ExtraDetails(SteamModel):
     """A soundtrack's credits and tracks."""
     running_time_minutes: int | None = None
     """How long a video runs, in minutes (seen first on 2026-11-28)."""
+    public_branch_time_updated: int | None = None
+    """When its public branch, the build players get, last changed, in epoch seconds (seen
+    first on 2026-12-09)."""

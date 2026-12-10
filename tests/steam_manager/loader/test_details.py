@@ -228,6 +228,17 @@ def test_a_videos_running_time_is_stored() -> None:
     assert findings.unknown == Counter()
 
 
+def test_the_public_branch_update_is_stored_as_a_date() -> None:
+    """When the public branch last changed is kept as a date, as the notebooks store dates."""
+    extra = ExtraDetails.model_validate({"public_branch_time_updated": 1796838939})
+    findings = Findings()
+
+    columns, _ = extra_details(10, extra, "extra_details", Rows(), findings, nested=())
+
+    assert columns["public_branch_time_updated"] == "2026-12-09 17:55:39"
+    assert findings.unknown == Counter()
+
+
 def test_a_dlc_keeps_what_it_requires() -> None:
     """A DLC's page sells it with the DLC it requires: their packages and its own are stored."""
     dlc = DlcForPurchase.model_validate(
