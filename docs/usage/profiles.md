@@ -126,6 +126,7 @@ Each age is an ISO 8601 duration: `PT30M` is 30 minutes, `PT12H` 12 hours, `P3D`
 | `app_reviews`              | `P7D`   | An app's exact review totals                               |
 | `review_histogram`         | `P7D`   | An app's review history                                    |
 | `augmented_app`            | `P14D`  | An app's figures from Augmented Steam                      |
+| `igdb_app`                 | `P30D`  | An app's IGDB game and its time to beat                    |
 
 The wishlist, the followed apps and the signed-in lists are one request each, so their hour
 mostly means that a sync run again right after an interruption skips them.

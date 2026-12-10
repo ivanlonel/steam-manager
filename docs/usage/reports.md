@@ -65,7 +65,7 @@ the exact totals for the account apps, and `sync reviews --catalog-reviews` for 
 With Augmented Steam turned on ([Profiles](profiles.md#augmented-steam)), the `augmented_app`
 table holds each account app's HowLongToBeat times in minutes, its player peaks, its Metacritic
 users' and OpenCritic's scores, and its Widescreen Gaming Forum grades. `v_games`, `v_wishlist`,
-`v_owned`, `v_followed` and `v_ignored` show the times, peaks and scores:
+`v_owned`, `v_followed`, `v_ignored` and `v_tracked` show the times, peaks and scores:
 
 | Column                  | What it holds                                          |
 | ----------------------- | ------------------------------------------------------ |
