@@ -230,33 +230,40 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         interval: float,
         params: Mapping[str, str] | None = None,
         data: Mapping[str, str] | None = None,
+        content: str | None = None,
         headers: Mapping[str, str] | None = None,
         allow: Collection[int] = (),
         check: Callable[[httpx.Response], str | None] | None = None,
     ) -> httpx.Response:
         """
-        Send a POST request with a form body and return its answer, retried as a GET is.
+        Send a POST request with a form or a text body and return its answer, retried as a GET is.
 
         Every POST the application sends reads, or does what repeating it would do again, such
-        as a sign-in poll, so a retry is safe. The exception is a renewal whose lost answer held a
-        new refresh token: Steam can refuse the old one the retry sends, but giving up would lose
-        the sign-in too.
+        as a sign-in poll or an IGDB query, so a retry is safe; a retried Twitch token request
+        only mints another token. The exception is a renewal whose lost answer held a new refresh
+        token: Steam can refuse the old one the retry sends, but giving up would lose the sign-in
+        too.
 
         :param url: The URL, without its query string.
         :param interval: The seconds to leave after the previous request to the same host ended.
         :param params: The query string's parameters.
         :param data: The form body's fields.
+        :param content: A text body, sent in UTF-8, such as an IGDB query.
         :param headers: Headers for this request alone.
         :param allow: Statuses besides 2xx that are answers rather than failures.
         :param check: Tells why an answer about to be returned is a failure, or ``None``.
         :return: The answer.
+        :raise ValueError: When given both a form and a text body: a bug.
         :raise RequestFailedError: When the answer has another status, or none came.
         :raise FailureStreakError: Instead, when the host has now failed ten requests in a row,
             or asked for a long pause, or did before: nothing more is sent to it. Also when
             three requests in a row, to any hosts, got no answer: nothing more is sent at all.
         """
+        if data is not None and content is not None:
+            message = "a POST takes a form or a text body, not both"
+            raise ValueError(message)
         request = self._client.build_request(
-            "POST", url, params=params, data=data, headers=headers
+            "POST", url, params=params, data=data, content=content, headers=headers
         )
         return await self._request(request, allow=allow, check=check, interval=interval)
 
