@@ -122,6 +122,8 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
   again. A release that retires a report drops its view by name.
 - `wishlist_item_category` will reference a Steam table that gets recreated; a table moving
   from Steam data to user data.
+- Check `docs/usage/tracking.md`'s Excel advice (*Data, From Text/CSV*, UTF-8): nobody has tried
+  it in Excel, and the machine the owner works on has none.
 
 ## Deferred minors
 
@@ -140,7 +142,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 2, part 3 (pull request #51)**
 
-- `lists add` says "2 apps was in it already"; more than one needs "were".
+- `lists add` says "2 apps was in it already"; more than one needs "were". `report_unknown`
+  (`cli/common.py`) says "the next sync fetches them: 5803660" for one app.
 - `lists import`'s question counts memberships as apps: one app joining two lists reads as 2.
 - `cli/tracking.py`'s `_NONE` is unused, `"(not fetched yet)"` is written in both command
   modules, and neither constant is `Final`.
