@@ -40,6 +40,7 @@ from steam_manager.db.schema.lookups import Genre
 from steam_manager.db.schema.relations import AppDlc, AppDlcDependency, AppRelated
 from steam_manager.db.schema.reviews import AppReviewSummary
 from steam_manager.db.user_tables import CustomListApp, TrackedApp
+from steam_manager.igdb import IGDB, IGDB_BATCH, TwitchRefusedError, app_token, igdb_apps
 from steam_manager.loader import LoadReport, load
 from steam_manager.loader.reviews import EXACT_UP_TO
 from steam_manager.steam.account import (
@@ -81,6 +82,7 @@ if TYPE_CHECKING:
     from sqlalchemy import CompoundSelect, Select
 
     from steam_manager.archive import Archive
+    from steam_manager.igdb import TwitchApp
     from steam_manager.profiles import OpenProfile
     from steam_manager.transport import Transport
 
@@ -153,6 +155,11 @@ class Step(StrEnum):
     """Each country's listing, and a light entry per app listed."""
     APPS = "apps"
     """Full entries for the account apps and the apps they reference, and their figures."""
+    IGDB = "igdb"
+    """
+    IGDB's game and time to beat for every app in the catalog; only for a profile that keeps a
+    Twitch app. It runs once the apps are fetched, so an app tracked before any sync is asked.
+    """
     REVIEWS = "reviews"
     """Exact review totals and review histograms."""
 
@@ -284,6 +291,8 @@ class SyncReport:
     The seconds of the pause Augmented Steam's server asked for, longer than its hour, that ended
     the augmented step; 0 when none did.
     """
+    igdb_refused: str = ""
+    """Why Twitch refused the Twitch app's client ID and secret, which ended the igdb step."""
 
 
 def _now() -> datetime:
@@ -894,6 +903,30 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         ]
         await self._ask_each("histograms", requests)
 
+    async def igdb(self, app: TwitchApp) -> None:
+        """
+        Ask IGDB about every stale app in the catalog, in batches, with a token minted for it.
+
+        :param app: The profile's Twitch app.
+        """
+        keys = self._stale(
+            Kind.IGDB_APP, map(str, sorted(self._appids(select(App.appid)))), source=IGDB
+        )
+        if not keys:
+            return  # no token minted: Twitch caps a Twitch app's live tokens
+        try:
+            token = await app_token(self._transport, app)
+        except TwitchRefusedError as error:
+            self.report.igdb_refused = str(error)
+            return
+        except RequestFailedError as error:
+            self._failed(error)
+            return
+        with self._part("igdb", len(keys)) as part:
+            for batch in itertools.batched(map(int, keys), IGDB_BATCH, strict=False):
+                await self._one(igdb_apps(self._transport, app, token, batch))
+                part.advance(len(batch))
+
     async def augmented(self) -> None:
         """Start asking Augmented Steam about the stale account apps, in the background."""
         fetched = self._profile.archive.fetched_at(AUGMENTED_STEAM, Kind.AUGMENTED_APP, country="")
@@ -990,7 +1023,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         await self._entries(listed, "full entries")
 
 
-async def sync(
+async def sync(  # noqa: PLR0913  # one keyword per option and credential the command passes
     profile: OpenProfile,
     transport: Transport,
     *,
@@ -1002,6 +1035,7 @@ async def sync(
     progress: Progress = QUIET,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     access_token: str | None = None,
+    igdb: TwitchApp | None = None,
 ) -> SyncReport:
     """
     Fetch what is stale, archiving it as it arrives and loading it after each step.
@@ -1021,6 +1055,7 @@ async def sync(
     :param sleep: Waits out Augmented Steam's hour.
     :param access_token: The account's access token, which adds the steps that need a sign-in
         and the wishlist's categories; ``None`` leaves them out.
+    :param igdb: The profile's Twitch app, which adds the ``igdb`` step; ``None`` leaves it out.
     :return: What the sync fetched, what failed, what its loads found, why it stopped, and how
         many apps wait for Augmented Steam.
     """
@@ -1049,6 +1084,7 @@ async def sync(
         Step.AUGMENTED: run.augmented,
         Step.CATALOG: run.catalog,
         Step.APPS: run.apps,
+        **({} if igdb is None else {Step.IGDB: partial(run.igdb, igdb)}),
         Step.REVIEWS: partial(run.reviews, catalog=catalog_reviews),
     }
     # Each request tells the server an account app: only with the profile's consent.

@@ -29,8 +29,10 @@ from steam_manager.db.schema.account import (
 )
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
+from steam_manager.db.schema.igdb import IgdbApp
 from steam_manager.db.schema.library import AchievementProgress, GameNote, OwnedGame, PrivateApp
 from steam_manager.db.user_tables import CustomList, CustomListApp, TrackedApp
+from steam_manager.igdb import IGDB, TwitchApp
 from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
@@ -38,7 +40,14 @@ from steam_manager.sync import Step, fetch_full_catalog, stale, sync
 from steam_manager.transport import MAX_RETRIES, MAX_RETRY_AFTER_SECONDS
 from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._progress import Recorder
-from tests.steam_manager._steam import AUGMENTED, TOKEN, FakeSteam, fake_transport, sold
+from tests.steam_manager._steam import (
+    AUGMENTED,
+    IGDB_FIXTURES,
+    TOKEN,
+    FakeSteam,
+    fake_transport,
+    sold,
+)
 from tests.steam_manager.loader._archive import put
 
 if TYPE_CHECKING:
@@ -56,6 +65,8 @@ ACCOUNT_LISTS: Final = frozenset({Step.LOOKUPS, Step.WISHLIST, Step.FOLLOWED})
 """The steps that ask one request each."""
 HOUR: Final = 3600
 """The seconds in Augmented Steam's hour, over which it answers a limited number of requests."""
+TWITCH: Final = TwitchApp("client-id", "secret-client")
+"""The Twitch app a profile keeps to ask IGDB."""
 LONG_PAUSE: Final = 3000
 """The ``Retry-After`` of the 429s :func:`throttling` sends: over what the transport waits."""
 
@@ -1388,3 +1399,142 @@ def test_the_signed_in_parts_count_their_requests(profile: OpenProfile) -> None:
     parts = ("wishlist", "ignored", "library", "achievements", "notes")
     assert [progress.totals[part] for part in parts] == [3, 1, 4, 3, 2]
     assert [progress.done[part] for part in parts] == [3, 1, 4, 3, 2]
+
+
+def catalog(profile: OpenProfile, appids: Sequence[int]) -> None:
+    """
+    Put apps in the catalog, as blank rows a listing or an account list would leave.
+
+    :param profile: The profile.
+    :param appids: The apps.
+    """
+    with profile.engine.begin() as connection:
+        connection.execute(insert(App), [{"appid": appid} for appid in appids])
+
+
+def igdb_keys(profile: OpenProfile) -> set[str]:
+    """
+    List the apps IGDB's answers were archived for.
+
+    :param profile: The profile.
+    :return: Their keys.
+    """
+    return set(profile.archive.fetched_at(IGDB, Kind.IGDB_APP, country=""))
+
+
+def test_igdb_asks_every_stale_catalog_app_in_batches(profile: OpenProfile) -> None:
+    """Every app in the catalog is asked, 250 at a time; within 30 days, only when forced."""
+    catalog(profile, range(1, 252))
+    steam = FakeSteam()
+
+    run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+    first = steam.igdb_asked()
+    steam.asked.clear()
+    run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+    fresh = steam.igdb_asked()
+    run(profile, steam, steps=[Step.IGDB], igdb=TWITCH, force=True)
+
+    assert first == [list(range(1, 251)), [251]]
+    assert fresh == []
+    assert steam.igdb_asked() == first
+    assert igdb_keys(profile) == {str(appid) for appid in range(1, 252)}
+
+
+def test_igdb_runs_after_apps_and_before_reviews(profile: OpenProfile) -> None:
+    """The step asks once the apps' full entries are in, so a newly tracked app is asked too."""
+    steam = FakeSteam(wishlist=[620], followed=[])
+
+    run(profile, steam, steps=[Step.REVIEWS, Step.IGDB, Step.APPS, Step.WISHLIST], igdb=TWITCH)
+
+    methods = steam.methods()
+    assert methods.index("token") > methods.index("GetItems")
+    assert methods.index("game_time_to_beats") < methods.index("GetAppReviews")
+    assert list(Step).index(Step.IGDB) == list(Step).index(Step.APPS) + 1
+
+
+def test_without_a_twitch_app_there_is_no_igdb_step(profile: OpenProfile) -> None:
+    """A profile that keeps no Twitch app never asks Twitch or IGDB, whatever steps run."""
+    catalog(profile, [620])
+    steam = FakeSteam()
+
+    run(profile, steam, steps=[Step.IGDB])
+    run(profile, steam)
+
+    assert not {"token", "external_games", "game_time_to_beats"} & set(steam.methods())
+
+
+def test_nothing_stale_mints_no_token(profile: OpenProfile) -> None:
+    """With every app fresh, or no app at all, Twitch isn't asked for a token."""
+    steam = FakeSteam()
+    run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+    empty = steam.methods()
+    catalog(profile, [620])
+    run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+    steam.asked.clear()
+
+    run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+
+    assert empty == []
+    assert steam.methods() == []
+
+
+def test_twitch_refusing_ends_the_step_and_the_rest_runs(profile: OpenProfile) -> None:
+    """Credentials Twitch refuses end the step, the report says so, and the later steps run."""
+    refused = json.loads((IGDB_FIXTURES / "refused_token.json").read_bytes())
+
+    def fail(request: httpx.Request) -> httpx.Response | None:
+        return httpx.Response(403, json=refused) if request.url.path == "/oauth2/token" else None
+
+    steam = FakeSteam(wishlist=[620], followed=[], fail=fail)
+
+    report = run(profile, steam, steps=[Step.WISHLIST, Step.IGDB, Step.REVIEWS], igdb=TWITCH)
+
+    assert report.igdb_refused == "Twitch refused the client ID and secret (HTTP 403)"
+    assert report.failed == []
+    assert steam.igdb_asked() == []
+    assert steam.methods()[-1] == "appreviewhistogram"
+
+
+def test_a_token_that_never_comes_is_reported_and_igdb_isnt_asked(profile: OpenProfile) -> None:
+    """A token request that keeps failing is reported by its endpoint, and nothing more is sent."""
+    catalog(profile, [620])
+    steam = FakeSteam(fail=lambda request: 500 if request.url.path == "/oauth2/token" else None)
+
+    report = run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+
+    assert report.failed == [
+        "POST https://id.twitch.tv/oauth2/token failed: HTTP 500 after 6 attempts"
+    ]
+    assert report.igdb_refused == ""
+    assert steam.igdb_asked() == []
+
+
+def test_a_failed_batch_is_reported_and_the_next_is_asked(profile: OpenProfile) -> None:
+    """A batch that fails is reported and archives nothing; the next batch is asked as usual."""
+    catalog(profile, range(1, 252))
+
+    def fail(request: httpx.Request) -> int | None:
+        return 500 if '("1",' in request.content.decode() else None
+
+    steam = FakeSteam(fail=fail)
+
+    report = run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+
+    assert report.failed == [
+        "POST https://api.igdb.com/v4/external_games failed: HTTP 500 after 6 attempts"
+    ]
+    assert igdb_keys(profile) == {"251"}
+
+
+def test_igdb_answers_load_into_igdb_app(profile: OpenProfile) -> None:
+    """What IGDB says about an app reaches its row: the game matched and its times."""
+    steam = FakeSteam(wishlist=[620], followed=[])
+
+    report = run(profile, steam, steps=[Step.WISHLIST, Step.IGDB], igdb=TWITCH)
+
+    with profile.engine.connect() as connection:
+        rows = connection.execute(
+            select(IgdbApp.appid, IgdbApp.igdb_game_name, IgdbApp.igdb_normally_minutes)
+        ).all()
+    assert [tuple(row) for row in rows] == [(620, "Portal 2", 621)]
+    assert report.fetched[Kind.IGDB_APP] == 1

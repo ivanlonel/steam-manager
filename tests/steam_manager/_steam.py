@@ -1,6 +1,7 @@
 """A fake Steam for the sync's tests: recorded answers, and made-up ones, routed by path."""
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -22,6 +23,8 @@ AUGMENTED: Final = (
     Path(__file__).parents[1] / "fixtures" / "augmented_steam" / "augmented_app-620.json"
 )
 """The answer Augmented Steam's server gives about any app: the one recorded for 620."""
+IGDB_FIXTURES: Final = Path(__file__).parents[1] / "fixtures" / "igdb"
+"""The answers recorded from IGDB and Twitch, about a few public apps."""
 TOKEN: Final = fake_token(76561197960265729, datetime(2030, 1, 1, tzinfo=UTC))
 """The access token the fake Steam accepts; it refuses any other as Steam does."""
 
@@ -157,7 +160,9 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         :return: The answer.
         """
         params: dict[str, Any] = dict(request.url.params)
-        if request.method == "POST":
+        if request.url.host == "api.igdb.com":
+            params["query"] = request.content.decode()  # Apicalypse, not a form
+        elif request.method == "POST":
             params |= dict(parse_qsl(request.content.decode()))
         if "input_json" in params:
             params["input_json"] = json.loads(params["input_json"])
@@ -193,6 +198,18 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """
         return [int(path.split("/")[2]) for path, _ in self.asked if path.startswith("/app/")]
 
+    def igdb_asked(self) -> list[list[int]]:
+        """
+        List the appids IGDB was asked about, a batch at a time, in order.
+
+        :return: Each request's appids.
+        """
+        return [
+            [int(uid) for uid in re.findall(r'"(\d+)"', params["query"])]
+            for path, params in self.asked
+            if path == "/v4/external_games"
+        ]
+
     def items_asked(self, country: str) -> list[int]:
         """
         List the apps whose full entries were asked in one country, in order.
@@ -220,6 +237,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             return self._histogram(int(path.rsplit("/", 1)[1]))
         if path.startswith("/app/"):
             return json.loads(AUGMENTED.read_bytes())
+        if path in {"/oauth2/token", "/v4/external_games", "/v4/game_time_to_beats"}:
+            return _igdb(path, params.get("query", ""))
         routes: dict[str, Callable[[], object]] = {
             "/IStoreBrowseService/GetStoreCategories/v1/": lambda: recorded(
                 "store_categories.json"
@@ -435,3 +454,23 @@ def fake_transport(steam: FakeSteam) -> Transport:
     :return: The transport.
     """
     return transport_for(steam, FakeClock())
+
+
+def _igdb(path: str, query: str) -> object:
+    """
+    Answer Twitch's token request, or an IGDB query, from the recorded answers.
+
+    :param path: The request's path.
+    :param query: The Apicalypse query, for IGDB.
+    :return: The token, or the recorded rows the query's list names: uids or game ids.
+    """
+    name = {"/oauth2/token": "token", "/v4/external_games": "external_games"}.get(
+        path, "game_time_to_beats"
+    )
+    found = json.loads((IGDB_FIXTURES / f"{name}.json").read_bytes())
+    if name == "token":
+        return found
+    listed = re.search(r"= \(([^)]*)\);", query)
+    wanted = set(listed.group(1).replace('"', "").split(",")) if listed else set()
+    field = "uid" if name == "external_games" else "game_id"
+    return [row for row in found if str(row[field]) in wanted]
