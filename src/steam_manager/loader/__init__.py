@@ -47,6 +47,7 @@ from steam_manager.db.schema.account import (
 )
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
+from steam_manager.db.schema.igdb import IgdbApp
 from steam_manager.db.schema.library import (
     AchievementProgress,
     GameNote,
@@ -64,10 +65,12 @@ from steam_manager.db.schema.reviews import (
     ReviewEvent,
     ReviewHistory,
 )
+from steam_manager.igdb import IgdbAppAnswer
 from steam_manager.loader import (
     account,
     augmented,
     details,
+    igdb,
     library,
     lookups,
     media,
@@ -135,6 +138,7 @@ __all__ = [
     "account",
     "augmented",
     "details",
+    "igdb",
     "library",
     "load",
     "lookups",
@@ -468,6 +472,7 @@ class _Load:
         self._totals()
         self._histograms()
         self._augmented()
+        self._igdb()
         self._replace_list(Kind.WISHLIST, WishlistAnswer, wishlist, WishlistItem)
         self._replace_list(Kind.FOLLOWED_APPS, FollowedAppsAnswer, followed, FollowedApp)
         self._library()
@@ -1069,6 +1074,18 @@ class _Load:
                 appids.append(int(key))
                 new.extend(found)
         self._writer.clear([AugmentedApp], appids)
+        self._writer.write(new, home=True)
+
+    def _igdb(self) -> None:
+        """Replace the rows of IGDB's time to beat whose answer changed, from the latest."""
+        new = Rows()
+        appids = []
+        for key, stamp in self._latest_changed(Kind.IGDB_APP).items():
+            found = self._turn(stamp, IgdbAppAnswer, partial(igdb.times, int(key)))
+            if found is not None:
+                appids.append(int(key))
+                new.extend(found)
+        self._writer.clear([IgdbApp], appids)
         self._writer.write(new, home=True)
 
     def _replace_list[M: BaseModel](

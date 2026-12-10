@@ -27,6 +27,7 @@ from steam_manager.db.schema.account import (
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import AppTag
+from steam_manager.db.schema.igdb import IgdbApp
 from steam_manager.db.schema.library import (
     AchievementProgress,
     GameNote,
@@ -44,6 +45,7 @@ from steam_manager.db.schema.reviews import (
     ReviewHistory,
 )
 from steam_manager.db.user_tables import TrackedApp
+from steam_manager.igdb import IGDB
 from steam_manager.kaggle import KAGGLE
 from steam_manager.loader import (
     ForeignKeyViolationError,
@@ -1128,6 +1130,44 @@ def test_an_empty_augmented_answer_keeps_the_previous_row(
             select(AugmentedApp.appid, AugmentedApp.hltb_story_minutes)
         ).all()
     assert [tuple(row) for row in stored] == [(620, 514)]
+
+
+def test_a_newer_igdb_answer_replaces_the_row(archive: Archive, engine: Engine) -> None:
+    """A later IGDB answer replaces the app's row; a load with nothing new keeps it."""
+
+    def longer(answer: dict[str, object]) -> None:
+        times = answer["game_time_to_beats"]
+        assert isinstance(times, list)
+        times[0]["normally"] = 36000
+
+    name = "../igdb/igdb_app-620.json"
+    put(archive, Kind.IGDB_APP, "620", "", recorded(name), source=IGDB)
+    load(archive, engine, countries=COUNTRIES)
+    later = changed(name, longer)
+    put(archive, Kind.IGDB_APP, "620", "", later, at=AT + timedelta(hours=1), source=IGDB)
+
+    load(archive, engine, countries=COUNTRIES)
+    load(archive, engine, countries=COUNTRIES)
+
+    with engine.connect() as connection:
+        stored = connection.execute(select(IgdbApp.appid, IgdbApp.igdb_normally_minutes)).all()
+    assert [tuple(row) for row in stored] == [(620, 600)]
+
+
+def test_a_malformed_igdb_answer_keeps_the_row(archive: Archive, engine: Engine) -> None:
+    """An answer missing a list is reported as malformed, and the app keeps its last good row."""
+    name = "../igdb/igdb_app-620.json"
+    put(archive, Kind.IGDB_APP, "620", "", recorded(name), source=IGDB)
+    load(archive, engine, countries=COUNTRIES)
+    later = AT + timedelta(hours=1)
+    put(archive, Kind.IGDB_APP, "620", "", '{"external_games": []}', at=later, source=IGDB)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert [(problem.kind, problem.key) for problem in report.malformed] == [("igdb_app", "620")]
+    with engine.connect() as connection:
+        stored = connection.execute(select(IgdbApp.appid, IgdbApp.igdb_normally_minutes)).all()
+    assert [tuple(row) for row in stored] == [(620, 660)]
 
 
 def wishlisted(engine: Engine) -> list[tuple[int, int]]:
