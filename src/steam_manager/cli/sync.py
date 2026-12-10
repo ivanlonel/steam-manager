@@ -297,6 +297,8 @@ def _finish(
     if report.igdb_refused:
         print(f"IGDB: {report.igdb_refused}; run steam-manager igdb keep.")
         code = 1
+    elif report.igdb_unlisted:
+        print("IGDB: the catalog isn't listed yet; run steam-manager sync catalog.")
     # With no store, no Twitch app can have been kept: IGDB is off, which is fine.
     elif igdb is not None and not isinstance(igdb, NoCredentialStoreError):
         print(f"IGDB: {igdb}.")
@@ -380,7 +382,7 @@ class _Steam:
         augmented_all: bool = False,
     ) -> int:
         """
-        Fetch what is stale from Steam, archive it as it arrives, and load it.
+        Fetch what is stale from Steam and the other sources, archive it as it arrives, load it.
 
         :param steps: The steps to run, in their own order; all of them when none is named.
         :param profile: The profile's SteamID; the only one when there is one.
@@ -394,7 +396,8 @@ class _Steam:
             it, when ``augmented`` or ``--augmented-all`` is named for a profile that hasn't
             opted in, when the profile's sign-in couldn't serve, when ``ignored`` or
             ``library`` is named for a profile that isn't signed in, when ``igdb`` is named for
-            one that keeps no Twitch app, or when Twitch refused the one it keeps.
+            one that keeps no Twitch app, or when Twitch refused the one it keeps or the
+            credential store failed to give it.
         """
         folder = self._context.profile(profile)
         if augmented_all and steps:

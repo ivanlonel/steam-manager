@@ -750,15 +750,31 @@ def test_igdb_named_is_checked_before_the_sign_in_renews(
 def test_a_sync_with_a_twitch_app_asks_igdb(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A profile that keeps a Twitch app asks IGDB about its catalog, and the sync ends 0."""
+    """A profile keeping a Twitch app asks IGDB about its listed catalog, and the sync ends 0."""
+    add_profile(home)
+    remember_twitch_app(store, GABEN, TWITCH)
+    steam = FakeSteam(wishlist=[620], followed=[], listings={"BR": [400, 620], "US": [400]})
+
+    assert run("sync", "wishlist", "catalog", "igdb", steam=steam) == 0
+
+    assert steam.igdb_asked() == [[400, 620]]
+    assert "IGDB" not in capsys.readouterr().out
+
+
+def test_igdb_waits_for_the_catalogs_listing(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Before any listing, IGDB would learn the account's apps alone: it waits, and says so."""
     add_profile(home)
     remember_twitch_app(store, GABEN, TWITCH)
     steam = FakeSteam(wishlist=[620], followed=[])
 
     assert run("sync", "wishlist", "igdb", steam=steam) == 0
 
-    assert steam.igdb_asked() == [[620]]
-    assert "IGDB" not in capsys.readouterr().out
+    assert not {"token", "external_games"} & set(steam.methods())
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "IGDB: the catalog isn't listed yet; run steam-manager sync catalog."
+    )
 
 
 def test_a_sync_refused_by_twitch_runs_the_rest_and_exits_1(
@@ -767,9 +783,11 @@ def test_a_sync_refused_by_twitch_runs_the_rest_and_exits_1(
     """Credentials Twitch refuses end the step; the others run, and the summary says what to do."""
     add_profile(home)
     remember_twitch_app(store, GABEN, TWITCH)
-    steam = FakeSteam(wishlist=[620], followed=[], fail=refused_by_twitch)
+    steam = FakeSteam(
+        wishlist=[620], followed=[], listings={"BR": [620], "US": []}, fail=refused_by_twitch
+    )
 
-    assert run("sync", "wishlist", "igdb", "reviews", steam=steam) == 1
+    assert run("sync", "wishlist", "catalog", "igdb", "reviews", steam=steam) == 1
 
     assert steam.methods()[-1] == "appreviewhistogram"
     out = capsys.readouterr().out
@@ -786,9 +804,11 @@ def test_the_igdb_line_comes_before_the_sign_in_line(
     add_profile(home)
     remember(store, GABEN, SignIn(fake_token(GABEN, NOW - timedelta(hours=1)), renewable=False))
     remember_twitch_app(store, GABEN, TWITCH)
-    steam = FakeSteam(wishlist=[620], followed=[], fail=refused_by_twitch)
+    steam = FakeSteam(
+        wishlist=[620], followed=[], listings={"BR": [620], "US": []}, fail=refused_by_twitch
+    )
 
-    assert run("sync", "wishlist", "igdb", steam=steam) == 1
+    assert run("sync", "wishlist", "catalog", "igdb", steam=steam) == 1
 
     last_two = capsys.readouterr().out.splitlines()[-2:]
     assert last_two[0].startswith("IGDB: Twitch refused")

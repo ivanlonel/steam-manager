@@ -1170,7 +1170,11 @@ The builder's calls (2026-11-28):
   pause ended the step, the line ends `; its server asked for a pause of M min, longer than its hour.` instead of its period.
 - **IGDB** (milestone 2, part 4; builder's calls, 2026-12-09): for a profile that keeps a Twitch
   app, every appid in `app`, blank parents included, whose `igdb_app` answer is stale, its
-  staleness read from that source's answers alone. It runs after `apps`, so an app tracked
+  staleness read from that source's answers alone. Until a listing of one of the profile's
+  stores is archived it asks nothing, since IGDB would get the account's apps alone, tied to the
+  user's Twitch app; the summary says
+  `IGDB: the catalog isn't listed yet; run steam-manager sync catalog.`, and the code stays 0
+  (the final review of pull request B, 2026-12-10). It runs after `apps`, so an app tracked
   before any sync is asked once it is fetched. With nothing stale it mints no token: a Twitch
   app holds at most 25. Otherwise it mints one, held in memory for the run alone and never
   stored, then asks 250 appids a batch, `api.igdb.com` paced at 0.25 s and `id.twitch.tv` at

@@ -1401,15 +1401,19 @@ def test_the_signed_in_parts_count_their_requests(profile: OpenProfile) -> None:
     assert [progress.done[part] for part in parts] == [3, 1, 4, 3, 2]
 
 
-def catalog(profile: OpenProfile, appids: Sequence[int]) -> None:
+def catalog(profile: OpenProfile, appids: Sequence[int], *, listed: bool = True) -> None:
     """
     Put apps in the catalog, as blank rows a listing or an account list would leave.
 
     :param profile: The profile.
     :param appids: The apps.
+    :param listed: Whether a listing of the home store, holding them, is archived too.
     """
     with profile.engine.begin() as connection:
         connection.execute(insert(App), [{"appid": appid} for appid in appids])
+    if listed:
+        listing = {"total_matching_records": len(appids), "appids": sorted(appids)}
+        put(profile.archive, Kind.LISTING, "", "BR", json.dumps(listing), at=datetime.now(UTC))
 
 
 def igdb_keys(profile: OpenProfile) -> set[str]:
@@ -1440,8 +1444,23 @@ def test_igdb_asks_every_stale_catalog_app_in_batches(profile: OpenProfile) -> N
     assert igdb_keys(profile) == {str(appid) for appid in range(1, 252)}
 
 
+def test_igdb_waits_for_a_catalog_listing(profile: OpenProfile) -> None:
+    """Until a store's catalog is listed, IGDB would learn the account's apps alone: none asked."""
+    catalog(profile, [620], listed=False)
+    steam = FakeSteam()
+
+    waiting = run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+    asked_before = steam.methods()
+    catalog(profile, [400])
+    listed = run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+
+    assert (waiting.igdb_unlisted, asked_before) == (True, [])
+    assert (listed.igdb_unlisted, steam.igdb_asked()) == (False, [[400, 620]])
+
+
 def test_igdb_runs_after_apps_and_before_reviews(profile: OpenProfile) -> None:
     """The step asks once the apps' full entries are in, so a newly tracked app is asked too."""
+    catalog(profile, [400])
     steam = FakeSteam(wishlist=[620], followed=[])
 
     run(profile, steam, steps=[Step.REVIEWS, Step.IGDB, Step.APPS, Step.WISHLIST], igdb=TWITCH)
@@ -1480,6 +1499,7 @@ def test_nothing_stale_mints_no_token(profile: OpenProfile) -> None:
 
 def test_twitch_refusing_ends_the_step_and_the_rest_runs(profile: OpenProfile) -> None:
     """Credentials Twitch refuses end the step, the report says so, and the later steps run."""
+    catalog(profile, [400])
     refused = json.loads((IGDB_FIXTURES / "refused_token.json").read_bytes())
 
     def fail(request: httpx.Request) -> httpx.Response | None:
@@ -1560,9 +1580,9 @@ def test_twitch_refusing_fails_the_igdb_part(profile: OpenProfile) -> None:
 
 def test_igdb_answers_load_into_igdb_app(profile: OpenProfile) -> None:
     """What IGDB says about an app reaches its row: the game matched and its times."""
-    steam = FakeSteam(wishlist=[620], followed=[])
+    steam = FakeSteam(wishlist=[620], followed=[], listings={"BR": [620], "US": []})
 
-    report = run(profile, steam, steps=[Step.WISHLIST, Step.IGDB], igdb=TWITCH)
+    report = run(profile, steam, steps=[Step.WISHLIST, Step.CATALOG, Step.IGDB], igdb=TWITCH)
 
     with profile.engine.connect() as connection:
         rows = connection.execute(
