@@ -171,6 +171,37 @@ The builder's calls (2026-11-28):
   - Not stored, each named in the loader (builder's calls): `family_sharing`, which the server
     sets for every app it doesn't know, while Steam's *Family Sharing* store category says it;
     and `players.recent`, since Steam's own count is `app.current_players`.
+- **IGDB** (milestone 2, part 4), for its users' time to beat, asked with the user's own **Twitch
+  app** (the owner's choice of 2026-11-30, since HowLongToBeat forbids automated access).
+  - Verified on 2026-12-09 from api-docs.igdb.com and Twitch's docs: `POST https://id.twitch.tv/oauth2/token` with `client_id`, `client_secret` and `grant_type client_credentials` as a form body (IGDB's docs say query string, which would put the
+    secret in a URL) answers `access_token`, `expires_in` and `token_type` `bearer`, and no
+    refresh token. A token lasts about 60 days, and a Twitch app holds at most 25; more
+    deactivate the oldest. IGDB takes `POST https://api.igdb.com/v4/<endpoint>` with an
+    Apicalypse query as a text body and the headers `Client-ID`, `Authorization: Bearer <token>` and `Accept: application/json`; it answers at most 500 rows (`limit` defaults to
+    10), four requests a second and eight open at once, then 429. `external_games` maps another
+    service's id (`uid`, text) to an IGDB `game`, Steam's `external_game_source` being 1;
+    `game_time_to_beats` gives a game's `hastily`, `normally` and `completely` in seconds
+    and `count`, the submissions behind them. IGDB is free under the Twitch Developer Services
+    Agreement; storing its data locally is allowed.
+  - The live spike of 2026-12-09 (the plan's Task 1): a form body gets a token lasting 65 days;
+    a wrong secret gets 403 and an unknown client ID 400, quoting neither. Of 252 appids, 145
+    named one game each, as `{id, name}`, and none named two; their 145 games had 8 times, one
+    per game, and a figure IGDB lacks is left out, never `null` or 0. A bad token, or no
+    `Client-ID`, gets 401; a malformed query 400 with a list of `{title, status, cause}`.
+  - The owner's decisions (2026-12-09): the client ID and secret live in the system's credential
+    store, one entry per profile, kept by `igdb keep`, which reads the secret unseen; keeping
+    them is the opt-in, and forgetting them turns IGDB off, with no setting. Every catalog app
+    is asked, not only the account apps: one request maps 250 appids and tells IGDB nothing
+    about the account. The reports show the three times, the submissions and the game matched.
+  - A sync asks `external_games` for a batch of appids
+    (`fields uid,game.name; where external_game_source = 1 & uid = ("620","440"); limit 500;`),
+    then `game_time_to_beats` for the games they name
+    (`fields game_id,hastily,normally,completely,count; where game_id = (72,891); limit 500;`),
+    skipping it when they name none. Each appid's share of both is one answer, `igdb_app`,
+    keyed by appid (builder's call). An answer of 500 rows may have been cut short, so its batch
+    is asked again as two halves, down to one appid, whose 500 rows are a failure. An answer
+    that isn't a JSON list of rows is retried like a failed request; a batch whose second
+    request fails archives nothing (builder's calls, 2026-12-09).
 - **Kaggle files.** `catalog import <folder>` reads a local folder holding the output of the
   owner's public `steam-games` notebook, as downloaded, and archives its answers under the
   source `kaggle`:
@@ -354,8 +385,9 @@ steam-manager profile add <steamid | profile url> --country BR [--fallback US] [
 steam-manager profile list | show | remove
 steam-manager signin [--token | --password] # keep a sign-in: by QR code, password or token
 steam-manager signout                       # end the sign-in at Steam and forget it
+steam-manager igdb keep | forget            # the Twitch app a profile asks IGDB with
 steam-manager sync [lookups | wishlist | followed | ignored | library | augmented | catalog | apps
-                   | reviews] [--force] [--augmented-all]
+                   | igdb | reviews] [--force] [--augmented-all]
 steam-manager catalog fetch --full          # every listed app as a full entry; resumable
 steam-manager catalog import <folder>       # Kaggle steam-games files
 steam-manager rebuild                       # replay the archive through the loader
@@ -426,9 +458,22 @@ The builder's calls:
   longer renews is only forgotten, and a pasted token too, as it can't be revoked from here. A
   sign-in Steam didn't revoke stays kept, and the command exits 1 pointing at the account's
   authorized devices: a working sign-in never ends up out of reach, but for the rare losses of a
-  replaced token that *Keeping it* and *Transport* name. `profile remove` signs out first, and
-  keeps the profile when that fails, except on a system with no credential store. `profile show`
-  ends with `Signed in: until <UTC time>`, `Signed in: no`, `Signed in: no, the pasted token expired at <UTC time>`, or `Signed in: unknown, <why>` when the store failed.
+  replaced token that *Keeping it* and *Transport* name. `profile remove` signs out first,
+  forgets the profile's Twitch app in the same step (milestone 2, part 4), and keeps the profile
+  when either fails, except on a system with no credential store. `profile show`
+  ends with `Signed in: until <UTC time>`, `Signed in: no`, `Signed in: no, the pasted token expired at <UTC time>`, or `Signed in: unknown, <why>` when the store failed. Just before that line, it says
+  `IGDB: on`, `IGDB: off` or `IGDB: unknown, <why>` (milestone 2, part 4).
+- **`igdb keep`** (milestone 2, part 4; builder's calls, 2026-12-09) reads the credential store
+  before it asks anything, as `signin` does: a store missing or failed ends it with the store's
+  line, and a damaged entry is passed over, since keeping replaces it. It asks for the client
+  ID, shown, as `signin --password` asks for the account name, then for the secret, unseen;
+  without a terminal they are the first two lines of standard input. It mints a token to check
+  them, drops it, and keeps them: `Kept the Twitch app for <steamid>: each sync asks IGDB about every app in the catalog.` An empty answer ends it `no client ID was given` or `no client secret was given`; Twitch refusing, `Twitch refused the client ID and secret (HTTP <status>): nothing was kept`; no answer, `Twitch didn't answer (<error>): nothing was kept`. The entry,
+  service `steam-manager-igdb`, user name the SteamID64, holds
+  `{"client_id": …, "client_secret": …}`; a damaged one names the profile, never the entry:
+  `the Twitch app kept for <steamid> is damaged: run steam-manager igdb keep`. **`igdb forget`**
+  says `Forgot the Twitch app kept for <steamid>.` or `No Twitch app was kept for <steamid>.`
+  Neither command prints the client ID or the secret.
 - **A damaged sign-in** (part 1b, 2026-12-02): an entry in the store that isn't a sign-in as
   steam-manager keeps one (not JSON, a key missing, a value of the wrong type) is an error that
   names the profile, never the entry: `the sign-in kept for <steamid> is damaged: run steam-manager signout`. `signout` forgets it, having nothing to revoke, and `signin` replaces
@@ -509,6 +554,17 @@ The builder's calls:
   store can't have kept one: the summary ends `Sign-in: <why>.`
   and the code stays 0. Naming `ignored` or `library` on a profile that isn't signed in, or on
   a system with no credential store, exits 1 before any request (the final review, 2026-12-02).
+- **`sync` and IGDB** (milestone 2, part 4; builder's calls, 2026-12-09): a sync that runs
+  `igdb`, as a plain `sync` does, reads the profile's Twitch app first, before the sign-in
+  renews. Twitch refusing it ends the step and lets the others run; the summary then says
+  `IGDB: Twitch refused the client ID and secret (HTTP <status>); run steam-manager igdb keep.`,
+  with code 1. A credential store that failed, or a damaged entry, skips the step and says
+  `IGDB: <why>.`, with code 1. A system with no store keeps no Twitch app: the step is skipped,
+  with no line, and the code stays 0. Naming `igdb` for a profile that keeps none exits 1
+  before any request: `the profile has no Twitch app for IGDB: run steam-manager igdb keep`, or
+  `, and <why>` in place of the advice when the store failed. The `IGDB:` line comes before
+  the `Sign-in:` line, which ends the summary, and the code is 1 when a host stopped or either
+  line calls for it.
 - **An empty listing:** after a sync, each country whose latest archived listing holds no app
   is named in a warning on standard error, with a hint that the United Kingdom's code is `GB`,
   not `UK`: a country Steam doesn't know lists nothing, rather than failing.
@@ -672,8 +728,10 @@ The builder's calls, where the owner set no value:
 - The client keeps no cookie a server sets (builder's call, 2026-12-02): the store's answers set
   some, a renewed login cookie could be one, and a kept one would go with every later request to
   that host. The userdata's login cookie is the request's own header.
-- POST sends a form body, and is retried like GET: every POST the application sends reads, or does
-  what repeating it would do again, such as a sign-in poll. One may not (part 1c): a renewal whose
+- POST sends a form body, or a text body such as an IGDB query (milestone 2, part 4), never
+  both, and is retried like GET: every POST the application sends reads, or does what repeating
+  it would do again, such as a sign-in poll or an IGDB query; a retried Twitch token request
+  only mints another token. One may not (part 1c): a renewal whose
   lost answer held a new refresh token. The retry sends the old one, which Steam can refuse, and the
   summary then says to sign in again; giving up instead would lose the sign-in too. The new token,
   which nobody then holds, can stay among the account's authorized devices until it expires or is
@@ -1067,7 +1125,7 @@ The builder's calls (2026-11-28):
 
 - **Steps** run in this order, whatever order they are given in, with a load after each:
   `lookups`, `wishlist`, `followed`, `ignored`, `library`, `augmented`, `catalog`, `apps`,
-  `reviews`. The loader
+  `igdb`, `reviews`. The loader
   checks store categories while it reads apps, the apps step reads the account lists from the
   database, and the reviews step reads review summaries from it. A load runs only when the step
   archived something. `augmented` starts once the account lists are loaded and runs alongside
@@ -1110,6 +1168,14 @@ The builder's calls (2026-11-28):
   part 1b). The summary's `Augmented Steam: N stale apps wait for the next sync.` counts the
   stale apps not asked, whatever ended the step, and shows only when N is above 0. When such a
   pause ended the step, the line ends `; its server asked for a pause of M min, longer than its hour.` instead of its period.
+- **IGDB** (milestone 2, part 4; builder's calls, 2026-12-09): for a profile that keeps a Twitch
+  app, every appid in `app`, blank parents included, whose `igdb_app` answer is stale, its
+  staleness read from that source's answers alone. It runs after `apps`, so an app tracked
+  before any sync is asked once it is fetched. With nothing stale it mints no token: a Twitch
+  app holds at most 25. Otherwise it mints one, held in memory for the run alone and never
+  stored, then asks 250 appids a batch, `api.igdb.com` paced at 0.25 s and `id.twitch.tv` at
+  1 s. A batch that fails is reported by its endpoint and the next is asked; a run of failures
+  on the host ends the step, as in the other steps.
 - **Maximum ages**, by default: store categories and tags 7 days; the wishlist and the
   followed apps 1 hour (one request each, so a sync run again within the hour, after an
   interruption, skips them); listings 7 days; full entries 1 day; current players 1 day; exact
@@ -1138,7 +1204,8 @@ The builder's calls (2026-11-28):
   finished bar above the open ones, and the library's default shows nothing. The parts, each
   beginning even when nothing in it is stale: `lookups`, `wishlist` (its category requests included), `followed`,
   `ignored`, `library`, `notes`, `players`, `genres`, `histograms` and `augmented`, counting
-  requests; `achievements`, counting apps; `catalog <CC>`, counting the light
+  requests; `achievements` and `igdb`, counting apps, `igdb` failed when Twitch refuses or
+  gives no token; `catalog <CC>`, counting the light
   entries Steam sends against the total its first page reports; `full entries <CC>` and `referenced apps <CC>`,
   counting the apps of that country's pass, a failed batch's included; `review totals`,
   counting apps, since one app's totals can take several pages; and `loading`, with no total.

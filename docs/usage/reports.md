@@ -83,8 +83,8 @@ peaks, as its server sends them, and blanks for the rest. The grades and each si
 
 ### IGDB's time to beat
 
-The `igdb_app` table holds, for each app IGDB knows, the IGDB game its appid names and how long
-IGDB's users took to beat it. `v_games`, `v_wishlist`, `v_owned`, `v_followed`, `v_ignored`
+With a Twitch app kept ([IGDB's time to beat](igdb.md)), the `igdb_app` table holds, for each
+app IGDB knows, the IGDB game its appid names and how long IGDB's users took to beat it. `v_games`, `v_wishlist`, `v_owned`, `v_followed`, `v_ignored`
 and `v_tracked` show it right after HowLongToBeat's times:
 
 | Column                    | What it holds                                                    |

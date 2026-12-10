@@ -15,6 +15,7 @@ usage/install
 usage/getting-started
 usage/profiles
 usage/signin
+usage/igdb
 usage/sync
 usage/tracking
 usage/reports
