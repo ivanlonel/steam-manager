@@ -115,8 +115,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
   `profile show` gives, and correct the spec and `docs/usage/signin.md` either way.
 - IsThereAnyDeal's prices at other stores and historical lows (the user's own key): the owner's
   choice of 2026-11-30.
-- Part 4's live check on a copy of the real profile (its plan's *Verification*): the owner keeps
-  the Twitch app with `igdb keep`, then `sync igdb` on the copy asks the catalog, `export v_games` shows plausible figures beside HowLongToBeat's, and a second `sync igdb` asks nothing.
 - The first migration that alters a user table: SQLite refuses to rename a table while any view
   names a missing one, the user's own views included, so it runs its batch operations with
   `PRAGMA legacy_alter_table = ON`, as CONTRIBUTING says; the open writes the reports' views
