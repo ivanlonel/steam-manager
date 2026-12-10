@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from steam_manager.db.schema.igdb import IgdbApp
+from steam_manager.loader.rows import MalformedAnswerError
 
 if TYPE_CHECKING:
     from steam_manager.igdb import IgdbAppAnswer, TimeToBeat
@@ -22,6 +23,7 @@ def times(appid: int, answer: IgdbAppAnswer, rows: Rows, findings: Findings) -> 
     :param answer: IGDB's rows about the appid, and the times of the games they name.
     :param rows: Where the row goes.
     :param findings: Where fields nothing stores are counted.
+    :raise MalformedAnswerError: When IGDB sent two times for one game.
     """
     findings.rest(answer, "igdb_app", {"external_games", "game_time_to_beats"})
     names: dict[int, str | None] = {}
@@ -39,7 +41,11 @@ def times(appid: int, answer: IgdbAppAnswer, rows: Rows, findings: Findings) -> 
             "igdb_app.game_time_to_beats[]",
             {"id", "game_id", "hastily", "normally", "completely", "count"},
         )
-        timed.setdefault(entry.game_id, entry)
+        if entry.game_id in timed:
+            # IGDB keeps one per game (the spike of 2026-12-09): which one counts isn't known.
+            message = f"igdb_app has two times for game {entry.game_id}"
+            raise MalformedAnswerError(message)
+        timed[entry.game_id] = entry
     if not names:
         return
     chosen = max(names, key=lambda game: _rank(game, timed.get(game)))
