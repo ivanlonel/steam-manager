@@ -10,6 +10,8 @@ from tests.steam_manager.db.reports._samples import (
     AUGMENTED_COLUMNS,
     FALLBACK_WITH_HOME_PRICE,
     FULL_GAME,
+    IGDB,
+    IGDB_COLUMNS,
     TRACKED,
     TRACKING_COLUMNS,
 )
@@ -82,6 +84,21 @@ def test_the_lists_show_augmented_steams_figures(tmp_path: Path, view: str) -> N
     assert [(row["appid"], *(row[column] for column in AUGMENTED_COLUMNS)) for row in shown] == [
         (70, *[None] * 7),
         (620, 510, 825, 1340, 5120, 299000, 88, 93),
+    ]
+
+
+@pytest.mark.parametrize("view", ["v_wishlist", "v_owned", "v_followed", "v_ignored", "v_tracked"])
+def test_the_lists_show_igdbs_figures(tmp_path: Path, view: str) -> None:
+    """An app IGDB knows shows its game and times, and any other blanks."""
+    tracked = [
+        {"appid": appid, "tracking_status": "playing", "tracking_status_changed": "2026-12-08"}
+        for appid in (70, 620)
+    ]
+    shown = report_view(tmp_path, view, _on_every_list({**IGDB, "tracked_app": tracked})).rows
+
+    assert [(row["appid"], *(row[column] for column in IGDB_COLUMNS)) for row in shown] == [
+        (70, *[None] * 6),
+        (620, 277, 621, 1625, 36, 72, "Portal 2"),
     ]
 
 

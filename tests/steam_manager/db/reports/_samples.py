@@ -312,6 +312,20 @@ AUGMENTED_COLUMNS: Final = (
 )
 """The columns of Augmented Steam's figures, which the notebook's reports don't have."""
 
+IGDB_COLUMNS: Final = (
+    "igdb_hastily_minutes",
+    "igdb_normally_minutes",
+    "igdb_completely_minutes",
+    "igdb_time_to_beat_count",
+    "igdb_game_id",
+    "igdb_game_name",
+)
+"""The columns of IGDB's time to beat, which the notebook's reports don't have."""
+
+OUTSIDE_COLUMNS: Final = (*AUGMENTED_COLUMNS[:3], *IGDB_COLUMNS, *AUGMENTED_COLUMNS[3:])
+"""The figures from sources other than Steam, in a report's order: IGDB's times follow
+HowLongToBeat's."""
+
 TRACKING_COLUMNS: Final = ("tracking_status", "tracking_status_changed", "custom_lists")
 """The columns of the user's own organization of an app, which no notebook report has."""
 
@@ -337,3 +351,13 @@ AUGMENTED: Final[Sample] = {
     ]
 }
 """Augmented Steam's figures for Portal 2 alone: no other app was asked about."""
+
+IGDB: Final[Sample] = {
+    "igdb_app": [
+        {
+            "appid": 620,
+            **dict(zip(IGDB_COLUMNS, (277, 621, 1625, 36, 72, "Portal 2"), strict=True)),
+        }
+    ]
+}
+"""IGDB's time to beat for Portal 2 alone: no other app is one IGDB knows."""
