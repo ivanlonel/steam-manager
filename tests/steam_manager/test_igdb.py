@@ -188,6 +188,16 @@ def test_an_answer_without_a_token_is_a_failure() -> None:
     )
 
 
+def test_a_token_answer_that_isnt_json_is_a_failure() -> None:
+    """An error page sent as a 200 for the token is retried, then reported by its endpoint."""
+
+    def page(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html>")
+
+    with pytest.raises(RequestFailedError, match="HTTP 200, not JSON after 6 attempts"):
+        asyncio.run(app_token(transport_for(page, FakeClock()), APP))
+
+
 def test_igdb_apps_sends_the_queries_and_headers() -> None:
     """Both queries go as text bodies, with the client ID, the token and JSON asked for."""
     handler, requests = igdb()
