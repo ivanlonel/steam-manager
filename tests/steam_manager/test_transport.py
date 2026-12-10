@@ -73,6 +73,31 @@ def test_post_sends_its_data_as_a_form() -> None:
     assert dict(request.url.params) == {"access_token": "t"}
 
 
+def test_a_post_sends_a_text_body() -> None:
+    """A POST's text body, such as an IGDB query, goes as sent, in UTF-8, and not as a form."""
+    handler, requests = recorder(json=[])
+    transport = transport_for(handler, FakeClock())
+    query = 'fields name; where name = "Café";'
+
+    asyncio.run(transport.post(URL, interval=0, content=query))
+
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.content == query.encode()
+    assert "Content-Type" not in request.headers
+
+
+def test_a_post_with_a_form_and_a_text_body_is_refused() -> None:
+    """A POST has one body: given a form and a text both, it is a bug, and nothing is sent."""
+    handler, requests = recorder(json={})
+    transport = transport_for(handler, FakeClock())
+
+    with pytest.raises(ValueError, match="a form or a text body, not both"):
+        asyncio.run(transport.post(URL, interval=0, data={"a": "b"}, content="c"))
+
+    assert not requests
+
+
 def test_a_post_is_retried_like_a_get() -> None:
     """A POST is retried after a 503 as a GET is, body and all."""
     bodies: list[bytes] = []
