@@ -1,0 +1,42 @@
+[
+  {
+    "id": 15151,
+    "game": {
+      "id": 2963,
+      "name": "Dota 2"
+    },
+    "uid": "570"
+  },
+  {
+    "id": 15154,
+    "game": {
+      "id": 891,
+      "name": "Team Fortress 2"
+    },
+    "uid": "440"
+  },
+  {
+    "id": 11306,
+    "game": {
+      "id": 1942,
+      "name": "The Witcher 3: Wild Hunt"
+    },
+    "uid": "292030"
+  },
+  {
+    "id": 15150,
+    "game": {
+      "id": 72,
+      "name": "Portal 2"
+    },
+    "uid": "620"
+  },
+  {
+    "id": 1740294,
+    "game": {
+      "id": 113112,
+      "name": "Hades"
+    },
+    "uid": "1145360"
+  }
+]
