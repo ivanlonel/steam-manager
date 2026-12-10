@@ -20,15 +20,15 @@ def test_an_igdb_answer_reads_every_field() -> None:
 
     [external] = answer.external_games
     [time] = answer.game_time_to_beats
-    assert (external.id, external.uid) == (15153, "620")
+    assert (external.id, external.uid) == (15150, "620")
     assert external.game is not None
     assert (external.game.id, external.game.name) == (72, "Portal 2")
-    assert (time.id, time.game_id) == (1129, 72)
+    assert (time.id, time.game_id) == (56, 72)
     assert (time.hastily, time.normally, time.completely, time.count) == (
-        30059,
-        39600,
-        82800,
-        154,
+        16650,
+        37269,
+        97500,
+        36,
     )
     assert unknown_fields(answer) == []
 

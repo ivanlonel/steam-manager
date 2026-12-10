@@ -41,6 +41,7 @@ def named(*games: tuple[int, str]) -> list[dict[str, object]]:
 
 def test_an_igdb_answer_becomes_the_apps_row() -> None:
     """The game's id and name, its times floored to whole minutes, and its submissions."""
+    # Recorded from IGDB: 16,650 seconds is 277.5 minutes, kept as 277.
     data = json.loads((FIXTURES / "igdb_app-620.json").read_bytes())
 
     rows, findings = turned(620, data)
@@ -50,10 +51,10 @@ def test_an_igdb_answer_becomes_the_apps_row() -> None:
             "appid": 620,
             "igdb_game_id": 72,
             "igdb_game_name": "Portal 2",
-            "igdb_hastily_minutes": 500,
-            "igdb_normally_minutes": 660,
-            "igdb_completely_minutes": 1380,
-            "igdb_time_to_beat_count": 154,
+            "igdb_hastily_minutes": 277,
+            "igdb_normally_minutes": 621,
+            "igdb_completely_minutes": 1625,
+            "igdb_time_to_beat_count": 36,
         }
     ]
     assert findings.unknown == Counter()

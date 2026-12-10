@@ -254,7 +254,7 @@ body yet.
   - `refused_token.json`: K1's refusal body, with its message only if it quotes nothing sent.
   - Read every file before `git add`.
 
-- [ ] Record the findings here, dated, and choose each branch:
+- [x] Record the findings here, dated, and choose each branch:
 
 | What the spike finds                                       | What the code does                                                  |
 | ---------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -266,6 +266,29 @@ body yet.
 | A refused secret's status (400, 403, …)                    | `app_token` allows that status and raises `TwitchRefusedError`      |
 | A bad token gets 401, or another status                    | Nothing special: the batch fails as any request does                |
 | The token request refuses a form body                      | Stop, and ask the owner before the secret goes in a query string    |
+
+**Findings (2026-12-09).** The credentials came from this repository's git-ignored `.env`, where the
+owner put them, not from notion-videogames'. The sample: 620, 440, 570, 1145360 and 292030, the
+Steam Client (7) and 999999999, then 245 of the profile's 272,949 catalog appids. Paced at 0.5 s,
+nothing got a 429.
+
+- **K1:** a form body gets 200 with `access_token`, `expires_in` (65 days for a fresh token) and
+  `token_type` `bearer`; nothing went in the URL. A wrong secret gets 403,
+  `{"status": 403, "message": "invalid client secret"}`, and an unknown client ID 400,
+  `"invalid client"`. Neither quotes what was sent.
+- **K2:** the 252 appids took two requests (250 and 2): 145 rows in under a second each. Each uid
+  had one row naming one game, and every row was `id`, `uid` (a plain decimal) and
+  `game` as `{id, name}`: 0.58 rows per appid asked. The Steam Client and 999999999 got none.
+- **K3:** the 145 games got 8 rows, one per game, in about a second. A figure IGDB lacks is left
+  out, never `null` or 0: one row held only `completely` and `count`. `count` ran 1, 10.5
+  (median), 43. Only 3.2% of the appids asked have a time, the five public games among them.
+- **K4:** a bad token, and a request without `Client-ID`, both get 401 with an object of
+  `message` and tips. A malformed query gets 400 with a list of `{title, status, cause}`.
+
+**Branches taken:** no appid names several games, so the rule is tested on made-up answers;
+`IGDB_BATCH` stays 250; no game has two times; a missing figure is left out, as planned, and the
+models accept `null` too; `app_token` allows 400 and 403 and raises `TwitchRefusedError` for
+both; a bad token's 401 needs nothing special; the form body is accepted.
 
 ## Pull request A: the storage side
 
