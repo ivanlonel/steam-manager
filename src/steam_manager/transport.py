@@ -240,9 +240,12 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
 
         Every POST the application sends reads, or does what repeating it would do again, such
         as a sign-in poll or an IGDB query, so a retry is safe; a retried Twitch token request
-        only mints another token. The exception is a renewal whose lost answer held a new refresh
-        token: Steam can refuse the old one the retry sends, but giving up would lose the sign-in
-        too.
+        only mints another token. Two are exceptions. A renewal whose lost answer held a new
+        refresh token: Steam can refuse the old one the retry sends, but giving up would lose the
+        sign-in too. And ``BeginAuthSessionViaCredentials``, whose retry after a lost answer
+        begins a second sign-in, never approved, which lapses, and sends the encrypted password
+        again to the same endpoint; stopping it would need a per-request option, for one rare
+        loss.
 
         :param url: The URL, without its query string.
         :param interval: The seconds to leave after the previous request to the same host ended.
