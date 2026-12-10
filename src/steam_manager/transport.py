@@ -243,9 +243,9 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         only mints another token. Two are exceptions. A renewal whose lost answer held a new
         refresh token: Steam can refuse the old one the retry sends, but giving up would lose the
         sign-in too. And ``BeginAuthSessionViaCredentials``, whose retry after a lost answer
-        begins a second sign-in, never approved, which lapses, and sends the encrypted password
-        again to the same endpoint; stopping it would need a per-request option, for one rare
-        loss.
+        sends the encrypted password again and begins a second sign-in, the one that goes on;
+        the first, whose answer was lost, is never approved and lapses. Stopping that retry would
+        need a per-request option, for one rare loss.
 
         :param url: The URL, without its query string.
         :param interval: The seconds to leave after the previous request to the same host ended.
