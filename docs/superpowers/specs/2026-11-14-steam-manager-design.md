@@ -735,7 +735,10 @@ The builder's calls, where the owner set no value:
   lost answer held a new refresh token. The retry sends the old one, which Steam can refuse, and the
   summary then says to sign in again; giving up instead would lose the sign-in too. The new token,
   which nobody then holds, can stay among the account's authorized devices until it expires or is
-  removed there. Headers can be
+  removed there. A retried `BeginAuthSessionViaCredentials` is the other exception (the review
+  of #46, recorded in part 4): a retry after a lost answer begins a second sign-in, which is never
+  approved and lapses, and sends the encrypted password again to the same endpoint. It is kept:
+  stopping that retry would need a per-request option, for one rare loss. Headers can be
   given per request, such as the store's login cookie, and never outlive it (milestone 2, part 1).
 - Failures in a row are counted per host, so an outage of one source doesn't stop another; a
   success resets the count. A host that stopped is refused at once, without a request, for the

@@ -196,7 +196,12 @@ def _json(
 
 def _arrow_type(declared: str) -> str:
     """
-    Name the Arrow type of a column's values, as SQLite's affinity reads its declared type.
+    Name the Arrow type of a column's values from its declared type.
+
+    A type holding ``INT`` gives ``int64``, and one holding ``REAL``, ``FLOAT`` or ``DOUBLE``
+    gives ``float64``; anything else gives text. Unlike SQLite's affinity, ``NUMERIC`` and
+    ``BLOB`` are text, and the shortened float spellings SQLite also reads aren't matched: the
+    tables and reports declare only ``INTEGER``, ``REAL`` and ``TEXT``.
 
     :param declared: The declared type, such as ``INTEGER``.
     :return: ``int64``, ``float64`` or ``string``.
