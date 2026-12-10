@@ -9,7 +9,7 @@ from rich.console import Console
 from rich.live import Live
 from rich.text import Text
 
-from steam_manager.cli.common import fail
+from steam_manager.cli.common import fail, typed
 from steam_manager.credentials import (
     CredentialStoreError,
     DamagedSignInError,
@@ -188,10 +188,7 @@ def _asked(prompt: str, what: str, *, empty: bool = False) -> str:
     :return: The answer, without surrounding spaces.
     :raise SignInError: When the input ended, or nothing was typed where Enter alone isn't one.
     """
-    try:
-        answer = input(prompt).strip()
-    except EOFError:  # input that ended answers nothing, even where Enter would
-        answer = None
+    answer = typed(prompt)
     if answer is None or (not answer and not empty):
         message = f"no {what} was given"
         raise SignInError(message)

@@ -10,7 +10,13 @@ from pydantic import ValidationError
 
 from steam_manager.cli.common import asked, fail
 from steam_manager.cli.signin import sign_out
-from steam_manager.credentials import CredentialStoreError, NoCredentialStoreError, recall
+from steam_manager.credentials import (
+    CredentialStoreError,
+    NoCredentialStoreError,
+    forget_twitch_app,
+    recall,
+    recall_twitch_app,
+)
 from steam_manager.profiles import Settings, create_profile, list_profiles, read_settings
 from steam_manager.steam.community import INDIVIDUAL_BASE, ProfileNotFoundError, resolve_steamid
 from steam_manager.steam.signin import SignInError, token_claims
@@ -60,6 +66,21 @@ def _signed_in(store: Credentials, steamid: int, now: datetime) -> str:
     if not sign_in.renewable and expires <= now:
         return f"Signed in: no, the pasted token expired at {expires:%Y-%m-%d %H:%M} UTC"
     return f"Signed in: until {expires:%Y-%m-%d %H:%M} UTC"
+
+
+def _igdb(store: Credentials, steamid: int) -> str:
+    """
+    Say whether a profile asks IGDB: whether it keeps a Twitch app.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: The line ``profile show`` prints.
+    """
+    try:
+        app = recall_twitch_app(store, steamid)
+    except CredentialStoreError as error:
+        return f"IGDB: unknown, {error}"
+    return "IGDB: off" if app is None else "IGDB: on"
 
 
 class _Profiles:
@@ -141,7 +162,7 @@ class _Profiles:
 
     def show(self, *, profile: str | None = None) -> int:
         """
-        Show where a profile's files are, its settings, and whether it is signed in.
+        Show where a profile's files are, its settings, whether it asks IGDB, and its sign-in.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code.
@@ -150,14 +171,16 @@ class _Profiles:
         settings = read_settings(folder)
         print(folder)
         print(settings.model_dump_json(indent=2))
-        print(_signed_in(self._context.credentials(), settings.steamid, self._context.now()))
+        store = self._context.credentials()
+        print(_igdb(store, settings.steamid))
+        print(_signed_in(store, settings.steamid, self._context.now()))
         return 0
 
     def remove(self, *, profile: str | None = None, yes: bool = False) -> int:
         """
         Remove a profile, its archive and its database with its tracking statuses and custom lists.
 
-        It signs the profile out first.
+        It signs the profile out first, and forgets its Twitch app.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :param yes: Remove it without asking.
@@ -180,8 +203,9 @@ class _Profiles:
         try:
             # Named by its folder, whose settings may be what is broken.
             asyncio.run(sign_out(self._context, int(folder.name)))
+            forget_twitch_app(self._context.credentials(), int(folder.name))
         except NoCredentialStoreError:
-            pass  # nowhere to keep a sign-in, so none to end
+            pass  # nowhere to keep a sign-in or a Twitch app, so none to end
         except (CredentialStoreError, SignInError, FetchError) as error:
             return fail(f"{error}; {folder} was kept")
         # Moved aside first: on Windows a file a SQL tool holds open makes the move fail before

@@ -37,6 +37,7 @@ __all__ = [
     "refusing",
     "replace_after_asking",
     "report_unknown",
+    "typed",
 ]
 
 type Connect = Callable[[], AbstractAsyncContextManager[Transport]]
@@ -139,6 +140,19 @@ def confirm(question: str) -> bool:
         print()
         return False
     return answer.strip().lower() in {"y", "yes"}
+
+
+def typed(prompt: str) -> str | None:
+    """
+    Ask the user for something shown as it is typed, such as an account name.
+
+    :param prompt: What to ask.
+    :return: The answer, without surrounding spaces; ``None`` when the input ended.
+    """
+    try:
+        return input(prompt).strip()
+    except EOFError:  # input that ended answers nothing, even where Enter would
+        return None
 
 
 def asked(question: str, *, yes: bool) -> bool | None:

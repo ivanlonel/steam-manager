@@ -15,7 +15,7 @@ from sqlalchemy.exc import DatabaseError, OperationalError
 
 from steam_manager import __version__
 from steam_manager.archive import ArchiveLayoutError, ArchiveVersionError
-from steam_manager.cli import database, export, lists, profile, signin, sync, tracking
+from steam_manager.cli import database, export, igdb, lists, profile, signin, sync, tracking
 from steam_manager.cli.common import Context, ProfileChoiceError, fail
 from steam_manager.db.engine import is_busy
 from steam_manager.db.user_schema import DatabaseVersionError
@@ -35,6 +35,7 @@ __all__ = [
     "connect_to_steam",
     "database",
     "export",
+    "igdb",
     "lists",
     "main",
     "make_app",
@@ -60,7 +61,8 @@ def make_app(
     :param environ: The environment, such as :data:`os.environ`.
     :param connect: Opens the transport to Steam.
     :param now: Tells the time, in UTC.
-    :param credentials: Opens the system's credential store, where sign-ins are kept.
+    :param credentials: Opens the system's credential store, where sign-ins and Twitch apps are
+        kept.
     :param read_secret: Asks the user for a secret after a prompt, without showing it.
     :return: The app; calling it runs the command its tokens name.
     """
@@ -73,7 +75,7 @@ def make_app(
         default_parameter=Parameter(negative_bool=(), negative_iterable=()),
     )
     app.command(profile.commands(context))
-    for module in (database, signin, sync, tracking, lists, export):
+    for module in (database, signin, sync, tracking, lists, export, igdb):
         module.register(app, context)
     return app
 
