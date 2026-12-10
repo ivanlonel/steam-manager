@@ -1,0 +1,22 @@
+{
+  "external_games": [
+    {
+      "id": 15153,
+      "game": {
+        "id": 72,
+        "name": "Portal 2"
+      },
+      "uid": "620"
+    }
+  ],
+  "game_time_to_beats": [
+    {
+      "id": 1129,
+      "game_id": 72,
+      "hastily": 30059,
+      "normally": 39600,
+      "completely": 82800,
+      "count": 154
+    }
+  ]
+}
