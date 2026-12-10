@@ -10,7 +10,16 @@ import keyring.errors
 import pytest
 
 from steam_manager.cli.common import ProfileChoiceError
-from steam_manager.credentials import SERVICE, SignIn, recall, remember
+from steam_manager.credentials import (
+    IGDB_SERVICE,
+    SERVICE,
+    SignIn,
+    recall,
+    recall_twitch_app,
+    remember,
+    remember_twitch_app,
+)
+from steam_manager.igdb import TwitchApp
 from steam_manager.profiles import SETTINGS_FILE
 from tests._fakes import MemoryStore
 from tests.steam_manager._steam import FakeSteam
@@ -284,6 +293,47 @@ def test_profile_show_says_whether_signed_in(
     ]
 
 
+class TwitchLockedStore(MemoryStore):
+    """A store that keeps sign-ins but fails at every Twitch app, as a store can fail once."""
+
+    @override
+    def get_password(self, service: str, username: str) -> str | None:
+        """
+        Read a sign-in, or fail at a Twitch app.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        :return: The sign-in's entry, or ``None``.
+        :raise keyring.errors.KeyringLocked: For a Twitch app.
+        """
+        if service == IGDB_SERVICE:
+            raise keyring.errors.KeyringLocked
+        return super().get_password(service, username)
+
+
+def test_profile_show_says_whether_igdb_is_on(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """IGDB is on while a Twitch app is kept, just before the sign-in, which stays last."""
+    add_profile(home)
+
+    run("profile", "show")
+    remember_twitch_app(store, GABEN, TwitchApp("secret-id", "secret-client"))
+    run("profile", "show")
+    run("profile", "show", credentials=TwitchLockedStore())
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if line.startswith("IGDB")] == [
+        "IGDB: off",
+        "IGDB: on",
+        "IGDB: unknown, the system's credential store failed (KeyringLocked)",
+    ]
+    assert [lines[index + 1] for index, line in enumerate(lines) if line.startswith("IGDB")] == [
+        "Signed in: no"
+    ] * 3
+    assert not [line for line in lines if "secret-" in line]
+
+
 def test_show_with_a_damaged_sign_in(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -360,6 +410,16 @@ class LockedStore(MemoryStore):
         :raise keyring.errors.KeyringLocked: Always.
         """
         raise keyring.errors.KeyringLocked
+
+
+def test_profile_remove_forgets_the_twitch_app(run: Run, home: Path, store: MemoryStore) -> None:
+    """A removed profile's Twitch app is forgotten with its sign-in, not left in the store."""
+    add_profile(home)
+    remember_twitch_app(store, GABEN, TwitchApp("secret-id", "secret-client"))
+
+    assert run("profile", "remove", "--yes") == 0
+
+    assert recall_twitch_app(store, GABEN) is None
 
 
 def test_profile_remove_keeps_a_profile_whose_store_failed(

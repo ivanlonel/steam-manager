@@ -23,7 +23,12 @@ from rich.progress import Progress as Bars
 from steam_manager.answers import Kind
 from steam_manager.cli.common import fail
 from steam_manager.cli.output import import_summary, sync_summary
-from steam_manager.credentials import CredentialStoreError, NoCredentialStoreError, access_token
+from steam_manager.credentials import (
+    CredentialStoreError,
+    NoCredentialStoreError,
+    access_token,
+    recall_twitch_app,
+)
 from steam_manager.kaggle import ImportInputError, import_catalog
 from steam_manager.profiles import SETTINGS_FILE, open_profile, read_settings
 from steam_manager.steam.models.listing import ListingAnswer
@@ -35,6 +40,7 @@ from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
     from steam_manager.cli.common import Context
+    from steam_manager.igdb import TwitchApp
     from steam_manager.profiles import OpenProfile
     from steam_manager.sync import SyncReport
     from steam_manager.transport import Transport
@@ -265,15 +271,20 @@ def _finish(
     report: SyncReport,
     empty: Sequence[str],
     sign_in: SignInError | CredentialStoreError | FetchError | None = None,
+    igdb: CredentialStoreError | None = None,
 ) -> int:
     """
     Print what a sync did, after a warning per country that listed nothing.
 
+    The ``IGDB:`` line comes before the ``Sign-in:`` line, which ends the summary.
+
     :param report: What it did and found.
     :param empty: The countries whose listing holds no app.
     :param sign_in: Why the profile's sign-in couldn't serve, or ``None``.
-    :return: The exit code: 1 when a host kept failing, or when a sign-in kept in a working
-        credential store couldn't serve, Steam's refusal and its failing to answer alike.
+    :param igdb: Why the profile's Twitch app couldn't be read, or ``None``.
+    :return: The exit code: 1 when a host kept failing; when Twitch refused the Twitch app, or a
+        working credential store couldn't give it; or when a sign-in kept in a working credential
+        store couldn't serve, Steam's refusal and its failing to answer alike.
     """
     for country in empty:
         print(
@@ -282,16 +293,24 @@ def _finish(
             file=sys.stderr,
         )
     print("\n".join(sync_summary(report)))
+    code = 1 if report.stopped else 0
+    if report.igdb_refused:
+        print(f"IGDB: {report.igdb_refused}; run steam-manager igdb keep.")
+        code = 1
+    # With no store, no Twitch app can have been kept: IGDB is off, which is fine.
+    elif igdb is not None and not isinstance(igdb, NoCredentialStoreError):
+        print(f"IGDB: {igdb}.")
+        code = 1
     # With no store, no sign-in can have been kept: a public profile's sync, which is fine.
     if isinstance(sign_in, NoCredentialStoreError):
         print(f"Sign-in: {sign_in}.")
     elif isinstance(sign_in, (FetchError, CredentialStoreError)):  # signing in won't help yet
         print(f"Sign-in: {sign_in}.")
-        return 1
+        code = 1
     elif sign_in is not None:
         print(f"Sign-in: {sign_in}; run steam-manager signin.")
-        return 1
-    return 1 if report.stopped else 0
+        code = 1
+    return code
 
 
 class _Steam:
@@ -330,6 +349,19 @@ class _Steam:
             return None, error
         return token, None
 
+    def _twitch_app(self, steamid: int) -> tuple[TwitchApp | None, CredentialStoreError | None]:
+        """
+        Read the profile's Twitch app, which turns the ``igdb`` step on.
+
+        :param steamid: The profile's SteamID64.
+        :return: The Twitch app, or ``None``; and why it couldn't be read, or ``None`` when it
+            was, or there is none.
+        """
+        try:
+            return recall_twitch_app(self._context.credentials(), steamid), None
+        except CredentialStoreError as error:
+            return None, error
+
     def _progress(self) -> Progress:
         """
         Make the progress of a run: bars on standard error when it is a terminal.
@@ -360,8 +392,9 @@ class _Steam:
             steps are named.
         :return: The exit code: 1 when a host kept failing and the later steps went on without
             it, when ``augmented`` or ``--augmented-all`` is named for a profile that hasn't
-            opted in, when the profile's sign-in couldn't serve, or when ``ignored`` or
-            ``library`` is named for a profile that isn't signed in.
+            opted in, when the profile's sign-in couldn't serve, when ``ignored`` or
+            ``library`` is named for a profile that isn't signed in, when ``igdb`` is named for
+            one that keeps no Twitch app, or when Twitch refused the one it keeps.
         """
         folder = self._context.profile(profile)
         if augmented_all and steps:
@@ -372,6 +405,13 @@ class _Steam:
                 'the profile doesn\'t ask Augmented Steam: set "augmented_steam": true in '
                 f"{folder / SETTINGS_FILE}"
             )
+        twitch_app, igdb = None, None
+        if not steps or Step.IGDB in steps:
+            # Read before the sign-in renews: naming igdb without a Twitch app sends nothing.
+            twitch_app, igdb = self._twitch_app(read_settings(folder).steamid)
+            if Step.IGDB in steps and twitch_app is None:
+                why = f", and {igdb}" if igdb else ": run steam-manager igdb keep"
+                return fail(f"the profile has no Twitch app for IGDB{why}")
         progress = self._progress()
         async with self._context.connect() as transport:
             token, sign_in = None, None
@@ -398,11 +438,12 @@ class _Steam:
                     now=self._context.now,
                     progress=progress,
                     access_token=token,
+                    igdb=twitch_app,
                 )
                 # Opening loaded what an interrupted sync archived: its findings are reported too.
                 report.load.merge(opened.report)
                 empty = _empty_listings(opened)
-        return _finish(report, empty, sign_in)
+        return _finish(report, empty, sign_in, igdb)
 
     async def fetch(
         self, *, full: bool = False, profile: str | None = None, force: bool = False

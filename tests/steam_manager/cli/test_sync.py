@@ -3,21 +3,28 @@
 import io
 import json
 from datetime import timedelta
-from typing import TYPE_CHECKING, NoReturn, override
+from typing import TYPE_CHECKING, Final, NoReturn, override
 
 import httpx
+import pytest
 from rich.console import Console
-lazy import pytest
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.cli.sync import PlainProgress, RichProgress, progress_for
-from steam_manager.credentials import SERVICE, SignIn, remember
+from steam_manager.credentials import (
+    IGDB_SERVICE,
+    SERVICE,
+    SignIn,
+    remember,
+    remember_twitch_app,
+)
+from steam_manager.igdb import TwitchApp
 from steam_manager.kaggle import RAW_FILE
 from steam_manager.profiles import ARCHIVE_FILE
 from tests._fakes import FailingWrites, MemoryStore
 from tests.steam_manager._kaggle import write_notebook
-from tests.steam_manager._steam import FakeSteam, sold
+from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, sold
 from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.cli.conftest import (
     ACCESS,
@@ -34,6 +41,7 @@ from tests.steam_manager.loader._archive import put, recorded
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from steam_manager.credentials import Credentials
     from tests.steam_manager.cli.conftest import Run
 
 
@@ -639,4 +647,164 @@ def test_an_expired_sign_in_says_to_sign_in_once(
     assert capsys.readouterr().out.splitlines()[-1] == (
         "Sign-in: Steam no longer accepts this sign-in, which expired or was revoked; "
         "run steam-manager signin."
+    )
+
+
+TWITCH: Final = TwitchApp("secret-id", "secret-client")
+"""A Twitch app a profile keeps."""
+NO_TWITCH_APP: Final = "error: the profile has no Twitch app for IGDB"
+"""How naming the igdb step for a profile without a Twitch app begins its error."""
+
+
+class TwitchLockedStore(MemoryStore):
+    """A store that keeps sign-ins but fails at every Twitch app."""
+
+    @override
+    def get_password(self, service: str, username: str) -> str | None:
+        """
+        Read a sign-in, or fail at a Twitch app.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        :return: The sign-in's entry, or ``None``.
+        :raise RuntimeError: For a Twitch app.
+        """
+        if service == IGDB_SERVICE:
+            raise RuntimeError
+        return super().get_password(service, username)
+
+
+def refused_by_twitch(request: httpx.Request) -> httpx.Response | None:
+    """
+    Refuse the Twitch app's credentials, as Twitch refuses a wrong secret.
+
+    :param request: The request.
+    :return: The refusal, for a token request.
+    """
+    if request.url.path == "/oauth2/token":
+        return httpx.Response(
+            403, json=json.loads((IGDB_FIXTURES / "refused_token.json").read_bytes())
+        )
+    return None
+
+
+def test_sync_without_a_twitch_app_skips_igdb(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A plain sync without a Twitch app, or on a system with no store, skips IGDB silently."""
+    add_profile(home)
+    steam = FakeSteam()
+
+    assert run("sync", steam=steam) == 0
+    assert run("sync", steam=steam, credentials=NO_STORE) == 0
+
+    assert not {"token", "external_games"} & set(steam.methods())
+    assert "IGDB" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("credentials", "why"),
+    [
+        (None, ": run steam-manager igdb keep"),
+        (
+            NO_STORE,
+            (
+                ", and this system has no credential store steam-manager can use, so it can't "
+                "keep a Twitch app"
+            ),
+        ),
+        (TwitchLockedStore(), ", and the system's credential store failed (RuntimeError)"),
+    ],
+)
+def test_sync_igdb_without_a_twitch_app_exits_1(
+    run: Run,
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    credentials: Credentials | None,
+    why: str,
+) -> None:
+    """Naming the step for a profile that keeps no Twitch app ends 1 before any request."""
+    add_profile(home)
+    steam = FakeSteam()
+
+    assert run("sync", "igdb", steam=steam, credentials=credentials) == 1
+
+    assert not steam.asked
+    assert capsys.readouterr().err == f"{NO_TWITCH_APP}{why}\n"
+
+
+def test_igdb_named_is_checked_before_the_sign_in_renews(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A signed-in profile naming igdb without a Twitch app sends nothing, not even a renewal."""
+    add_profile(home)
+    remember(store, GABEN, SignIn(Auth().refresh, renewable=True))
+    steam = FakeSteam(fail=Auth())
+
+    assert run("sync", "wishlist", "igdb", steam=steam) == 1
+
+    assert not steam.asked
+    assert capsys.readouterr().err.startswith(NO_TWITCH_APP)
+
+
+def test_a_sync_with_a_twitch_app_asks_igdb(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A profile that keeps a Twitch app asks IGDB about its catalog, and the sync ends 0."""
+    add_profile(home)
+    remember_twitch_app(store, GABEN, TWITCH)
+    steam = FakeSteam(wishlist=[620], followed=[])
+
+    assert run("sync", "wishlist", "igdb", steam=steam) == 0
+
+    assert steam.igdb_asked() == [[620]]
+    assert "IGDB" not in capsys.readouterr().out
+
+
+def test_a_sync_refused_by_twitch_runs_the_rest_and_exits_1(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Credentials Twitch refuses end the step; the others run, and the summary says what to do."""
+    add_profile(home)
+    remember_twitch_app(store, GABEN, TWITCH)
+    steam = FakeSteam(wishlist=[620], followed=[], fail=refused_by_twitch)
+
+    assert run("sync", "wishlist", "igdb", "reviews", steam=steam) == 1
+
+    assert steam.methods()[-1] == "appreviewhistogram"
+    out = capsys.readouterr().out
+    assert out.splitlines()[-1] == (
+        "IGDB: Twitch refused the client ID and secret (HTTP 403); run steam-manager igdb keep."
+    )
+    assert "secret-" not in out
+
+
+def test_the_igdb_line_comes_before_the_sign_in_line(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With both failing, the IGDB line comes first and the sign-in's ends the summary."""
+    add_profile(home)
+    remember(store, GABEN, SignIn(fake_token(GABEN, NOW - timedelta(hours=1)), renewable=False))
+    remember_twitch_app(store, GABEN, TWITCH)
+    steam = FakeSteam(wishlist=[620], followed=[], fail=refused_by_twitch)
+
+    assert run("sync", "wishlist", "igdb", steam=steam) == 1
+
+    last_two = capsys.readouterr().out.splitlines()[-2:]
+    assert last_two[0].startswith("IGDB: Twitch refused")
+    assert last_two[1].startswith("Sign-in: ")
+
+
+def test_a_failed_store_ends_the_summary_with_igdb_why(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A store that fails at the Twitch app skips the step, says why, and the sync ends 1."""
+    add_profile(home)
+    steam = FakeSteam(wishlist=[620], followed=[])
+
+    assert run("sync", steam=steam, credentials=TwitchLockedStore()) == 1
+
+    assert steam.igdb_asked() == []
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "IGDB: the system's credential store failed (RuntimeError)."
     )
