@@ -216,6 +216,8 @@ class App(SteamBase):
     """For a DLC that requires others, the package its page sells it in, next to theirs."""
     is_free_temporarily: Mapped[bool | None]
     """Whether it is free only for a while, as a free-to-keep promotion."""
+    public_branch_time_updated: Mapped[str | None]
+    """When its public branch, the build players get, last changed, as UTC text."""
 
 
 class AppText(SteamBase):

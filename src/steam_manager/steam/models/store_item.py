@@ -92,6 +92,13 @@ class Credit(SteamModel):
     """Its creator page, or 0."""
 
 
+class FeaturedApp(SteamModel):
+    """An app a creator's home page features beside this one."""
+
+    appid: int | None = None
+    """The app."""
+
+
 class BasicInfo(SteamModel):
     """An app's description and credits."""
 
@@ -109,6 +116,16 @@ class BasicInfo(SteamModel):
     """The creator pages its store page features (seen first on 2026-11-28)."""
     first_franchise_clan_account_id: int | None = None
     """The creator page of its first franchise (seen first on 2026-11-28)."""
+    featured_creator_home_apps: tuple[FeaturedApp, ...] = ()
+    """
+    The apps the featured creators' home pages show beside it (seen first on 2026-12-09). Not
+    stored: a hint for Steam's own page.
+    """
+    featured_creator_home_first_app_reason: int | None = None
+    """
+    Steam's code for why the first of those apps is featured (seen first on 2026-12-09). Not
+    stored: a hint for Steam's own page.
+    """
 
 
 class Release(SteamModel):

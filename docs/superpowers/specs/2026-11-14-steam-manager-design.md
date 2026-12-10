@@ -698,6 +698,15 @@ The builder's calls, where the owner set no value:
       `offer.free_to_keep_base_package`, a plain id as `app.dlc_packageid` is;
     - an app's `is_free_temporarily`, sent with `is_free` while the promotion runs, goes to
       `app.is_free_temporarily`.
+  - seen on 2026-12-09, by a sync of an app's DLC, and found again on 2026-12-10 on public
+    items such as 620 and 223750 (milestone 2, part 4):
+    - `extra_details.public_branch_time_updated`, when the build players get last changed, in
+      epoch seconds, goes to `app.public_branch_time_updated` as a date, as the notebooks
+      store dates;
+    - `basic_info.featured_creator_home_apps` (a list of `{appid}`) and
+      `basic_info.featured_creator_home_first_app_reason` (Steam's code) are hints for Steam's
+      own page, which apps the featured creators' home pages show beside this one and why the
+      first: declared and not stored, named in the loader so a sync stops reporting them.
 
 ### Transport
 
@@ -814,7 +823,8 @@ The builder's calls:
 
   - the columns `store_category.show_in_search`, `app.counts_all_purchases`,
     `app.dlc_formatted_total_price`, `app.dlc_count`, `app.steam_deck_blog_url`,
-    `app.first_franchise_creator_id`, `app.running_time_minutes`, `app.dlc_packageid`, the four
+    `app.first_franchise_creator_id`, `app.running_time_minutes`, `app.dlc_packageid`,
+    `app.public_branch_time_updated`, the four
     `app_text.music_album_*`, `season_pass_milestone.backfilled_release` and
     `app_review_histogram.count_all_reviews`;
   - the kind `engine` of `app_related`;

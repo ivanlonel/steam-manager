@@ -124,6 +124,7 @@ def extra_details(
         prefix="ai_generation_service_",
     )
     columns |= {name: getattr(extra, name) for name in _EXTRA_COLUMNS}
+    columns["public_branch_time_updated"] = iso(extra.public_branch_time_updated)
     columns |= _dlc(
         appid, extra.dlc_for_purchase, join(at, "dlc_for_purchase"), rows, findings, nested=nested
     )
@@ -230,6 +231,7 @@ def extra_details(
         {
             *_EXTRA_COLUMNS,
             *_EXTRA_TEXTS,
+            "public_branch_time_updated",
             "interactive_elements",  # stored with the rating
             "links_and_info",
             "metacritic",
