@@ -81,6 +81,25 @@ An app that was never asked about shows blanks. One Augmented Steam doesn't know
 peaks, as its server sends them, and blanks for the rest. The grades and each site's page are in
 `augmented_app` alone: export the table itself.
 
+### IGDB's time to beat
+
+The `igdb_app` table holds, for each app IGDB knows, the IGDB game its appid names and how long
+IGDB's users took to beat it. `v_games`, `v_wishlist`, `v_owned`, `v_followed`, `v_ignored`
+and `v_tracked` show it right after HowLongToBeat's times:
+
+| Column                    | What it holds                                                    |
+| ------------------------- | ---------------------------------------------------------------- |
+| `igdb_hastily_minutes`    | The time to its credits, without spending notable time on extras |
+| `igdb_normally_minutes`   | The time to its credits, mixing in some extras                   |
+| `igdb_completely_minutes` | The time to 100% completion                                      |
+| `igdb_time_to_beat_count` | How many submissions the times average                           |
+| `igdb_game_id`            | The IGDB game the app was matched with                           |
+| `igdb_game_name`          | That game's name, so a wrong match shows                         |
+
+The times are in whole minutes, rounded down, as HowLongToBeat's are. An app IGDB doesn't know
+shows blanks in all six columns. A game IGDB has no time for shows its id and name, with blank
+times, and a time nobody submitted is blank: many games IGDB knows have no times yet.
+
 ### Tracking statuses and custom lists
 
 `v_games`, `v_wishlist`, `v_owned`, `v_followed`, `v_ignored` and `v_tracked` show how you

@@ -576,6 +576,11 @@ The builder's calls, where the owner set no value:
   - `wishlist` and `followed_apps`;
   - `review_totals`, an app's exact totals as a Kaggle import carries them;
   - `augmented_app`, source `augmented_steam`: what Augmented Steam's server says about an app;
+  - `igdb_app`, source `igdb` (milestone 2, part 4; builder's call, 2026-12-09): one app's share
+    of IGDB's two answers, `{"external_games": [...], "game_time_to_beats": [...]}`, each row as
+    IGDB sent it: the rows of `external_games` naming the appid, then the times of the games
+    they name. An appid IGDB doesn't know is kept as two empty lists, so it ages like any other;
+    an answer missing a list is malformed;
   - signed in (milestone 2): `owned_games`, `last_played_times`, `private_apps`,
     `store_userdata`, `wishlist_categories` and `games_with_notes`, keyed by SteamID;
     `wishlist_item_categories` (one wishlisted app's share of `GetWishlistSortedFiltered`) and
@@ -789,6 +794,14 @@ The builder's calls:
   curators and their curations, creators followed and ignored, excluded tags and content
   descriptors, hardware used, preferred platforms, languages and display preferences.
 
+- Milestone 2's part 4 adds `igdb_app` (2026-12-09), STRICT, one row per app IGDB knows: the
+  IGDB game the appid names, `igdb_game_id` (NOT NULL) and `igdb_game_name`, so a wrong match
+  shows; IGDB's three times in whole minutes, `igdb_hastily_minutes`,
+  `igdb_normally_minutes` and `igdb_completely_minutes`; and `igdb_time_to_beat_count`, the
+  number of submissions they average (the owner's decision). It is a Steam table filled from
+  archived answers, so the first open of that release rebuilds the Steam tables once (builder's
+  call).
+
 - Steam tables are never migrated: when their schema changes they are dropped and rebuilt from
   the archive. Tables holding the user's own data are migrated with Alembic, whose baseline
   arrives with the first such table in milestone 2 (builder's call: milestone 1 has none).
@@ -862,6 +875,14 @@ The builder's calls:
   `augmented_app`: HowLongToBeat's three times, the two peaks of players, and Metacritic users'
   and OpenCritic's scores. The table joins by appid, so no report gains a row, and an app never
   asked about shows blanks. An app its server doesn't know has peaks of 0, as it sends them.
+- IGDB's time to beat (milestone 2, part 4; the owner's decision of 2026-12-09 on the figures,
+  the builder's call on their place): six columns of `igdb_app` follow HowLongToBeat's three
+  times wherever those show, in `v_games`, the account reports and `v_tracked`:
+  `igdb_hastily_minutes`, `igdb_normally_minutes`, `igdb_completely_minutes`,
+  `igdb_time_to_beat_count`, `igdb_game_id` and `igdb_game_name`. The figures from sources
+  other than Steam are one set, `outside_columns`: HowLongToBeat's, IGDB's, then the peaks and
+  the scores. The table joins by appid, so no report gains a row, and an app IGDB doesn't know,
+  or that was never asked about, shows blanks.
 - The user's own organization (milestone 2, part 3, the owner's decision of 2026-12-08):
   `v_games`, `v_wishlist`, `v_owned`, `v_followed` and `v_ignored` show
   `tracking_status`, `tracking_status_changed` and `custom_lists`, a JSON array of the lists'
@@ -991,9 +1012,17 @@ The builder's calls (2026-11-28):
   describes (blank parents, rows with only a player count), which any load can add; a
   listing's unknown fields, and a listing that can't be read, are reported by the load that reads
   it new; the wishlist and the
-  followed apps are replaced whole. A review histogram and an app's Augmented Steam figures
-  come from the latest of all their app's answers, so an older answer imported later never
-  replaces a newer one (milestone 2, part 1b).
+  followed apps are replaced whole. A review histogram, an app's Augmented Steam figures and
+  its IGDB time to beat come from the latest of all their app's answers, so an older answer
+  imported later never replaces a newer one (milestone 2, part 1b).
+- **IGDB's time to beat** (milestone 2, part 4; builder's calls, 2026-12-09): an answer becomes
+  at most one row of `igdb_app`. An appid that names no game gets no row. One that names
+  several takes the game with the most submissions, then the lowest IGDB id, and a game with a
+  time beats one without; the spike of 2026-12-09 found no appid naming two. A game without a
+  time gets a row with blank times. Each time is floored to whole minutes, `seconds // 60`, as
+  Augmented Steam's server floors HowLongToBeat's, so the two compare alike. A figure IGDB
+  leaves out, as it does when nobody submitted one, or sends as `null`, stays blank. The rows'
+  own ids and the `uid` are read and not stored; any other field is reported.
 - **Signed-in answers** (2026-12-02): each table is replaced whole when one of its latest answers
   changed: the private and the ignored apps from theirs; `owned_game` and `playtime` from the
   library and the play dates; the wishlist categories and memberships from theirs, or when the
@@ -1084,7 +1113,9 @@ The builder's calls (2026-11-28):
   followed apps 1 hour (one request each, so a sync run again within the hour, after an
   interruption, skips them); listings 7 days; full entries 1 day; current players 1 day; exact
   review totals 7 days; histograms 7 days (1 s per app); Augmented Steam's answers 14 days
-  (1 s per app, or 18 s with `--augmented-all`; the owner, 2026-11-30); signed in, the library,
+  (1 s per app, or 18 s with `--augmented-all`; the owner, 2026-11-30); IGDB's answers 30 days,
+  since a sync asks the whole catalog at once and the averages move slowly (builder's call,
+  2026-12-09); signed in, the library,
   play times, private apps, userdata, wishlist categories and their memberships, and the list of
   games with notes 1 hour, achievement progress and each game's notes 1 day. Light entries go
   stale with their listing, and genre names are asked only for a genre without one.
