@@ -36,7 +36,7 @@ The owner's order (2026-12-01):
 |   1c | Keep a QR sign-in alive: take the refresh token Steam renews                                      | #42          |
 |    2 | Sign-in by username, password and Steam Guard (the sign-in, the minors, then the first run's fix) | #46–#47, #49 |
 |    3 | Tracking status and custom lists (the tables, reports and sync, then the commands and import)     | #50–#51      |
-|    4 | IGDB's time-to-beat                                                                               |              |
+|    4 | IGDB's time-to-beat (the storage, the fetch, then part 2's minors and Steam's new fields)         | #53–#55      |
 |    5 | IsThereAnyDeal's prices                                                                           |              |
 
 The owner's decisions of 2026-12-01: this order, and Augmented Steam asks every account app,
@@ -113,9 +113,10 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 - Nobody here has seen Steam replace a refresh token yet. In the last two months of the owner's
   sign-in (if it dates from part 1, it ends about 2027-07-01), see whether a sync moved the date
   `profile show` gives, and correct the spec and `docs/usage/signin.md` either way.
-- IGDB's time-to-beat (the user's own Twitch client ID and secret; free for non-commercial use)
-  and IsThereAnyDeal's prices at other stores and historical lows (the user's own key): the
-  owner's choice of 2026-11-30, since HowLongToBeat forbids automated access.
+- IsThereAnyDeal's prices at other stores and historical lows (the user's own key): the owner's
+  choice of 2026-11-30.
+- Part 4's live check on a copy of the real profile (its plan's *Verification*): the owner keeps
+  the Twitch app with `igdb keep`, then `sync igdb` on the copy asks the catalog, `export v_games` shows plausible figures beside HowLongToBeat's, and a second `sync igdb` asks nothing.
 - The first migration that alters a user table: SQLite refuses to rename a table while any view
   names a missing one, the user's own views included, so it runs its batch operations with
   `PRAGMA legacy_alter_table = ON`, as CONTRIBUTING says; the open writes the reports' views
@@ -128,17 +129,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
-
-**Milestone 2, part 2 (pull request #46)**
-
-- An `allowed_confirmations` sent empty gives `(EAuthSessionGuardType )`, with no number.
-- An EResult 84 on a Steam Guard code gets `Steam refused the code`, not the rate limit's text.
-- The spec says a retried POST does what repeating it would do again; a retried
-  `BeginAuthSessionViaCredentials` begins a second sign-in and sends the password again.
-- `_encrypted` has no length check: a password over 245 bytes builds a block Steam refuses as
-  EResult 5.
-- `_typed`'s docstring leaves out `FetchError` and `CredentialStoreError`; no test pins the
-  revocation before the first code; the test modulus is defined in two test modules.
 
 **Milestone 2, part 3 (pull request #51)**
 
@@ -156,12 +146,27 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   reads as a formula.
 - No test pins `Context.today()` as the local date rather than UTC's: the tests' clock is noon
   UTC.
-- `docs/usage/profiles.md`'s `profile remove` paragraph has a 140-character line.
 
-**Milestone 2, part 2 (pull request #47)**
+**Milestone 2, part 4 (pull requests #53–#55)**
 
-- `_arrow_type`'s docstring says it reads a type as SQLite's affinity does; NUMERIC and BLOB map
-  to text, and SQLite's shortened float spellings aren't matched.
+- The loader takes `external_games`' rows as the answer's builder matched them, without checking
+  each `uid` against the appid.
+- The committed plan, and this file's paragraph of 2026-12-09, name a local path and a sibling
+  project; the spike read the credentials from this repository's `.env` instead.
+- No archive-level test pins that a newer `igdb_app` answer naming no game deletes the app's
+  row, and `test_igdb.py`'s unknown-appid docstring claims more than it checks.
+- App tokens are never revoked (`POST https://id.twitch.tv/oauth2/revoke` would): each sync with
+  a stale app, and each `igdb keep`, mints one, and a Twitch app shared with another tool can
+  deactivate that tool's token past 25.
+- Rows of `external_games` or `game_time_to_beats` that match no appid asked are dropped
+  without a report: were IGDB to send `uid` as a number, every app would archive as unknown
+  for 30 days.
+- One appid with 500 rows fails its whole batch of 250, on every sync.
+- No test pins `profile remove` keeping the profile when forgetting the Twitch app fails after
+  the sign-out.
+- `sync igdb` with a damaged entry says "the profile has no Twitch app for IGDB, and the Twitch
+  app kept for … is damaged", which contradicts itself; a hand-edited entry with empty strings
+  reads as a Twitch app.
 
 ## The owner's to-dos
 
