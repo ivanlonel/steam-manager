@@ -86,6 +86,13 @@ def test_augmented_steam_is_off_by_default() -> None:
     assert settings.max_age(Kind.AUGMENTED_APP) == timedelta(days=14)
 
 
+def test_igdb_answers_age_30_days() -> None:
+    """IGDB's answers cover the whole catalog and move slowly, so they are asked monthly."""
+    settings = Settings(steamid=STEAMID, home_country="BR")
+
+    assert settings.max_age(Kind.IGDB_APP) == timedelta(days=30)
+
+
 def test_augmented_steam_round_trips(tmp_path: Path) -> None:
     """A profile that opts in keeps its choice in its settings file."""
     settings = Settings(steamid=STEAMID, home_country="BR", augmented_steam=True)
