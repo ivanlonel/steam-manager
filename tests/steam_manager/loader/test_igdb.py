@@ -5,9 +5,11 @@ from collections import Counter
 from pathlib import Path
 from typing import Final
 
+import pytest
+
 from steam_manager.igdb import IgdbAppAnswer
 from steam_manager.loader.igdb import times
-from steam_manager.loader.rows import Findings, Rows
+from steam_manager.loader.rows import Findings, MalformedAnswerError, Rows
 
 FIXTURES: Final = Path(__file__).parents[2] / "fixtures" / "igdb"
 """The answers about apps, each built from IGDB's two answers."""
@@ -143,6 +145,21 @@ def test_a_time_with_some_figures_keeps_them() -> None:
         )
         for row in rows
     ] == [(0, None, 61, None)]
+
+
+def test_a_game_with_two_times_is_malformed() -> None:
+    """IGDB keeps one time per game; two would leave the figures to chance, so none is stored."""
+    with pytest.raises(MalformedAnswerError, match="igdb_app has two times for game 7"):
+        turned(
+            10,
+            {
+                "external_games": named((7, "Twice")),
+                "game_time_to_beats": [
+                    {"id": 1, "game_id": 7, "normally": 600, "count": 1},
+                    {"id": 2, "game_id": 7, "normally": 6000, "count": 99},
+                ],
+            },
+        )
 
 
 def test_igdb_fields_nothing_stores_are_reported() -> None:

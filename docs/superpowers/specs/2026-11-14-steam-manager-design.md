@@ -1019,7 +1019,8 @@ The builder's calls (2026-11-28):
   at most one row of `igdb_app`. An appid that names no game gets no row. One that names
   several takes the game with the most submissions, then the lowest IGDB id, and a game with a
   time beats one without; the spike of 2026-12-09 found no appid naming two. A game without a
-  time gets a row with blank times. Each time is floored to whole minutes, `seconds // 60`, as
+  time gets a row with blank times. Two times for one game, which the spike never saw, make the
+  answer malformed: which one counts isn't known, so the app keeps its row and the load says so. Each time is floored to whole minutes, `seconds // 60`, as
   Augmented Steam's server floors HowLongToBeat's, so the two compare alike. A figure IGDB
   leaves out, as it does when nobody submitted one, or sends as `null`, stays blank. The rows'
   own ids and the `uid` are read and not stored; any other field is reported.
