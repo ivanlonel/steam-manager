@@ -912,17 +912,19 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         keys = self._stale(
             Kind.IGDB_APP, map(str, sorted(self._appids(select(App.appid)))), source=IGDB
         )
-        if not keys:
-            return  # no token minted: Twitch caps a Twitch app's live tokens
-        try:
-            token = await app_token(self._transport, app)
-        except TwitchRefusedError as error:
-            self.report.igdb_refused = str(error)
-            return
-        except RequestFailedError as error:
-            self._failed(error)
-            return
         with self._part("igdb", len(keys)) as part:
+            if not keys:
+                return  # no token minted: Twitch caps a Twitch app's live tokens
+            try:
+                token = await app_token(self._transport, app)
+            except TwitchRefusedError as error:
+                part.fail()
+                self.report.igdb_refused = str(error)
+                return
+            except RequestFailedError as error:
+                part.fail()
+                self._failed(error)
+                return
             for batch in itertools.batched(map(int, keys), IGDB_BATCH, strict=False):
                 await self._one(igdb_apps(self._transport, app, token, batch))
                 part.advance(len(batch))
