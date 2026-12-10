@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import traceback
 from datetime import UTC, datetime, timedelta
 from typing import Final, NoReturn, override
 
@@ -11,16 +12,22 @@ import pytest
 from keyring.backends.fail import Keyring as NoStore
 
 from steam_manager.credentials import (
+    IGDB_SERVICE,
     SERVICE,
     CredentialStoreError,
     DamagedSignInError,
+    DamagedTwitchAppError,
     NoCredentialStoreError,
     SignIn,
     access_token,
     forget,
+    forget_twitch_app,
     recall,
+    recall_twitch_app,
     remember,
+    remember_twitch_app,
 )
+from steam_manager.igdb import TwitchApp
 from steam_manager.steam.signin import SignInError
 from tests._fakes import FailingWrites, FakeClock, MemoryStore, transport_for
 from tests.steam_manager._steam import FakeSteam, fake_transport
@@ -430,3 +437,92 @@ def test_an_expired_pasted_token_raises() -> None:
         asyncio.run(access_token(transport, store, STEAMID, now=NOW))
 
     assert str(caught.value) == "the token expired at 2026-11-30 18:30 UTC: copy a new one"
+
+
+TWITCH: Final = TwitchApp("client-id", "secret-client")
+"""A Twitch app to keep."""
+
+
+def test_a_twitch_app_is_kept_per_profile() -> None:
+    """One entry per profile, under IGDB's own service name and the SteamID, as JSON."""
+    store = MemoryStore()
+
+    remember_twitch_app(store, STEAMID, TWITCH)
+
+    assert IGDB_SERVICE == "steam-manager-igdb"
+    assert json.loads(store.entries[IGDB_SERVICE, str(STEAMID)]) == {
+        "client_id": "client-id",
+        "client_secret": "secret-client",
+    }
+    assert recall_twitch_app(store, STEAMID) == TWITCH
+    assert recall_twitch_app(store, STEAMID + 1) is None
+
+
+def test_forgetting_a_twitch_app_says_whether_there_was_one() -> None:
+    """Forgetting removes the entry, and tells whether there was one to remove."""
+    store = MemoryStore()
+    remember_twitch_app(store, STEAMID, TWITCH)
+
+    assert forget_twitch_app(store, STEAMID) is True
+    assert forget_twitch_app(store, STEAMID) is False
+    assert recall_twitch_app(store, STEAMID) is None
+
+
+def test_the_sign_in_and_the_twitch_app_never_touch_each_other() -> None:
+    """Signing out keeps the Twitch app, and forgetting the Twitch app keeps the sign-in."""
+    store = MemoryStore()
+    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember_twitch_app(store, STEAMID, TWITCH)
+
+    forget(store, STEAMID)
+    kept_app = recall_twitch_app(store, STEAMID)
+    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    forget_twitch_app(store, STEAMID)
+
+    assert kept_app == TWITCH
+    assert recall(store, STEAMID) == SignIn(TOKEN, renewable=True)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "not json",
+        "[]",
+        "{}",
+        '{"client_id": "secret-id"}',
+        '{"client_id": 1, "client_secret": "secret-x"}',
+        '{"client_id": "secret-id", "client_secret": null}',
+    ],
+)
+def test_a_damaged_twitch_app_names_the_profile_and_never_quotes_it(entry: str) -> None:
+    """An entry that isn't a Twitch app as this program keeps one is damaged, and says so."""
+    store = MemoryStore()
+    store.entries[IGDB_SERVICE, str(STEAMID)] = entry
+    message = f"the Twitch app kept for {STEAMID} is damaged: run steam-manager igdb keep"
+
+    with pytest.raises(DamagedTwitchAppError, match=f"^{message}$") as caught:
+        recall_twitch_app(store, STEAMID)
+
+    assert isinstance(caught.value, CredentialStoreError)
+    assert "secret-" not in "".join(traceback.format_exception(caught.value))
+
+
+def test_the_twitch_apps_repr_never_shows_its_secret() -> None:
+    """A Twitch app in a traceback or a log line shows its client ID, never its secret."""
+    assert "secret-client" not in repr(TWITCH)
+
+
+def test_no_credential_store_cant_keep_a_twitch_app() -> None:
+    """A system without a store says it can't keep a Twitch app, whatever was asked of it."""
+    message = (
+        "this system has no credential store steam-manager can use, so it can't keep a Twitch app"
+    )
+
+    for attempt in (
+        lambda: remember_twitch_app(NO_STORE, STEAMID, TWITCH),
+        lambda: recall_twitch_app(NO_STORE, STEAMID),
+        lambda: forget_twitch_app(NO_STORE, STEAMID),
+    ):
+        with pytest.raises(NoCredentialStoreError) as caught:
+            attempt()
+        assert str(caught.value) == message

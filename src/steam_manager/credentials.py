@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 import keyring.errors
 
+from steam_manager.igdb import TwitchApp
 from steam_manager.steam.signin import SignInError, renew_access, revoke, token_claims
 from steam_manager.transport import FetchError
 
@@ -18,22 +19,30 @@ if TYPE_CHECKING:
     from steam_manager.transport import Transport
 
 __all__ = [
+    "IGDB_SERVICE",
     "SERVICE",
     "CredentialStoreError",
     "Credentials",
     "DamagedSignInError",
+    "DamagedTwitchAppError",
     "NoCredentialStoreError",
     "SignIn",
     "access_token",
     "check_token",
     "forget",
+    "forget_twitch_app",
     "keep",
     "recall",
+    "recall_twitch_app",
     "remember",
+    "remember_twitch_app",
 ]
 
 SERVICE: Final = "steam-manager"
-"""The service every entry belongs to; its user name is the profile's SteamID64."""
+"""The service every sign-in belongs to; its user name is the profile's SteamID64."""
+IGDB_SERVICE: Final = "steam-manager-igdb"
+"""The service every Twitch app belongs to; its user name is the profile's SteamID64."""
+_TWITCH_APP: Final = "a Twitch app"
 
 
 class Credentials(Protocol):
@@ -86,6 +95,20 @@ class DamagedSignInError(CredentialStoreError):
         super().__init__(f"the sign-in kept for {steamid} is damaged: run steam-manager signout")
 
 
+class DamagedTwitchAppError(CredentialStoreError):
+    """A profile's Twitch app in the store isn't one as this program keeps it."""
+
+    def __init__(self, steamid: int) -> None:
+        """
+        Name the profile whose entry is damaged, never quoting the entry: it can hold a secret.
+
+        :param steamid: The profile's SteamID64.
+        """
+        super().__init__(
+            f"the Twitch app kept for {steamid} is damaged: run steam-manager igdb keep"
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class SignIn:
     """What a profile keeps of its sign-in."""
@@ -96,11 +119,12 @@ class SignIn:
     """Whether the token is a refresh token, which buys access tokens until it expires."""
 
 
-def _using[T](attempt: Callable[[], T]) -> T:
+def _using[T](attempt: Callable[[], T], keeps: str = "a sign-in") -> T:
     """
     Run a request to the credential store, turning its failures into one error.
 
     :param attempt: The request.
+    :param keeps: What the store would keep, named when there is none.
     :return: What it returned.
     :raise NoCredentialStoreError: When the system has no store.
     :raise CredentialStoreError: When the store failed.
@@ -109,7 +133,7 @@ def _using[T](attempt: Callable[[], T]) -> T:
         return attempt()
     except keyring.errors.NoKeyringError:
         message = (
-            "this system has no credential store steam-manager can use, so it can't keep a sign-in"
+            f"this system has no credential store steam-manager can use, so it can't keep {keeps}"
         )
         raise NoCredentialStoreError(message) from None
     # Any error: a backend can raise its own, unwrapped by keyring, such as Windows'
@@ -168,6 +192,57 @@ def forget(store: Credentials, steamid: int) -> bool:
     if _using(lambda: store.get_password(SERVICE, str(steamid))) is None:
         return False
     _using(lambda: store.delete_password(SERVICE, str(steamid)))
+    return True
+
+
+def remember_twitch_app(store: Credentials, steamid: int, app: TwitchApp) -> None:
+    """
+    Keep a profile's Twitch app, replacing any it had.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :param app: The Twitch app.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    entry = json.dumps({"client_id": app.client_id, "client_secret": app.client_secret})
+    _using(lambda: store.set_password(IGDB_SERVICE, str(steamid), entry), _TWITCH_APP)
+
+
+def recall_twitch_app(store: Credentials, steamid: int) -> TwitchApp | None:
+    """
+    Read a profile's Twitch app.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: The Twitch app, or ``None`` when the profile keeps none.
+    :raise DamagedTwitchAppError: When its entry isn't a Twitch app as this program keeps one.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    entry = _using(lambda: store.get_password(IGDB_SERVICE, str(steamid)), _TWITCH_APP)
+    if entry is None:
+        return None
+    try:
+        kept = json.loads(entry)
+        client_id, client_secret = kept["client_id"], kept["client_secret"]
+    except ValueError, TypeError, KeyError:
+        raise DamagedTwitchAppError(steamid) from None
+    if not (isinstance(client_id, str) and isinstance(client_secret, str)):
+        raise DamagedTwitchAppError(steamid)
+    return TwitchApp(client_id, client_secret)
+
+
+def forget_twitch_app(store: Credentials, steamid: int) -> bool:
+    """
+    Forget a profile's Twitch app, which turns IGDB off for it.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: Whether it had one, damaged or not.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    if _using(lambda: store.get_password(IGDB_SERVICE, str(steamid)), _TWITCH_APP) is None:
+        return False
+    _using(lambda: store.delete_password(IGDB_SERVICE, str(steamid)), _TWITCH_APP)
     return True
 
 
