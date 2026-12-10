@@ -1526,6 +1526,38 @@ def test_a_failed_batch_is_reported_and_the_next_is_asked(profile: OpenProfile) 
     assert igdb_keys(profile) == {"251"}
 
 
+def test_the_igdb_part_counts_apps_and_begins_when_nothing_is_stale(
+    profile: OpenProfile,
+) -> None:
+    """The step's part counts the apps asked, and begins even with none: as every part does."""
+    empty, counted = Recorder(), Recorder()
+
+    run(profile, FakeSteam(), steps=[Step.IGDB], igdb=TWITCH, progress=empty)
+    catalog(profile, range(1, 252))
+    run(profile, FakeSteam(), steps=[Step.IGDB], igdb=TWITCH, progress=counted)
+
+    assert empty.events == ["begin igdb: 0", "end"]
+    assert (counted.totals["igdb"], counted.done["igdb"]) == (251, 251)
+
+
+def test_twitch_refusing_fails_the_igdb_part(profile: OpenProfile) -> None:
+    """A refusal, or a token that never comes, ends the part failed, with nothing asked."""
+    catalog(profile, [620])
+    refused, unanswered = Recorder(), Recorder()
+
+    def refuse(request: httpx.Request) -> httpx.Response | None:
+        return httpx.Response(403, json={}) if request.url.path == "/oauth2/token" else None
+
+    def drop(request: httpx.Request) -> int | None:
+        return 500 if request.url.path == "/oauth2/token" else None
+
+    run(profile, FakeSteam(fail=refuse), steps=[Step.IGDB], igdb=TWITCH, progress=refused)
+    run(profile, FakeSteam(fail=drop), steps=[Step.IGDB], igdb=TWITCH, progress=unanswered)
+
+    assert refused.events == ["begin igdb: 1", "fail", "end"]
+    assert unanswered.events == ["begin igdb: 1", "fail", "end"]
+
+
 def test_igdb_answers_load_into_igdb_app(profile: OpenProfile) -> None:
     """What IGDB says about an app reaches its row: the game matched and its times."""
     steam = FakeSteam(wishlist=[620], followed=[])
