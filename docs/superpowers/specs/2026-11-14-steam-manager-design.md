@@ -447,12 +447,17 @@ The builder's calls:
   one, else the mobile app's, in capitals, and asked again after a wrong one. Offered an approval
   beside the code, the code's prompt adds `, or Enter once approved in the app` (or `by the email's link`), and Enter polls: the mobile app asks for that approval at once (the owner's first run, 2026-12-07).
   Offered only an approval, it says where to approve and polls; without Steam Guard it polls at
-  once; offered anything else alone, it names the numbers and stops. Any other empty answer, or
+  once; offered anything else alone, it names the numbers and stops, and offered nothing at all,
+  it says `Steam offered no way to confirm the sign-in` (part 4, 2026-12-10). A code Steam
+  throttles (EResult 84) gets the throttled password's text; any other refusal of a code ends it
+  with `Steam refused the code (EResult <n>)`. Any other empty answer, or
   input that ended, ends it. The account Steam names must be the profile's before any code is asked, so another one is
   refused with no sign-in to end. The profile's earlier sign-in ends once Steam accepts the
   password and asks for a confirmation steam-manager can give, so a mistyped password, or a
   confirmation it can't give, keeps it (review of #46). The encryption is the standard library's
-  arithmetic, with no RSA dependency, and no machine token is kept: a mobile app's sign-in has
+  arithmetic, with no RSA dependency; a password longer than Steam's key can carry with its
+  padding (k − 11 bytes in UTF-8, 245 for a 2048-bit key) is refused, naming the limit, once the
+  key is read and before the sign-in is begun (part 4). No machine token is kept: a mobile app's sign-in has
   none. `--token` and `--password` together are an error.
 - **`signout`** revokes a QR or password sign-in at Steam, then forgets it; a sign-in Steam no
   longer renews is only forgotten, and a pasted token too, as it can't be revoked from here. A
