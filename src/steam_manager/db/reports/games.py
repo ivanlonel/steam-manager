@@ -6,10 +6,11 @@ from sqlalchemy import Text, and_, case, exists, func, select
 from sqlalchemy.orm import aliased
 
 from steam_manager.db.reports.scores import labelled, scores
-from steam_manager.db.reports.store_columns import augmented_columns, tracking_columns
+from steam_manager.db.reports.store_columns import outside_columns, tracking_columns
 from steam_manager.db.schema.account import FollowedApp, IgnoredApp, WishlistItem
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
+from steam_manager.db.schema.igdb import IgdbApp
 from steam_manager.db.schema.library import OwnedGame
 from steam_manager.db.schema.offers import AppOffer, OfferPrice
 from steam_manager.db.schema.reviews import AppReviewSummary, AppReviewTotal
@@ -49,7 +50,7 @@ def games(home_country: str) -> Report:
         **scores(totals),
         "price": func.coalesce(price.original_price_in_cents, price.final_price_in_cents) / 100.0,
         "steam_release_date": func.substr(app.steam_release_date, 1, 10, type_=Text),
-        **augmented_columns(),
+        **outside_columns(),
         "wishlist": exists().where(WishlistItem.appid == totals.appid),
         "owned": exists().where(OwnedGame.appid == totals.appid),
         "ignored": exists().where(IgnoredApp.appid == totals.appid),
@@ -73,5 +74,6 @@ def games(home_country: str) -> Report:
             ),
         )
         .outerjoin(AugmentedApp, AugmentedApp.appid == totals.appid)
+        .outerjoin(IgdbApp, IgdbApp.appid == totals.appid)
         .order_by(totals.appid)
     )

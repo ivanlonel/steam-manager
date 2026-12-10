@@ -25,6 +25,7 @@ from steam_manager.db.schema.classification import (
     AppManufacturer,
 )
 from steam_manager.db.schema.creators import AppCredit, Credit
+from steam_manager.db.schema.igdb import IgdbApp
 from steam_manager.db.schema.lookups import Anticheat, Genre, RatingAgency, StoreCategory
 from steam_manager.db.schema.offers import AppOffer, Offer, OfferPrice
 from steam_manager.db.schema.relations import AppRelated
@@ -41,11 +42,11 @@ if TYPE_CHECKING:
 
 __all__ = [
     "Store",
-    "augmented_columns",
     "content_descriptors",
     "epoch",
     "genres",
     "json_rows",
+    "outside_columns",
     "related_ids",
     "store_columns",
     "tracking_columns",
@@ -108,8 +109,8 @@ class Store:  # pylint: disable=too-many-instance-attributes
         """
         Select *columns* for every app on a list, joined to its store data.
 
-        :param columns: The report's columns; Augmented Steam's figures follow them, then the
-            tracking status and custom lists, unless *columns* names them already.
+        :param columns: The report's columns; the figures from outside Steam follow them, then
+            the tracking status and custom lists, unless *columns* names them already.
         :param item: The list's alias or subquery (``w``).
         :param appid: Its appid column.
         :param home_country: The profile's home country: prices join for apps it described.
@@ -122,7 +123,7 @@ class Store:  # pylint: disable=too-many-instance-attributes
             (self.unfiltered, "unfiltered"),
         )
         query = (
-            select(*labelled({**columns, **augmented_columns(), **tracking_columns(appid)}))
+            select(*labelled({**columns, **outside_columns(), **tracking_columns(appid)}))
             .select_from(item)
             # Outer: the user can organize an app no sync fetched; Steam's lists hold known apps.
             .outerjoin(self.listed, self.listed.appid == appid)
@@ -147,22 +148,31 @@ class Store:  # pylint: disable=too-many-instance-attributes
             )
             .outerjoin(self.totals, self.totals.appid == self.listed.appid)
             .outerjoin(AugmentedApp, AugmentedApp.appid == self.listed.appid)
+            .outerjoin(IgdbApp, IgdbApp.appid == self.listed.appid)
         )
 
 
-def augmented_columns() -> dict[str, SQLColumnExpression[Any]]:
+def outside_columns() -> dict[str, SQLColumnExpression[Any]]:
     """
-    Name the figures from Augmented Steam a report shows, its scores and times but no page.
+    Name the figures from sources other than Steam a report shows, its times and scores.
 
-    The report joins ``augmented_app`` on the app: one never asked about shows blanks.
+    HowLongToBeat's times come first, then IGDB's with the game it matched, then the peaks and
+    the scores; no page. The report joins ``augmented_app`` and ``igdb_app`` on the app: one
+    never asked about, or that IGDB doesn't know, shows blanks.
 
-    :return: The columns of ``augmented_app``, by name.
+    :return: The columns of ``augmented_app`` and ``igdb_app``, by name.
     """
     figures = AugmentedApp
     return {
         "hltb_story_minutes": figures.hltb_story_minutes,
         "hltb_extras_minutes": figures.hltb_extras_minutes,
         "hltb_complete_minutes": figures.hltb_complete_minutes,
+        "igdb_hastily_minutes": IgdbApp.igdb_hastily_minutes,
+        "igdb_normally_minutes": IgdbApp.igdb_normally_minutes,
+        "igdb_completely_minutes": IgdbApp.igdb_completely_minutes,
+        "igdb_time_to_beat_count": IgdbApp.igdb_time_to_beat_count,
+        "igdb_game_id": IgdbApp.igdb_game_id,
+        "igdb_game_name": IgdbApp.igdb_game_name,
         "peak_players_today": figures.peak_players_today,
         "peak_players_all_time": figures.peak_players_all_time,
         "metacritic_user_score": figures.metacritic_user_score,

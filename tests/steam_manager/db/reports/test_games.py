@@ -16,6 +16,9 @@ from tests.steam_manager.db.reports._samples import (
     AUGMENTED,
     AUGMENTED_COLUMNS,
     FALLBACK_WITH_HOME_PRICE,
+    IGDB,
+    IGDB_COLUMNS,
+    OUTSIDE_COLUMNS,
     TRACKED,
     TRACKING_COLUMNS,
 )
@@ -144,7 +147,7 @@ def test_games_has_the_notebooks_columns_less_the_owners_own(tmp_path: Path) -> 
     notebooks[status : status + 1] = TRACKING_COLUMNS
     expected = [column for column in notebooks if column not in ACCOUNT_COLUMNS]
     after = expected.index("steam_release_date") + 1
-    expected[after:after] = AUGMENTED_COLUMNS
+    expected[after:after] = OUTSIDE_COLUMNS
 
     assert report_view(tmp_path, "v_games", {}).columns == expected
 
@@ -172,6 +175,17 @@ def test_games_shows_augmented_steams_figures(tmp_path: Path) -> None:
         (70, *[None] * 7),
         (400, *[None] * 7),
         (620, 510, 825, 1340, 5120, 299000, 88, 93),
+    ]
+
+
+def test_games_shows_igdbs_figures(tmp_path: Path) -> None:
+    """An app IGDB knows shows its game and times, and any other blanks."""
+    rows = report_view(tmp_path, "v_games", {**GAMES, **IGDB}).rows
+
+    assert [(row["appid"], *(row[column] for column in IGDB_COLUMNS)) for row in rows] == [
+        (70, *[None] * 6),
+        (400, *[None] * 6),
+        (620, 277, 621, 1625, 36, 72, "Portal 2"),
     ]
 
 
