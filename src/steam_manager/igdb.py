@@ -1,13 +1,88 @@
 """Ask IGDB which games an app is, and how long they take to beat."""
 
-from typing import Final
+import json
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Final, cast
 
+from steam_manager.answers import Answer, Kind
 from steam_manager.steam.models.base import SteamModel
+from steam_manager.steam.webapi import is_json
+from steam_manager.transport import RequestFailedError
 
-__all__ = ["IGDB", "ExternalGame", "IgdbAppAnswer", "IgdbGame", "TimeToBeat"]
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    import httpx
+
+    from steam_manager.transport import Transport
+
+__all__ = [
+    "API",
+    "IGDB",
+    "IGDB_BATCH",
+    "IGDB_INTERVAL",
+    "IGDB_LIMIT",
+    "REFUSED",
+    "STEAM_SOURCE",
+    "TOKEN_URL",
+    "TWITCH_INTERVAL",
+    "ExternalGame",
+    "IgdbAppAnswer",
+    "IgdbGame",
+    "TimeToBeat",
+    "TwitchApp",
+    "TwitchRefusedError",
+    "app_token",
+    "igdb_apps",
+]
 
 IGDB: Final = "igdb"
 """The source of the answers built from IGDB's."""
+API: Final = "https://api.igdb.com/v4"
+"""IGDB's API, which takes Apicalypse queries as POST bodies."""
+TOKEN_URL: Final = "https://id.twitch.tv/oauth2/token"  # noqa: S105  # a URL, not a secret
+"""Where a Twitch app trades its client ID and secret for an app token."""
+STEAM_SOURCE: Final = 1
+"""IGDB's ``external_game_source`` for Steam."""
+IGDB_BATCH: Final = 250
+"""
+Appids asked in one request. The spike of 2026-12-09 found 0.58 rows per appid, far under
+:data:`IGDB_LIMIT`.
+"""
+IGDB_LIMIT: Final = 500
+"""The most rows IGDB sends in one answer: an answer that long may have been cut short."""
+IGDB_INTERVAL: Final = 0.25
+"""Seconds between two requests to IGDB, which allows four a second."""
+TWITCH_INTERVAL: Final = 1.0
+"""Seconds between two token requests to Twitch."""
+REFUSED: Final = frozenset({400, 403})
+"""Twitch's statuses for credentials it refuses: 400 for an unknown client ID, 403 for a wrong
+secret (the spike of 2026-12-09)."""
+
+
+@dataclass(frozen=True, slots=True)
+class TwitchApp:
+    """The Twitch app a user registered, whose client ID and secret ask IGDB."""
+
+    client_id: str
+    """The app's client ID."""
+    client_secret: str = field(repr=False)
+    """The app's secret, sent only in Twitch's token request."""
+
+
+class TwitchRefusedError(Exception):
+    """Twitch refused a Twitch app's client ID and secret; the message never quotes either."""
+
+    def __init__(self, status: int) -> None:
+        """
+        Name the status Twitch refused the credentials with.
+
+        :param status: The answer's HTTP status.
+        """
+        super().__init__(f"Twitch refused the client ID and secret (HTTP {status})")
+        self.status: int = status
+        """The answer's HTTP status."""
 
 
 class IgdbGame(SteamModel):
@@ -63,3 +138,219 @@ class IgdbAppAnswer(SteamModel):
     """The rows that name the appid, each with its game."""
     game_time_to_beats: tuple[TimeToBeat, ...]
     """The times of the games those rows name."""
+
+
+def _has_token(response: httpx.Response) -> str | None:
+    """
+    Reject a token answer that isn't JSON holding an access token, unless it is a refusal.
+
+    :param response: The answer.
+    :return: Why it is rejected, or ``None``.
+    """
+    if response.status_code in REFUSED:
+        return None
+    if (problem := is_json(response)) is not None:
+        return problem
+    body = response.json()
+    token = body.get("access_token") if isinstance(body, dict) else None
+    return None if isinstance(token, str) and token else "no access_token"
+
+
+async def app_token(transport: Transport, app: TwitchApp) -> str:
+    """
+    Mint an app token for a Twitch app, for this run alone.
+
+    :param transport: Sends the request.
+    :param app: The Twitch app.
+    :return: The token.
+    :raise TwitchRefusedError: When Twitch refuses the client ID and secret.
+    :raise RequestFailedError: When no token came.
+    """
+    response = await transport.post(
+        TOKEN_URL,
+        interval=TWITCH_INTERVAL,
+        data={
+            "client_id": app.client_id,
+            "client_secret": app.client_secret,
+            "grant_type": "client_credentials",
+        },
+        allow=REFUSED,
+        check=_has_token,
+    )
+    if response.status_code in REFUSED:
+        raise TwitchRefusedError(response.status_code)
+    return cast("str", response.json()["access_token"])
+
+
+def _is_rows(response: httpx.Response) -> str | None:
+    """
+    Reject an answer that isn't a JSON list of rows, such as an error object.
+
+    :param response: The answer.
+    :return: Why it is rejected, or ``None``.
+    """
+    if (problem := is_json(response)) is not None:
+        return problem
+    body = response.json()
+    if isinstance(body, list) and all(isinstance(row, dict) for row in body):
+        return None
+    return "not a list of rows"
+
+
+class _FullAnswerError(Exception):
+    """An answer held as many rows as IGDB sends: it may have been cut short."""
+
+    def __init__(self, endpoint: str) -> None:
+        """
+        Name the endpoint whose answer was full.
+
+        :param endpoint: Its URL.
+        """
+        super().__init__(endpoint)
+        self.endpoint: str = endpoint
+        """Its URL."""
+
+
+async def _rows(
+    transport: Transport, endpoint: str, query: str, headers: Mapping[str, str]
+) -> list[dict[str, object]]:
+    """
+    Ask one of IGDB's endpoints.
+
+    :param transport: Sends the request.
+    :param endpoint: The endpoint, such as ``external_games``.
+    :param query: The Apicalypse query.
+    :param headers: The client ID, the token, and JSON asked for.
+    :return: The rows, as IGDB sent them.
+    :raise _FullAnswerError: When the answer may have been cut short.
+    """
+    url = f"{API}/{endpoint}"
+    response = await transport.post(
+        url, interval=IGDB_INTERVAL, content=query, headers=headers, check=_is_rows
+    )
+    rows = cast("list[dict[str, object]]", response.json())
+    if len(rows) >= IGDB_LIMIT:
+        raise _FullAnswerError(url)
+    return rows
+
+
+def _game(row: Mapping[str, object]) -> int | None:
+    """
+    Read the IGDB game a row of ``external_games`` names.
+
+    :param row: The row.
+    :return: The game's id, or ``None`` when it names none.
+    """
+    game = row.get("game")
+    found = game.get("id") if isinstance(game, dict) else None
+    return found if isinstance(found, int) else None
+
+
+async def _batch(
+    transport: Transport, headers: Mapping[str, str], appids: Sequence[int]
+) -> list[Answer]:
+    """
+    Ask IGDB about one batch of appids: the games they name, then those games' times.
+
+    :param transport: Sends the requests.
+    :param headers: The client ID, the token, and JSON asked for.
+    :param appids: The appids.
+    :return: One answer per appid, in the order given.
+    :raise _FullAnswerError: When an answer may have been cut short.
+    """
+    uids = ",".join(f'"{appid}"' for appid in appids)
+    external = await _rows(
+        transport,
+        "external_games",
+        f"fields uid,game.name; where external_game_source = {STEAM_SOURCE} & uid = ({uids}); "
+        f"limit {IGDB_LIMIT};",
+        headers,
+    )
+    named = {appid: [row for row in external if row.get("uid") == str(appid)] for appid in appids}
+    games = sorted(
+        {game for rows in named.values() for row in rows if (game := _game(row)) is not None}
+    )
+    times: list[dict[str, object]] = []
+    if games:
+        times = await _rows(
+            transport,
+            "game_time_to_beats",
+            f"fields game_id,hastily,normally,completely,count; "
+            f"where game_id = ({','.join(map(str, games))}); limit {IGDB_LIMIT};",
+            headers,
+        )
+    return _shares(named, times, datetime.now(UTC))
+
+
+def _shares(
+    named: Mapping[int, Sequence[Mapping[str, object]]],
+    times: Sequence[Mapping[str, object]],
+    fetched_at: datetime,
+) -> list[Answer]:
+    """
+    Build each appid's answer from its share of IGDB's two answers.
+
+    :param named: The rows of ``external_games`` naming each appid, in the order asked.
+    :param times: The rows of ``game_time_to_beats``.
+    :param fetched_at: When the last of the two answers came.
+    :return: One answer per appid, its rows as IGDB sent them.
+    """
+    answers = []
+    for appid, rows in named.items():
+        own = {_game(row) for row in rows} - {None}
+        body = {
+            "external_games": rows,
+            "game_time_to_beats": [time for time in times if time.get("game_id") in own],
+        }
+        text = json.dumps(body, ensure_ascii=False)
+        answers.append(Answer(IGDB, Kind.IGDB_APP, str(appid), "", text, fetched_at))
+    return answers
+
+
+async def igdb_apps(
+    transport: Transport, app: TwitchApp, token: str, appids: Sequence[int]
+) -> list[Answer]:
+    """
+    Ask IGDB which games each appid names, and how long those games take to beat.
+
+    A batch whose answer may have been cut short is asked again as two halves, down to one
+    appid. An appid IGDB doesn't know gets an answer of two empty lists.
+
+    :param transport: Sends the requests.
+    :param app: The Twitch app.
+    :param token: Its app token.
+    :param appids: The appids, at most :data:`IGDB_BATCH` of them.
+    :return: One answer per appid, in the order given, all of them or none.
+    :raise RequestFailedError: When a request failed, or one appid's answer was full.
+    """
+    headers = {
+        "Client-ID": app.client_id,
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+    }
+    return await _halving(transport, headers, appids)
+
+
+async def _halving(
+    transport: Transport, headers: Mapping[str, str], appids: Sequence[int]
+) -> list[Answer]:
+    """
+    Ask about a batch, asking again in halves while an answer may have been cut short.
+
+    :param transport: Sends the requests.
+    :param headers: The client ID, the token, and JSON asked for.
+    :param appids: The appids.
+    :return: One answer per appid, in the order given.
+    :raise RequestFailedError: When a request failed, or one appid's answer was full.
+    """
+    try:
+        return await _batch(transport, headers, appids)
+    except _FullAnswerError as full:
+        if len(appids) == 1:
+            method, reason = "POST", f"HTTP 200 with {IGDB_LIMIT} rows for one app, IGDB's most,"
+            raise RequestFailedError(
+                method, full.endpoint, status=200, reason=reason, attempts=1
+            ) from None
+    half = len(appids) // 2
+    first = await _halving(transport, headers, appids[:half])
+    return [*first, *await _halving(transport, headers, appids[half:])]

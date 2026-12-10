@@ -853,11 +853,16 @@ class ListHandler(logging.Handler):
         self.lines.append(self.format(record))
 
 
-def everything_shown(request: Coroutine[object, object, object]) -> str:
+def everything_shown(
+    request: Coroutine[object, object, object],
+    *,
+    caught: tuple[type[Exception], ...] = (FetchError,),
+) -> str:
     """
     Run *request* and gather every text a user could see: the log, and the error it raised.
 
-    :param request: A request to the transport; it may raise :class:`FetchError`.
+    :param request: A request to the transport; it may raise one of *caught*.
+    :param caught: The errors a user sees as a message.
     :return: Every log line at any level, then the error's message, repr and traceback.
     """
     handler = ListHandler()
@@ -868,7 +873,7 @@ def everything_shown(request: Coroutine[object, object, object]) -> str:
     shown: list[str] = []
     try:
         asyncio.run(request)
-    except FetchError as error:
+    except caught as error:
         shown += [str(error), repr(error), "".join(traceback.format_exception(error))]
     finally:
         root.removeHandler(handler)

@@ -1,0 +1,42 @@
+[
+  {
+    "id": 304,
+    "game_id": 2963,
+    "hastily": 1285346,
+    "normally": 5423724,
+    "completely": 20976030,
+    "count": 13
+  },
+  {
+    "id": 56,
+    "game_id": 72,
+    "hastily": 16650,
+    "normally": 37269,
+    "completely": 97500,
+    "count": 36
+  },
+  {
+    "id": 432,
+    "game_id": 1942,
+    "hastily": 135227,
+    "normally": 258675,
+    "completely": 582484,
+    "count": 43
+  },
+  {
+    "id": 406,
+    "game_id": 891,
+    "hastily": 196200,
+    "normally": 612000,
+    "completely": 4338900,
+    "count": 8
+  },
+  {
+    "id": 2005,
+    "game_id": 113112,
+    "hastily": 139240,
+    "normally": 253600,
+    "completely": 542700,
+    "count": 13
+  }
+]
