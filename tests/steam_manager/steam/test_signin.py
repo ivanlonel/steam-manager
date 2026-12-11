@@ -306,16 +306,20 @@ def test_a_throttled_code_says_so() -> None:
 
 
 def test_a_password_longer_than_the_key_holds_is_refused_before_the_sign_in() -> None:
-    """A password the key can't carry whole is refused before it is sent, naming the limit."""
+    """
+    A password the key can't carry whole is refused before it is sent, naming the limit.
+
+    The limit is in bytes: one byte over it, as a last character of two bytes makes it, is
+    refused, and the limit itself fits.
+    """
     limit = (MODULUS.bit_length() + 7) // 8 - 11
     handler, requests = replying(*begins())
     fits, _ = replying(*begins())
+    over = "x" * (limit - 1) + "é"  # limit characters, one byte more
 
     with pytest.raises(SignInError) as caught:
         asyncio.run(
-            begin_password(
-                transport_for(handler, FakeClock()), account_name="a", password="é" * limit
-            )
+            begin_password(transport_for(handler, FakeClock()), account_name="a", password=over)
         )
     asyncio.run(
         begin_password(transport_for(fits, FakeClock()), account_name="a", password="x" * limit)
@@ -329,11 +333,16 @@ def test_a_password_longer_than_the_key_holds_is_refused_before_the_sign_in() ->
     ]
 
 
-def test_another_refusal_of_a_code_raises() -> None:
-    """Any other refusal of a code ends the sign-in, naming Steam's result."""
-    handler, _ = replying((signin_answer("refused"), "9"))
+@pytest.mark.parametrize("eresult", ["9", "5"])
+def test_another_refusal_of_a_code_raises(eresult: str) -> None:
+    """
+    Any other refusal of a code ends the sign-in, naming Steam's result.
 
-    with pytest.raises(SignInError, match=r"^Steam refused the code \(EResult 9\)$"):
+    EResult 5 too, which refuses the account name or password at the start: here it is the code.
+    """
+    handler, _ = replying((signin_answer("refused"), eresult))
+
+    with pytest.raises(SignInError, match=rf"^Steam refused the code \(EResult {eresult}\)$"):
         asyncio.run(
             submit_code(
                 transport_for(handler, FakeClock()), PASSWORD_CHALLENGE, "BCDFG", Guard.DEVICE_CODE

@@ -602,17 +602,24 @@ def test_an_account_without_steam_guard_signs_in_at_once(
 
 
 def test_no_confirmation_offered_says_so(
-    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Steam offering no confirmation at all says so, without an empty list of numbers."""
+    """Steam offering no confirmation says so, and the earlier sign-in stays, neither ended."""
     add_profile(home)
     auth = Auth(confirmations=())
+    old = fake_token(GABEN, NOW + timedelta(days=100), audience=("web", "renew"))
+    remember(store, GABEN, SignIn(old, renewable=True))
     typing(monkeypatch, "secret-name\n")
 
     assert run("signin", "--password", steam=FakeSteam(fail=auth), typed=TYPED) == 1
 
     assert capsys.readouterr().err == "error: Steam offered no way to confirm the sign-in\n"
     assert not auth.revoked
+    assert recall(store, GABEN) == SignIn(old, renewable=True)
 
 
 def test_the_earlier_sign_in_ends_before_the_first_code_is_asked(
