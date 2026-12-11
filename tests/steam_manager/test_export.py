@@ -236,6 +236,20 @@ def test_excel_cuts_a_long_text_and_says_so(
     assert "1 cell cut to Excel's 32,767 characters" in caplog.text
 
 
+def test_excel_keeps_text_that_looks_like_a_formula_as_text(engine: Engine) -> None:
+    """A name a spreadsheet would read as a formula, such as one starting with "=", stays text."""
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE named (name TEXT)"))
+        connection.execute(text("INSERT INTO named VALUES ('=1+1'), ('@SUM(A1)')"))
+
+    with zipfile.ZipFile(io.BytesIO(exported(engine, "named", Format.XLSX))) as workbook:
+        sheet = workbook.read("xl/worksheets/sheet1.xml")
+
+    assert b"<f>" not in sheet
+    assert b"=1+1" in sheet
+    assert b"@SUM(A1)" in sheet
+
+
 def test_jsonl_keeps_a_row_on_its_line(engine: Engine) -> None:
     """A store name holding U+2028, as four in the catalog do, splits no line, for any reader."""
     with engine.begin() as connection:
