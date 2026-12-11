@@ -14,6 +14,7 @@ from steam_manager.steam.store import (
     API_LANGUAGES,
     FULL_DATA_REQUEST,
     ListingMismatchError,
+    NotAnAppError,
     app_genres,
     appid_from,
     current_players,
@@ -594,6 +595,8 @@ def test_api_languages_match_the_loaders_names() -> None:
         "http://store.steampowered.com/app/620",
         "store.steampowered.com/app/620/?snr=1_7",
         "https://store.steampowered.com/agecheck/app/620/",
+        # Zeros before it, however many, past what int() reads by default.
+        "0" * 4400 + "620",
     ],
 )
 def test_an_app_is_named_by_appid_or_store_url(text: str) -> None:
@@ -624,6 +627,16 @@ def test_an_app_is_named_by_appid_or_store_url(text: str) -> None:
             "https://me:secret-word@store.steampowered.com/app/620/",
             "https://store.steampowered.com/app/620/",
         ),
+        ("//me:secret-word@store.steampowered.com/app/x", "//store.steampowered.com/app/x"),
+        # Malformed, a password holding "@" or "?" still shows none of it.
+        (
+            "https://me:secret@word@store.steampowered.com/app/x",
+            "https://store.steampowered.com/app/x",
+        ),
+        (
+            "https://me:secret?word@store.steampowered.com/app/x",
+            "https://store.steampowered.com/app/x",
+        ),
     ],
 )
 def test_anything_else_is_refused(text: str, shown: str) -> None:
@@ -633,7 +646,7 @@ def test_anything_else_is_refused(text: str, shown: str) -> None:
     That is a URL's query string, its fragment, and its user name and password.
     """
     with pytest.raises(
-        ValueError, match=r"such as https://store\.steampowered\.com/app/620/$"
+        NotAnAppError, match=r"such as https://store\.steampowered\.com/app/620/$"
     ) as error:
         appid_from(text)
 
