@@ -2,8 +2,9 @@
 
 import asyncio
 import json
+import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 from urllib.parse import parse_qs
 
 import httpx
@@ -109,13 +110,26 @@ def igdb(external: object = None, times: object = None) -> tuple[Handler, list[h
     requests: list[httpx.Request] = []
     bodies = {
         "/oauth2/token": recorded("token"),
-        "/v4/external_games": recorded("external_games") if external is None else external,
-        "/v4/game_time_to_beats": recorded("game_time_to_beats") if times is None else times,
+        "/v4/external_games": external,
+        "/v4/game_time_to_beats": times,
+    }
+    # The recorded rows, of which IGDB sends those the query asks for, by the field naming each.
+    kept = {
+        "/v4/external_games": ("uid", recorded("external_games")),
+        "/v4/game_time_to_beats": ("game_id", recorded("game_time_to_beats")),
     }
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        body = bodies[request.url.path]
+        path = request.url.path
+        body = bodies[path]
+        if body is None:
+            key, rows = kept[path]
+            ids = re.search(r"= \(([^)]*)\)", request.content.decode())
+            assert ids is not None
+            wanted = {part.strip('"') for part in ids[1].split(",")}
+            listed = cast("list[dict[str, object]]", rows)
+            body = [row for row in listed if str(row[key]) in wanted]
         return body if isinstance(body, httpx.Response) else httpx.Response(200, json=body)
 
     return handler, requests
@@ -315,6 +329,29 @@ def test_an_error_object_is_refused(body: object) -> None:
         "HTTP 200, not a list of rows after 6 attempts"
     )
     assert len(requests) == 6
+
+
+@pytest.mark.parametrize(
+    ("external", "times", "endpoint"),
+    [
+        # A uid sent as a number would match no appid asked, and each would archive as unknown.
+        ([{"id": 1, "uid": 620, "game": {"id": 72}}], None, "external_games"),
+        (None, [{"id": 1, "game_id": 9, "normally": 60}], "game_time_to_beats"),
+    ],
+)
+def test_a_row_for_an_id_not_asked_is_refused(
+    external: list[object] | None, times: list[object] | None, endpoint: str
+) -> None:
+    """A row matching nothing asked is retried, then a failure: it would be dropped unseen."""
+    handler, _requests = igdb(external=external, times=times)
+
+    with pytest.raises(RequestFailedError) as raised:
+        asked([620], handler)
+
+    assert str(raised.value) == (
+        f"POST https://api.igdb.com/v4/{endpoint} failed: "
+        "HTTP 200, a row for an id not asked after 6 attempts"
+    )
 
 
 def test_an_answer_that_isnt_json_is_refused() -> None:
