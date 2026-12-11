@@ -7,6 +7,7 @@ lazy from pathlib import Path
 from cyclopts import App
 
 from steam_manager.cli.common import (
+    NOT_FETCHED,
     app_count,
     asked,
     fail,
@@ -118,7 +119,8 @@ class _Lists:
         with organizing(self._context, profile) as opened:
             added = custom_lists.add(opened.engine, name, appids)
             there = len(set(appids)) - added
-            already = f"; {app_count(there)} was in it already" if there else ""
+            were = "was" if there == 1 else "were"
+            already = f"; {app_count(there)} {were} in it already" if there else ""
             print(f"Added {app_count(added)} to {name}{already}.")
             report_unknown(opened.engine, appids)
         return 0
@@ -156,7 +158,7 @@ class _Lists:
                 empty = "No custom list yet."
             else:
                 found = custom_lists.members(opened.engine, name)
-                rows = [(str(appid), title or "(not fetched yet)") for appid, title in found]
+                rows = [(str(appid), title or NOT_FETCHED) for appid, title in found]
                 empty = f"{name} holds no app."
         if not rows:
             print(empty)

@@ -62,7 +62,7 @@ def test_apps_are_added_and_removed(
         "Added 2 apps to Co-op.",
         "Not in the database yet; the next sync fetches them: 440, 620",
         "Added 0 apps to Co-op; 1 app was in it already.",
-        "Not in the database yet; the next sync fetches them: 620",
+        "Not in the database yet; the next sync fetches it: 620",
         "Took 1 app out of Co-op.",
     ]
     assert _lists(folder) == [("Co-op", 1)]
@@ -173,6 +173,38 @@ def test_import_asks_then_replaces(
     assert refused == "error: importing replaces every list's apps; confirm with --yes\n"
     assert replaced == f"{summary}Replaced the custom lists' apps.\n"
     assert _lists(folder) == [("Co-op", 1), ("Favorites", 0)]
+
+
+def test_apps_there_already_agree_in_number(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two apps a list held already were in it, not was."""
+    add_profile(home)
+    run("lists", "create", "Co-op")
+    run("lists", "add", "Co-op", "620", "440")
+    capsys.readouterr()
+
+    assert run("lists", "add", "Co-op", "620", "440") == 0
+
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "Added 0 apps to Co-op; 2 apps were in it already."
+    )
+
+
+def test_import_counts_an_app_joining_two_lists_once(
+    run: Run, home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The question counts apps, not memberships: one app put in two lists is one app."""
+    add_profile(home)
+    path = tmp_path / "lists.csv"
+    path.write_text("custom_list,appid\nCo-op,620\nFavorites,620\n", encoding="utf-8")
+
+    assert run("lists", "import", str(path), "--yes") == 0
+
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "The file puts 1 app in a list and takes 0 apps out;"
+        " it creates the lists: Co-op, Favorites."
+    )
 
 
 def test_import_of_what_is_there_changes_nothing(

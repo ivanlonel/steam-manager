@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from steam_manager.profiles import OpenProfile
 
 __all__ = [
+    "NOT_FETCHED",
     "PROFILE_ENV",
     "Connect",
     "Context",
@@ -45,6 +46,8 @@ type Connect = Callable[[], AbstractAsyncContextManager[Transport]]
 
 PROFILE_ENV: Final = "STEAM_MANAGER_PROFILE"
 """The environment variable that chooses a profile when ``--profile`` doesn't."""
+NOT_FETCHED: Final = "(not fetched yet)"
+"""What a command shows for the name of an app no sync has fetched yet."""
 
 
 class ProfileChoiceError(ValueError):
@@ -214,9 +217,9 @@ def report_unknown(engine: Engine, appids: Iterable[int]) -> None:
     :param appids: The apps.
     """
     if unknown := unknown_apps(engine, appids):
-        print(
-            f"Not in the database yet; the next sync fetches them: {', '.join(map(str, unknown))}"
-        )
+        them = "it" if len(unknown) == 1 else "them"
+        listed = ", ".join(map(str, unknown))
+        print(f"Not in the database yet; the next sync fetches {them}: {listed}")
 
 
 def replace_after_asking(
