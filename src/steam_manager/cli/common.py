@@ -18,7 +18,7 @@ lazy from steam_manager.transport import Transport
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from contextlib import AbstractContextManager
-    from datetime import date, datetime
+    from datetime import date, datetime, tzinfo
     from pathlib import Path
 
     from sqlalchemy import Engine
@@ -71,6 +71,8 @@ class Context:
     """Opens the system's credential store, where sign-ins are kept."""
     read_secret: Callable[[str], str]
     """Asks the user for a secret, such as a token, after a prompt, without showing it."""
+    zone: tzinfo | None = None
+    """The time zone the user's own data is dated in; ``None`` for this computer's."""
 
     def profile(self, name: str | None) -> Path:
         """
@@ -107,7 +109,7 @@ class Context:
 
         :return: The local date.
         """
-        return self.now().astimezone().date()
+        return self.now().astimezone(self.zone).date()
 
 
 def fail(message: str) -> int:
