@@ -78,6 +78,23 @@ def test_igdb_keep_checks_then_keeps(
     assert capsys.readouterr().out == f"Twitch app's client ID: {KEPT}"
 
 
+def test_igdb_keep_keeps_before_ending_the_checking_token(
+    run: Run, home: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Twitch app is kept before its checking token is ended, so a slow end loses nothing."""
+    add_profile(home)
+    typing(monkeypatch, f"{CLIENT_ID}\n")
+    kept_at_revoke: list[TwitchApp | None] = []
+
+    def watching(request: httpx.Request) -> None:
+        if request.url.path == "/oauth2/revoke":
+            kept_at_revoke.append(recall_twitch_app(store, GABEN))
+
+    assert run("igdb", "keep", steam=FakeSteam(fail=watching), typed=UNSEEN) == 0
+
+    assert kept_at_revoke == [TwitchApp(CLIENT_ID, UNSEEN)]
+
+
 @pytest.mark.parametrize("status", [400, 403])
 def test_refused_credentials_are_not_kept(  # pylint: disable=too-many-positional-arguments  # pytest passes them by name
     run: Run,

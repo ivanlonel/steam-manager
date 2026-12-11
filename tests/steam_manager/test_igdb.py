@@ -357,7 +357,7 @@ def test_one_appid_at_the_limit_fails_alone() -> None:
     assert [str(failure) for failure in failures] == [
         (
             "POST https://api.igdb.com/v4/external_games failed: "
-            "HTTP 200 with 500 rows for one app, IGDB's most, after 1 attempt"
+            "HTTP 200 with 500 rows for app 1, IGDB's most, after 1 attempt"
         )
     ]
 
@@ -382,6 +382,9 @@ def test_an_error_object_is_refused(body: object) -> None:
     [
         # A uid sent as a number would match no appid asked, and each would archive as unknown.
         ([{"id": 1, "uid": 620, "game": {"id": 72}}], None, "external_games"),
+        # An id of a shape no row should have is refused too, never raised.
+        ([{"id": 1, "uid": ["620"], "game": {"id": 72}}], None, "external_games"),
+        ([{"id": 1, "uid": {"id": 620}, "game": {"id": 72}}], None, "external_games"),
         (None, [{"id": 1, "game_id": 9, "normally": 60}], "game_time_to_beats"),
     ],
 )

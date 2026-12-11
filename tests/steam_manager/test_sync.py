@@ -1558,8 +1558,11 @@ def test_the_igdb_step_revokes_its_token(profile: OpenProfile) -> None:
 
     run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
 
-    assert [method for method in steam.methods() if method in {"token", "revoke"}] == [
+    twitch = {"token", "external_games", "game_time_to_beats", "revoke"}
+    assert [method for method in steam.methods() if method in twitch] == [
         "token",
+        "external_games",
+        "game_time_to_beats",
         "revoke",
     ]
     [revoked] = [params for path, params in steam.asked if path == "/oauth2/revoke"]
@@ -1581,6 +1584,28 @@ def test_an_igdb_step_ending_early_still_revokes_its_token(
     monkeypatch.setattr("steam_manager.sync.igdb_apps", stopped)
 
     run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+
+    assert [method for method in steam.methods() if method in {"token", "revoke"}] == [
+        "token",
+        "revoke",
+    ]
+
+
+def test_an_igdb_step_failing_unexpectedly_still_revokes_its_token(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step a bug ends still ends its token before the error goes on."""
+    catalog(profile, [620])
+    steam = FakeSteam()
+    message = "a bug"
+
+    async def broken(*_args: object) -> NoReturn:
+        raise RuntimeError(message)
+
+    monkeypatch.setattr("steam_manager.sync.igdb_apps", broken)
+
+    with pytest.raises(RuntimeError, match=r"^a bug$"):
+        run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
 
     assert "revoke" in steam.methods()
 
