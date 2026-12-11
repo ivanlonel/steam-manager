@@ -43,9 +43,9 @@ IGDB's time to beat, with the user's own credentials, on 2026-11-30.
   game's id and name, so a wrong match shows in the report.
 - **Apps:** every catalog app, not only the account apps. One request maps up to 500 appids, at four
   requests a second, so a full catalog takes minutes, and it tells IGDB nothing about the account.
-- **A live spike first,** with the Twitch app notion-videogames uses: a throwaway script reads
-  `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` from `C:\Users\ivan.lonel\git\notion-videogames\.env` without
-  printing them.
+- **A live spike first,** with a Twitch app the owner already had: a throwaway script reads
+  `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` from this repository's git-ignored `.env` without printing
+  them.
 
 **Verified while planning (2026-12-09), from api-docs.igdb.com and Twitch's docs:**
 
@@ -64,7 +64,7 @@ IGDB's time to beat, with the user's own credentials, on 2026-11-30.
   100% completion". The `games` endpoint has no time-to-beat field.
 - **`external_games`:** `uid` (a string: "the other services ID for this game"), `game` (the IGDB game),
   and `external_game_source`, which replaces the deprecated `category`. The 2025 migration kept the enum's
-  values, and Steam's is 1. notion-videogames' working query is
+  values, and Steam's is 1. A query known to work is
   `where uid=("620") & external_game_source=1;`.
 - **Terms:** "free for non-commercial usage under the terms of the Twitch Developer Service Agreement"; the
   FAQ adds that the API is free for commercial projects too. User-facing attribution is asked of
@@ -208,8 +208,8 @@ A throwaway script in the session's scratchpad, never committed. It runs with `u
 from the checkout, which supplies httpx. It uses plain httpx, not the transport, which can't send a text
 body yet.
 
-- **Credentials:** it parses `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` out of notion-videogames' `.env` and
-  asserts both are non-empty. It never prints, logs or writes either, nor the token.
+- **Credentials:** it parses `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` out of this repository's `.env`
+  and asserts both are non-empty. It never prints, logs or writes either, nor the token.
 
 - **Apps:**
 
@@ -268,7 +268,7 @@ body yet.
 | The token request refuses a form body                      | Stop, and ask the owner before the secret goes in a query string    |
 
 **Findings (2026-12-09).** The credentials came from this repository's git-ignored `.env`, where the
-owner put them, not from notion-videogames'. The sample: 620, 440, 570, 1145360 and 292030, the
+owner put them. The sample: 620, 440, 570, 1145360 and 292030, the
 Steam Client (7) and 999999999, then 245 of the profile's 272,949 catalog appids. Paced at 0.5 s,
 nothing got a 429.
 

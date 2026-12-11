@@ -75,7 +75,7 @@ the system's credential store, one entry per profile, kept by a new command that
 secret unseen; keeping them is the opt-in, and forgetting them turns IGDB off. The reports show
 IGDB's three times in minutes, the number of submissions behind them, and the matched IGDB
 game's id and name. A sync asks about every catalog app, not only the account apps. A live
-spike comes first, with the Twitch app notion-videogames uses. Its plan is
+spike comes first, with a Twitch app the owner already had. Its plan is
 `2026-12-09-m2-part4-igdb-time-to-beat.md`.
 
 ## How a stage runs
