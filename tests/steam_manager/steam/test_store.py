@@ -613,10 +613,25 @@ def test_an_app_is_named_by_appid_or_store_url(text: str) -> None:
             "https://store.steampowered.com/sub/123?secret=1#x",
             "https://store.steampowered.com/sub/123",
         ),
+        # More digits than Python reads as an integer by default.
+        ("9" * 4301, "9" * 4301),
+        # Digits from another script, which int() would read as 620.
+        (
+            "https://store.steampowered.com/app/\u0666\u0662\u0660/",
+            "https://store.steampowered.com/app/\u0666\u0662\u0660/",
+        ),
+        (
+            "https://me:secret-word@store.steampowered.com/app/620/",
+            "https://store.steampowered.com/app/620/",
+        ),
     ],
 )
 def test_anything_else_is_refused(text: str, shown: str) -> None:
-    """Anything else is refused, named without the query string or fragment a token can be in."""
+    """
+    Anything else is refused, named without what a secret can be in.
+
+    That is a URL's query string, its fragment, and its user name and password.
+    """
     with pytest.raises(
         ValueError, match=r"such as https://store\.steampowered\.com/app/620/$"
     ) as error:
