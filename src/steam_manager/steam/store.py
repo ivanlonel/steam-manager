@@ -50,7 +50,7 @@ _STORE_PAGE: Final = re.compile(
     r"(?:https?://)?store\.steampowered\.com/(?:agecheck/)?app/([0-9]+)(?:[/?#].*)?", re.IGNORECASE
 )
 _LAST_APPID: Final = 2**32 - 1
-_USER_INFO: Final = re.compile(r"^((?:[a-z][a-z0-9+.-]*://)?)[^/@]*@", re.IGNORECASE)
+_USER_INFO: Final = re.compile(r"^((?:[a-z][a-z0-9+.-]*:)?//)?[^/]*@", re.IGNORECASE)
 """A URL's user name and password, which a message never shows."""
 LIGHT_DATA_REQUEST: Final[Mapping[str, bool]] = {"include_reviews": True}
 """What a light entry asks for; the name, type and a few more fields come anyway."""
@@ -161,10 +161,12 @@ def appid_from(text: str) -> int:
     if not (found.isascii() and found.isdigit()):
         page = _STORE_PAGE.fullmatch(found)
         found = page[1] if page else ""
-    # Past 4,300 digits, int() refuses with its own message: no appid has more than ten.
-    if found and len(found.lstrip("0")) <= len(str(_LAST_APPID)) and 0 < int(found) <= _LAST_APPID:
-        return int(found)
-    shown = _USER_INFO.sub(r"\1", re.split(r"[?#]", text.strip(), maxsplit=1)[0])
+    # Zeros before it don't count, and past 4,300 digits int() refuses: no appid has over ten.
+    digits = found.lstrip("0")
+    if digits and len(digits) <= len(str(_LAST_APPID)) and int(digits) <= _LAST_APPID:
+        return int(digits)
+    # The user info first, up to its last "@", so a malformed password shows none of itself.
+    shown = re.split(r"[?#]", _USER_INFO.sub(r"\1", text.strip()), maxsplit=1)[0]
     message = f"{shown!r} isn't an appid or a store URL such as {STORE}/app/620/"
     raise NotAnAppError(message)
 
