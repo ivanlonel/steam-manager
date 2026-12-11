@@ -31,7 +31,8 @@ def test_a_name_must_not_be_empty() -> None:
         clean_name("   ", "custom list")
 
 
-@pytest.mark.parametrize("control", ["\x1b", "\t", "\x7f", "\x85"])
+# Bidi controls too, though Unicode files them as formatting: they reorder what a terminal shows.
+@pytest.mark.parametrize("control", ["\x1b", "\t", "\x7f", "\x85", "\u202e", "\u2066", "\u200f"])
 def test_a_name_holding_a_control_character_is_refused(control: str) -> None:
     """A control character, such as a terminal's escape, has no place in a name."""
     name = f"Co{control}op"

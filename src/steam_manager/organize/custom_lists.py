@@ -297,7 +297,8 @@ def changes(engine: Engine, wanted: Mapping[str, frozenset[int]]) -> Changes:
 
     :param engine: The profile database.
     :param wanted: Each list's apps wanted, as :func:`read_import` reads them.
-    :return: The memberships it would add and remove, and the lists it would create.
+    :return: The apps it would put in a list and take out of one, and the lists it would
+        create.
     """
     with engine.connect() as connection:
         return _compare(_memberships(connection), _NAMING.names(connection), wanted)[0]
@@ -311,7 +312,7 @@ def replace(engine: Engine, wanted: Mapping[str, frozenset[int]]) -> Changes:
 
     :param engine: The profile database.
     :param wanted: Each list's apps wanted, as :func:`read_import` reads them.
-    :return: The memberships it added and removed, and the lists it created.
+    :return: The apps it put in a list and took out of one, and the lists it created.
     """
     with writing(engine) as connection:
         current = _memberships(connection)
