@@ -11,7 +11,7 @@ from steam_manager.steam.webapi import is_json
 from steam_manager.transport import RequestFailedError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, MutableSequence, Sequence
 
     import httpx
 
@@ -343,30 +343,36 @@ def _shares(
 
 async def igdb_apps(
     transport: Transport, app: TwitchApp, token: str, appids: Sequence[int]
-) -> list[Answer]:
+) -> tuple[list[Answer], list[RequestFailedError]]:
     """
     Ask IGDB which games each appid names, and how long those games take to beat.
 
     A batch whose answer may have been cut short is asked again as two halves, down to one
-    appid. An appid IGDB doesn't know gets an answer of two empty lists.
+    appid, whose answer is then a failure of its own. An appid IGDB doesn't know gets an
+    answer of two empty lists.
 
     :param transport: Sends the requests.
     :param app: The Twitch app.
     :param token: Its app token.
     :param appids: The appids, at most :data:`IGDB_BATCH` of them.
-    :return: One answer per appid, in the order given, all of them or none.
-    :raise RequestFailedError: When a request failed, or one appid's answer was full.
+    :return: One answer per appid, in the order given, but for an appid whose own answer was
+        full; and a failure for each such appid.
+    :raise RequestFailedError: When a request failed: no answer of the batch comes.
     """
     headers = {
         "Client-ID": app.client_id,
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
     }
-    return await _halving(transport, headers, appids)
+    failures: list[RequestFailedError] = []
+    return await _halving(transport, headers, appids, failures), failures
 
 
 async def _halving(
-    transport: Transport, headers: Mapping[str, str], appids: Sequence[int]
+    transport: Transport,
+    headers: Mapping[str, str],
+    appids: Sequence[int],
+    failures: MutableSequence[RequestFailedError],
 ) -> list[Answer]:
     """
     Ask about a batch, asking again in halves while an answer may have been cut short.
@@ -374,17 +380,19 @@ async def _halving(
     :param transport: Sends the requests.
     :param headers: The client ID, the token, and JSON asked for.
     :param appids: The appids.
-    :return: One answer per appid, in the order given.
-    :raise RequestFailedError: When a request failed, or one appid's answer was full.
+    :param failures: Where the failure of one appid whose answer was full goes.
+    :return: One answer per appid, in the order given, but those that failed.
+    :raise RequestFailedError: When a request failed.
     """
     try:
         return await _batch(transport, headers, appids)
     except _FullAnswerError as full:
         if len(appids) == 1:
             method, reason = "POST", f"HTTP 200 with {IGDB_LIMIT} rows for one app, IGDB's most,"
-            raise RequestFailedError(
-                method, full.endpoint, status=200, reason=reason, attempts=1
-            ) from None
+            failures.append(
+                RequestFailedError(method, full.endpoint, status=200, reason=reason, attempts=1)
+            )
+            return []
     half = len(appids) // 2
-    first = await _halving(transport, headers, appids[:half])
-    return [*first, *await _halving(transport, headers, appids[half:])]
+    first = await _halving(transport, headers, appids[:half], failures)
+    return [*first, *await _halving(transport, headers, appids[half:], failures)]

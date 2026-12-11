@@ -939,7 +939,14 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 self._failed(error)
                 return
             for batch in itertools.batched(map(int, keys), IGDB_BATCH, strict=False):
-                await self._one(igdb_apps(self._transport, app, token, batch))
+                try:
+                    answers, failures = await igdb_apps(self._transport, app, token, batch)
+                except RequestFailedError as error:
+                    self._failed(error)
+                else:
+                    self._add(answers)
+                    for failure in failures:
+                        self._failed(failure)
                 part.advance(len(batch))
 
     async def augmented(self) -> None:
