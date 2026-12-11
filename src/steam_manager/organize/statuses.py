@@ -12,6 +12,7 @@ from steam_manager.organize.common import (
     BATCH,
     Changes,
     Naming,
+    UserDataError,
     appid_in,
     bad_rows,
     read_csv,
@@ -41,7 +42,7 @@ __all__ = [
 ]
 
 
-class StatusError(ValueError):
+class StatusError(UserDataError):
     """A tracking status can't be used or changed as asked; the message says why."""
 
 

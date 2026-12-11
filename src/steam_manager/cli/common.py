@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING, Final
 lazy from collections.abc import Callable
 lazy from contextlib import AbstractAsyncContextManager
 
-from steam_manager.organize.common import Changes, unknown_apps
-from steam_manager.profiles import SETTINGS_FILE, open_profile
+from steam_manager.organize.common import Changes, UserDataError, unknown_apps
+from steam_manager.profiles import SETTINGS_FILE, SettingsError, open_profile
+from steam_manager.steam.store import NotAnAppError
 lazy from steam_manager.credentials import Credentials
 lazy from steam_manager.transport import Transport
 
@@ -50,7 +51,7 @@ NOT_FETCHED: Final = "(not fetched yet)"
 """What a command shows for the name of an app no sync has fetched yet."""
 
 
-class ProfileChoiceError(ValueError):
+class ProfileChoiceError(UserDataError):
     """No profile can be chosen: there is none, or several and no choice, or an unknown one."""
 
 
@@ -178,8 +179,11 @@ def refusing[**P](command: Callable[P, int]) -> Callable[P, int]:
     """
     End a command with one error line when what it was asked can't be done.
 
-    The user's own data says so with a ``ValueError``: an unknown status or list, a name
-    taken, an argument that names no app, a file that can't be imported.
+    The user's own data says so with a :class:`~steam_manager.organize.common.UserDataError`
+    (an unknown profile, status or list, a name taken, a file that can't be imported), a
+    :class:`~steam_manager.profiles.SettingsError` or a
+    :class:`~steam_manager.steam.store.NotAnAppError`. Any other ``ValueError``, such as a
+    loader's bug, stays a traceback.
 
     :param command: The command.
     :return: The command, returning 1 after the error line instead of raising.
@@ -189,7 +193,7 @@ def refusing[**P](command: Callable[P, int]) -> Callable[P, int]:
     def run(*args: P.args, **kwargs: P.kwargs) -> int:
         try:
             return command(*args, **kwargs)
-        except ValueError as error:
+        except (UserDataError, SettingsError, NotAnAppError) as error:
             return fail(str(error))
 
     return run

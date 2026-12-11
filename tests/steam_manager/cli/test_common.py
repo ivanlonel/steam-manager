@@ -6,8 +6,17 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from steam_manager.cli.common import PROFILE_ENV, Context, ProfileChoiceError, app_count, confirm
-from steam_manager.profiles import SETTINGS_FILE
+from steam_manager.cli.common import (
+    PROFILE_ENV,
+    Context,
+    ProfileChoiceError,
+    app_count,
+    confirm,
+    refusing,
+)
+from steam_manager.organize.common import UserDataError
+from steam_manager.profiles import SETTINGS_FILE, SettingsError
+from steam_manager.steam.store import NotAnAppError
 from tests._fakes import MemoryStore
 from tests.steam_manager.cli.conftest import GABEN, OTHER, Terminal, add_profile
 
@@ -145,3 +154,37 @@ def test_confirm_refuses_anything_else(monkeypatch: pytest.MonkeyPatch, typed: s
 def test_apps_counts_in_words() -> None:
     """A count of apps reads as English does."""
     assert [app_count(count) for count in (0, 1, 2)] == ["0 apps", "1 app", "2 apps"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        UserDataError('no list "Co-op"'),
+        ProfileChoiceError("no profile yet"),
+        SettingsError("settings.json isn't valid"),
+        NotAnAppError("'x' isn't an appid"),
+    ],
+)
+def test_refusing_turns_the_users_errors_into_a_line(
+    error: ValueError, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What the user asked or gave, that can't be done, ends the command with one error line."""
+
+    @refusing
+    def command() -> int:
+        raise error
+
+    assert command() == 1
+    assert capsys.readouterr().err == f"error: {error}\n"
+
+
+def test_refusing_lets_any_other_value_error_through() -> None:
+    """A ValueError the user's data didn't cause, such as a loader's bug, stays a traceback."""
+
+    @refusing
+    def command() -> int:
+        message = "a bug"
+        raise ValueError(message)
+
+    with pytest.raises(ValueError, match=r"^a bug$"):
+        command()

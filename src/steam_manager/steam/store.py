@@ -143,13 +143,17 @@ class ListingMismatchError(ValueError):
         """How many Steam said there are."""
 
 
+class NotAnAppError(ValueError):
+    """What the user named an app by is neither an appid nor a store page's URL."""
+
+
 def appid_from(text: str) -> int:
     """
     Read an app as a user names it: by its appid, or by its store page's URL.
 
     :param text: Such as ``620`` or ``https://store.steampowered.com/app/620/Portal_2/``.
     :return: The appid.
-    :raise ValueError: When *text* is neither, or names no possible appid. The message never
+    :raise NotAnAppError: When *text* is neither, or names no possible appid. The message never
         shows a query string or fragment, which a pasted URL can carry a token in, nor a user
         name and password.
     """
@@ -162,7 +166,7 @@ def appid_from(text: str) -> int:
         return int(found)
     shown = _USER_INFO.sub(r"\1", re.split(r"[?#]", text.strip(), maxsplit=1)[0])
     message = f"{shown!r} isn't an appid or a store URL such as {STORE}/app/620/"
-    raise ValueError(message)
+    raise NotAnAppError(message)
 
 
 def _requires(keys: Sequence[str]) -> Callable[[httpx.Response], str | None]:
