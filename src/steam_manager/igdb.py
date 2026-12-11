@@ -11,7 +11,7 @@ from steam_manager.steam.webapi import is_json
 from steam_manager.transport import RequestFailedError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     import httpx
 
@@ -197,6 +197,27 @@ def _is_rows(response: httpx.Response) -> str | None:
     return "not a list of rows"
 
 
+def _rows_for(key: str, asked: Collection[object]) -> Callable[[httpx.Response], str | None]:
+    """
+    Make a check that rejects an answer that isn't rows, or holds one for an id not asked.
+
+    A row matching nothing asked would be dropped unseen: were IGDB to send ``uid`` as a
+    number, every app would archive as one IGDB doesn't know.
+
+    :param key: The field each row names its id in, such as ``uid``.
+    :param asked: The ids asked, as the rows hold them.
+    :return: The check.
+    """
+
+    def check(response: httpx.Response) -> str | None:
+        if (problem := _is_rows(response)) is not None:
+            return problem
+        rows = cast("list[dict[str, object]]", response.json())
+        return None if all(row.get(key) in asked for row in rows) else "a row for an id not asked"
+
+    return check
+
+
 class _FullAnswerError(Exception):
     """An answer held as many rows as IGDB sends: it may have been cut short."""
 
@@ -212,7 +233,13 @@ class _FullAnswerError(Exception):
 
 
 async def _rows(
-    transport: Transport, endpoint: str, query: str, headers: Mapping[str, str]
+    transport: Transport,
+    endpoint: str,
+    query: str,
+    headers: Mapping[str, str],
+    *,
+    key: str,
+    asked: Collection[object],
 ) -> list[dict[str, object]]:
     """
     Ask one of IGDB's endpoints.
@@ -221,12 +248,15 @@ async def _rows(
     :param endpoint: The endpoint, such as ``external_games``.
     :param query: The Apicalypse query.
     :param headers: The client ID, the token, and JSON asked for.
+    :param key: The field each row names its id in.
+    :param asked: The ids asked, as the rows hold them.
     :return: The rows, as IGDB sent them.
     :raise _FullAnswerError: When the answer may have been cut short.
     """
     url = f"{API}/{endpoint}"
+    check = _rows_for(key, asked)
     response = await transport.post(
-        url, interval=IGDB_INTERVAL, content=query, headers=headers, check=_is_rows
+        url, interval=IGDB_INTERVAL, content=query, headers=headers, check=check
     )
     rows = cast("list[dict[str, object]]", response.json())
     if len(rows) >= IGDB_LIMIT:
@@ -265,6 +295,8 @@ async def _batch(
         f"fields uid,game.name; where external_game_source = {STEAM_SOURCE} & uid = ({uids}); "
         f"limit {IGDB_LIMIT};",
         headers,
+        key="uid",
+        asked={str(appid) for appid in appids},
     )
     named = {appid: [row for row in external if row.get("uid") == str(appid)] for appid in appids}
     games = sorted(
@@ -278,6 +310,8 @@ async def _batch(
             f"fields game_id,hastily,normally,completely,count; "
             f"where game_id = ({','.join(map(str, games))}); limit {IGDB_LIMIT};",
             headers,
+            key="game_id",
+            asked=set(games),
         )
     return _shares(named, times, datetime.now(UTC))
 
