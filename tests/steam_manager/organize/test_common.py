@@ -6,7 +6,13 @@ import pytest
 from sqlalchemy import insert
 
 from steam_manager.db.schema.apps import App
-from steam_manager.organize.common import ImportFileError, clean_name, read_csv, unknown_apps
+from steam_manager.organize.common import (
+    ImportFileError,
+    UserDataError,
+    clean_name,
+    read_csv,
+    unknown_apps,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -23,6 +29,19 @@ def test_a_name_must_not_be_empty() -> None:
     """A name of spaces alone is no name, and the error says what needs one."""
     with pytest.raises(ValueError, match=r"^a custom list needs a name$"):
         clean_name("   ", "custom list")
+
+
+@pytest.mark.parametrize("control", ["\x1b", "\t", "\x7f", "\x85"])
+def test_a_name_holding_a_control_character_is_refused(control: str) -> None:
+    """A control character, such as a terminal's escape, has no place in a name."""
+    name = f"Co{control}op"
+
+    with pytest.raises(UserDataError) as error:
+        clean_name(name, "custom list")
+
+    assert str(error.value) == (
+        f"a custom list's name can't hold a control character, as {name!r} does"
+    )
 
 
 def test_unknown_apps_are_those_no_sync_fetched(engine: Engine) -> None:

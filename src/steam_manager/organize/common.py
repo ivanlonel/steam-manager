@@ -3,6 +3,7 @@
 import csv
 import io
 import itertools
+import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
@@ -31,6 +32,7 @@ __all__ = [
     "appid_in",
     "bad_rows",
     "clean_name",
+    "name_problem",
     "read_csv",
     "unknown_apps",
     "writing",
@@ -185,6 +187,19 @@ def bad_rows(path: Path, problems: Sequence[str]) -> ImportFileError:
     return ImportFileError(f"{path}: {shown}{more}")
 
 
+def name_problem(name: str, what: str) -> str | None:
+    """
+    Tell why a name can't be kept: it holds a control character, such as a terminal's escape.
+
+    :param name: The name.
+    :param what: What it names, such as ``custom list``.
+    :return: Why, or ``None`` when it can be kept.
+    """
+    if any(unicodedata.category(char) == "Cc" for char in name):
+        return f"a {what}'s name can't hold a control character, as {name!r} does"
+    return None
+
+
 def clean_name(text: str, what: str) -> str:
     """
     Read the name of a tracking status or a custom list as the user typed it.
@@ -192,12 +207,14 @@ def clean_name(text: str, what: str) -> str:
     :param text: The name typed.
     :param what: What it names, for the error, such as ``custom list``.
     :return: The name without the spaces around it.
-    :raise UserDataError: When nothing is left.
+    :raise UserDataError: When nothing is left, or it holds a control character.
     """
     name = text.strip()
     if not name:
         message = f"a {what} needs a name"
         raise UserDataError(message)
+    if (problem := name_problem(name, what)) is not None:
+        raise UserDataError(problem)
     return name
 
 

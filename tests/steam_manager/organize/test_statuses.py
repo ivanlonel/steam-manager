@@ -267,6 +267,19 @@ def test_bad_rows_are_named_by_line(tmp_path: Path) -> None:
     )
 
 
+def test_a_status_holding_a_control_character_is_a_bad_row(tmp_path: Path) -> None:
+    """A status with a control character is refused by its line."""
+    path = _file(tmp_path, 'appid,tracking_status\n620,"play\x1bing"\n')
+
+    with pytest.raises(ImportFileError) as error:
+        statuses.read_import(path)
+
+    assert str(error.value) == (
+        f"{path}: line 2: a tracking status's name can't hold a control character,"
+        " as 'play\\x1bing' does"
+    )
+
+
 def test_more_than_ten_bad_rows_are_counted(tmp_path: Path) -> None:
     """The first ten bad rows are named, the rest counted."""
     path = _file(tmp_path, "appid,tracking_status\n" + "x,playing\n" * 12)
