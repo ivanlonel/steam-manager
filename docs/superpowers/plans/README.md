@@ -128,46 +128,7 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-**Milestone 2, part 3 (pull request #51)**
-
-- `lists add` says "2 apps was in it already"; more than one needs "were". `report_unknown`
-  (`cli/common.py`) says "the next sync fetches them: 5803660" for one app.
-- `lists import`'s question counts memberships as apps: one app joining two lists reads as 2.
-- `cli/tracking.py`'s `_NONE` is unused, `"(not fetched yet)"` is written in both command
-  modules, and neither constant is `Final`.
-- `appid_from`: an argument over 4,300 digits gets Python's integer-limit message, `\d` takes
-  non-ASCII digits in a URL, and a URL's `user:password@` stays in the error.
-- `refusing` catches every `ValueError`: a loader bug met while a command loads recreated Steam
-  tables prints as an error line, not a traceback.
-- Imported status and list names aren't checked for control characters, and an export writes a
-  name, or any app's name, that begins with `=`, `+`, `-` or `@` as it is, which a spreadsheet
-  reads as a formula.
-- No test pins `Context.today()` as the local date rather than UTC's: the tests' clock is noon
-  UTC.
-
-**Milestone 2, part 4 (pull requests #53–#55)**
-
-- The loader takes `external_games`' rows as the answer's builder matched them, without checking
-  each `uid` against the appid.
-- The committed plan, and this file's paragraph of 2026-12-09, name a local path and a sibling
-  project; the spike read the credentials from this repository's `.env` instead.
-- No archive-level test pins that a newer `igdb_app` answer naming no game deletes the app's
-  row, and `test_igdb.py`'s unknown-appid docstring claims more than it checks.
-- App tokens are never revoked (`POST https://id.twitch.tv/oauth2/revoke` would): each sync with
-  a stale app, and each `igdb keep`, mints one, and a Twitch app shared with another tool can
-  deactivate that tool's token past 25.
-- Rows of `external_games` or `game_time_to_beats` that match no appid asked are dropped
-  without a report: were IGDB to send `uid` as a number, every app would archive as unknown
-  for 30 days.
-- One appid with 500 rows fails its whole batch of 250, on every sync.
-- No test pins `profile remove` keeping the profile when forgetting the Twitch app fails after
-  the sign-out.
-- Part 2's fixes are pinned loosely: the password-length test refuses twice the limit, so a limit
-  one byte off passes; no test pins that EResult 5 on a code keeps "Steam refused the code"; and
-  the no-confirmation test checks that nothing was revoked with no earlier sign-in kept.
-- `sync igdb` with a damaged entry says "the profile has no Twitch app for IGDB, and the Twitch
-  app kept for … is damaged", which contradicts itself; a hand-edited entry with empty strings
-  reads as a Twitch app.
+None: milestone 2's part 5 paid down every one parts 3 and 4 deferred.
 
 ## The owner's to-dos
 

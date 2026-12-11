@@ -35,6 +35,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Command line: `lists add` says "2 apps were in it already", and an app no sync has fetched yet is "it", not "them"; `lists import` counts the apps it moves, not their memberships; a status or list name holding a control character is refused, typed or imported; a store URL is read by its ASCII digits alone, and an error never shows a URL's user name and password; and a bug met while a command loads is a traceback, not one error line.
+- Sync: IGDB's answer holding a row for an appid or game not asked is retried, then reported, instead of dropped; an app whose own answer is cut short fails alone, not its batch; and the app token each sync and `igdb keep` mint is ended once they are done with it. A Twitch app kept with a blank client ID or secret is damaged, and `sync igdb` says so alone.
 - Command line: end of input at a hidden prompt (Ctrl-D on Linux and macOS), such as `signin --token`'s, ends the command with one line instead of a traceback.
 - Loader: when a store item sends an offer's price twice, on its page and in a shorter record that leaves fields out, the price keeps the page's values: a free promotion's original price and its 100% discount were lost, and the sync reported a `discount_pct` mismatch.
 - HTTP transport: no cookie a server sets is kept and sent again.
