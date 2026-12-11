@@ -237,6 +237,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             return self._histogram(int(path.rsplit("/", 1)[1]))
         if path.startswith("/app/"):
             return json.loads(AUGMENTED.read_bytes())
+        if path == "/oauth2/revoke":
+            return {}  # Twitch answers 200 with no body
         if path in {"/oauth2/token", "/v4/external_games", "/v4/game_time_to_beats"}:
             return _igdb(path, params.get("query", ""))
         routes: dict[str, Callable[[], object]] = {

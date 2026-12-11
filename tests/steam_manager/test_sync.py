@@ -37,7 +37,12 @@ from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
 from steam_manager.sync import Step, fetch_full_catalog, stale, sync
-from steam_manager.transport import MAX_RETRIES, MAX_RETRY_AFTER_SECONDS, RequestFailedError
+from steam_manager.transport import (
+    MAX_RETRIES,
+    MAX_RETRY_AFTER_SECONDS,
+    FailureStreakError,
+    RequestFailedError,
+)
 from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._progress import Recorder
 from tests.steam_manager._steam import (
@@ -1544,6 +1549,40 @@ def test_a_failed_batch_is_reported_and_the_next_is_asked(profile: OpenProfile) 
         "POST https://api.igdb.com/v4/external_games failed: HTTP 500 after 6 attempts"
     ]
     assert igdb_keys(profile) == {"251"}
+
+
+def test_the_igdb_step_revokes_its_token(profile: OpenProfile) -> None:
+    """The token minted for the step is ended once the step is done with it."""
+    catalog(profile, [620])
+    steam = FakeSteam()
+
+    run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+
+    assert [method for method in steam.methods() if method in {"token", "revoke"}] == [
+        "token",
+        "revoke",
+    ]
+    [revoked] = [params for path, params in steam.asked if path == "/oauth2/revoke"]
+    assert revoked == {"client_id": TWITCH.client_id, "token": "ACCESS_TOKEN"}
+
+
+def test_an_igdb_step_ending_early_still_revokes_its_token(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step a stopped host ends still ends its token."""
+    catalog(profile, [620])
+    steam = FakeSteam()
+
+    host = "api.igdb.com"
+
+    async def stopped(*_args: object) -> NoReturn:
+        raise FailureStreakError(host, 10, "HTTP 500")
+
+    monkeypatch.setattr("steam_manager.sync.igdb_apps", stopped)
+
+    run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+
+    assert "revoke" in steam.methods()
 
 
 def test_an_app_igdb_answers_in_full_fails_alone(
