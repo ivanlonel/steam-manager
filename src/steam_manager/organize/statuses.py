@@ -15,6 +15,7 @@ from steam_manager.organize.common import (
     UserDataError,
     appid_in,
     bad_rows,
+    name_problem,
     read_csv,
     writing,
 )
@@ -245,7 +246,8 @@ def read_import(path: Path) -> dict[int, str]:
     :param path: The file.
     :return: Each app's status, in the file's order.
     :raise ImportFileError: When the file can't be read or lacks a column, or rows are bad: an
-        appid that isn't one, or an app given two statuses. Every bad row is named.
+        appid that isn't one, an app given two statuses, or a status holding a control
+        character. Every bad row is named.
     """
     table = read_csv(path)
     table.require("appid", "tracking_status")
@@ -255,6 +257,9 @@ def read_import(path: Path) -> dict[int, str]:
     for line, row in table.rows:
         status = row["tracking_status"].strip()
         if not status:
+            continue
+        if (problem := name_problem(status, _NAMING.kind)) is not None:
+            problems.append(f"line {line}: {problem}")
             continue
         appid = appid_in(row, line, problems)
         if appid is None:

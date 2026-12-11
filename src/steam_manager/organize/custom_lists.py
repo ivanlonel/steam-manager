@@ -16,12 +16,13 @@ from steam_manager.organize.common import (
     UserDataError,
     appid_in,
     bad_rows,
+    name_problem,
     read_csv,
     writing,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, MutableSequence
     from collections.abc import Set as AbstractSet
     from pathlib import Path
 
@@ -194,6 +195,27 @@ def _names_in(cell: str) -> list[str] | None:
     return [name.strip() for name in names if name.strip()]
 
 
+def _row_names(cell: str, line: int, problems: MutableSequence[str], *, arrays: bool) -> list[str]:
+    """
+    Read the lists a row of an import names, noting why when they can't be read.
+
+    :param cell: The row's list cell, without the spaces around it.
+    :param line: The line the row starts on.
+    :param problems: Where a bad row's ``line <n>: <why>`` goes.
+    :param arrays: Whether the cell is a JSON array of names, as ``v_tracked`` has it.
+    :return: The names, or none when the row names no list or is bad.
+    """
+    if not cell:
+        return []
+    names = _names_in(cell) if arrays else [cell]
+    if names is None:
+        problems.append(f"line {line}: custom_lists isn't a JSON array of names")
+        return []
+    named = [problem for name in names if (problem := name_problem(name, _NAMING.kind))]
+    problems.extend(f"line {line}: {problem}" for problem in named)
+    return [] if named else names
+
+
 def read_import(path: Path) -> dict[str, frozenset[int]]:
     """
     Read the custom lists' apps a CSV file gives.
@@ -206,8 +228,8 @@ def read_import(path: Path) -> dict[str, frozenset[int]]:
     :param path: The file.
     :return: Each list's apps, lists in the file's order.
     :raise ImportFileError: When the file can't be read or lacks a column, or rows are bad: an
-        appid that isn't one, or a ``custom_lists`` cell that isn't an array of names. Every
-        bad row is named.
+        appid that isn't one, a ``custom_lists`` cell that isn't an array of names, or a name
+        holding a control character. Every bad row is named.
     """
     table = read_csv(path)
     arrays = "custom_list" not in table.header and "custom_lists" in table.header
@@ -222,12 +244,8 @@ def read_import(path: Path) -> dict[str, frozenset[int]]:
     found: dict[str, set[int]] = {}
     problems: list[str] = []
     for line, row in table.rows:
-        cell = row[column].strip()
-        if not cell:
-            continue
-        names = _names_in(cell) if arrays else [cell]
-        if names is None:
-            problems.append(f"line {line}: custom_lists isn't a JSON array of names")
+        names = _row_names(row[column].strip(), line, problems, arrays=arrays)
+        if not names:
             continue
         appid = appid_in(row, line, problems)
         if appid is None:

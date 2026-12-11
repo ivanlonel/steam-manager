@@ -175,6 +175,27 @@ def test_bad_list_rows_are_named_by_line(tmp_path: Path) -> None:
     )
 
 
+def test_a_list_name_holding_a_control_character_is_a_bad_row(tmp_path: Path) -> None:
+    """A name with a control character is refused by its line, in either column's form."""
+    path = tmp_path / "lists.csv"
+    path.write_text('appid,custom_list\n620,"Co\x07op"\n440,Co-op\n', encoding="utf-8")
+    arrays = tmp_path / "tracked.csv"
+    arrays.write_text('appid,custom_lists\n620,"[""Co\\u001bop""]"\n', encoding="utf-8")
+
+    with pytest.raises(ImportFileError) as error:
+        custom_lists.read_import(path)
+    with pytest.raises(ImportFileError) as from_arrays:
+        custom_lists.read_import(arrays)
+
+    assert str(error.value) == (
+        f"{path}: line 2: a custom list's name can't hold a control character, as 'Co\\x07op' does"
+    )
+    assert str(from_arrays.value) == (
+        f"{arrays}: line 2: a custom list's name can't hold a control character,"
+        " as 'Co\\x1bop' does"
+    )
+
+
 def test_a_file_without_a_list_column_names_both(tmp_path: Path) -> None:
     """A file with neither list column says which it needs."""
     path = tmp_path / "lists.csv"
