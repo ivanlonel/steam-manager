@@ -72,7 +72,8 @@ def test_igdb_keep_checks_then_keeps(
 
     assert run("igdb", "keep", steam=steam, typed=UNSEEN) == 0
 
-    assert steam.methods() == ["token"]
+    # The token that checked them is ended at once.
+    assert steam.methods() == ["token", "revoke"]
     assert recall_twitch_app(store, GABEN) == TwitchApp(CLIENT_ID, UNSEEN)
     assert capsys.readouterr().out == f"Twitch app's client ID: {KEPT}"
 

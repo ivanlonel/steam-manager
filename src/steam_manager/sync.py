@@ -40,7 +40,14 @@ from steam_manager.db.schema.lookups import Genre
 from steam_manager.db.schema.relations import AppDlc, AppDlcDependency, AppRelated
 from steam_manager.db.schema.reviews import AppReviewSummary
 from steam_manager.db.user_tables import CustomListApp, TrackedApp
-from steam_manager.igdb import IGDB, IGDB_BATCH, TwitchRefusedError, app_token, igdb_apps
+from steam_manager.igdb import (
+    IGDB,
+    IGDB_BATCH,
+    TwitchRefusedError,
+    app_token,
+    igdb_apps,
+    revoke_token,
+)
 from steam_manager.loader import LoadReport, load
 from steam_manager.loader.reviews import EXACT_UP_TO
 from steam_manager.steam.account import (
@@ -913,9 +920,10 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         Ask IGDB about every stale app in the catalog, in batches, with a token minted for it.
 
         Nothing is asked until a store's catalog is listed: the account's apps alone would tell
-        IGDB, and Twitch, which apps are the account's.
+        IGDB, and Twitch, which apps are the account's. The token is ended once the step is done.
 
         :param app: The profile's Twitch app.
+        :raise FailureStreakError: When a host stopped, once the token is ended.
         """
         archive, countries = self._profile.archive, self._profile.settings.countries
         # Only among a listed catalog's apps does IGDB learn nothing about the account.
@@ -938,16 +946,34 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 part.fail()
                 self._failed(error)
                 return
-            for batch in itertools.batched(map(int, keys), IGDB_BATCH, strict=False):
-                try:
-                    answers, failures = await igdb_apps(self._transport, app, token, batch)
-                except RequestFailedError as error:
-                    self._failed(error)
-                else:
-                    self._add(answers)
-                    for failure in failures:
-                        self._failed(failure)
-                part.advance(len(batch))
+            try:
+                await self._igdb_batches(app, token, keys, part)
+            except FailureStreakError:
+                await revoke_token(self._transport, app, token)
+                raise
+            await revoke_token(self._transport, app, token)
+
+    async def _igdb_batches(
+        self, app: TwitchApp, token: str, keys: Sequence[str], part: Part
+    ) -> None:
+        """
+        Ask IGDB about the stale apps, a batch at a time, archiving each batch's answers.
+
+        :param app: The profile's Twitch app.
+        :param token: The app token minted for the step.
+        :param keys: The stale apps.
+        :param part: The step's progress.
+        """
+        for batch in itertools.batched(map(int, keys), IGDB_BATCH, strict=False):
+            try:
+                answers, failures = await igdb_apps(self._transport, app, token, batch)
+            except RequestFailedError as error:
+                self._failed(error)
+            else:
+                self._add(answers)
+                for failure in failures:
+                    self._failed(failure)
+            part.advance(len(batch))
 
     async def augmented(self) -> None:
         """Start asking Augmented Steam about the stale account apps, in the background."""

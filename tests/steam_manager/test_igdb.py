@@ -20,6 +20,7 @@ from steam_manager.igdb import (
     TwitchRefusedError,
     app_token,
     igdb_apps,
+    revoke_token,
 )
 from steam_manager.steam.models.base import unknown_fields
 from steam_manager.transport import RequestFailedError
@@ -214,6 +215,37 @@ def test_a_token_answer_that_isnt_json_is_a_failure() -> None:
 
     with pytest.raises(RequestFailedError, match="HTTP 200, not JSON after 6 attempts"):
         asyncio.run(app_token(transport_for(page, FakeClock()), APP))
+
+
+def test_revoking_sends_the_token_in_a_form_body() -> None:
+    """The client ID and the token go in a form body to Twitch, never in the URL."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200)
+
+    asyncio.run(revoke_token(transport_for(handler, FakeClock()), APP, "ACCESS_TOKEN"))
+
+    assert len(requests) == 1
+    request = requests[0]
+    assert (request.method, str(request.url)) == ("POST", "https://id.twitch.tv/oauth2/revoke")
+    assert parse_qs(request.content.decode()) == {
+        "client_id": ["client-id"],
+        "token": ["ACCESS_TOKEN"],
+    }
+
+
+def test_a_failed_revocation_is_only_logged(caplog: pytest.LogCaptureFixture) -> None:
+    """Twitch refusing to end a token is logged by its endpoint alone; the token lapses anyway."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"status": 400, "message": "Invalid token"})
+
+    asyncio.run(revoke_token(transport_for(handler, FakeClock()), APP, "secret-token"))
+
+    assert "POST https://id.twitch.tv/oauth2/revoke failed: HTTP 400" in caplog.text
+    assert "secret-token" not in caplog.text
 
 
 def test_igdb_apps_sends_the_queries_and_headers() -> None:

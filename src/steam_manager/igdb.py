@@ -1,6 +1,7 @@
 """Ask IGDB which games an app is, and how long they take to beat."""
 
 import json
+import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, cast
@@ -8,7 +9,7 @@ from typing import TYPE_CHECKING, Final, cast
 from steam_manager.answers import Answer, Kind
 from steam_manager.steam.models.base import SteamModel
 from steam_manager.steam.webapi import is_json
-from steam_manager.transport import RequestFailedError
+from steam_manager.transport import FetchError, RequestFailedError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, MutableSequence, Sequence
@@ -24,6 +25,7 @@ __all__ = [
     "IGDB_INTERVAL",
     "IGDB_LIMIT",
     "REFUSED",
+    "REVOKE_URL",
     "STEAM_SOURCE",
     "TOKEN_URL",
     "TWITCH_INTERVAL",
@@ -35,6 +37,7 @@ __all__ = [
     "TwitchRefusedError",
     "app_token",
     "igdb_apps",
+    "revoke_token",
 ]
 
 IGDB: Final = "igdb"
@@ -43,6 +46,8 @@ API: Final = "https://api.igdb.com/v4"
 """IGDB's API, which takes Apicalypse queries as POST bodies."""
 TOKEN_URL: Final = "https://id.twitch.tv/oauth2/token"  # noqa: S105  # a URL, not a secret
 """Where a Twitch app trades its client ID and secret for an app token."""
+REVOKE_URL: Final = "https://id.twitch.tv/oauth2/revoke"
+"""Where an app token is ended before it lapses."""
 STEAM_SOURCE: Final = 1
 """IGDB's ``external_game_source`` for Steam."""
 IGDB_BATCH: Final = 250
@@ -59,6 +64,9 @@ TWITCH_INTERVAL: Final = 1.0
 REFUSED: Final = frozenset({400, 403})
 """Twitch's statuses for credentials it refuses: 400 for an unknown client ID, 403 for a wrong
 secret (the spike of 2026-12-09)."""
+
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,6 +188,26 @@ async def app_token(transport: Transport, app: TwitchApp) -> str:
     if response.status_code in REFUSED:
         raise TwitchRefusedError(response.status_code)
     return cast("str", response.json()["access_token"])
+
+
+async def revoke_token(transport: Transport, app: TwitchApp, token: str) -> None:
+    """
+    End an app token once a run is done with it, so it holds none of the Twitch app's 25.
+
+    A failure is logged by its endpoint, never raised: the token lapses on its own.
+
+    :param transport: Sends the request.
+    :param app: The Twitch app that minted it.
+    :param token: The token.
+    """
+    try:
+        await transport.post(
+            REVOKE_URL,
+            interval=TWITCH_INTERVAL,
+            data={"client_id": app.client_id, "token": token},
+        )
+    except FetchError as error:
+        _LOGGER.warning("Twitch didn't end the app token: %s", error)
 
 
 def _is_rows(response: httpx.Response) -> str | None:

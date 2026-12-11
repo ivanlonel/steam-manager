@@ -13,7 +13,7 @@ from steam_manager.credentials import (
     recall_twitch_app,
     remember_twitch_app,
 )
-from steam_manager.igdb import TwitchApp, TwitchRefusedError, app_token
+from steam_manager.igdb import TwitchApp, TwitchRefusedError, app_token, revoke_token
 from steam_manager.profiles import read_settings
 from steam_manager.transport import FetchError
 
@@ -82,7 +82,8 @@ class _Igdb:
         app = TwitchApp(client_id, secret)
         try:
             async with self._context.connect() as transport:
-                await app_token(transport, app)  # a check: the token is dropped
+                # A check: the token is ended at once.
+                await revoke_token(transport, app, await app_token(transport, app))
         except TwitchRefusedError as error:
             return f"{error}: nothing was kept"
         except FetchError as error:
