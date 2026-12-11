@@ -436,6 +436,25 @@ def test_profile_remove_keeps_a_profile_whose_store_failed(
     )
 
 
+def test_profile_remove_keeps_a_profile_whose_twitch_app_wasnt_forgotten(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Signed out, but its Twitch app not forgotten, the profile stays, for remove to run again."""
+    folder = add_profile(home)
+    store = TwitchLockedStore()
+    auth = Auth()
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+
+    assert run("profile", "remove", "--yes", steam=FakeSteam(fail=auth), credentials=store) == 1
+
+    assert folder.exists()
+    assert auth.revoked == [auth.refresh]
+    assert recall(store, GABEN) is None
+    assert capsys.readouterr().err == (
+        f"error: the system's credential store failed (KeyringLocked); {folder} was kept\n"
+    )
+
+
 def test_profile_remove_keeps_a_profile_steam_didnt_sign_out(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
