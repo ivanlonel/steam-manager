@@ -37,7 +37,7 @@ from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
 from steam_manager.sync import Step, fetch_full_catalog, stale, sync
-from steam_manager.transport import MAX_RETRIES, MAX_RETRY_AFTER_SECONDS
+from steam_manager.transport import MAX_RETRIES, MAX_RETRY_AFTER_SECONDS, RequestFailedError
 from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._progress import Recorder
 from tests.steam_manager._steam import (
@@ -1544,6 +1544,26 @@ def test_a_failed_batch_is_reported_and_the_next_is_asked(profile: OpenProfile) 
         "POST https://api.igdb.com/v4/external_games failed: HTTP 500 after 6 attempts"
     ]
     assert igdb_keys(profile) == {"251"}
+
+
+def test_an_app_igdb_answers_in_full_fails_alone(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An appid whose 500 rows may be cut is reported; the rest of its batch is archived."""
+    catalog(profile, [1, 2])
+    endpoint = "https://api.igdb.com/v4/external_games"
+    failure = RequestFailedError("POST", endpoint, status=200, reason="HTTP 200", attempts=1)
+    unknown = '{"external_games": [], "game_time_to_beats": []}'
+
+    async def full(*_args: object) -> tuple[list[Answer], list[RequestFailedError]]:
+        return [Answer(IGDB, Kind.IGDB_APP, "2", "", unknown, datetime.now(UTC))], [failure]
+
+    monkeypatch.setattr("steam_manager.sync.igdb_apps", full)
+
+    report = run(profile, FakeSteam(), steps=[Step.IGDB], igdb=TWITCH)
+
+    assert report.failed == [str(failure)]
+    assert igdb_keys(profile) == {"2"}
 
 
 def test_the_igdb_part_counts_apps_and_begins_when_nothing_is_stale(

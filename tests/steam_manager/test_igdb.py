@@ -143,7 +143,11 @@ def asked(appids: tuple[int, ...] | list[int], handler: Handler) -> list[Answer]
     :param handler: Answers the requests.
     :return: The answers.
     """
-    return asyncio.run(igdb_apps(transport_for(handler, FakeClock()), APP, "ACCESS_TOKEN", appids))
+    answers, failures = asyncio.run(
+        igdb_apps(transport_for(handler, FakeClock()), APP, "ACCESS_TOKEN", appids)
+    )
+    assert failures == []
+    return answers
 
 
 def test_the_token_request_sends_the_secret_in_the_body() -> None:
@@ -303,17 +307,27 @@ def test_a_full_answer_is_asked_again_in_halves() -> None:
     assert [len(json.loads(answer.body)["external_games"]) for answer in answers] == [2] * 4
 
 
-def test_a_batch_at_the_limit_is_refused() -> None:
-    """One appid's 500 rows can't be split further: a failure, reported by its endpoint."""
-    handler, _requests = igdb(external=_named([1], 500))
+def test_one_appid_at_the_limit_fails_alone() -> None:
+    """One appid's 500 rows can't be split further: it fails alone, and the others come."""
 
-    with pytest.raises(RequestFailedError) as raised:
-        asked([1], handler)
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v4/game_time_to_beats":
+            return httpx.Response(200, json=[])
+        query = request.content.decode()
+        full = _named([1], 500) if '"1"' in query else []
+        return httpx.Response(200, json=full + (_named([2], 1) if '"2"' in query else []))
 
-    assert str(raised.value) == (
-        "POST https://api.igdb.com/v4/external_games failed: "
-        "HTTP 200 with 500 rows for one app, IGDB's most, after 1 attempt"
+    answers, failures = asyncio.run(
+        igdb_apps(transport_for(handler, FakeClock()), APP, "ACCESS_TOKEN", [1, 2])
     )
+
+    assert [answer.key for answer in answers] == ["2"]
+    assert [str(failure) for failure in failures] == [
+        (
+            "POST https://api.igdb.com/v4/external_games failed: "
+            "HTTP 200 with 500 rows for one app, IGDB's most, after 1 attempt"
+        )
+    ]
 
 
 @pytest.mark.parametrize("body", [{"message": "Syntax Error"}, ["not a row"]])
@@ -390,7 +404,9 @@ def test_no_secret_reaches_a_message_a_log_or_the_archive(secret: str, token: st
     shown.append(
         everything_shown(igdb_apps(transport_for(answering, FakeClock()), app, token, PUBLIC))
     )
-    found = asyncio.run(igdb_apps(transport_for(answering, FakeClock()), app, token, PUBLIC))
+    found, _failures = asyncio.run(
+        igdb_apps(transport_for(answering, FakeClock()), app, token, PUBLIC)
+    )
     shown += [answer.body for answer in found]
 
     everything = "\n".join(shown)
