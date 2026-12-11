@@ -492,6 +492,9 @@ def test_the_sign_in_and_the_twitch_app_never_touch_each_other() -> None:
         '{"client_id": "secret-id"}',
         '{"client_id": 1, "client_secret": "secret-x"}',
         '{"client_id": "secret-id", "client_secret": null}',
+        # Blank, as a hand edit can leave them: no Twitch app has such a client ID or secret.
+        '{"client_id": "", "client_secret": "secret-x"}',
+        '{"client_id": "secret-id", "client_secret": " "}',
     ],
 )
 def test_a_damaged_twitch_app_names_the_profile_and_never_quotes_it(entry: str) -> None:

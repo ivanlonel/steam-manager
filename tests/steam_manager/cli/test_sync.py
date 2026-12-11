@@ -733,6 +733,20 @@ def test_sync_igdb_without_a_twitch_app_exits_1(
     assert capsys.readouterr().err == f"{NO_TWITCH_APP}{why}\n"
 
 
+def test_sync_igdb_with_a_damaged_twitch_app_says_only_that(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A damaged entry is named as damaged, without claiming the profile keeps no Twitch app."""
+    add_profile(home)
+    store.entries[IGDB_SERVICE, str(GABEN)] = "{}"
+
+    assert run("sync", "igdb", steam=FakeSteam()) == 1
+
+    assert capsys.readouterr().err == (
+        f"error: the Twitch app kept for {GABEN} is damaged: run steam-manager igdb keep\n"
+    )
+
+
 def test_igdb_named_is_checked_before_the_sign_in_renews(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:

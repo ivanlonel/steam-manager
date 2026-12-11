@@ -25,6 +25,7 @@ from steam_manager.cli.common import fail
 from steam_manager.cli.output import import_summary, sync_summary
 from steam_manager.credentials import (
     CredentialStoreError,
+    DamagedTwitchAppError,
     NoCredentialStoreError,
     access_token,
     recall_twitch_app,
@@ -267,6 +268,19 @@ def _empty_listings(profile: OpenProfile) -> list[str]:
     return empty
 
 
+def _no_twitch_app(why: CredentialStoreError | None) -> str:
+    """
+    Say why the ``igdb`` step, named, can't run: the profile keeps no Twitch app it can read.
+
+    :param why: Why the Twitch app couldn't be read, or ``None`` when there is none.
+    :return: The error's message.
+    """
+    if isinstance(why, DamagedTwitchAppError):
+        return str(why)  # it names the profile, and what to run
+    tail = f", and {why}" if why else ": run steam-manager igdb keep"
+    return f"the profile has no Twitch app for IGDB{tail}"
+
+
 def _finish(
     report: SyncReport,
     empty: Sequence[str],
@@ -413,8 +427,7 @@ class _Steam:
             # Read before the sign-in renews: naming igdb without a Twitch app sends nothing.
             twitch_app, igdb = self._twitch_app(read_settings(folder).steamid)
             if Step.IGDB in steps and twitch_app is None:
-                why = f", and {igdb}" if igdb else ": run steam-manager igdb keep"
-                return fail(f"the profile has no Twitch app for IGDB{why}")
+                return fail(_no_twitch_app(igdb))
         progress = self._progress()
         async with self._context.connect() as transport:
             token, sign_in = None, None

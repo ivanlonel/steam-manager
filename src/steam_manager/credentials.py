@@ -226,7 +226,10 @@ def recall_twitch_app(store: Credentials, steamid: int) -> TwitchApp | None:
         client_id, client_secret = kept["client_id"], kept["client_secret"]
     except ValueError, TypeError, KeyError:
         raise DamagedTwitchAppError(steamid) from None
+    # Blank, as a hand edit can leave them, is no Twitch app's client ID or secret.
     if not (isinstance(client_id, str) and isinstance(client_secret, str)):
+        raise DamagedTwitchAppError(steamid)
+    if not (client_id.strip() and client_secret.strip()):
         raise DamagedTwitchAppError(steamid)
     return TwitchApp(client_id, client_secret)
 
