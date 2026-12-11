@@ -23,13 +23,16 @@ def times(appid: int, answer: IgdbAppAnswer, rows: Rows, findings: Findings) -> 
     :param answer: IGDB's rows about the appid, and the times of the games they name.
     :param rows: Where the row goes.
     :param findings: Where fields nothing stores are counted.
-    :raise MalformedAnswerError: When IGDB sent two times for one game.
+    :raise MalformedAnswerError: When a row names another appid, or IGDB sent two times for one
+        game.
     """
     findings.rest(answer, "igdb_app", {"external_games", "game_time_to_beats"})
     names: dict[int, str | None] = {}
     for external in answer.external_games:
-        # The uid is the appid, matched when the answer was built.
         findings.rest(external, "igdb_app.external_games[]", {"id", "uid", "game"})
+        if external.uid != str(appid):
+            message = f"igdb_app names appid {external.uid}, not {appid}"
+            raise MalformedAnswerError(message)
         game = external.game
         findings.rest(game, "igdb_app.external_games[].game", {"id", "name"})
         if game is not None:

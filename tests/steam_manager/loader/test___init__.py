@@ -1154,6 +1154,22 @@ def test_a_newer_igdb_answer_replaces_the_row(archive: Archive, engine: Engine) 
     assert [tuple(row) for row in stored] == [(620, 600)]
 
 
+def test_a_newer_igdb_answer_naming_no_game_deletes_the_row(
+    archive: Archive, engine: Engine
+) -> None:
+    """Once IGDB no longer names a game for the app, the app's row goes."""
+    put(archive, Kind.IGDB_APP, "620", "", recorded("../igdb/igdb_app-620.json"), source=IGDB)
+    load(archive, engine, countries=COUNTRIES)
+    later = AT + timedelta(hours=1)
+    empty = '{"external_games": [], "game_time_to_beats": []}'
+    put(archive, Kind.IGDB_APP, "620", "", empty, at=later, source=IGDB)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    with engine.connect() as connection:
+        assert connection.execute(select(IgdbApp.appid)).all() == []
+
+
 def test_a_malformed_igdb_answer_keeps_the_row(archive: Archive, engine: Engine) -> None:
     """An answer missing a list is reported as malformed, and the app keeps its last good row."""
     name = "../igdb/igdb_app-620.json"

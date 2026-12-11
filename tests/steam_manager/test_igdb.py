@@ -58,7 +58,7 @@ def test_an_igdb_answer_reads_every_field() -> None:
 
 
 def test_an_answer_for_an_appid_igdb_doesnt_know_holds_two_empty_lists() -> None:
-    """IGDB naming no game for an appid is an answer too, so the app isn't asked again soon."""
+    """The answer built for an appid IGDB doesn't know reads as two empty lists."""
     answer = IgdbAppAnswer.model_validate_json((FIXTURES / "igdb_app-unknown.json").read_bytes())
 
     assert (answer.external_games, answer.game_time_to_beats) == ((), ())

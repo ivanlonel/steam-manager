@@ -162,6 +162,17 @@ def test_a_game_with_two_times_is_malformed() -> None:
         )
 
 
+def test_a_row_naming_another_appid_is_malformed() -> None:
+    """A row of ``external_games`` whose uid isn't the app's means the answer was built wrong."""
+    answer = {
+        "external_games": [{"id": 1, "uid": "11", "game": {"id": 7, "name": "Other"}}],
+        "game_time_to_beats": [],
+    }
+
+    with pytest.raises(MalformedAnswerError, match=r"^igdb_app names appid 11, not 10$"):
+        turned(10, answer)
+
+
 def test_igdb_fields_nothing_stores_are_reported() -> None:
     """A field IGDB sends that nothing stores is counted under its path, at every level."""
     rows, findings = turned(
