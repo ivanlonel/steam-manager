@@ -47,9 +47,11 @@ FULL_DATA_REQUEST: Final[Mapping[str, bool | int]] = {
 }
 """What a full entry asks for: every data flag the notebooks set."""
 _STORE_PAGE: Final = re.compile(
-    r"(?:https?://)?store\.steampowered\.com/(?:agecheck/)?app/(\d+)(?:[/?#].*)?", re.IGNORECASE
+    r"(?:https?://)?store\.steampowered\.com/(?:agecheck/)?app/([0-9]+)(?:[/?#].*)?", re.IGNORECASE
 )
 _LAST_APPID: Final = 2**32 - 1
+_USER_INFO: Final = re.compile(r"^((?:[a-z][a-z0-9+.-]*://)?)[^/@]*@", re.IGNORECASE)
+"""A URL's user name and password, which a message never shows."""
 LIGHT_DATA_REQUEST: Final[Mapping[str, bool]] = {"include_reviews": True}
 """What a light entry asks for; the name, type and a few more fields come anyway."""
 API_LANGUAGES: Final[Mapping[str, int]] = MappingProxyType(
@@ -148,15 +150,17 @@ def appid_from(text: str) -> int:
     :param text: Such as ``620`` or ``https://store.steampowered.com/app/620/Portal_2/``.
     :return: The appid.
     :raise ValueError: When *text* is neither, or names no possible appid. The message never
-        shows a query string or fragment, which a pasted URL can carry a token in.
+        shows a query string or fragment, which a pasted URL can carry a token in, nor a user
+        name and password.
     """
     found = text.strip()
     if not (found.isascii() and found.isdigit()):
         page = _STORE_PAGE.fullmatch(found)
         found = page[1] if page else ""
-    if found and 0 < int(found) <= _LAST_APPID:
+    # Past 4,300 digits, int() refuses with its own message: no appid has more than ten.
+    if found and len(found.lstrip("0")) <= len(str(_LAST_APPID)) and 0 < int(found) <= _LAST_APPID:
         return int(found)
-    shown = re.split(r"[?#]", text.strip(), maxsplit=1)[0]
+    shown = _USER_INFO.sub(r"\1", re.split(r"[?#]", text.strip(), maxsplit=1)[0])
     message = f"{shown!r} isn't an appid or a store URL such as {STORE}/app/620/"
     raise ValueError(message)
 
