@@ -260,15 +260,16 @@ def _compare(
     :param current: Each list and app in it now.
     :param names: The lists there are.
     :param wanted: Each list's apps wanted.
-    :return: The memberships added and removed and the lists created, and the memberships
-        wanted.
+    :return: The apps put in a list and taken out of one, the lists created, and the
+        memberships wanted.
     """
     pairs = {(name, appid) for name, appids in wanted.items() for appid in appids}
     there = set(names)
     created = tuple(name for name in wanted if name not in there)
-    return Changes(
-        added=len(pairs - current), removed=len(current - pairs), created=created
-    ), pairs
+    # Apps, not memberships: one app joining two lists is one app put in a list.
+    added = {appid for _, appid in pairs - current}
+    removed = {appid for _, appid in current - pairs}
+    return Changes(added=len(added), removed=len(removed), created=created), pairs
 
 
 def changes(engine: Engine, wanted: Mapping[str, frozenset[int]]) -> Changes:

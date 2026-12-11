@@ -50,11 +50,11 @@ class Changes:
     """What importing a file changes, or would."""
 
     added: int = 0
-    """The apps given a status, or the memberships, it adds."""
+    """The apps given a status, or put in a list."""
     changed: int = 0
     """The apps whose status it changes."""
     removed: int = 0
-    """The apps whose status it clears, or the memberships it takes away."""
+    """The apps whose status it clears, or taken out of a list."""
     created: tuple[str, ...] = ()
     """The statuses or lists it creates, in the order the file names them."""
 

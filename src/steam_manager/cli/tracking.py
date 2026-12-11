@@ -7,6 +7,7 @@ lazy from pathlib import Path
 from cyclopts import App
 
 from steam_manager.cli.common import (
+    NOT_FETCHED,
     app_count,
     organizing,
     refusing,
@@ -21,9 +22,6 @@ if TYPE_CHECKING:
     from steam_manager.organize.common import Changes
 
 __all__ = ["register"]
-
-_NOT_FETCHED = "(not fetched yet)"
-_NONE = "No app has a tracking status yet."
 
 
 def _summary(found: Changes) -> str:
@@ -106,7 +104,7 @@ class _Tracking:
         wide = max(len(str(app.appid)) for app in found)
         named = max(len(app.status) for app in found)
         for app in found:
-            name = app.name or _NOT_FETCHED
+            name = app.name or NOT_FETCHED
             print(f"{app.appid:<{wide}}  {app.status:<{named}}  {app.changed}  {name}")
         return 0
 
