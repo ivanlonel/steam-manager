@@ -1,6 +1,7 @@
 """The ``igdb`` commands: keep and forget the Twitch app a profile asks IGDB with."""
 
 from contextlib import suppress
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from cyclopts import App
@@ -18,6 +19,8 @@ from steam_manager.profiles import read_settings
 from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from steam_manager.cli.common import Context
 
 __all__ = ["CLIENT_ID", "CLIENT_SECRET", "register"]
@@ -57,10 +60,9 @@ class _Igdb:
             # replaced.
             with suppress(DamagedTwitchAppError):
                 recall_twitch_app(store, steamid)
-            app = await self._checked()
-            if isinstance(app, str):
-                return fail(app)
-            remember_twitch_app(store, steamid, app)
+            refusal = await self._checked(partial(remember_twitch_app, store, steamid))
+            if refusal is not None:
+                return fail(refusal)
         except CredentialStoreError as error:
             return fail(str(error))
         print(
@@ -69,11 +71,15 @@ class _Igdb:
         )
         return 0
 
-    async def _checked(self) -> TwitchApp | str:
+    async def _checked(self, keep: Callable[[TwitchApp], None]) -> str | None:
         """
-        Ask for a Twitch app's client ID and secret, and have Twitch check them.
+        Ask for a Twitch app's client ID and secret, have Twitch check them, then keep them.
 
-        :return: The Twitch app, or why nothing is kept.
+        The token that checked them is ended once they are kept: ending it can wait out
+        Twitch's retries, and an interruption then loses nothing.
+
+        :param keep: Keeps the Twitch app.
+        :return: Why nothing was kept, or ``None`` once it is.
         """
         if not (client_id := typed(CLIENT_ID)):
             return "no client ID was given"
@@ -82,13 +88,14 @@ class _Igdb:
         app = TwitchApp(client_id, secret)
         try:
             async with self._context.connect() as transport:
-                # A check: the token is ended at once.
-                await revoke_token(transport, app, await app_token(transport, app))
+                token = await app_token(transport, app)
+                keep(app)
+                await revoke_token(transport, app, token)
         except TwitchRefusedError as error:
             return f"{error}: nothing was kept"
         except FetchError as error:
             return f"Twitch didn't answer ({error}): nothing was kept"
-        return app
+        return None
 
     def forget(self, *, profile: str | None = None) -> int:
         """

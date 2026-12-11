@@ -923,7 +923,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         IGDB, and Twitch, which apps are the account's. The token is ended once the step is done.
 
         :param app: The profile's Twitch app.
-        :raise FailureStreakError: When a host stopped, once the token is ended.
+        :raise FailureStreakError: When a host stopped, once the token is ended, as for any other
+            error.
         """
         archive, countries = self._profile.archive, self._profile.settings.countries
         # Only among a listed catalog's apps does IGDB learn nothing about the account.
@@ -948,7 +949,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 return
             try:
                 await self._igdb_batches(app, token, keys, part)
-            except FailureStreakError:
+            except Exception:
+                # Not on Ctrl-C, which isn't an Exception: the run ends now, and the token lapses.
                 await revoke_token(self._transport, app, token)
                 raise
             await revoke_token(self._transport, app, token)

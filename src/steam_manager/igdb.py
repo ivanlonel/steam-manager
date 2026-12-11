@@ -241,7 +241,11 @@ def _rows_for(key: str, asked: Collection[object]) -> Callable[[httpx.Response],
         if (problem := _is_rows(response)) is not None:
             return problem
         rows = cast("list[dict[str, object]]", response.json())
-        return None if all(row.get(key) in asked for row in rows) else "a row for an id not asked"
+        # An id of another shape, such as a list, would make ``in`` raise: it is refused too.
+        matched = all(
+            isinstance(found := row.get(key), str | int) and found in asked for row in rows
+        )
+        return None if matched else "a row for an id not asked"
 
     return check
 
@@ -416,9 +420,9 @@ async def _halving(
         return await _batch(transport, headers, appids)
     except _FullAnswerError as full:
         if len(appids) == 1:
-            method, reason = "POST", f"HTTP 200 with {IGDB_LIMIT} rows for one app, IGDB's most,"
+            reason = f"HTTP 200 with {IGDB_LIMIT} rows for app {appids[0]}, IGDB's most,"
             failures.append(
-                RequestFailedError(method, full.endpoint, status=200, reason=reason, attempts=1)
+                RequestFailedError("POST", full.endpoint, status=200, reason=reason, attempts=1)
             )
             return []
     half = len(appids) // 2
