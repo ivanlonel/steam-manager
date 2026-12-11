@@ -41,6 +41,10 @@ __all__ = [
 BATCH: Final = 500
 """How many apps one statement names at most, well within SQLite's limit on parameters."""
 _SHOWN: Final = 10
+# Unicode files them as formatting (Cf), but they reorder what a terminal shows around them.
+_BIDI: Final = frozenset(
+    map(chr, (0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)))
+)
 _SEPARATORS: Final = ",;\t"
 
 
@@ -191,11 +195,13 @@ def name_problem(name: str, what: str) -> str | None:
     """
     Tell why a name can't be kept: it holds a control character, such as a terminal's escape.
 
+    Bidirectional controls count, as they reorder what a terminal shows around them.
+
     :param name: The name.
     :param what: What it names, such as ``custom list``.
     :return: Why, or ``None`` when it can be kept.
     """
-    if any(unicodedata.category(char) == "Cc" for char in name):
+    if any(unicodedata.category(char) == "Cc" or char in _BIDI for char in name):
         return f"a {what}'s name can't hold a control character, as {name!r} does"
     return None
 
