@@ -27,6 +27,7 @@ __all__ = [
     "CsvTable",
     "ImportFileError",
     "Naming",
+    "UserDataError",
     "appid_in",
     "bad_rows",
     "clean_name",
@@ -41,7 +42,11 @@ _SHOWN: Final = 10
 _SEPARATORS: Final = ",;\t"
 
 
-class ImportFileError(ValueError):
+class UserDataError(ValueError):
+    """What the user asked of their own data can't be done, or what they gave can't be read."""
+
+
+class ImportFileError(UserDataError):
     """A file to import can't be: unreadable, not UTF-8, without a column, or with bad rows."""
 
 
@@ -187,12 +192,12 @@ def clean_name(text: str, what: str) -> str:
     :param text: The name typed.
     :param what: What it names, for the error, such as ``custom list``.
     :return: The name without the spaces around it.
-    :raise ValueError: When nothing is left.
+    :raise UserDataError: When nothing is left.
     """
     name = text.strip()
     if not name:
         message = f"a {what} needs a name"
-        raise ValueError(message)
+        raise UserDataError(message)
     return name
 
 

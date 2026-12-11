@@ -13,6 +13,7 @@ from steam_manager.organize.common import (
     Changes,
     ImportFileError,
     Naming,
+    UserDataError,
     appid_in,
     bad_rows,
     read_csv,
@@ -41,7 +42,7 @@ __all__ = [
 ]
 
 
-class ListError(ValueError):
+class ListError(UserDataError):
     """A custom list can't be used or changed as asked; the message says why."""
 
 
