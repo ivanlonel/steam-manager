@@ -199,9 +199,11 @@ The builder's calls (2026-11-28):
     (`fields game_id,hastily,normally,completely,count; where game_id = (72,891); limit 500;`),
     skipping it when they name none. Each appid's share of both is one answer, `igdb_app`,
     keyed by appid (builder's call). An answer of 500 rows may have been cut short, so its batch
-    is asked again as two halves, down to one appid, whose 500 rows are a failure. An answer
-    that isn't a JSON list of rows is retried like a failed request; a batch whose second
-    request fails archives nothing (builder's calls, 2026-12-09).
+    is asked again as two halves, down to one appid, whose 500 rows are a failure of that appid
+    alone, naming it: the rest of its batch is archived (part 5, 2026-12-11). An answer that
+    isn't a JSON list of rows is retried like a failed request, as is one holding a row for an
+    appid or game not asked, or whose id is neither text nor a number (part 5, 2026-12-11); a
+    batch whose second request fails archives nothing (builder's calls, 2026-12-09).
 - **Kaggle files.** `catalog import <folder>` reads a local folder holding the output of the
   owner's public `steam-games` notebook, as downloaded, and archives its answers under the
   source `kaggle`:
@@ -473,9 +475,11 @@ The builder's calls:
   line, and a damaged entry is passed over, since keeping replaces it. It asks for the client
   ID, shown, as `signin --password` asks for the account name, then for the secret, unseen;
   without a terminal they are the first two lines of standard input. It mints a token to check
-  them, drops it, and keeps them: `Kept the Twitch app for <steamid>: each sync asks IGDB about every app in the catalog.` An empty answer ends it `no client ID was given` or `no client secret was given`; Twitch refusing, `Twitch refused the client ID and secret (HTTP <status>): nothing was kept`; no answer, `Twitch didn't answer (<error>): nothing was kept`. The entry,
+  them, keeps them, then ends the token with `POST https://id.twitch.tv/oauth2/revoke`,
+  `client_id` and `token` as a form body, as Twitch's docs say; a failed end is a warning
+  naming the endpoint (part 5, 2026-12-11). Then: `Kept the Twitch app for <steamid>: each sync asks IGDB about every app in the catalog.` An empty answer ends it `no client ID was given` or `no client secret was given`; Twitch refusing, `Twitch refused the client ID and secret (HTTP <status>): nothing was kept`; no answer, `Twitch didn't answer (<error>): nothing was kept`. The entry,
   service `steam-manager-igdb`, user name the SteamID64, holds
-  `{"client_id": …, "client_secret": …}`; a damaged one names the profile, never the entry:
+  `{"client_id": …, "client_secret": …}`; a damaged one, a blank client ID or secret included (part 5), names the profile, never the entry:
   `the Twitch app kept for <steamid> is damaged: run steam-manager igdb keep`. **`igdb forget`**
   says `Forgot the Twitch app kept for <steamid>.` or `No Twitch app was kept for <steamid>.`
   Neither command prints the client ID or the secret.
@@ -501,9 +505,11 @@ The builder's calls:
   skipping the question and needed without a terminal; a status apps have is removed only by
   moving them with `--to`, dated today; a custom list exists on its own. The builder's calls:
   - An app is named by its appid or its store page's URL (`store.steampowered.com/app/<id>`,
-    `agecheck` included); anything else is refused, named without a query string or fragment.
+    `agecheck` included); anything else is refused, named without a query string, a fragment, or a URL's user name
+    and password (part 5).
     An app no sync has fetched is accepted, and the command names those the next sync fetches.
-  - Names lose their surrounding spaces and match exactly, case included. `tracking set` and
+  - Names lose their surrounding spaces and match exactly, case included. A name holding a
+    control character, a bidirectional one included, is refused, typed or imported (part 5). `tracking set` and
     `lists add` refuse an unknown status or list, naming those there are; only an import
     creates what it names, and says so before it asks.
   - Each change is one transaction that takes the write lock before it reads. The commands
@@ -567,7 +573,8 @@ The builder's calls:
   `IGDB: <why>.`, with code 1. A system with no store keeps no Twitch app: the step is skipped,
   with no line, and the code stays 0. Naming `igdb` for a profile that keeps none exits 1
   before any request: `the profile has no Twitch app for IGDB: run steam-manager igdb keep`, or
-  `, and <why>` in place of the advice when the store failed. The `IGDB:` line comes before
+  `, and <why>` in place of the advice when the store failed; a damaged entry gives its own
+  line alone (part 5). The `IGDB:` line comes before
   the `Sign-in:` line, which ends the summary, and the code is 1 when a host stopped or either
   line calls for it.
 - **An empty listing:** after a sync, each country whose latest archived listing holds no app
@@ -1102,7 +1109,8 @@ The builder's calls (2026-11-28):
   answer malformed: which one counts isn't known, so the app keeps its row and the load says so. Each time is floored to whole minutes, `seconds // 60`, as
   Augmented Steam's server floors HowLongToBeat's, so the two compare alike. A figure IGDB
   leaves out, as it does when nobody submitted one, or sends as `null`, stays blank. The rows'
-  own ids and the `uid` are read and not stored; any other field is reported.
+  own ids and the `uid` are read and not stored, and a `uid` that isn't the app's makes the
+  answer malformed (part 5); any other field is reported.
 - **Signed-in answers** (2026-12-02): each table is replaced whole when one of its latest answers
   changed: the private and the ignored apps from theirs; `owned_game` and `playtime` from the
   library and the play dates; the wishlist categories and memberships from theirs, or when the
@@ -1198,7 +1206,8 @@ The builder's calls (2026-11-28):
   (the final review of pull request B, 2026-12-10). It runs after `apps`, so an app tracked
   before any sync is asked once it is fetched. With nothing stale it mints no token: a Twitch
   app holds at most 25. Otherwise it mints one, held in memory for the run alone and never
-  stored, then asks 250 appids a batch, `api.igdb.com` paced at 0.25 s and `id.twitch.tv` at
+  stored, and ended once the step is done with it, a stopped host or another error included,
+  though not on Ctrl-C, which ends the run at once (part 5, 2026-12-11); then asks 250 appids a batch, `api.igdb.com` paced at 0.25 s and `id.twitch.tv` at
   1 s. A batch that fails is reported by its endpoint and the next is asked; a run of failures
   on the host ends the step, as in the other steps.
 - **Maximum ages**, by default: store categories and tags 7 days; the wishlist and the

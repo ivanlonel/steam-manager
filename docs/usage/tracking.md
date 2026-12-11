@@ -86,7 +86,7 @@ semicolons, a double-click also puts each line in one cell; the import then refu
 
 A CSV export keeps every name as it is, since an import reads the file back. A spreadsheet that
 opens it by a double-click can take a cell starting with `=`, `+`, `-` or `@` for a formula,
-and run it: names come from Steam and from other people's lists too. To only read the apps, an
+and run it: app names come from Steam, and a list's name from whoever made the file. To only read the apps, an
 XLSX export (`--output tracked.xlsx`) keeps every such cell as text.
 
 An import replaces everything: an app the file leaves out loses its status, and a list the file

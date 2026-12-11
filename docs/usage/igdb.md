@@ -64,8 +64,9 @@ Until a sync has listed a store's catalog (the `catalog` step, which a plain
 apps alone, and with them, through the client ID, which apps are yours. The summary then ends
 `IGDB: the catalog isn't listed yet; run steam-manager sync catalog.`
 
-First the step asks Twitch for a token, which the sync holds in memory alone and never keeps; a
-step with nothing stale asks for none. When Twitch refuses the Twitch app, the step ends, the
+First the step asks Twitch for a token, which the sync holds in memory alone and never keeps,
+and ends once the step is done with it; a step with nothing stale asks for none. `igdb keep`
+ends the token it checked the Twitch app with too. When Twitch refuses the Twitch app, the step ends, the
 other steps run, and the summary ends with:
 
 ```text
