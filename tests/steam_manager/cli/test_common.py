@@ -1,7 +1,7 @@
 """Tests for what every command shares: choosing the profile it works on."""
 
 import shutil
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 import pytest
@@ -188,3 +188,20 @@ def test_refusing_lets_any_other_value_error_through() -> None:
 
     with pytest.raises(ValueError, match=r"^a bug$"):
         command()
+
+
+@pytest.mark.parametrize(
+    ("moment", "today"),
+    [
+        # Past midnight in UTC, still the evening before three hours west of it.
+        (datetime(2027, 1, 1, 1, tzinfo=UTC), date(2026, 12, 31)),
+        (datetime(2027, 1, 1, 3, tzinfo=UTC), date(2027, 1, 1)),
+    ],
+)
+def test_today_is_the_local_date(home: Path, moment: datetime, today: date) -> None:
+    """The day a change is dated is the computer's, not UTC's."""
+    west = Context(
+        home, {}, unused, lambda: moment, MemoryStore, str, zone=timezone(timedelta(hours=-3))
+    )
+
+    assert west.today() == today
