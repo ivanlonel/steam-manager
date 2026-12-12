@@ -82,6 +82,38 @@ and the same in ORDER BY:
 Clicking a column's header moves it to the front of ORDER BY, ascending; a second click makes it
 descending, and a third takes it out. The other keys keep their order.
 
+## Header filters
+
+Under each header, a filter writes its SQL into WHERE, joined by `AND`, and applies it. WHERE
+stays the grid's one filter: what a header filter wrote can be changed or deleted there like any
+other SQL. When WHERE holds an `OR` outside parentheses, it goes in parentheses first, so the new
+condition applies to all of it.
+
+What a filter takes depends on what its column holds:
+
+- **Text**, such as `name`: what you type is looked for anywhere in it. `portal` writes
+  `"name" LIKE '%portal%' ESCAPE '\'`, with any `%` or `_` you typed escaped. A value that
+  starts with `=`, `<>`, `!=`, `<`, `<=`, `>` or `>=` compares instead, which gives dates a
+  range: `>= 2020-01-01` on `steam_release_date` writes `"steam_release_date" >= '2020-01-01'`.
+- **Numbers**, such as `price`: a number, after one of those operators if you like. `>= 10`
+  writes `"price" >= 10`, and `5` writes `"price" = 5`. Anything else is refused with the reason.
+- **Flags**, such as `owned`: a tick writes `"owned" = 1`, and a cross
+  `coalesce("owned", 0) = 0`, which keeps the rows without a value too.
+- **Lists**: `genres`, `store_categories`, `custom_lists` and `wishlist_categories` offer the names
+  the column holds. Choosing `Co-op` in `custom_lists` writes
+  `EXISTS (SELECT 1 FROM json_each("custom_lists") WHERE value = 'Co-op')`, and `Action` in
+  `genres` writes `', ' || "genres" || ', ' LIKE '%, Action, %' ESCAPE '\'`, which leaves out
+  `Action RPG`.
+
+Typed filters apply on Enter, or on leaving the box.
+
+## Columns
+
+**Columns**, above the grid, lists every column. A tick shows a column and no tick hides it, and
+**Up** and **Down** move it; dragging a header moves it too. Each change is kept in the profile's
+`settings.json`, under `columns`, and the grid opens with it next time. Hiding every column
+returns the grid to its default columns.
+
 ## What it refuses
 
 A filter or an order runs only as a read of your own database:

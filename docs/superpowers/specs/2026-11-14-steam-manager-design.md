@@ -110,7 +110,8 @@ The builder's calls (2026-11-28):
   `archive.sqlite`.
 - **Settings file:** JSON holding the SteamID, the home country, the fallback countries, the
   language, the maximum ages, `augmented_steam` and `itad` (both off by default; `itad` from
-  milestone 2, part 5). Only the ages the user
+  milestone 2, part 5), and `columns`, the columns chosen for each grid of the web interface,
+  written only once a grid has a choice (milestone 3). Only the ages the user
   changed are written, as ISO 8601 durations, so a release's new defaults reach existing
   profiles. A SteamID other than the profile folder's name is refused when the file is read:
   a tool that reads JSON numbers as floating point rounds a SteamID64, and the profile would
@@ -464,6 +465,20 @@ The builder's calls (2026-12-12):
   `browse/grid.py`); a grid with no defaults shows every column. A column's kind, which shapes
   its header filter, comes from the report's or the table's type: a flag, a number, a list
   (`genres`, `store_categories`, `custom_lists`, `wishlist_categories`) or text.
+- Header filters: each writes its SQL into the filter box, joined by AND, and applies the box, so
+  the box stays the grid's one filter. Text finds the value with `LIKE … ESCAPE '\'`, its `%`, `_`
+  and `\` escaped, or compares it as text when it starts with `=`, `<>`, `!=`, `<`, `<=`, `>` or
+  `>=`, which gives ISO dates a range. A number takes one of those operators, or `=` when none,
+  and a number as SQLite reads one; anything else is refused. A flag's tick is `= 1`, its cross
+  `coalesce(column, 0) = 0`. A list takes one of its names: `json_each` finds it in a JSON
+  array, and `genres`, text joined by `, `, is padded with the separator and searched with
+  `LIKE`. A list's names are the column's distinct values, read under the same guard and time
+  limit as a page.
+- The column chooser: a Columns list shows, hides and orders the columns, as dragging a header
+  does. Each change is kept in `settings.json`'s `columns`, by grid and only for grids the user
+  changed: which columns show and their order, not their widths. An empty choice forgets the
+  grid's entry. The file is replaced through a temporary one in the same folder, so a save that
+  fails leaves the old one whole.
 - Tabulator 6.7.1's release files live under `web/static/vendor/tabulator/`, byte for byte, with
   their license and checksums; the hooks skip them, and updating them is a pull request of its
   own, by hand.
