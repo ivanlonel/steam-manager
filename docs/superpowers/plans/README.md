@@ -37,7 +37,7 @@ The owner's order (2026-12-01):
 |    2 | Sign-in by username, password and Steam Guard (the sign-in, the minors, then the first run's fix) | #46–#47, #49 |
 |    3 | Tracking status and custom lists (the tables, reports and sync, then the commands and import)     | #50–#51      |
 |    4 | IGDB's time-to-beat (the storage, the fetch, then part 2's minors and Steam's new fields)         | #53–#55      |
-|    5 | IsThereAnyDeal's prices                                                                           |              |
+|    5 | IsThereAnyDeal's prices (parts 3 and 4's minors, the storage, then the fetch)                     | #56–#58      |
 
 The owner's decisions of 2026-12-01: this order, and Augmented Steam asks every account app,
 private ones included, once the library and ignored apps join them; profiles that already opted

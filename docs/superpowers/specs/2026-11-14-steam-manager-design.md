@@ -109,7 +109,8 @@ The builder's calls (2026-11-28):
 - **Profile folder:** `<data folder>/<steamid>/`, holding `settings.json`, `steam.sqlite` and
   `archive.sqlite`.
 - **Settings file:** JSON holding the SteamID, the home country, the fallback countries, the
-  language, the maximum ages and `augmented_steam` (off by default). Only the ages the user
+  language, the maximum ages, `augmented_steam` and `itad` (both off by default; `itad` from
+  milestone 2, part 5). Only the ages the user
   changed are written, as ISO 8601 durations, so a release's new defaults reach existing
   profiles.
 - **Countries** are stripped, upper-cased and refused unless they are two ASCII letters: a
@@ -204,6 +205,47 @@ The builder's calls (2026-11-28):
     isn't a JSON list of rows is retried like a failed request, as is one holding a row for an
     appid or game not asked, or whose id is neither text nor a number (part 5, 2026-12-11); a
     batch whose second request fails archives nothing (builder's calls, 2026-12-09).
+- **IsThereAnyDeal** (milestone 2, part 5), for the account apps' prices at the stores it follows
+  and their lows, asked with the user's own **IsThereAnyDeal key** (the owner's choice of
+  2026-11-30).
+  - Verified on 2026-12-11 from the OpenAPI document behind docs.isthereanydeal.com (API 2.11.0):
+    the server is `https://api.isthereanydeal.com`, and an endpoint that needs a key takes it as
+    the query parameter `key` or the header `ITAD-API-Key`; steam-manager sends the header only,
+    so the key never sits in a URL. `POST /lookup/id/shop/<shop>/v1` takes a JSON array of the
+    shop's ids, such as `["app/220"]`, and answers an object mapping each to a game id (a UUID)
+    or `null`. `POST /games/prices/v3` and `POST /games/historylow/v1` take a JSON array of 1 to
+    200 game ids and `country`: the first answers each game's `historyLow` (`all`, `y1`, `m3`)
+    and its `deals`, the second each game's `low`, with its store, price, regular price, cut and
+    timestamp. A price is `{amount, amountInt, currency}`. An account with a verified email may
+    send 1,000 requests in five minutes, then gets 429 with `Retry-After`. The terms allow
+    personal use and storing part of the data; an app should name IsThereAnyDeal or its API, and
+    must not imply affiliation, change the data (the links' affiliate tags included) or compete
+    with it.
+  - The live spike of 2026-12-12 (the plan's Task 1): Steam is shop 61. The lookup took 200, 500
+    and 1,000 ids, and answered exactly the ids asked; `prices/v3` refuses 201 with 400. A wrong
+    key, or none, gets 403 from `prices/v3`, with `{status_code, reason_phrase}`, while the
+    lookup answers 200 to either. `prices/v3` leaves out a game with no deal (about one in ten),
+    and `historylow/v1` a game with no low. No answer mixed currencies, and none held a voucher by
+    default. `amountInt` is `amount` × 100 for most currencies, but equal to it in yen, won and
+    rupiah. The deal links are `itad.link` redirects tagged with the key's app. No answer had
+    rate-limit headers.
+  - The owner's decisions (2026-12-11): the key lives in the system's credential store, one
+    entry per profile, kept by `itad keep`, which reads it unseen. The setting `itad`, off by
+    default, turns the step on, and a sync asks only with both, since each request tells
+    IsThereAnyDeal, under the user's key, which apps the account cares about. The account apps
+    are asked, not the catalog. The figures: the best deal now (store, price, regular price, cut
+    and link), the historical low (price, regular price, cut, store and date), and the 1-year and
+    3-month lows.
+  - A sync asks a batch of 200 appids, the prices' maximum, in three requests (builder's calls,
+    2026-12-11): the lookup of `["app/620", …]` at shop 61, then `prices/v3` and
+    `historylow/v1` with `country` the home country, for the distinct games found, skipped when
+    it found none. Each appid's share of the three is one answer, `itad_app`, keyed by appid in
+    the home country. A lookup answer that isn't an object with exactly the ids asked, each
+    mapped to a text or `null`, and a prices or historical-low answer that isn't a list of
+    objects whose `id` was asked, are retried like a failed request and never archived; a game
+    missing from an answer is allowed. The requests come 0.5 s apart, 600 in five minutes, which
+    leaves room under the limit for other tools sharing the key. A 403 from either of the last
+    two ends the step, the key refused; the batches already archived stay.
 - **Kaggle files.** `catalog import <folder>` reads a local folder holding the output of the
   owner's public `steam-games` notebook, as downloaded, and archives its answers under the
   source `kaggle`:
@@ -383,13 +425,14 @@ holds public data.
 
 ```text
 steam-manager profile add <steamid | profile url> --country BR [--fallback US] [--language english]
-                          [--augmented-steam]
+                          [--augmented-steam] [--itad]
 steam-manager profile list | show | remove
 steam-manager signin [--token | --password] # keep a sign-in: by QR code, password or token
 steam-manager signout                       # end the sign-in at Steam and forget it
 steam-manager igdb keep | forget            # the Twitch app a profile asks IGDB with
+steam-manager itad keep | forget            # the key a profile asks IsThereAnyDeal with
 steam-manager sync [lookups | wishlist | followed | ignored | library | augmented | catalog | apps
-                   | igdb | reviews] [--force] [--augmented-all]
+                   | itad | igdb | reviews] [--force] [--augmented-all]
 steam-manager catalog fetch --full          # every listed app as a full entry; resumable
 steam-manager catalog import <folder>       # Kaggle steam-games files
 steam-manager rebuild                       # replay the archive through the loader
@@ -466,10 +509,14 @@ The builder's calls:
   sign-in Steam didn't revoke stays kept, and the command exits 1 pointing at the account's
   authorized devices: a working sign-in never ends up out of reach, but for the rare losses of a
   replaced token that *Keeping it* and *Transport* name. `profile remove` signs out first,
-  forgets the profile's Twitch app in the same step (milestone 2, part 4), and keeps the profile
+  forgets the profile's Twitch app (milestone 2, part 4) and IsThereAnyDeal key (part 5) in the
+  same step, and keeps the profile
   when either fails, except on a system with no credential store. `profile show`
   ends with `Signed in: until <UTC time>`, `Signed in: no`, `Signed in: no, the pasted token expired at <UTC time>`, or `Signed in: unknown, <why>` when the store failed. Just before that line, it says
-  `IGDB: on`, `IGDB: off` or `IGDB: unknown, <why>` (milestone 2, part 4).
+  `IGDB: on`, `IGDB: off` or `IGDB: unknown, <why>` (milestone 2, part 4), then
+  `IsThereAnyDeal: on`, `IsThereAnyDeal: off`, `IsThereAnyDeal: off, a key is kept`,
+  `IsThereAnyDeal: on, but no key is kept: run steam-manager itad keep` or
+  `IsThereAnyDeal: unknown, <why>` (part 5).
 - **`igdb keep`** (milestone 2, part 4; builder's calls, 2026-12-09) reads the credential store
   before it asks anything, as `signin` does: a store missing or failed ends it with the store's
   line, and a damaged entry is passed over, since keeping replaces it. It asks for the client
@@ -483,6 +530,22 @@ The builder's calls:
   `the Twitch app kept for <steamid> is damaged: run steam-manager igdb keep`. **`igdb forget`**
   says `Forgot the Twitch app kept for <steamid>.` or `No Twitch app was kept for <steamid>.`
   Neither command prints the client ID or the secret.
+- **`itad keep`** (milestone 2, part 5; builder's calls, 2026-12-11) reads the credential store
+  before it asks anything, as `igdb keep` does, and passes over a damaged entry. It asks for the
+  key, unseen; without a terminal it is the first line of standard input. It checks the key with
+  a lookup of `["app/620"]` and that game's prices, which tell IsThereAnyDeal nothing about the
+  account, then keeps it: `Kept the IsThereAnyDeal key for <steamid>.`, followed while the
+  setting is off by `Set "itad": true in the profile's settings.json to have each sync ask for prices.`
+  A blank answer ends it `no key was given`; a refusal,
+  `IsThereAnyDeal refused the API key (HTTP <status>): nothing was kept`; no answer,
+  `IsThereAnyDeal didn't answer (<error>): nothing was kept`. The entry, service
+  `steam-manager-itad`, user name the SteamID64, holds the bare key; a blank one is damaged, and
+  the error names the profile, never the entry:
+  `the IsThereAnyDeal key kept for <steamid> is damaged: run steam-manager itad keep`.
+  **`itad forget`** says `Forgot the IsThereAnyDeal key kept for <steamid>.`, followed while the
+  setting is on by `Set "itad": false too, or each sync exits 1 asking for one.`, or
+  `No IsThereAnyDeal key was kept for <steamid>.` Neither command prints the key. `profile add --itad`
+  sets the setting.
 - **A damaged sign-in** (part 1b, 2026-12-02): an entry in the store that isn't a sign-in as
   steam-manager keeps one (not JSON, a key missing, a value of the wrong type) is an error that
   names the profile, never the entry: `the sign-in kept for <steamid> is damaged: run steam-manager signout`. `signout` forgets it, having nothing to revoke, and `signin` replaces
@@ -577,6 +640,20 @@ The builder's calls:
   line alone (part 5). The `IGDB:` line comes before
   the `Sign-in:` line, which ends the summary, and the code is 1 when a host stopped or either
   line calls for it.
+- **`sync` and IsThereAnyDeal** (milestone 2, part 5; builder's calls, 2026-12-11): the `itad`
+  step runs after `apps`, so every account app has the row the table's foreign key needs, and
+  asks the stale account apps in the home country: an answer fetched in another country is
+  stale. A sync reads the key only when the setting is on and the step would run; with the
+  setting off, the step is left out and the store isn't read. IsThereAnyDeal refusing the key
+  ends the step and lets the others run; the summary then says
+  `IsThereAnyDeal: the key was refused (HTTP <status>); run steam-manager itad keep.`, with
+  code 1. With the setting on and no key the store can give, the step is skipped and the
+  summary says `IsThereAnyDeal: <why>.`, with code 1, even on a system with no store, since the
+  user asked for prices: `the profile has no IsThereAnyDeal key: run steam-manager itad keep`,
+  or `, and <why>` in place of the advice when the store failed or is missing; a damaged entry
+  gives its own line alone. Naming `itad` exits 1 before any request with that reason, or, with
+  the setting off, `the profile doesn't ask IsThereAnyDeal: set "itad": true in <settings file>`.
+  The `IsThereAnyDeal:` line comes after the `IGDB:` line and before the `Sign-in:` line.
 - **An empty listing:** after a sync, each country whose latest archived listing holds no app
   is named in a warning on standard error, with a hint that the United Kingdom's code is `GB`,
   not `UK`: a country Steam doesn't know lists nothing, rather than failing.
@@ -1196,7 +1273,7 @@ The builder's calls (2026-11-28):
 
 - **Steps** run in this order, whatever order they are given in, with a load after each:
   `lookups`, `wishlist`, `followed`, `ignored`, `library`, `augmented`, `catalog`, `apps`,
-  `igdb`, `reviews`. The loader
+  `itad` (milestone 2, part 5), `igdb`, `reviews`. The loader
   checks store categories while it reads apps, the apps step reads the account lists from the
   database, and the reviews step reads review summaries from it. A load runs only when the step
   archived something. `augmented` starts once the account lists are loaded and runs alongside

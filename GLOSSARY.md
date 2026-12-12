@@ -21,8 +21,8 @@ archive keeps.
 _Avoid_: Response, record
 
 **Source**:
-A place raw answers come from: the Steam store, Augmented Steam's server, IGDB, Kaggle files or
-the Steam client protocol.
+A place raw answers come from: the Steam store, Augmented Steam's server, IGDB, IsThereAnyDeal,
+Kaggle files or the Steam client protocol.
 _Avoid_: Provider, backend, fetcher
 
 **Sign-in**:
@@ -34,6 +34,11 @@ _Avoid_: Login, session, token (for the sign-in itself)
 The application a user registers with Twitch, whose client ID and secret a profile keeps in the
 system's credential store to ask IGDB.
 _Avoid_: API key, IGDB account, sign-in (that is Steam's)
+
+**IsThereAnyDeal key**:
+The API key of the app a user registers with IsThereAnyDeal, which a profile keeps in the
+system's credential store to ask prices.
+_Avoid_: Token, sign-in, Twitch app
 
 **Sync**:
 Fetching what is stale from the sources into the raw archive and loading it into the database.
@@ -82,6 +87,11 @@ _Avoid_: Region, locale, primary country
 **Fallback country**:
 A store country asked, in order, only for apps the home country doesn't sell.
 _Avoid_: Secondary region, alternate store
+
+**Historical low**:
+The lowest price IsThereAnyDeal has recorded for a game across the stores it follows, in the home
+country's currency.
+_Avoid_: All-time low, ATL, record low
 
 **Store category**:
 A Steam store feature flag on an app, such as single-player or full controller support.
