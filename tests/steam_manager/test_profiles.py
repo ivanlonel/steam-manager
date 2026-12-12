@@ -262,11 +262,14 @@ def test_settings_naming_another_steamid_than_their_folder_are_refused(tmp_path:
     """A SteamID that isn't its folder's name, as a tool that rounds it writes, is refused."""
     folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
     path = folder / SETTINGS_FILE
-    rounded = json.loads(path.read_text(encoding="utf-8")) | {"steamid": STEAMID + 8}
-    path.write_text(json.dumps(rounded), encoding="utf-8")
+    rounded = int(float(STEAMID))
+    path.write_text(
+        json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"steamid": rounded}),
+        encoding="utf-8",
+    )
 
     with pytest.raises(
-        SettingsError, match=rf"settings\.json: steamid: {STEAMID + 8} isn't {STEAMID}, "
+        SettingsError, match=rf"settings\.json: steamid: {rounded} isn't {STEAMID}, "
     ):
         read_settings(folder)
 
