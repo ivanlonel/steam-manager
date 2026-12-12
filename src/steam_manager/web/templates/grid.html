@@ -27,10 +27,20 @@
     <input id="order" name="order" value="{{ order }}" spellcheck="false">
     <button type="submit">Apply</button>
   </form>
-  <details id="chooser">
-    <summary>Columns</summary>
-    <ol id="columns"></ol>
-  </details>
+  <div class="menus">
+    <details id="chooser">
+      <summary>Columns</summary>
+      <ol id="columns"></ol>
+    </details>
+    <details id="download">
+      <summary>Download</summary>
+      <ul>
+        {% for format in formats %}
+        <li><button type="button" data-format="{{ format }}">{{ format|upper }}</button></li>
+        {% endfor %}
+      </ul>
+    </details>
+  </div>
   <p id="error" role="alert" hidden></p>
   <div id="grid"></div>
 </main>

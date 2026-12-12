@@ -9,14 +9,18 @@ and every answer forbids scripts but the server's own, so text from a store can'
 import math
 import threading
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Final
+from functools import partial
+from tempfile import SpooledTemporaryFile
+from typing import IO, TYPE_CHECKING, Annotated, Final
+from urllib.parse import quote
 
-from fastapi import Body, FastAPI, HTTPException, Request, Response
+from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, PackageLoader, StrictUndefined
+from sqlalchemy.exc import DBAPIError
 
 from steam_manager.browse.app_page import app_images, app_sections
 from steam_manager.browse.grid import (
@@ -24,17 +28,27 @@ from steam_manager.browse.grid import (
     GridColumn,
     column_filter,
     grid_columns,
+    guarded,
     list_values,
     read_page,
+    select_text,
     shown_columns,
 )
 from steam_manager.browse.sql import QueryError, and_condition, order_to_front
 from steam_manager.db.reports import reports
-from steam_manager.export import exportable
+from steam_manager.export import (
+    Format,
+    MissingExtraError,
+    TooManyRowsError,
+    check_extra,
+    declared_types,
+    export_rows,
+    exportable,
+)
 from steam_manager.profiles import SettingsError, read_settings, save_settings
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sqlalchemy import Engine
@@ -55,6 +69,10 @@ _SAFE: Final = frozenset({"GET", "HEAD"})
 """The methods that change nothing, which any page may send."""
 _FIRST_PAGE: Final = "v_games"
 """The grid a profile opens on."""
+_SPOOLED_BYTES: Final = 16 * 1024 * 1024
+"""How much of a download stays in memory before it moves to a temporary file."""
+_CHUNK_BYTES: Final = 64 * 1024
+"""How much of a download goes out at a time."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,12 +121,12 @@ async def _guard(
     return response
 
 
-def _refused(error: ValueError) -> JSONResponse:
+def _refused(error: Exception) -> JSONResponse:
     """
     Answer a refused or failed query, or settings that can't be read, with why, for the page.
 
-    :param error: Why: a :class:`~steam_manager.browse.sql.QueryError` or a
-        :class:`~steam_manager.profiles.SettingsError`.
+    :param error: Why: a :class:`~steam_manager.browse.sql.QueryError`, a
+        :class:`~steam_manager.profiles.SettingsError`, or an export's refusal.
     :return: A 400 holding the reason as ``error``.
     """
     return JSONResponse({"error": str(error)}, status_code=400)
@@ -162,6 +180,7 @@ def make_web_app(profiles: Sequence[WebProfile]) -> FastAPI:
     _browsing(app, served, templates)
     _showing_apps(app, served, templates)
     _filtering(app, served)
+    _downloading(app, served)
     _choosing(app, served)
     return app
 
@@ -199,6 +218,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "values": f"/p/{steamid}/values/{name}",
             "keep": f"/p/{steamid}/columns/{name}",
             "app": f"/p/{steamid}/app",
+            "download": f"/p/{steamid}/download/{name}",
             "where": where,
             "order": order,
             "page_sizes": PAGE_SIZES,
@@ -216,6 +236,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "order": order,
             "report_names": report_names,
             "table_names": [table for table in names if table not in report_names],
+            "formats": list(Format),
             "config": config,
         }
         return templates.TemplateResponse(request, "grid.html", context)
@@ -277,6 +298,100 @@ def _showing_apps(
             "app_url": f"/p/{steamid}/app",
         }
         return templates.TemplateResponse(request, "app.html", context)
+
+
+def _downloading(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
+    """
+    Serve what a grid shows as a file: the rows its filter keeps, in its order, in its columns.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    """
+
+    @app.get("/p/{steamid}/download/{name}")
+    def download(  # the grid, then its format, filter, order and columns
+        steamid: int,
+        name: str,
+        *,
+        fmt: Annotated[Format, Query(alias="format")],
+        where: str = "",
+        order: str = "",
+        columns: Annotated[list[str] | None, Query()] = None,
+    ) -> Response:
+        profile = _served(served, steamid, name)
+        known = [column.name for column in _columns(profile, name)]
+        chosen = columns or known
+        if unknown := [column for column in chosen if column not in known]:
+            return _refused(QueryError(f"{name} has no column {unknown[0]!r}"))
+        # pylint: disable-next=consider-using-with  # _chunks closes it once it is sent
+        output = SpooledTemporaryFile(max_size=_SPOOLED_BYTES)  # noqa: SIM115  # as above
+        try:
+            _write_rows(
+                profile.reader, name, fmt, output, columns=chosen, where=where, order=order
+            )
+        except (QueryError, MissingExtraError, TooManyRowsError) as error:
+            output.close()
+            return _refused(error)
+        disposition = f"attachment; filename*=UTF-8''{quote(f'{name}.{fmt}')}"
+        return StreamingResponse(
+            _chunks(output),
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": disposition},
+        )
+
+
+def _write_rows(  # the grid, its format and output, then what it shows
+    engine: Engine,
+    name: str,
+    fmt: Format,
+    output: IO[bytes],
+    *,
+    columns: Sequence[str],
+    where: str,
+    order: str,
+) -> None:
+    """
+    Write the rows a grid shows, with SQLite allowing the user's SQL nothing but reading.
+
+    It has no time limit: a whole export can outlast the one a page has.
+
+    :param engine: The profile database, opened with
+        :func:`~steam_manager.browse.grid.open_reader`.
+    :param name: The table or report, already checked.
+    :param fmt: The format.
+    :param output: Where the rows go.
+    :param columns: The columns to write, already checked, in order.
+    :param where: The user's filter; empty for none.
+    :param order: The user's ORDER BY, without the keywords; empty for none.
+    :raise steam_manager.browse.sql.QueryError: When a fragment is refused, or SQLite refuses or
+        fails the query.
+    :raise steam_manager.export.MissingExtraError: When the format needs an extra that isn't
+        installed.
+    :raise steam_manager.export.TooManyRowsError: When Excel is asked for more rows than a sheet
+        holds.
+    """
+    check_extra(fmt)
+    statement = select_text(name, columns=columns, where=where, order=order)
+    with engine.connect() as connection:
+        types = declared_types(connection, name)
+        declared = [types[column] for column in columns]
+        with guarded(connection, seconds=None):
+            try:
+                export_rows(connection, statement, fmt, output, declared=declared)
+            except DBAPIError as error:
+                raise QueryError(str(error.orig)) from error
+
+
+def _chunks(output: IO[bytes]) -> Iterator[bytes]:
+    """
+    Read a written file from its start, and close it once read.
+
+    :param output: The file.
+    :yield: Its bytes, a chunk at a time.
+    """
+    with output:
+        output.seek(0)
+        yield from iter(partial(output.read, _CHUNK_BYTES), b"")
 
 
 def _filtering(app: FastAPI, served: Mapping[int, WebProfile]) -> None:

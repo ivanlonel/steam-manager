@@ -25,7 +25,8 @@ nav details {
 }
 
 nav details ul,
-#chooser ol {
+#chooser ol,
+#download ul {
   position: absolute;
   z-index: 20;
   max-height: 60vh;
@@ -66,9 +67,15 @@ h1 {
   justify-self: start;
 }
 
-#chooser {
-  position: relative;
+.menus {
+  display: flex;
+  gap: 1rem;
   margin-bottom: 0.5rem;
+}
+
+#chooser,
+#download {
+  position: relative;
 }
 
 #chooser li {
