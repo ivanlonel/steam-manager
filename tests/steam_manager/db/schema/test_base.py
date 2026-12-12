@@ -58,6 +58,7 @@ STEAM_TABLES: Final = frozenset(
         "app_track",
         "augmented_app",
         "igdb_app",
+        "itad_app",
         "review_event",
         # The loader's progress, dropped with the tables it describes.
         "loaded_answer",
