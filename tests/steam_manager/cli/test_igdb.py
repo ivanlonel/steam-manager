@@ -2,24 +2,20 @@
 
 import io
 import json
-from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Final
 
 import httpx
 import pytest
 
-from steam_manager.cli import ask_secret, make_app
 from steam_manager.credentials import IGDB_SERVICE, recall_twitch_app, remember_twitch_app
 from steam_manager.igdb import TwitchApp
 from tests._fakes import FailingWrites
-from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, fake_transport
-from tests.steam_manager.cli.conftest import GABEN, NO_STORE, NOW, Terminal, add_profile
+from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam
+from tests.steam_manager.cli.conftest import GABEN, NO_STORE, Terminal, add_profile, piped_app
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
     from pathlib import Path
 
-    from steam_manager.transport import Transport
     from tests._fakes import MemoryStore
     from tests.steam_manager.cli.conftest import Run
 
@@ -172,17 +168,7 @@ def test_igdb_keep_reads_two_lines_without_a_terminal(
     add_profile(home)
     monkeypatch.setattr("sys.stdin", io.StringIO(f"{CLIENT_ID}\n{UNSEEN}\n"))
 
-    @asynccontextmanager
-    async def connect() -> AsyncGenerator[Transport]:
-        yield fake_transport(FakeSteam())
-
-    app = make_app(
-        environ={"STEAM_MANAGER_HOME": str(home)},
-        connect=connect,
-        now=lambda: NOW,
-        credentials=lambda: store,
-        read_secret=ask_secret,
-    )
+    app = piped_app(home, store)
 
     assert app(("igdb", "keep"), result_action="return_value") == 0
     assert recall_twitch_app(store, GABEN) == TwitchApp(CLIENT_ID, UNSEEN)

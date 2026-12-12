@@ -29,7 +29,7 @@ from steam_manager.kaggle import RAW_FILE
 from steam_manager.profiles import ARCHIVE_FILE
 from tests._fakes import FailingWrites, LockedServiceStore, MemoryStore
 from tests.steam_manager._kaggle import write_notebook
-from tests.steam_manager._steam import IGDB_FIXTURES, ITAD_FIXTURES, FakeSteam, sold
+from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad, sold
 from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.cli.conftest import (
     ACCESS,
@@ -854,18 +854,6 @@ ITAD_KEY: Final = ItadKey("secret-itad")
 """The IsThereAnyDeal key a profile keeps."""
 NO_ITAD_KEY: Final = "the profile has no IsThereAnyDeal key"
 """How an error and the summary begin to say the profile keeps no key."""
-
-
-def refused_by_itad(request: httpx.Request) -> httpx.Response | None:
-    """
-    Refuse the key at IsThereAnyDeal's prices, as it refuses a wrong one.
-
-    :param request: The request.
-    :return: The recorded refusal for the prices, or ``None``.
-    """
-    if request.url.path != "/games/prices/v3":
-        return None
-    return httpx.Response(403, json=json.loads((ITAD_FIXTURES / "refused.json").read_bytes()))
 
 
 def test_sync_with_itad_off_never_reads_the_store(

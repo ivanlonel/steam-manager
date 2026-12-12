@@ -54,6 +54,7 @@ from tests.steam_manager._steam import (
     TOKEN,
     FakeSteam,
     fake_transport,
+    refused_by_itad,
     sold,
 )
 from tests.steam_manager.loader._archive import put
@@ -1687,18 +1688,6 @@ def test_igdb_answers_load_into_igdb_app(profile: OpenProfile) -> None:
     assert report.fetched[Kind.IGDB_APP] == 1
 
 
-def itad_refused(request: httpx.Request) -> httpx.Response | None:
-    """
-    Refuse the key at IsThereAnyDeal's prices, as it refuses a wrong one.
-
-    :param request: The request.
-    :return: The recorded refusal for the prices, or ``None``.
-    """
-    if request.url.path != "/games/prices/v3":
-        return None
-    return httpx.Response(403, json=json.loads((ITAD_FIXTURES / "refused.json").read_bytes()))
-
-
 def test_the_itad_step_asks_the_stale_account_apps_in_the_home_country(tmp_path: Path) -> None:
     """Stale account apps go in the home country: a fresh answer isn't, one from abroad is."""
     body = (ITAD_FIXTURES / "itad_app-620.json").read_text(encoding="utf-8")
@@ -1754,7 +1743,7 @@ def test_itad_runs_after_apps_and_before_igdb(tmp_path: Path) -> None:
 
 def test_a_refused_key_ends_the_itad_step_and_the_rest_runs(tmp_path: Path) -> None:
     """A refused key ends the step at its first batch; the report says so and the rest runs."""
-    steam = FakeSteam(wishlist=range(620, 821), followed=[], fail=itad_refused)
+    steam = FakeSteam(wishlist=range(620, 821), followed=[], fail=refused_by_itad)
     with opened(tmp_path, itad=True) as profile:
         report = run(profile, steam, steps=[Step.WISHLIST, Step.ITAD, Step.REVIEWS], itad=KEY)
 
@@ -1769,7 +1758,7 @@ def test_a_refused_key_ends_the_itad_step_and_the_rest_runs(tmp_path: Path) -> N
 def test_a_refused_key_fails_the_itad_part(tmp_path: Path) -> None:
     """The step's part counts the apps to ask, and a refused key fails it."""
     refused = Recorder()
-    steam = FakeSteam(wishlist=[620], followed=[], fail=itad_refused)
+    steam = FakeSteam(wishlist=[620], followed=[], fail=refused_by_itad)
     with opened(tmp_path, itad=True) as profile:
         run(profile, steam, steps=[Step.WISHLIST, Step.ITAD], itad=KEY, progress=refused)
 
