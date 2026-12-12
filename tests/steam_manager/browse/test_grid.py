@@ -410,6 +410,12 @@ def test_list_values(lists: Engine) -> None:
     assert list_values(lists, "l", "genres") == ["Action", "Action RPG", "Casual", "Indie"]
 
 
+def test_list_values_refuses_a_column_the_grid_lacks(reader: Engine) -> None:
+    """A list column's name on a grid without that column offers nothing, not the name as text."""
+    with pytest.raises(QueryError, match="genres"):
+        list_values(reader, "t", "genres")
+
+
 @pytest.mark.parametrize(("name", "column"), [("l", "n"), ("nope", "genres")])
 def test_list_values_refuses(lists: Engine, name: str, column: str) -> None:
     """Only a list column, of a table or report the database holds, offers values."""

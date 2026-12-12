@@ -483,6 +483,10 @@ def list_values(engine: Engine, name: str, column: str) -> list[str]:
         message = f"{column!r} isn't a list column"
         raise QueryError(message)
     _check_name(engine, name)
+    with engine.connect() as connection:
+        if column not in connection.execute(_COLUMNS, {"name": name}).scalars().all():
+            message = f"{name} has no column {column!r}"
+            raise QueryError(message)
     separator = LIST_COLUMNS[column]
     source, quoted = quote_name(name), quote_name(column)
     if separator is None:
