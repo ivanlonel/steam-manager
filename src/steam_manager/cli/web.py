@@ -79,7 +79,8 @@ def _serve(profiles: Sequence[WebProfile], listening: socket.socket, *, browser:
     opener = threading.Thread(target=_open_when_started, args=(server, url, stopped), daemon=True)
     if browser:
         opener.start()
-    print(f"Serving on {url} (Ctrl-C stops it)")
+    # Flushed: through a pipe, the address would otherwise wait in the buffer until the end.
+    print(f"Serving on {url} (Ctrl-C stops it)", flush=True)
     try:
         server.run(sockets=[listening])
     finally:
