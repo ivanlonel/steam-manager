@@ -1,8 +1,8 @@
-# Milestones 1 and 2: where they stand
+# Milestones 1 to 3: where they stand
 
 Milestone 1 is done; v0.1.0 is its release. Milestone 2 began with its interview with the owner
 on 2026-12-01, which set its parts below; it is done, and v0.2.0 is its release. Milestone 3, the
-web interface, begins with its own interview with the owner.
+web interface, began with its interview with the owner on 2026-12-12, which set its parts below.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -87,6 +87,29 @@ historical low with its store and date, and the 1-year and 3-month lows, in the 
 currency. A live spike comes first, with a key the owner registers. Part 5 also pays down every
 deferred minor of parts 3 and 4, since milestone 2 has no part 6. Its plan is
 `2026-12-11-m2-part5-itad-prices.md`.
+
+## Milestone 3
+
+The owner's order (2026-12-12):
+
+| Part | Stage                                                                                  | Pull request |
+| ---: | -------------------------------------------------------------------------------------- | ------------ |
+|    1 | Browsing: the server and the grid, header filters and the column chooser, the app page |              |
+|    2 | Organizing apps from rows, in bulk on a selection or a search                          |              |
+|    3 | Syncs from the browser with progress, and syncing chosen apps on demand                |              |
+|    4 | Sign-in, keys and profiles in the browser                                              |              |
+|    5 | Charts                                                                                 |              |
+
+The owner's decisions of 2026-12-12: the browser is for browsing and filtering the reports,
+organizing apps, running syncs, sign-in, keys and profiles, charts, and syncing chosen apps on
+demand (one app, a list's apps, or a search's results). It answers this computer only
+(`127.0.0.1`, no password). For part 1: the grid is Tabulator, vendored; its filter is a SQL
+condition, as DBeaver's, which a filter under each header adds to with AND, and an ORDER BY box
+which a header click moves its column to the front of; each grid opens with default columns, and a
+chooser's choice is kept in the profile; the grid browses the tables too; an app's page shows
+everything the database holds about it, images from Steam's servers included; Download exports what
+the grid shows; the web interface is an extra, `web`. Its plan is
+`2026-12-12-m3-part1-web-browse.md`.
 
 ## How a stage runs
 
