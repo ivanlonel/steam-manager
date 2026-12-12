@@ -1,5 +1,7 @@
 """Tests for the commands that talk to Steam, and how they show their progress."""
 
+# pylint: disable=too-many-lines  # one test module per source module; the sync has many cases
+
 import io
 import json
 from datetime import timedelta
@@ -14,17 +16,20 @@ from steam_manager.archive import Archive
 from steam_manager.cli.sync import PlainProgress, RichProgress, progress_for
 from steam_manager.credentials import (
     IGDB_SERVICE,
+    ITAD_SERVICE,
     SERVICE,
     SignIn,
     remember,
+    remember_itad_key,
     remember_twitch_app,
 )
 from steam_manager.igdb import TwitchApp
+from steam_manager.itad import ItadKey
 from steam_manager.kaggle import RAW_FILE
 from steam_manager.profiles import ARCHIVE_FILE
-from tests._fakes import FailingWrites, MemoryStore
+from tests._fakes import FailingWrites, LockedServiceStore, MemoryStore
 from tests.steam_manager._kaggle import write_notebook
-from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, sold
+from tests.steam_manager._steam import IGDB_FIXTURES, ITAD_FIXTURES, FakeSteam, sold
 from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.cli.conftest import (
     ACCESS,
@@ -35,6 +40,7 @@ from tests.steam_manager.cli.conftest import (
     Auth,
     Terminal,
     add_profile,
+    itad_on,
 )
 from tests.steam_manager.loader._archive import put, recorded
 
@@ -842,3 +848,173 @@ def test_a_failed_store_ends_the_summary_with_igdb_why(
     assert capsys.readouterr().out.splitlines()[-1] == (
         "IGDB: the system's credential store failed (RuntimeError)."
     )
+
+
+ITAD_KEY: Final = ItadKey("secret-itad")
+"""The IsThereAnyDeal key a profile keeps."""
+NO_ITAD_KEY: Final = "the profile has no IsThereAnyDeal key"
+"""How an error and the summary begin to say the profile keeps no key."""
+
+
+def refused_by_itad(request: httpx.Request) -> httpx.Response | None:
+    """
+    Refuse the key at IsThereAnyDeal's prices, as it refuses a wrong one.
+
+    :param request: The request.
+    :return: The recorded refusal for the prices, or ``None``.
+    """
+    if request.url.path != "/games/prices/v3":
+        return None
+    return httpx.Response(403, json=json.loads((ITAD_FIXTURES / "refused.json").read_bytes()))
+
+
+def test_sync_with_itad_off_never_reads_the_store(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With the setting off, a plain sync skips the step without reading the key, and ends 0."""
+    add_profile(home)
+    steam = FakeSteam(wishlist=[620], followed=[])
+
+    assert run("sync", steam=steam, credentials=LockedServiceStore(ITAD_SERVICE)) == 0
+
+    assert steam.itad_asked() == []
+    assert "IsThereAnyDeal" not in capsys.readouterr().out
+
+
+def test_steps_without_itad_never_read_the_key(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With the setting on, steps named without itad leave the key unread, and end 0."""
+    itad_on(add_profile(home))
+    steam = FakeSteam(wishlist=[620], followed=[])
+
+    assert run("sync", "wishlist", steam=steam, credentials=LockedServiceStore(ITAD_SERVICE)) == 0
+
+    assert "IsThereAnyDeal" not in capsys.readouterr().out
+
+
+def test_a_sync_with_itad_on_and_a_key_asks_it(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With the setting on and a key kept, a plain sync asks the account apps' prices, ending 0."""
+    itad_on(add_profile(home))
+    remember_itad_key(store, GABEN, ITAD_KEY)
+    steam = FakeSteam(wishlist=[620], followed=[])
+
+    assert run("sync", steam=steam) == 0
+
+    assert steam.itad_asked() == [[620]]
+    assert all(request_params.get("key") is None for _path, request_params in steam.asked)
+    assert "IsThereAnyDeal" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("credentials", "why"),
+    [
+        (None, ": run steam-manager itad keep"),
+        (
+            NO_STORE,
+            (
+                ", and this system has no credential store steam-manager can use, so it can't "
+                "keep an IsThereAnyDeal key"
+            ),
+        ),
+        (
+            LockedServiceStore(ITAD_SERVICE),
+            ", and the system's credential store failed (KeyringLocked)",
+        ),
+    ],
+)
+def test_sync_with_itad_on_and_no_key_exits_1(
+    run: Run,
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    credentials: Credentials | None,
+    why: str,
+) -> None:
+    """A plain sync runs the rest and ends with the line; naming itad ends 1 before any request."""
+    itad_on(add_profile(home))
+    steam = FakeSteam(wishlist=[620], followed=[])
+
+    assert run("sync", steam=steam, credentials=credentials) == 1
+    plain = capsys.readouterr().out.splitlines()
+    asked_by_plain = bool(steam.asked)
+    steam.asked.clear()
+    assert run("sync", "itad", steam=steam, credentials=credentials) == 1
+
+    assert asked_by_plain
+    assert f"IsThereAnyDeal: {NO_ITAD_KEY}{why}." in plain
+    assert steam.itad_asked() == []
+    assert not steam.asked
+    assert capsys.readouterr().err == f"error: {NO_ITAD_KEY}{why}\n"
+
+
+def test_sync_itad_with_a_damaged_key_says_only_that(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A blank entry is named as damaged, without claiming the profile keeps no key."""
+    itad_on(add_profile(home))
+    store.entries[ITAD_SERVICE, str(GABEN)] = " "
+
+    assert run("sync", "itad", steam=FakeSteam()) == 1
+
+    assert capsys.readouterr().err == (
+        f"error: the IsThereAnyDeal key kept for {GABEN} is damaged: run steam-manager itad keep\n"
+    )
+
+
+def test_sync_itad_with_the_setting_off_exits_1_naming_it(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Naming the step for a profile not asking IsThereAnyDeal names the setting."""
+    folder = add_profile(home)
+    remember_itad_key(store, GABEN, ITAD_KEY)
+    steam = FakeSteam()
+
+    assert run("sync", "itad", steam=steam) == 1
+
+    assert not steam.asked
+    assert capsys.readouterr().err == (
+        'error: the profile doesn\'t ask IsThereAnyDeal: set "itad": true in '
+        f"{folder / 'settings.json'}\n"
+    )
+
+
+def test_a_sync_whose_key_is_refused_runs_the_rest_and_exits_1(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refused key ends the step; the others run, and the summary says what to do."""
+    itad_on(add_profile(home))
+    remember_itad_key(store, GABEN, ITAD_KEY)
+    steam = FakeSteam(wishlist=[620], followed=[], fail=refused_by_itad)
+
+    assert run("sync", "wishlist", "itad", "reviews", steam=steam) == 1
+
+    assert steam.methods()[-1] == "appreviewhistogram"
+    out = capsys.readouterr().out
+    assert out.splitlines()[-1] == (
+        "IsThereAnyDeal: the key was refused (HTTP 403); run steam-manager itad keep."
+    )
+    assert "secret-" not in out
+
+
+def test_the_itad_line_comes_between_igdb_and_the_sign_in(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With all three failing, IGDB's line comes first, then IsThereAnyDeal's, then the sign-in."""
+    itad_on(add_profile(home))
+    remember(store, GABEN, SignIn(fake_token(GABEN, NOW - timedelta(hours=1)), renewable=False))
+    remember_twitch_app(store, GABEN, TWITCH)
+    remember_itad_key(store, GABEN, ITAD_KEY)
+
+    def refusing(request: httpx.Request) -> httpx.Response | None:
+        return refused_by_twitch(request) or refused_by_itad(request)
+
+    steam = FakeSteam(wishlist=[620], followed=[], listings={"BR": [620], "US": []}, fail=refusing)
+
+    assert run("sync", "wishlist", "catalog", "itad", "igdb", steam=steam) == 1
+
+    last_three = capsys.readouterr().out.splitlines()[-3:]
+    assert last_three[0].startswith("IGDB: Twitch refused")
+    assert last_three[1].startswith("IsThereAnyDeal: the key was refused")
+    assert last_three[2].startswith("Sign-in: ")

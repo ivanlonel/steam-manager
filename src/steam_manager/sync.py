@@ -48,6 +48,7 @@ from steam_manager.igdb import (
     igdb_apps,
     revoke_token,
 )
+from steam_manager.itad import ITAD, ITAD_BATCH, ItadRefusedError, itad_apps
 from steam_manager.loader import LoadReport, load
 from steam_manager.loader.reviews import EXACT_UP_TO
 from steam_manager.steam.account import (
@@ -90,6 +91,7 @@ if TYPE_CHECKING:
 
     from steam_manager.archive import Archive
     from steam_manager.igdb import TwitchApp
+    from steam_manager.itad import ItadKey
     from steam_manager.profiles import OpenProfile
     from steam_manager.transport import Transport
 
@@ -162,6 +164,11 @@ class Step(StrEnum):
     """Each country's listing, and a light entry per app listed."""
     APPS = "apps"
     """Full entries for the account apps and the apps they reference, and their figures."""
+    ITAD = "itad"
+    """
+    IsThereAnyDeal's prices for the account apps, in the home country; only for a profile that
+    turned it on and keeps a key. It runs once the apps are fetched, so each has its row.
+    """
     IGDB = "igdb"
     """
     IGDB's game and time to beat for every app in the catalog; only for a profile that keeps a
@@ -304,6 +311,11 @@ class SyncReport:  # pylint: disable=too-many-instance-attributes  # a field per
     """
     Whether the igdb step asked nothing because no store's catalog is listed yet: IGDB would have
     learned the account's apps alone.
+    """
+    itad_refused: str = ""
+    """
+    Why IsThereAnyDeal refused the key, which ended the itad step, such as ``the key was refused
+    (HTTP 403)``.
     """
 
 
@@ -915,6 +927,26 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         ]
         await self._ask_each("histograms", requests)
 
+    async def itad(self, key: ItadKey) -> None:
+        """
+        Ask IsThereAnyDeal about every stale account app, in batches, in the home country.
+
+        A refused key ends the step: every batch after would be refused too.
+
+        :param key: The profile's IsThereAnyDeal key.
+        """
+        home = self._profile.settings.home_country
+        account = self._appids(select(App.appid).where(App.appid.in_(_ACCOUNT)))
+        keys = self._stale(Kind.ITAD_APP, map(str, sorted(account)), home, source=ITAD)
+        with self._part("itad", len(keys)) as part:
+            try:
+                for batch in itertools.batched(map(int, keys), ITAD_BATCH, strict=False):
+                    await self._one(itad_apps(self._transport, key, batch, country=home))
+                    part.advance(len(batch))
+            except ItadRefusedError as error:
+                part.fail()
+                self.report.itad_refused = f"the key was refused (HTTP {error.status})"
+
     async def igdb(self, app: TwitchApp) -> None:
         """
         Ask IGDB about every stale app in the catalog, in batches, with a token minted for it.
@@ -1086,6 +1118,7 @@ async def sync(  # noqa: PLR0913  # one keyword per option and credential the co
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     access_token: str | None = None,
     igdb: TwitchApp | None = None,
+    itad: ItadKey | None = None,
 ) -> SyncReport:
     """
     Fetch what is stale, archiving it as it arrives and loading it after each step.
@@ -1094,7 +1127,8 @@ async def sync(  # noqa: PLR0913  # one keyword per option and credential the co
     :param transport: Sends the requests.
     :param steps: The steps to run; they run in :class:`Step`'s order, whatever order this is.
         ``augmented`` runs only when the profile opted in, ``ignored`` and ``library`` only
-        with *access_token*, and ``igdb`` only with *igdb*.
+        with *access_token*, ``itad`` only with *itad* for a profile that turned it on, and
+        ``igdb`` only with *igdb*.
     :param force: Whether to fetch fresh answers too.
     :param catalog_reviews: Whether to fetch exact review totals for every app with enough
         reviews, not only for the account apps.
@@ -1106,6 +1140,8 @@ async def sync(  # noqa: PLR0913  # one keyword per option and credential the co
     :param access_token: The account's access token, which adds the steps that need a sign-in
         and the wishlist's categories; ``None`` leaves them out.
     :param igdb: The profile's Twitch app, which adds the ``igdb`` step; ``None`` leaves it out.
+    :param itad: The profile's IsThereAnyDeal key, which adds the ``itad`` step when the profile
+        turned it on; ``None`` leaves it out.
     :return: What the sync fetched, what failed, what its loads found, why it stopped, and how
         many apps wait for Augmented Steam.
     """
@@ -1134,12 +1170,16 @@ async def sync(  # noqa: PLR0913  # one keyword per option and credential the co
         Step.AUGMENTED: run.augmented,
         Step.CATALOG: run.catalog,
         Step.APPS: run.apps,
+        **({} if itad is None else {Step.ITAD: partial(run.itad, itad)}),
         **({} if igdb is None else {Step.IGDB: partial(run.igdb, igdb)}),
         Step.REVIEWS: partial(run.reviews, catalog=catalog_reviews),
     }
     # Each request tells the server an account app: only with the profile's consent.
     if not profile.settings.augmented_steam:
         del actions[Step.AUGMENTED]
+    # Each request tells IsThereAnyDeal the account apps: only with the profile's consent too.
+    if not profile.settings.itad:
+        actions.pop(Step.ITAD, None)
     return await run.run(action for step, action in actions.items() if step in steps)
 
 

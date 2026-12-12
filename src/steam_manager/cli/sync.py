@@ -25,9 +25,11 @@ from steam_manager.cli.common import fail
 from steam_manager.cli.output import import_summary, sync_summary
 from steam_manager.credentials import (
     CredentialStoreError,
+    DamagedItadKeyError,
     DamagedTwitchAppError,
     NoCredentialStoreError,
     access_token,
+    recall_itad_key,
     recall_twitch_app,
 )
 from steam_manager.kaggle import ImportInputError, import_catalog
@@ -42,6 +44,7 @@ from steam_manager.transport import FetchError
 if TYPE_CHECKING:
     from steam_manager.cli.common import Context
     from steam_manager.igdb import TwitchApp
+    from steam_manager.itad import ItadKey
     from steam_manager.profiles import OpenProfile
     from steam_manager.sync import SyncReport
     from steam_manager.transport import Transport
@@ -281,24 +284,41 @@ def _no_twitch_app(why: CredentialStoreError | None) -> str:
     return f"the profile has no Twitch app for IGDB{tail}"
 
 
+def _no_itad_key(why: CredentialStoreError | None) -> str:
+    """
+    Say why the ``itad`` step can't run for a profile that turned it on: no key it can read.
+
+    :param why: Why the key couldn't be read, or ``None`` when none is kept.
+    :return: The reason, which ends an error or the summary's line.
+    """
+    if isinstance(why, DamagedItadKeyError):
+        return str(why)  # it names the profile, and what to run
+    tail = f", and {why}" if why else ": run steam-manager itad keep"
+    return f"the profile has no IsThereAnyDeal key{tail}"
+
+
 def _finish(
     report: SyncReport,
     empty: Sequence[str],
     sign_in: SignInError | CredentialStoreError | FetchError | None = None,
     igdb: CredentialStoreError | None = None,
+    itad: str | None = None,
 ) -> int:
     """
     Print what a sync did, after a warning per country that listed nothing.
 
-    The ``IGDB:`` line comes before the ``Sign-in:`` line, which ends the summary.
+    The ``IGDB:`` line, then the ``IsThereAnyDeal:`` line, come before the ``Sign-in:`` line,
+    which ends the summary.
 
     :param report: What it did and found.
     :param empty: The countries whose listing holds no app.
     :param sign_in: Why the profile's sign-in couldn't serve, or ``None``.
     :param igdb: Why the profile's Twitch app couldn't be read, or ``None``.
+    :param itad: Why the profile, which asks IsThereAnyDeal, has no key it can read, or ``None``.
     :return: The exit code: 1 when a host kept failing; when Twitch refused the Twitch app, or a
-        working credential store couldn't give it; or when a sign-in kept in a working credential
-        store couldn't serve, Steam's refusal and its failing to answer alike.
+        working credential store couldn't give it; when IsThereAnyDeal refused the key, or a
+        profile asking it has none; or when a sign-in kept in a working credential store
+        couldn't serve, Steam's refusal and its failing to answer alike.
     """
     for country in empty:
         print(
@@ -316,6 +336,13 @@ def _finish(
     # With no store, no Twitch app can have been kept: IGDB is off, which is fine.
     elif igdb is not None and not isinstance(igdb, NoCredentialStoreError):
         print(f"IGDB: {igdb}.")
+        code = 1
+    # The profile asked for prices, so even no store at all is a reason to say why none came.
+    if report.itad_refused:
+        print(f"IsThereAnyDeal: {report.itad_refused}; run steam-manager itad keep.")
+        code = 1
+    elif itad is not None:
+        print(f"IsThereAnyDeal: {itad}.")
         code = 1
     # With no store, no sign-in can have been kept: a public profile's sync, which is fine.
     if isinstance(sign_in, NoCredentialStoreError):
@@ -378,6 +405,31 @@ class _Steam:
         except CredentialStoreError as error:
             return None, error
 
+    def _itad_key(self, folder: Path, steps: Sequence[Step]) -> tuple[ItadKey | None, str | None]:
+        """
+        Read the profile's IsThereAnyDeal key, when it asks IsThereAnyDeal and the step runs.
+
+        :param folder: The profile's folder.
+        :param steps: The steps named; all of them when none is.
+        :return: The key, or ``None``; and why the step can't run though it should, or ``None``.
+            The setting off is a reason only when the step is named.
+        """
+        settings = read_settings(folder)
+        if not settings.itad:
+            if Step.ITAD not in steps:
+                return None, None  # the store isn't read: the profile didn't ask for prices
+            return None, (
+                'the profile doesn\'t ask IsThereAnyDeal: set "itad": true in '
+                f"{folder / SETTINGS_FILE}"
+            )
+        if steps and Step.ITAD not in steps:
+            return None, None
+        try:
+            key = recall_itad_key(self._context.credentials(), settings.steamid)
+        except CredentialStoreError as error:
+            return None, _no_itad_key(error)
+        return key, None if key is not None else _no_itad_key(None)
+
     def _progress(self) -> Progress:
         """
         Make the progress of a run: bars on standard error when it is a terminal.
@@ -410,8 +462,10 @@ class _Steam:
             it, when ``augmented`` or ``--augmented-all`` is named for a profile that hasn't
             opted in, when the profile's sign-in couldn't serve, when ``ignored`` or
             ``library`` is named for a profile that isn't signed in, when ``igdb`` is named for
-            one that keeps no Twitch app, or when Twitch refused the one it keeps or the
-            credential store failed to give it.
+            one that keeps no Twitch app, when Twitch refused the one it keeps or the credential
+            store failed to give it, when ``itad`` is named for a profile that doesn't ask
+            IsThereAnyDeal, or when a profile that asks it has no key it can read, or its key
+            was refused.
         """
         folder = self._context.profile(profile)
         if augmented_all and steps:
@@ -428,6 +482,9 @@ class _Steam:
             twitch_app, igdb = self._twitch_app(read_settings(folder).steamid)
             if Step.IGDB in steps and twitch_app is None:
                 return fail(_no_twitch_app(igdb))
+        itad_key, itad = self._itad_key(folder, steps)
+        if Step.ITAD in steps and itad is not None:
+            return fail(itad)
         progress = self._progress()
         async with self._context.connect() as transport:
             token, sign_in = None, None
@@ -455,11 +512,12 @@ class _Steam:
                     progress=progress,
                     access_token=token,
                     igdb=twitch_app,
+                    itad=itad_key,
                 )
                 # Opening loaded what an interrupted sync archived: its findings are reported too.
                 report.load.merge(opened.report)
                 empty = _empty_listings(opened)
-        return _finish(report, empty, sign_in, igdb)
+        return _finish(report, empty, sign_in, igdb, itad)
 
     async def fetch(
         self, *, full: bool = False, profile: str | None = None, force: bool = False
