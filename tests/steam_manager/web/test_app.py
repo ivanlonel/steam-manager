@@ -359,6 +359,7 @@ def test_app_page_shows_what_the_database_holds(client: TestClient) -> None:
     )
     assert 'href="https://store.steampowered.com/app/620/"' in page
     assert "app_review_summary" in page
+    assert "<h2>offer_price" in page
     assert f'href="/p/{STEAMID}/app/323180"' in page
 
 
