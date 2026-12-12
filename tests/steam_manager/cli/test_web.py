@@ -1,9 +1,10 @@
 """Tests for the web command."""
 
+import io
 import socket
 import sys
 import webbrowser
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 import pytest
 import uvicorn
@@ -116,6 +117,41 @@ def test_web_serves_on_localhost(
     assert (
         client.get("/", follow_redirects=False).headers["location"] == f"/p/{GABEN}/grid/v_games"
     )
+
+
+class Piped(io.StringIO):
+    """Standard output as a pipe holds it: only what was flushed has reached its reader."""
+
+    def __init__(self) -> None:
+        """Start empty, with nothing flushed."""
+        super().__init__()
+        self.flushed = ""
+        """What had been written at the last flush."""
+
+    @override
+    def flush(self) -> None:
+        """Pass on what was written so far."""
+        self.flushed = self.getvalue()
+
+
+def test_web_says_where_it_serves_before_serving(
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The address reaches standard output before the server runs, even through a pipe."""
+    add_profile(home)
+    piped = Piped()
+    monkeypatch.setattr(sys, "stdout", piped)
+    seen: list[str] = []
+
+    def run_server(_self: uvicorn.Server, sockets: list[socket.socket] | None = None) -> None:
+        del sockets
+        seen.append(piped.flushed)
+
+    monkeypatch.setattr(uvicorn.Server, "run", run_server)
+
+    assert run("web", "--port", "0", "--no-browser") == 0
+
+    assert "Serving on http://127.0.0.1:" in seen[0]
 
 
 def test_web_no_browser(run: Run, home: Path, served: Served, opened: list[str]) -> None:
