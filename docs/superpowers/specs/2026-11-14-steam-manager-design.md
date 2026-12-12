@@ -649,6 +649,12 @@ The builder's calls, where the owner set no value:
     IGDB sent it: the rows of `external_games` naming the appid, then the times of the games
     they name. An appid IGDB doesn't know is kept as two empty lists, so it ages like any other;
     an answer missing a list is malformed;
+  - `itad_app`, source `itad` (milestone 2, part 5; builder's call, 2026-12-11): one app's share
+    of IsThereAnyDeal's three answers, `{"game": ..., "prices": ..., "history_low": ...}`, in the
+    home country asked: the game id the lookup gave the appid, then the game's items of
+    `prices/v3` and `historylow/v1`, each as IsThereAnyDeal sent it, or `null` where it sent
+    none. An appid IsThereAnyDeal doesn't know is kept with three `null`s, so it ages like any
+    other; an answer missing a key is malformed;
   - signed in (milestone 2): `owned_games`, `last_played_times`, `private_apps`,
     `store_userdata`, `wishlist_categories` and `games_with_notes`, keyed by SteamID;
     `wishlist_item_categories` (one wishlisted app's share of `GetWishlistSortedFiltered`) and
@@ -888,6 +894,18 @@ The builder's calls:
   archived answers, so the first open of that release rebuilds the Steam tables once (builder's
   call).
 
+- Milestone 2's part 5 adds `itad_app` (2026-12-11), STRICT, one row per app IsThereAnyDeal
+  knows: `country`, the home country asked; `itad_game_id` (NOT NULL); `itad_currency`; the
+  best deal now, `itad_best_price_amount_int`, `itad_best_regular_amount_int`, `itad_best_cut`,
+  `itad_best_shop` and `itad_best_url`; the historical low, `itad_low_price_amount_int`,
+  `itad_low_regular_amount_int`, `itad_low_cut`, `itad_low_shop` and `itad_low_at`; and the
+  lows of the last year and three months, `itad_low_1y_amount_int` and `itad_low_3m_amount_int`
+  (the owner's decision on the figures). Amounts are IsThereAnyDeal's `amountInt` as sent:
+  cents for most currencies, but whole yen, won and rupiah (the spike of 2026-12-12), so they
+  are named `*_amount_int`, not `*_in_cents` as Steam's, which count hundredths in every
+  currency (builder's call). It is a Steam table filled from archived answers, so the first
+  open of that release rebuilds the Steam tables once (builder's call).
+
 - Steam tables are never migrated: when their schema changes they are dropped and rebuilt from
   the archive. Tables holding the user's own data are migrated with Alembic, whose baseline
   arrives with the first such table in milestone 2 (builder's call: milestone 1 has none).
@@ -969,6 +987,17 @@ The builder's calls:
   other than Steam are one set, `outside_columns`: HowLongToBeat's, IGDB's, then the peaks and
   the scores. The table joins by appid, so no report gains a row, and an app IGDB doesn't know,
   or that was never asked about, shows blanks.
+- IsThereAnyDeal's prices (milestone 2, part 5; the owner's decision of 2026-12-11 on the
+  figures and their place beside Steam's price, the builder's call on their order): thirteen
+  columns of `itad_app` follow Steam's price columns, after `combined_discount_pct` in the
+  account reports and `v_tracked`, and after `price` in `v_games`: `itad_currency`; the best
+  deal's `itad_best_price_amount_int`, `itad_best_regular_amount_int`, `itad_best_cut`,
+  `itad_best_shop` and `itad_best_url`; the historical low's `itad_low_price_amount_int`,
+  `itad_low_regular_amount_int`, `itad_low_cut`, `itad_low_shop` and `itad_low_at`; then
+  `itad_low_1y_amount_int` and `itad_low_3m_amount_int`. The table joins by appid and the
+  home country, so no report gains a row, an app IsThereAnyDeal doesn't know shows blanks, and
+  prices asked for a former home country stay hidden until a sync asks the new one.
+  `itad_game_id` stays in the table: a UUID tells a reader nothing.
 - The user's own organization (milestone 2, part 3, the owner's decision of 2026-12-08):
   `v_games`, `v_wishlist`, `v_owned`, `v_followed` and `v_ignored` show
   `tracking_status`, `tracking_status_changed` and `custom_lists`, a JSON array of the lists'
@@ -1099,7 +1128,8 @@ The builder's calls (2026-11-28):
   listing's unknown fields, and a listing that can't be read, are reported by the load that reads
   it new; the wishlist and the
   followed apps are replaced whole. A review histogram, an app's Augmented Steam figures and
-  its IGDB time to beat come from the latest of all their app's answers, so an older answer
+  its IGDB time to beat and IsThereAnyDeal prices come from the latest of all their app's
+  answers, so an older answer
   imported later never replaces a newer one (milestone 2, part 1b).
 - **IGDB's time to beat** (milestone 2, part 4; builder's calls, 2026-12-09): an answer becomes
   at most one row of `igdb_app`. An appid that names no game gets no row. One that names
@@ -1111,6 +1141,16 @@ The builder's calls (2026-11-28):
   leaves out, as it does when nobody submitted one, or sends as `null`, stays blank. The rows'
   own ids and the `uid` are read and not stored, and a `uid` that isn't the app's makes the
   answer malformed (part 5); any other field is reported.
+- **IsThereAnyDeal's prices** (milestone 2, part 5; builder's calls, 2026-12-11): an answer
+  becomes at most one row of `itad_app`, with the answer's country. An appid that names no game
+  gets no row. The best deal is the lowest `price.amountInt`, then the lowest shop id: a
+  quarter of the spike's games tied. A game IsThereAnyDeal has no deal for, which it leaves out
+  of its prices, has blank best and period columns; one with no historical low, blank low
+  columns. Amounts in two currencies make the answer malformed, so the app keeps its row and the
+  load says so. Read and not stored: each amount's `amount`, which `amountInt` repeats; each
+  deal's `voucher` (none comes by default, and the owner's figures name none), `storeLow`,
+  `flag`, `drm`, `platforms`, `timestamp` and `expiry`; and the prices' all-time low, which
+  the historical low repeats with its shop and date. Any other field is reported.
 - **Signed-in answers** (2026-12-02): each table is replaced whole when one of its latest answers
   changed: the private and the ignored apps from theirs; `owned_game` and `playtime` from the
   library and the play dates; the wishlist categories and memberships from theirs, or when the
@@ -1216,7 +1256,8 @@ The builder's calls (2026-11-28):
   review totals 7 days; histograms 7 days (1 s per app); Augmented Steam's answers 14 days
   (1 s per app, or 18 s with `--augmented-all`; the owner, 2026-11-30); IGDB's answers 30 days,
   since a sync asks the whole catalog at once and the averages move slowly (builder's call,
-  2026-12-09); signed in, the library,
+  2026-12-09); IsThereAnyDeal's 1 day, as full entries', since prices change with each sale
+  (builder's call, 2026-12-11); signed in, the library,
   play times, private apps, userdata, wishlist categories and their memberships, and the list of
   games with notes 1 hour, achievement progress and each game's notes 1 day. Light entries go
   stale with their listing, and genre names are asked only for a genre without one.
