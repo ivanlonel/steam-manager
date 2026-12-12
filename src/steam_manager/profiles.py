@@ -160,6 +160,8 @@ class Settings(BaseModel):
     """The user's own maximum ages; every other kind takes :data:`MAX_AGES`'."""
     augmented_steam: bool = False
     """Whether a sync asks Augmented Steam's server about the account apps, telling it the ids."""
+    itad: bool = False
+    """Whether a sync asks IsThereAnyDeal for the account apps' prices, with the key kept."""
 
     @field_validator("home_country")
     @classmethod

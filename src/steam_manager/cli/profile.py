@@ -13,8 +13,10 @@ from steam_manager.cli.signin import sign_out
 from steam_manager.credentials import (
     CredentialStoreError,
     NoCredentialStoreError,
+    forget_itad_key,
     forget_twitch_app,
     recall,
+    recall_itad_key,
     recall_twitch_app,
 )
 from steam_manager.profiles import Settings, create_profile, list_profiles, read_settings
@@ -83,6 +85,25 @@ def _igdb(store: Credentials, steamid: int) -> str:
     return "IGDB: off" if app is None else "IGDB: on"
 
 
+def _itad(store: Credentials, settings: Settings) -> str:
+    """
+    Say whether a profile asks IsThereAnyDeal: whether the setting is on, and a key is kept.
+
+    :param store: The credential store.
+    :param settings: The profile's settings.
+    :return: The line ``profile show`` prints.
+    """
+    try:
+        key = recall_itad_key(store, settings.steamid)
+    except CredentialStoreError as error:
+        return f"IsThereAnyDeal: unknown, {error}"
+    if not settings.itad:
+        return "IsThereAnyDeal: off" if key is None else "IsThereAnyDeal: off, a key is kept"
+    if key is None:
+        return "IsThereAnyDeal: on, but no key is kept: run steam-manager itad keep"
+    return "IsThereAnyDeal: on"
+
+
 class _Profiles:
     """The ``profile`` commands, as methods that share the context they run with."""
 
@@ -103,6 +124,7 @@ class _Profiles:
         fallback: Annotated[Sequence[str], Parameter(negative_iterable="empty-")] = ("US",),
         language: str = "english",
         augmented_steam: bool = False,
+        itad: bool = False,
     ) -> int:
         """
         Add a profile for a Steam account, whose profile must be public.
@@ -115,6 +137,8 @@ class _Profiles:
         :param language: Steam's API code for the language of the answers, such as brazilian.
         :param augmented_steam: Ask Augmented Steam's server, in each sync, for HowLongToBeat's
             times and other figures about the account apps, which tells it their ids.
+        :param itad: Ask IsThereAnyDeal, in each sync, for the account apps' prices at other
+            stores, with the key ``itad keep`` keeps.
         :return: The exit code.
         """
         try:
@@ -125,6 +149,7 @@ class _Profiles:
                 fallback_countries=tuple(fallback),
                 language=language,
                 augmented_steam=augmented_steam,
+                itad=itad,
             )
         except ValidationError as error:
             return fail(_invalid(error))
@@ -162,7 +187,7 @@ class _Profiles:
 
     def show(self, *, profile: str | None = None) -> int:
         """
-        Show where a profile's files are, its settings, whether it asks IGDB, and its sign-in.
+        Show a profile's folder, settings, sign-in, and whether it asks IGDB and IsThereAnyDeal.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code.
@@ -173,6 +198,7 @@ class _Profiles:
         print(settings.model_dump_json(indent=2))
         store = self._context.credentials()
         print(_igdb(store, settings.steamid))
+        print(_itad(store, settings))
         print(_signed_in(store, settings.steamid, self._context.now()))
         return 0
 
@@ -180,7 +206,7 @@ class _Profiles:
         """
         Remove a profile, its archive and its database with its tracking statuses and custom lists.
 
-        It signs the profile out first, and forgets its Twitch app.
+        It signs the profile out first, and forgets its Twitch app and its IsThereAnyDeal key.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :param yes: Remove it without asking.
@@ -204,8 +230,9 @@ class _Profiles:
             # Named by its folder, whose settings may be what is broken.
             asyncio.run(sign_out(self._context, int(folder.name)))
             forget_twitch_app(self._context.credentials(), int(folder.name))
+            forget_itad_key(self._context.credentials(), int(folder.name))
         except NoCredentialStoreError:
-            pass  # nowhere to keep a sign-in or a Twitch app, so none to end
+            pass  # nowhere to keep a sign-in, a Twitch app or a key, so none to end
         except (CredentialStoreError, SignInError, FetchError) as error:
             return fail(f"{error}; {folder} was kept")
         # Moved aside first: on Windows a file a SQL tool holds open makes the move fail before

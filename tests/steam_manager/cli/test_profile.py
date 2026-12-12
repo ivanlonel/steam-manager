@@ -12,15 +12,20 @@ import pytest
 from steam_manager.cli.common import ProfileChoiceError
 from steam_manager.credentials import (
     IGDB_SERVICE,
+    ITAD_SERVICE,
     SERVICE,
     SignIn,
+    forget_itad_key,
     recall,
+    recall_itad_key,
     recall_twitch_app,
     remember,
+    remember_itad_key,
     remember_twitch_app,
 )
 from steam_manager.igdb import TwitchApp
-from steam_manager.profiles import SETTINGS_FILE
+from steam_manager.itad import ItadKey
+from steam_manager.profiles import SETTINGS_FILE, read_settings
 from tests._fakes import MemoryStore
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager._tokens import fake_token
@@ -67,6 +72,14 @@ def test_profile_add_can_turn_on_augmented_steam(run: Run, home: Path) -> None:
 
     settings = json.loads((home / str(GABEN) / SETTINGS_FILE).read_text(encoding="utf-8"))
     assert settings["augmented_steam"] is True
+
+
+def test_profile_add_itad_sets_it(run: Run, home: Path) -> None:
+    """The profile can turn IsThereAnyDeal on when it is added; the key is kept apart."""
+    assert run("profile", "add", str(GABEN), "--country", "BR", "--itad") == 0
+
+    settings = json.loads((home / str(GABEN) / SETTINGS_FILE).read_text(encoding="utf-8"))
+    assert settings["itad"] is True
 
 
 def test_profile_add_refuses_a_bad_country(
@@ -293,34 +306,54 @@ def test_profile_show_says_whether_signed_in(
     ]
 
 
-class TwitchLockedStore(MemoryStore):
-    """A store that keeps sign-ins but fails at every Twitch app, as a store can fail once."""
+class LockedServiceStore(MemoryStore):
+    """A store that keeps every entry but one service's, at which it fails, as a store can once."""
+
+    def __init__(self, locked: str) -> None:
+        """
+        Start empty, failing at one service.
+
+        :param locked: The service whose entries can't be read.
+        """
+        super().__init__()
+        self.locked: str = locked
+        """The service whose entries can't be read."""
 
     @override
     def get_password(self, service: str, username: str) -> str | None:
         """
-        Read a sign-in, or fail at a Twitch app.
+        Read an entry, or fail at the locked service's.
 
         :param service: The service it belongs to.
         :param username: The user it belongs to.
-        :return: The sign-in's entry, or ``None``.
-        :raise keyring.errors.KeyringLocked: For a Twitch app.
+        :return: The entry, or ``None``.
+        :raise keyring.errors.KeyringLocked: For the locked service.
         """
-        if service == IGDB_SERVICE:
+        if service == self.locked:
             raise keyring.errors.KeyringLocked
         return super().get_password(service, username)
+
+
+def itad_on(folder: Path) -> None:
+    """
+    Turn IsThereAnyDeal on in a profile's settings, as an edit of the file does.
+
+    :param folder: The profile's folder.
+    """
+    settings = read_settings(folder).model_copy(update={"itad": True})
+    (folder / SETTINGS_FILE).write_bytes(settings.model_dump_json().encode())
 
 
 def test_profile_show_says_whether_igdb_is_on(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """IGDB is on while a Twitch app is kept, just before the sign-in, which stays last."""
+    """IGDB is on while a Twitch app is kept; IsThereAnyDeal follows, and the sign-in is last."""
     add_profile(home)
 
     run("profile", "show")
     remember_twitch_app(store, GABEN, TwitchApp("secret-id", "secret-client"))
     run("profile", "show")
-    run("profile", "show", credentials=TwitchLockedStore())
+    run("profile", "show", credentials=LockedServiceStore(IGDB_SERVICE))
 
     lines = capsys.readouterr().out.splitlines()
     assert [line for line in lines if line.startswith("IGDB")] == [
@@ -328,9 +361,37 @@ def test_profile_show_says_whether_igdb_is_on(
         "IGDB: on",
         "IGDB: unknown, the system's credential store failed (KeyringLocked)",
     ]
-    assert [lines[index + 1] for index, line in enumerate(lines) if line.startswith("IGDB")] == [
+    assert [lines[index + 2] for index, line in enumerate(lines) if line.startswith("IGDB")] == [
         "Signed in: no"
     ] * 3
+    assert not [line for line in lines if "secret-" in line]
+
+
+def test_profile_show_says_whether_it_asks_itad(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The setting and the key, together, right after IGDB's line; the key itself never shows."""
+    folder = add_profile(home)
+
+    run("profile", "show")
+    remember_itad_key(store, GABEN, ItadKey("secret-itad"))
+    run("profile", "show")
+    itad_on(folder)
+    run("profile", "show")
+    forget_itad_key(store, GABEN)
+    run("profile", "show")
+    run("profile", "show", credentials=LockedServiceStore(ITAD_SERVICE))
+
+    lines = capsys.readouterr().out.splitlines()
+    shown = [index for index, line in enumerate(lines) if line.startswith("IsThereAnyDeal")]
+    assert [lines[index] for index in shown] == [
+        "IsThereAnyDeal: off",
+        "IsThereAnyDeal: off, a key is kept",
+        "IsThereAnyDeal: on",
+        "IsThereAnyDeal: on, but no key is kept: run steam-manager itad keep",
+        "IsThereAnyDeal: unknown, the system's credential store failed (KeyringLocked)",
+    ]
+    assert [lines[index - 1] for index in shown] == ["IGDB: off"] * 5
     assert not [line for line in lines if "secret-" in line]
 
 
@@ -422,6 +483,16 @@ def test_profile_remove_forgets_the_twitch_app(run: Run, home: Path, store: Memo
     assert recall_twitch_app(store, GABEN) is None
 
 
+def test_profile_remove_forgets_the_itad_key(run: Run, home: Path, store: MemoryStore) -> None:
+    """A removed profile's IsThereAnyDeal key is forgotten with its sign-in and Twitch app."""
+    add_profile(home)
+    remember_itad_key(store, GABEN, ItadKey("secret-itad"))
+
+    assert run("profile", "remove", "--yes") == 0
+
+    assert recall_itad_key(store, GABEN) is None
+
+
 def test_profile_remove_keeps_a_profile_whose_store_failed(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -436,12 +507,13 @@ def test_profile_remove_keeps_a_profile_whose_store_failed(
     )
 
 
-def test_profile_remove_keeps_a_profile_whose_twitch_app_wasnt_forgotten(
-    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("locked", [IGDB_SERVICE, ITAD_SERVICE])
+def test_profile_remove_keeps_the_profile_when_forgetting_fails_after_the_signout(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str], locked: str
 ) -> None:
-    """Signed out, but its Twitch app not forgotten, the profile stays, for remove to run again."""
+    """Signed out, but its Twitch app or key not forgotten, the profile stays, for a rerun."""
     folder = add_profile(home)
-    store = TwitchLockedStore()
+    store = LockedServiceStore(locked)
     auth = Auth()
     remember(store, GABEN, SignIn(auth.refresh, renewable=True))
 
