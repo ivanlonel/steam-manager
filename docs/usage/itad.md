@@ -62,7 +62,9 @@ steam-manager profile add 76561197960287930 --country BR --itad
 
 or later, by setting `"itad": true` in `settings.json` ([Profiles](profiles.md#the-settings-file)).
 `steam-manager profile show` says `IsThereAnyDeal: on` once both are there, and otherwise which
-one is missing.
+one is missing. Turning the setting off again stops the step: the prices last loaded stay in the
+reports and no longer change. Turning the setting off again stops the step: the prices last loaded stay in the
+reports and no longer change.
 
 ## What a sync asks
 

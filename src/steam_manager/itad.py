@@ -49,7 +49,7 @@ STEAM_SHOP: Final = 61
 ITAD_BATCH: Final = 200
 """The most ids the prices and the historical lows take in one request: 201 get HTTP 400."""
 ITAD_INTERVAL: Final = 0.5
-"""Seconds between two requests to IsThereAnyDeal, which states no limit."""
+"""Seconds between two requests to IsThereAnyDeal: 600 in five minutes, under its 1,000."""
 KEY_HEADER: Final = "ITAD-API-Key"
 """The header the API key travels in, never the URL."""
 REFUSED: Final = frozenset({403})
