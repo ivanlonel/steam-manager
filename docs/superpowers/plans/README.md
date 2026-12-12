@@ -216,6 +216,22 @@ Milestone 3's part 2 touches `organize` and owns `Naming.error`; part 3 touches 
   (access denied, 500); nothing is synced to disk before the replace.
 - `list_values` hitting SQLite's error or the time limit, and a save over a broken settings file,
   have no test.
+- An app's own row can show twice on its page: 48 apps on the owner's copy have
+  `parent_appid = appid`, and 78 `app_related` rows name their own app. A parent's page shows each
+  child's whole `app` row (333 children for the largest).
+- `app.js`'s comment "Keep the columns shown…" sits above `download`, not `keepColumns`.
+- Download sends the boxes' text as typed, not the filter applied: an edit not yet applied changes
+  the file but not the grid.
+- A download shows nothing while it runs, and a network or blob failure is an unhandled
+  rejection.
+- A table the user made with `%` in its name can't be downloaded: `decodeURIComponent` throws on
+  the address's last segment; the grid's config could carry the name.
+- An appid of 0 shows blank in the grid: Tabulator's link formatter skips a falsy value.
+- The download's temporary file is closed only on the three refusals it expects; any other error
+  (pyarrow or xlsxwriter on a user's table) leaves it to the garbage collector.
+- `check_extra` runs twice per download; the header's address ends in `?t=None` when
+  `assets_last_modified` is NULL; `app.html`'s nav is labelled "Reports" but holds only the
+  profile's link, which opens `v_games` where the grid's opens `/`.
 
 ## The owner's to-dos
 
