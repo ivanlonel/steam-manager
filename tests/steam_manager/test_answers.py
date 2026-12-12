@@ -34,6 +34,7 @@ def test_kinds_are_the_archive_names() -> None:
         "games_with_notes",
         "game_notes",
         "igdb_app",
+        "itad_app",
     ]
 
 

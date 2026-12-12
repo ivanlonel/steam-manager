@@ -57,6 +57,8 @@ class Kind(StrEnum):
     """A signed-in account's notes about one game, Steam's or not."""
     IGDB_APP = "igdb_app"
     """One app's IGDB games, which its appid names, with their times to beat."""
+    ITAD_APP = "itad_app"
+    """One app's IsThereAnyDeal game, with its prices and its historical low."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,8 +76,8 @@ class Answer:
     body: str
     """
     The JSON text the source sent; a batched answer's item is its own share of it, a listing is
-    the JSON this application built from the ids of its pages, and an IGDB answer about an app
-    is its share of IGDB's two answers, built the same way.
+    the JSON this application built from the ids of its pages, and an IGDB or IsThereAnyDeal
+    answer about an app is its share of that source's answers, built the same way.
     """
     fetched_at: datetime
     """When it arrived, in UTC."""
