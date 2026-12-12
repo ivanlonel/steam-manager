@@ -20,10 +20,11 @@ steam-manager --version
 
 If your shell can't find `steam-manager`, run `uv tool update-shell` and open a new terminal.
 
-## Parquet and Excel exports
+## Extras
 
-CSV, TSV, JSON and JSON Lines exports need nothing more. Parquet and Excel each need an extra,
-named in brackets before the release's address:
+The [web interface](web.md) and two export formats each need an extra: `web`, `parquet` and
+`excel`. CSV, TSV, JSON and JSON Lines exports need nothing more. Name the extras you want in
+brackets before the release's address:
 
 {{ install_extras_block }}
 

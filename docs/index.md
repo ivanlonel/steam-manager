@@ -20,6 +20,7 @@ usage/itad
 usage/sync
 usage/tracking
 usage/reports
+usage/web
 ```
 
 ```{toctree}

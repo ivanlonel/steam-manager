@@ -401,6 +401,70 @@ The builder's calls (2026-11-29):
 - JSON and JSON Lines escape text outside ASCII: a raw U+2028, which some store names hold,
   breaks a line for some JSON Lines readers.
 
+### The web interface (milestone 3)
+
+`steam-manager web` serves every profile's reports and tables in the browser, on this computer
+alone. It needs the `web` extra, `steam-manager[web]` (FastAPI, Jinja2 and uvicorn).
+
+The owner's decisions (the interview of 2026-12-12):
+
+- What the browser is for: browsing and filtering the reports; organizing apps (tracking statuses,
+  custom lists); running syncs, sign-in, keys and profiles; charts. Also syncing chosen apps on
+  demand: one app, a list's apps, or a search's results.
+- Reach: this computer only, on `127.0.0.1`, with no password.
+- Five parts, in this order: browsing; organizing from rows, in bulk on a selection or a search;
+  syncs from the browser with progress, and syncing chosen apps on demand; sign-in, keys and
+  profiles; charts.
+- Each report or table opens in a grid, Tabulator's, vendored: the owner chose it over pages the
+  server draws. A Tables menu reaches every table of the database.
+- Filtering as DBeaver has it: the filter is a SQL condition the user can type, and a filter
+  under each header, shaped by the column's type, adds its SQL to that condition, joined by AND.
+  The condition goes in parentheses first when it holds an OR outside parentheses, strings and
+  quoted names. Text columns filter by "contains"; numbers and dates by a range; flags by yes or
+  no; lists (genres, store categories, custom lists) by "contains" too.
+- An ORDER BY box beside the filter. A header click moves its column to the front of the box,
+  ascending, then descending, then out of it; the other keys keep their order.
+- Each grid opens on default columns, and a chooser shows or hides any column; the choice is kept
+  in the profile.
+- Clicking an app opens a page of everything the database holds about it; the browser loads its
+  images from Steam's servers.
+- Download writes what the grid shows (the rows its filter keeps, in its order, with its
+  columns) in any of the export formats.
+
+The builder's calls (2026-12-12):
+
+- The command opens every profile first, as other commands do, which loads what each archive
+  holds that's new and writes the views, then serves them through read-only engines: the server
+  never writes, and holds no archive. A profile created while it runs shows after a restart.
+- It binds `127.0.0.1` itself, on port 8765 by default (`--port`; 0 lets the system choose), and
+  hands the socket to uvicorn: a taken port is refused, `port <port> is taken: choose another with --port`, before any profile opens. The browser opens once the server answers, unless
+  `--no-browser`. Without the extra, the command exits 1 with `the web interface needs the web extra: install steam-manager[web]`.
+- The grid shows values as stored: `price` in whole units and the `*_in_cents` columns in cents,
+  IsThereAnyDeal's amounts as sent, dates as text, so what the user sees is what their SQL
+  compares. Pages hold 25, 50, 100 or 250 rows, the
+  server counting the rows for each.
+- The user's SQL runs in layers of safety: a filter or an order holding a `;` outside strings and
+  comments, unbalanced parentheses, or an unterminated string, quoted name or comment is refused
+  with the reason; each runs on a line of its own inside parentheses; the connection is read-only
+  (`mode=ro` and `PRAGMA query_only`); while it runs, SQLite's authorizer allows nothing but
+  reading, and a query still running after 10 s is stopped with `the query took longer than 10 s`. SQLite's own message reaches the user for any other error. A filter may still read any
+  table of the same database: the user's own data, in their own browser.
+- A table or report name in an address reaches SQL only once the database is found to hold it,
+  and every name is quoted.
+- Requests from elsewhere: one naming another host than `127.0.0.1` or `localhost` is refused,
+  which stops DNS rebinding; one that could change something (any method but GET and HEAD) is
+  refused unless its `Origin` is the server's own. Every answer sends
+  `Content-Security-Policy: default-src 'self'; img-src 'self' https:; object-src 'none'; frame-ancestors 'none'`,
+  and a page passes its data to its script as JSON, never as inline script, so text from a store
+  or a filter can't run as script.
+- The default columns: about a dozen for each report (`DEFAULT_COLUMNS` in
+  `browse/grid.py`); a grid with no defaults shows every column. A column's kind, which shapes
+  its header filter, comes from the report's or the table's type: a flag, a number, a list
+  (`genres`, `store_categories`, `custom_lists`, `wishlist_categories`) or text.
+- Tabulator 6.7.1's release files live under `web/static/vendor/tabulator/`, byte for byte, with
+  their license and checksums; the hooks skip them, and updating them is a pull request of its
+  own, by hand.
+
 ### Later milestones
 
 Each starts with its own interview with the owner before any of its code.
@@ -409,8 +473,9 @@ Each starts with its own interview with the owner before any of its code.
 1. Sign-in and account data; tracking status and custom lists. The database reaches the
    notebooks' completeness here. IGDB's time-to-beat and IsThereAnyDeal's prices at other stores
    and historical lows join too, each with the user's own credentials (the owner, 2026-11-30).
-1. Web interface: FastAPI, Jinja2 pages and HTMX; one vendored table library with server-side
-   paging and one chart library.
+1. Web interface: FastAPI and Jinja2 pages, a vendored Tabulator grid with server-side paging,
+   and one chart library, in five parts, the owner's order of 2026-12-12
+   ([The web interface](#the-web-interface-milestone-3)).
 1. Steam writes: reorder the wishlist, add and remove wishlist items, edit **wishlist
    categories**, follow and ignore. Each previews and changes nothing until confirmed.
 1. Client protocol: licenses, PICS app and package info, PICS change feed, **library
@@ -441,6 +506,7 @@ steam-manager rebuild                       # replay the archive through the loa
 steam-manager status                        # what is archived, how old, what is stale
 steam-manager export <table or report> [--format csv|tsv|json|jsonl|parquet|xlsx] [--output FILE]
 steam-manager db path | check               # where the database is; integrity and foreign keys
+steam-manager web [--port PORT] [--no-browser]   # the profiles in the browser, on this computer
 steam-manager tracking set <status> <app>... | clear <app>... | show [<status>]
                        | import <file> [--yes]   # apps' tracking statuses; a CSV file replaces them
 steam-manager tracking statuses | add-status <name> | rename-status <name> <new>
@@ -1334,6 +1400,14 @@ The builder's calls (2026-11-28):
   though not on Ctrl-C, which ends the run at once (part 5, 2026-12-11); then asks 250 appids a batch, `api.igdb.com` paced at 0.25 s and `id.twitch.tv` at
   1 s. A batch that fails is reported by its endpoint and the next is asked; a run of failures
   on the host ends the step, as in the other steps.
+- **IsThereAnyDeal** (milestone 2, part 5; builder's calls, 2026-12-11): for a profile that turned
+  `itad` on and keeps a key, every account app whose `itad_app` answer for the home country is
+  stale. It runs after `apps` and before `igdb`, and asks 200 appids a batch,
+  `api.isthereanydeal.com` paced at 0.5 s: which game each appid is, then the games' prices and
+  their historical lows, three requests a batch. A refused key ends the step, the other steps
+  run, and the summary's `IsThereAnyDeal: the key was refused (HTTP <status>); run steam-manager itad keep.` gives code 1; with the setting on and no key the credential store
+  can give, the step is skipped with `IsThereAnyDeal: the profile has no IsThereAnyDeal key: run steam-manager itad keep.`, also code 1. A batch that fails is reported by its endpoint and the
+  next is asked; a run of failures on the host ends the step, as in the other steps.
 - **Maximum ages**, by default: store categories and tags 7 days; the wishlist and the
   followed apps 1 hour (one request each, so a sync run again within the hour, after an
   interruption, skips them); listings 7 days; full entries 1 day; current players 1 day; exact

@@ -3,7 +3,8 @@
 ## Reports
 
 A **report** is a table steam-manager computes from the database. Each one is also in the
-database as a view of the same name, so any SQLite tool sees it.
+database as a view of the same name, so any SQLite tool sees it, and the
+[web interface](web.md) shows each one in a grid you can filter and order.
 
 `v_wishlist`
 : Every app on the wishlist, in Steam's order, with its store data: reviews, price and discount,
@@ -103,7 +104,8 @@ times, and a time nobody submitted is blank: many games IGDB knows have no times
 ### IsThereAnyDeal's prices
 
 The `itad_app` table holds, for each account app IsThereAnyDeal knows, its prices at the stores
-IsThereAnyDeal follows, in the home country's currency. `v_games`, `v_wishlist`, `v_owned`,
+IsThereAnyDeal follows, in the home country's currency ([IsThereAnyDeal's prices](itad.md) says
+how a sync asks for them). `v_games`, `v_wishlist`, `v_owned`,
 `v_followed`, `v_ignored` and `v_tracked` show them right after Steam's prices:
 
 | Column                         | What it holds                                                          |
