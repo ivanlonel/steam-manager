@@ -1,0 +1,104 @@
+"""Tests for gathering everything the database holds about one app."""
+
+from typing import TYPE_CHECKING, Final
+
+import pytest
+from sqlalchemy import text
+
+from steam_manager.browse.app_page import STEAM_IMAGES, Section, app_images, app_sections
+from steam_manager.browse.grid import open_reader
+from steam_manager.profiles import DATABASE_FILE, open_profile
+from steam_manager.steam.community import INDIVIDUAL_BASE
+from tests.steam_manager._database import portal_profile
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+    from pathlib import Path
+
+    from sqlalchemy import Engine
+
+PORTAL_2: Final = 620
+"""Portal 2, whose store item the profile holds."""
+DLC: Final = 323180
+"""A DLC of Portal 2, known only from Portal 2's list of DLC."""
+
+
+@pytest.fixture(name="reader")
+def reader_fixture(tmp_path: Path) -> Generator[Engine]:
+    """
+    Load Portal 2, track it and put it in a custom list, then open the database read-only.
+
+    :param tmp_path: The data folder.
+    :yield: The database's reader.
+    """
+    folder = portal_profile(tmp_path, INDIVIDUAL_BASE + 1234)
+    with open_profile(folder) as profile, profile.engine.begin() as connection:
+        connection.execute(text("INSERT INTO tracking_status VALUES ('Testing', 1000)"))
+        connection.execute(text("INSERT INTO tracked_app VALUES (620, 'Testing', '2026-12-12')"))
+        connection.execute(text("INSERT INTO custom_list VALUES ('Co-op')"))
+        connection.execute(text("INSERT INTO custom_list_app VALUES ('Co-op', 620)"))
+    engine = open_reader(folder / DATABASE_FILE)
+    yield engine
+    engine.dispose()
+
+
+def row(section: Section) -> dict[str, object]:
+    """
+    Read a section's first row by column name.
+
+    :param section: The section.
+    :return: Its first row.
+    """
+    return dict(zip(section.columns, section.rows[0], strict=True))
+
+
+def test_app_sections_gathers_every_table(reader: Engine) -> None:
+    """Every table holding rows about the app gives a section, the app's own row first."""
+    sections = app_sections(reader, PORTAL_2)
+    found = {(section.table, section.column) for section in sections}
+
+    assert (sections[0].table, sections[0].column) == ("app", "appid")
+    assert row(sections[0])["name"] == "Portal 2"
+    assert {
+        ("app_review_summary", "appid"),
+        ("app_offer", "appid"),
+        ("offer", "primary_appid"),
+        ("tracked_app", "appid"),
+        ("custom_list_app", "appid"),
+    } <= found
+    assert all(section.rows for section in sections)
+
+
+def test_app_sections_follows_reverse_links(reader: Engine) -> None:
+    """A DLC's page shows the row of the app that lists it."""
+    found = {(section.table, section.column): section for section in app_sections(reader, DLC)}
+
+    assert row(found["app_dlc", "dlc_appid"])["appid"] == PORTAL_2
+
+
+def test_app_sections_of_an_unknown_app_is_empty(reader: Engine) -> None:
+    """An app the database holds nothing about has no section."""
+    assert not app_sections(reader, 1)
+
+
+def test_app_images_address_steams_image_server(reader: Engine) -> None:
+    """The header and the screenshots are addressed on Steam's image server, in order."""
+    images = app_images(app_sections(reader, PORTAL_2))
+    path = f"{STEAM_IMAGES}steam/apps/620/"
+
+    assert (
+        images.header == f"{path}faffc0f560786e2f05104a8d2fac837c6969bf13/header.jpg?t=1790187113"
+    )
+    assert len(images.screenshots) == 12
+    assert (
+        images.screenshots[0].url
+        == f"{path}ss_f3f6787d74739d3b2ec8a484b5c994b3d31ef325.jpg?t=1790187113"
+    )
+
+
+def test_app_images_of_an_app_without_any(reader: Engine) -> None:
+    """An app known only by name has no header and no screenshot."""
+    images = app_images(app_sections(reader, DLC))
+
+    assert images.header is None
+    assert not images.screenshots

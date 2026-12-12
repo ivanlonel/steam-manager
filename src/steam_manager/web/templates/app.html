@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% macro cell(column, value) -%}
+{%- if value is none -%}<span class="null">NULL</span>
+{%- elif column.endswith("appid") -%}<a href="{{ app_url }}/{{ value }}">{{ value }}</a>
+{%- else -%}{{ value }}
+{%- endif -%}
+{%- endmacro %}
+{% block title %}{{ name }} · steam-manager{% endblock %}
+{% block body %}
+<header>
+  <nav aria-label="Reports">
+    <a href="/p/{{ settings.steamid }}/grid/v_games">{{ settings.steamid }}</a> <span>({{ settings.home_country }})</span>
+  </nav>
+</header>
+<main class="app">
+  <h1>{{ name }}</h1>
+  <p>
+    <a href="https://store.steampowered.com/app/{{ appid }}/">Store page</a>
+    {% if deal %} · <a href="{{ deal }}">IsThereAnyDeal's best price</a>{% endif %}
+  </p>
+  {% if images.header %}<img class="header" src="{{ images.header }}" alt="{{ name }}">{% endif %}
+  {% if images.screenshots %}
+  <div class="screenshots">
+    {% for shot in images.screenshots %}<a href="{{ shot.url }}"><img src="{{ shot.url }}" alt="{{ shot.alt or '' }}" loading="lazy"></a>{% endfor %}
+  </div>
+  {% endif %}
+  {% for section in sections %}
+  <section>
+    <h2>{{ section.table }}{% if section.column != "appid" %} <small>naming it in {{ section.column }}</small>{% endif %}</h2>
+    {% if section.rows|length == 1 %}
+    <table class="record">
+      {% for column in section.columns %}
+      <tr><th scope="row">{{ column }}</th><td>{{ cell(column, section.rows[0][loop.index0]) }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}
+    <div class="rows">
+      <table>
+        <thead><tr>{% for column in section.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for row in section.rows %}
+          <tr>{% for value in row %}<td>{{ cell(section.columns[loop.index0], value) }}</td>{% endfor %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+  {% endfor %}
+</main>
+{% endblock %}

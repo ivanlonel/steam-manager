@@ -86,3 +86,56 @@ h1 {
   color: #c00;
   white-space: pre-wrap;
 }
+
+.app img.header {
+  display: block;
+  max-width: 100%;
+}
+
+.app .screenshots {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.5rem 0 1rem;
+  overflow-x: auto;
+}
+
+.app .screenshots img {
+  height: 9rem;
+}
+
+.app h2 {
+  margin: 1.25rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.app h2 small {
+  font-weight: normal;
+}
+
+.app .rows {
+  max-height: 24rem;
+  overflow: auto;
+}
+
+.app table {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.app th,
+.app td {
+  padding: 0.15rem 0.5rem;
+  border: 1px solid #8884;
+  text-align: left;
+  vertical-align: top;
+}
+
+.app td {
+  max-width: 40rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.app .null {
+  opacity: 0.5;
+}

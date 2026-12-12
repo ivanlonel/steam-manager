@@ -134,6 +134,10 @@
       headerSort: false,
       headerClick: () => moveToFront(column.name),
       hozAlign: column.kind === "number" ? "right" : "left",
+      // An appid opens its app's page; an empty one stays empty.
+      ...(column.name.endsWith("appid")
+        ? { formatter: "link", formatterParams: { urlPrefix: `${config.app}/` } }
+        : {}),
       ...headerFilter(column),
       headerFilterLiveFilter: false, // a typed filter applies on Enter, or on leaving its box
     })),
