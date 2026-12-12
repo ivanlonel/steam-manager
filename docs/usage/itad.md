@@ -38,6 +38,10 @@ script can read it from a file only you can read:
 steam-manager itad keep < itad-key.txt
 ```
 
+A key holding a character that isn't printable ASCII is refused before anything is asked, as one
+read from a file saved as UTF-16 (as Windows PowerShell 5.1's `>` writes) or with a byte order
+mark would be.
+
 When IsThereAnyDeal refuses it, after a typo or because the key was made again since, nothing is
 kept and the command exits 1:
 

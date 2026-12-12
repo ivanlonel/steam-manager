@@ -3,6 +3,8 @@
 import io
 from typing import TYPE_CHECKING, Final
 
+import pytest
+
 from steam_manager.credentials import ITAD_SERVICE, recall_itad_key, remember_itad_key
 from steam_manager.itad import ItadKey
 from tests.steam_manager._steam import FakeSteam, refused_by_itad
@@ -10,8 +12,6 @@ from tests.steam_manager.cli.conftest import GABEN, NO_STORE, add_profile, itad_
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
     from tests._fakes import MemoryStore
     from tests.steam_manager.cli.conftest import Run
@@ -181,3 +181,21 @@ def test_itad_forget_without_a_store_says_so(
     assert run("itad", "forget", credentials=NO_STORE) == 1
 
     assert capsys.readouterr().err.startswith("error: this system has no credential store")
+
+
+@pytest.mark.parametrize("typed", [f"\ufeff{UNSEEN}", "s\x00e\x00c\x00r\x00e\x00t\x00"])
+def test_itad_keep_refuses_a_key_that_isnt_printable_ascii(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str], typed: str
+) -> None:
+    """A key read from a file with a byte order mark, or saved as UTF-16, is refused unasked."""
+    add_profile(home)
+    steam = FakeSteam()
+
+    assert run("itad", "keep", steam=steam, typed=typed) == 1
+
+    assert not steam.asked
+    assert recall_itad_key(store, GABEN) is None
+    assert capsys.readouterr().err == (
+        "error: the key holds a character that isn't printable ASCII, as a file saved as UTF-16 "
+        "or with a byte order mark does: nothing was kept\n"
+    )
