@@ -536,7 +536,10 @@ The builder's calls:
   a lookup of `["app/620"]` and that game's prices, which tell IsThereAnyDeal nothing about the
   account, then keeps it: `Kept the IsThereAnyDeal key for <steamid>.`, followed while the
   setting is off by `Set "itad": true in the profile's settings.json to have each sync ask for prices.`
-  A blank answer ends it `no key was given`; a refusal,
+  A blank answer ends it `no key was given`; one holding a character that isn't printable ASCII,
+  which httpx can't send in a header, ends it before any request with
+  `the key holds a character that isn't printable ASCII, as a file saved as UTF-16 or with a byte order mark does: nothing was kept`
+  (the final review, 2026-12-12); a refusal,
   `IsThereAnyDeal refused the API key (HTTP <status>): nothing was kept`; no answer,
   `IsThereAnyDeal didn't answer (<error>): nothing was kept`. The entry, service
   `steam-manager-itad`, user name the SteamID64, holds the bare key; a blank one is damaged, and
