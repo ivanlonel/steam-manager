@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
-from steam_manager.browse.grid import DEFAULT_COLUMNS, list_values, open_reader
+from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
 from steam_manager.profiles import (
     ARCHIVE_FILE,
     DATABASE_FILE,
@@ -293,13 +293,19 @@ def test_filter_refuses_what_its_column_cant_take(
 
 
 def test_values_lists_a_list_columns_names(client: TestClient, profile: WebProfile) -> None:
-    """A list column's header filter is offered the names the column holds."""
-    answer = client.get(f"/p/{STEAMID}/values/v_games/genres")
+    """A list column's header filter is offered the names the column holds, and no other."""
+    with open_profile(profile.folder) as opened, opened.engine.begin() as connection:
+        connection.execute(text("INSERT INTO custom_list VALUES ('Co-op'), ('Later')"))
+        connection.execute(
+            text("INSERT INTO custom_list_app VALUES ('Later', 620), ('Co-op', 620)")
+        )
+
+    answer = client.get(f"/p/{STEAMID}/values/v_games/custom_lists")
 
     assert answer.status_code == 200
-    assert answer.json() == {"values": list_values(profile.reader, "v_games", "genres")}
-    assert answer.json()["values"]
+    assert answer.json() == {"values": ["Co-op", "Later"]}
     assert client.get(f"/p/{STEAMID}/values/v_games/name").status_code == 400
+    assert client.get(f"/p/{STEAMID}/values/v_games/genres").status_code == 400
 
 
 def test_columns_are_kept(client: TestClient, profile: WebProfile) -> None:
