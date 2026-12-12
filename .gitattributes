@@ -1,2 +1,4 @@
 # Keep LF line endings everywhere, including Windows checkouts.
 * text=auto eol=lf
+# Tabulator's release files, kept byte for byte; their diffs are minified noise.
+src/steam_manager/web/static/vendor/** -text -diff linguist-vendored
