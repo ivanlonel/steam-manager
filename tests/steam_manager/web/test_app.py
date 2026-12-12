@@ -2,6 +2,8 @@
 
 import json
 import re
+import sys
+from functools import partial
 from typing import TYPE_CHECKING, Final, cast
 
 import pytest
@@ -10,6 +12,7 @@ from sqlalchemy import text
 
 from steam_manager.browse.app_page import STEAM_IMAGES
 from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
+from steam_manager.export import export_rows
 from steam_manager.profiles import (
     DATABASE_FILE,
     SETTINGS_FILE,
@@ -17,11 +20,12 @@ from steam_manager.profiles import (
     read_settings,
 )
 from steam_manager.steam.community import INDIVIDUAL_BASE
+from steam_manager.web import app as web_app
 from steam_manager.web.app import CONTENT_SECURITY_POLICY, WebProfile, make_web_app
 from tests.steam_manager._database import portal_profile
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Mapping
     from pathlib import Path
 
 STEAMID: Final = INDIVIDUAL_BASE + 1234
@@ -380,3 +384,64 @@ def test_grid_links_its_apps(client: TestClient) -> None:
     config = grid_config(client.get(f"/p/{STEAMID}/grid/v_games").text)
 
     assert config["app"] == f"/p/{STEAMID}/app"
+
+
+def test_download_writes_what_the_grid_shows(client: TestClient) -> None:
+    """A download holds the rows the filter keeps, in its order, with the columns shown."""
+    url = f"/p/{STEAMID}/download/v_games"
+    params = {
+        "format": "csv",
+        "where": "appid = 620",
+        "order": "name",
+        "columns": ["name", "appid"],
+    }
+
+    answer = client.get(url, params=params)
+
+    assert answer.status_code == 200
+    assert answer.headers["content-disposition"] == "attachment; filename*=UTF-8''v_games.csv"
+    assert answer.content.decode("utf-8").splitlines() == ["name,appid", "Portal 2,620"]
+    config = grid_config(client.get(f"/p/{STEAMID}/grid/v_games").text)
+    assert config["download"] == url
+
+
+@pytest.mark.parametrize(
+    ("params", "reason"),
+    [
+        ({"where": "1; DELETE FROM app"}, "second statement"),
+        ({"where": "nope = 1"}, "no such column"),
+        ({"columns": ["name", "nope"]}, "nope"),
+    ],
+)
+def test_download_refuses_what_a_page_refuses(
+    client: TestClient, params: Mapping[str, str | list[str]], reason: str
+) -> None:
+    """A filter a page would refuse, or a column the grid lacks, is refused with why."""
+    answer = client.get(f"/p/{STEAMID}/download/v_games", params={"format": "csv", **params})
+
+    assert answer.status_code == 400
+    assert reason in answer.text
+
+
+def test_download_refuses_excel_overflow(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """More rows than an Excel sheet holds are refused, with what to choose instead."""
+    monkeypatch.setattr(web_app, "export_rows", partial(export_rows, excel_rows=0))
+
+    answer = client.get(f"/p/{STEAMID}/download/v_games", params={"format": "xlsx"})
+
+    assert answer.status_code == 400
+    assert "export CSV or Parquet" in answer.text
+
+
+def test_download_names_a_missing_extra(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A format whose extra isn't installed is refused, naming the extra."""
+    monkeypatch.setitem(sys.modules, "xlsxwriter", None)
+
+    answer = client.get(f"/p/{STEAMID}/download/v_games", params={"format": "xlsx"})
+
+    assert answer.status_code == 400
+    assert "steam-manager[excel]" in answer.text

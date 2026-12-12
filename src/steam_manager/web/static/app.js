@@ -144,6 +144,33 @@
   });
 
   // Keep the columns shown, in their order, in the profile; the next load shows them.
+  // What the grid shows, as a file: the boxes' filter and order, and the visible columns in order.
+  async function download(format) {
+    const params = new URLSearchParams({ format, where: whereBox.value, order: orderBox.value });
+    for (const column of table.getColumns()) {
+      if (column.isVisible()) params.append("columns", column.getField());
+    }
+    showError("");
+    const response = await fetch(`${config.download}?${params}`);
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      showError(body.error ?? body.detail ?? response.statusText);
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = `${decodeURIComponent(config.download.split("/").pop())}.${format}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  }
+
+  for (const button of document.querySelectorAll("#download button")) {
+    button.addEventListener("click", () => {
+      button.closest("details").open = false;
+      download(button.dataset.format);
+    });
+  }
+
   async function keepColumns() {
     const columns = table
       .getColumns()
