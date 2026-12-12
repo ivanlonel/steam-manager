@@ -11,7 +11,7 @@ import httpx
 import pytest
 from keyring.backends.fail import Keyring as NoStore
 
-from steam_manager.cli import make_app
+from steam_manager.cli import ask_secret, make_app
 from steam_manager.profiles import SETTINGS_FILE, Settings, create_profile, read_settings
 from tests._fakes import MemoryStore
 from tests.steam_manager._steam import FakeSteam, fake_transport, recorded
@@ -20,6 +20,8 @@ from tests.steam_manager._tokens import MODULUS, fake_token
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Mapping, Sequence
     from pathlib import Path
+
+    from cyclopts import App
 
     from steam_manager.credentials import Credentials
     from steam_manager.transport import Transport
@@ -269,3 +271,25 @@ def itad_on(folder: Path) -> None:
     """
     settings = read_settings(folder).model_copy(update={"itad": True})
     (folder / SETTINGS_FILE).write_bytes(settings.model_dump_json().encode())
+
+
+def piped_app(home: Path, store: Credentials) -> App:
+    """
+    Build the command line as ``main`` does, reading secrets as piped in, against a fake Steam.
+
+    :param home: The data folder.
+    :param store: The credential store.
+    :return: The command line.
+    """
+
+    @asynccontextmanager
+    async def connect() -> AsyncGenerator[Transport]:
+        yield fake_transport(FakeSteam())
+
+    return make_app(
+        environ={"STEAM_MANAGER_HOME": str(home)},
+        connect=connect,
+        now=lambda: NOW,
+        credentials=lambda: store,
+        read_secret=ask_secret,
+    )

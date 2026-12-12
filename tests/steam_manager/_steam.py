@@ -512,3 +512,15 @@ def _itad(path: str, ids: Sequence[str]) -> object:
     name = "prices" if path == "/games/prices/v3" else "historylow"
     items = json.loads((ITAD_FIXTURES / f"{name}.json").read_bytes())
     return [item for item in items if item["id"] in ids]
+
+
+def refused_by_itad(request: httpx.Request) -> httpx.Response | None:
+    """
+    Refuse the key at IsThereAnyDeal's prices, as it refuses a wrong one, as FakeSteam's ``fail``.
+
+    :param request: The request.
+    :return: The recorded refusal for the prices, or ``None``.
+    """
+    if request.url.path != "/games/prices/v3":
+        return None
+    return httpx.Response(403, json=json.loads((ITAD_FIXTURES / "refused.json").read_bytes()))
