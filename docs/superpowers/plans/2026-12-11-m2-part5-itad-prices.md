@@ -150,9 +150,10 @@ the user's own key, were the owner's choice of 2026-11-30.
 
   - `itad_best_*`: the deal with the lowest `price.amountInt`; a tie goes to the lowest shop id.
   - `itad_low_*`: from `history_low.low`.
-  - `itad_low_1y_in_cents` and `itad_low_3m_in_cents`: from `historyLow.y1` and `.m3`.
+  - `itad_low_1y_amount_int` and `itad_low_3m_amount_int`: from `historyLow.y1` and `.m3`.
 
-  Amounts are `amountInt` as sent, in cents as Steam's `*_in_cents` are. A blank means IsThereAnyDeal
+  Amounts are `amountInt` as sent: cents for most currencies, but whole yen, won and rupiah, where
+  Steam's `*_in_cents` are still hundredths (the spike's finding). A blank means IsThereAnyDeal
   sent none. Prices in two currencies in one answer make it malformed. Not stored, each named in the
   loader: `amount`, which `amountInt` repeats; `storeLow`, `flag`, `drm`, `platforms`,
   `timestamp` and `expiry` of the deals; and the historical low's `all` amount, which `history_low`
@@ -163,10 +164,10 @@ the user's own key, were the owner's choice of 2026-11-30.
   - after `combined_discount_pct` in the account reports and `v_tracked` (`store_columns`);
   - after `price` in `v_games`.
 
-  They are `itad_currency`, then `itad_best_price_in_cents`, `itad_best_regular_in_cents`,
-  `itad_best_cut`, `itad_best_shop`, `itad_best_voucher` and `itad_best_url`, then
-  `itad_low_price_in_cents`, `itad_low_regular_in_cents`, `itad_low_cut`, `itad_low_shop` and
-  `itad_low_at` (the timestamp as sent), then `itad_low_1y_in_cents` and `itad_low_3m_in_cents`.
+  They are `itad_currency`, then `itad_best_price_amount_int`, `itad_best_regular_amount_int`,
+  `itad_best_cut`, `itad_best_shop` and `itad_best_url`, then
+  `itad_low_price_amount_int`, `itad_low_regular_amount_int`, `itad_low_cut`, `itad_low_shop` and
+  `itad_low_at` (the timestamp as sent), then `itad_low_1y_amount_int` and `itad_low_3m_amount_int`.
   The reports join on `ItadApp.appid` and `ItadApp.country == home_country`, so rows from a former home
   country stay hidden until the next sync replaces them. `itad_game_id` stays in the table only: a UUID
   tells a reader nothing.
@@ -402,6 +403,35 @@ is a throwaway script in the session's scratchpad, never committed. It runs with
 | Vouchers come by default                      | Keep them: `itad_best_voucher` shows the code to use                   |
 | A game asked is missing from an answer        | Its `prices` or `history_low` is `null`; the check allows a missing id |
 
+**Findings (2026-12-12),** on the second machine, with its copy of the profile (synced 2026-12-07), in
+16 requests plus 7 for currencies, none refused for pace:
+
+- **I1:** Steam is shop 61 (36 shops for US).
+- **I2:** the lookup answered 200 ids with exactly those ids, all known to IsThereAnyDeal, no game shared
+  by two. It took 500 and 1,000 ids too. Portal 2's soundtrack (323180) is known; Steamworks Common
+  Redistributables (228980) is not, and is the fixtures' unknown app.
+- **I3:** `prices/v3` left out every game with no deal (20 of 200 for US, 22 for the home country), so no
+  game came with an empty `deals`. No answer mixed currencies. `amountInt` was `amount` × 100 for USD,
+  BRL, GBP and INR, but equal to `amount` for JPY, KRW and IDR; Steam sends ¥1,400 as 140000. Chile and
+  Vietnam come in USD. Deals per game: 1, median 3.5–4, at most 24. No vouchers by default. Lows were
+  `null` for 3–6 games. 43 of 180 games tie at the best price. No undeclared field, and every declared
+  key was sent. Deal URLs are `itad.link` redirects tagged with the key's app (`?app=…`), which the
+  fixtures replace with `fixture`. 201 ids get 400.
+- **I4:** `historylow/v1` left out 11 of 200 games; `low` was always an object.
+- **I5:** a wrong key and no key both get 403 from `prices/v3`, with `{status_code, reason_phrase}`. The
+  lookup answers 200 to either. No rate-limit headers on any answer.
+
+**Branches chosen:**
+
+- `STEAM_SHOP = 61` and `ITAD_BATCH = 200` stay.
+- `REFUSED = frozenset({403})`, read from the prices request, since the lookup takes any key.
+  `check_key` looks up app/620, then asks its prices.
+- The `*_in_cents` columns become `*_amount_int`: in yen, won and rupiah they would be 100 times off
+  Steam's `*_in_cents`.
+- No vouchers by default, and the owner's figures don't name one: `itad_best_voucher` is dropped,
+  leaving 13 columns.
+- A game missing from an answer gets `null` there; the check allows a missing id.
+
 Commit the plan's findings and the fixtures: `test(itad): record IsThereAnyDeal's answers for public apps`.
 
 ## Pull request A: the storage side
@@ -458,7 +488,7 @@ Test `tests/steam_manager/db/schema/test_itad.py`, `db/schema/test_base.py` (`ST
     - `country: str`, `itad_game_id: str`;
     - `itad_currency: str | None`;
     - the best, low and period columns of the builder's call: `int | None` for amounts and cuts,
-      `str | None` for shops, voucher, URL and `itad_low_at`.
+      `str | None` for shops, URL and `itad_low_at`.
   - In `loader/itad.py`:
     `prices(appid: int, country: str, answer: ItadAppAnswer, rows: Rows, findings: Findings) -> None`.
     It raises `MalformedAnswerError` on two currencies.
@@ -490,7 +520,7 @@ after `price`, same join). Test `tests/steam_manager/db/reports/_samples.py`, `t
 `test_store_columns.py`, `test_tracked.py`, and the parity tests that pin column order
 (`test_followed.py`, `test_ignored.py`, `test_library.py`, `test_wishlist.py`).
 
-**Interfaces, produces:** `itad_columns() -> dict[str, SQLColumnExpression[Any]]`, the 14 columns of
+**Interfaces, produces:** `itad_columns() -> dict[str, SQLColumnExpression[Any]]`, the 13 columns of
 the builder's call, in its order. Each report joins
 `ItadApp` with `and_(ItadApp.appid == <appid>, ItadApp.country == home_country)` as an outer join, so no
 report gains a row. Samples: `ITAD_COLUMNS` and `ITAD: Final[Sample]`, one row for 620 in the sample's home
@@ -512,7 +542,7 @@ country.
   - *Reports*: the columns and their place.
   - *Loader*: the best deal's choice, the fields not stored, and no row for an unknown appid.
 - [ ] `docs/usage/reports.md`: a section *IsThereAnyDeal's prices*, its columns, what a blank means, and
-  that amounts are in cents of `itad_currency`.
+  that amounts are `amountInt` in `itad_currency`: cents, except whole yen, won and rupiah.
 - [ ] CHANGELOG *Added*: the table, the report columns, and the one rebuild.
 - [ ] `just check`, `just docs`, then the diff's size. Open pull request A, then follow *Global
   Constraints*' review, regrade and merge steps.
@@ -530,14 +560,15 @@ Branch `feat/itad-sync`, from the merged `main`.
 
 ```text
 API: Final = "https://api.isthereanydeal.com";  STEAM_SHOP: Final = 61;  ITAD_BATCH: Final = 200
-ITAD_INTERVAL: Final = 0.5;  KEY_HEADER: Final = "ITAD-API-Key";  REFUSED: Final = frozenset({...})  # from I5
+ITAD_INTERVAL: Final = 0.5;  KEY_HEADER: Final = "ITAD-API-Key";  REFUSED: Final = frozenset({403})  # from I5
 @dataclass(frozen=True, slots=True) class ItadKey:  key: str = field(repr=False)
 class ItadRefusedError(Exception):  status: int   # "IsThereAnyDeal refused the API key (HTTP {status})"
-async def check_key(transport: Transport, key: ItadKey) -> None                     # one lookup of app/620
+async def check_key(transport: Transport, key: ItadKey) -> None                     # app/620's lookup, then its prices
 async def itad_apps(transport: Transport, key: ItadKey, appids: Sequence[int], *, country: str) -> list[Answer]
 ```
 
-`itad_apps` raises `ItadRefusedError` on a refused status from the lookup (`allow=REFUSED`), and
+`itad_apps` raises `ItadRefusedError` on a refused status from the prices request (`allow=REFUSED`;
+the lookup takes any key), and
 `RequestFailedError` otherwise. It returns one answer per appid, in the order given, or none at all.
 
 - [ ] Tests:

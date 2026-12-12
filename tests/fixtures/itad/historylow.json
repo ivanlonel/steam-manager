@@ -1,0 +1,86 @@
+[
+  {
+    "id": "018d937e-fde4-72ff-a7af-45e4955a8dd6",
+    "low": {
+      "shop": {
+        "id": 61,
+        "name": "Steam"
+      },
+      "price": {
+        "amount": 19.99,
+        "amountInt": 1999,
+        "currency": "USD"
+      },
+      "regular": {
+        "amount": 19.99,
+        "amountInt": 1999,
+        "currency": "USD"
+      },
+      "cut": 0,
+      "timestamp": "2014-12-02T19:06:36+01:00"
+    }
+  },
+  {
+    "id": "018d937f-1212-7232-b23f-a046f6fd4a57",
+    "low": {
+      "shop": {
+        "id": 35,
+        "name": "GOG"
+      },
+      "price": {
+        "amount": 3.99,
+        "amountInt": 399,
+        "currency": "USD"
+      },
+      "regular": {
+        "amount": 39.99,
+        "amountInt": 3999,
+        "currency": "USD"
+      },
+      "cut": 90,
+      "timestamp": "2024-06-27T15:16:07+02:00"
+    }
+  },
+  {
+    "id": "018d937f-21e1-728e-86d7-9acb3c59f2bb",
+    "low": {
+      "shop": {
+        "id": 61,
+        "name": "Steam"
+      },
+      "price": {
+        "amount": 0.99,
+        "amountInt": 99,
+        "currency": "USD"
+      },
+      "regular": {
+        "amount": 9.99,
+        "amountInt": 999,
+        "currency": "USD"
+      },
+      "cut": 90,
+      "timestamp": "2019-06-26T06:04:36+02:00"
+    }
+  },
+  {
+    "id": "018d937f-33f0-7200-80fc-87f769196c84",
+    "low": {
+      "shop": {
+        "id": 61,
+        "name": "Steam"
+      },
+      "price": {
+        "amount": 6.24,
+        "amountInt": 624,
+        "currency": "USD"
+      },
+      "regular": {
+        "amount": 24.99,
+        "amountInt": 2499,
+        "currency": "USD"
+      },
+      "cut": 75,
+      "timestamp": "2025-09-17T19:20:27+02:00"
+    }
+  }
+]
