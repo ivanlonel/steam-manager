@@ -10,6 +10,7 @@ from hypothesis import strategies as st
 from steam_manager.browse.sql import (
     FragmentError,
     QueryError,
+    and_condition,
     check_fragment,
     order_to_front,
     quote_name,
@@ -77,3 +78,28 @@ def test_check_fragment_allows_an_empty_fragment() -> None:
 def test_order_to_front(order: str, column: str, expected: str) -> None:
     """A header click puts its column first, then reverses it, then removes it."""
     assert order_to_front(order, column) == expected
+
+
+@pytest.mark.parametrize(
+    ("expression", "addition", "expected"),
+    [
+        ("", '"n" >= 3', '"n" >= 3'),
+        ("a = 1", '"n" >= 3', 'a = 1 AND "n" >= 3'),
+        ("a = 1 OR b = 2", '"n" >= 3', '(a = 1 OR b = 2) AND "n" >= 3'),
+        ("(a = 1 OR b = 2)", '"n" >= 3', '(a = 1 OR b = 2) AND "n" >= 3'),
+        ("name = 'x OR y'", '"n" >= 3', "name = 'x OR y' AND \"n\" >= 3"),
+        ('"OR" = 1', '"n" >= 3', '"OR" = 1 AND "n" >= 3'),
+        ("a = 1 -- or b\n", '"n" >= 3', 'a = 1 -- or b\nAND "n" >= 3'),
+        ("a = 1 or b = 2", '"n" >= 3', '(a = 1 or b = 2) AND "n" >= 3'),
+        ("a = 1 OR b = 2 -- c", '"n" >= 3', '(a = 1 OR b = 2 -- c\n) AND "n" >= 3'),
+    ],
+)
+def test_and_condition(expression: str, addition: str, expected: str) -> None:
+    """A header filter joins by AND; an OR outside parentheses and quotes is wrapped first."""
+    assert and_condition(expression, addition) == expected
+
+
+def test_and_condition_refuses_a_broken_filter() -> None:
+    """A filter the user left open is refused before anything joins it."""
+    with pytest.raises(FragmentError, match="the filter"):
+        and_condition("name = 'x", '"n" >= 3')

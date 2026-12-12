@@ -6,6 +6,7 @@ nothing but reading and a progress handler stops them at a time limit. A fragmen
 other tables of the same database: the user's own data, which they could open with any SQLite tool.
 """
 
+import re
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -17,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from sqlalchemy import URL, Boolean, Float, Integer, Numeric, create_engine, event, text
 from sqlalchemy.exc import DBAPIError
 
-from steam_manager.browse.sql import QueryError, check_fragment, quote_name
+from steam_manager.browse.sql import FragmentError, QueryError, check_fragment, quote_name
 from steam_manager.db.reports import reports
 from steam_manager.db.schema import Flag, SteamBase
 from steam_manager.db.user_tables import UserBase
@@ -40,8 +41,10 @@ __all__ = [
     "ColumnKind",
     "GridColumn",
     "Page",
+    "column_filter",
     "grid_columns",
     "guarded",
+    "list_values",
     "open_reader",
     "read_page",
     "select_text",
@@ -128,6 +131,10 @@ _READING: Final = frozenset(
 """The actions the authorizer allows the user's SQL: reading, and nothing else."""
 _STEPS: Final = 1000
 """SQLite's virtual machine steps between two looks at the clock."""
+_OPERATOR: Final = re.compile(r"\s*(<=|>=|<>|!=|=|<|>)\s*(.*)", re.DOTALL)
+"""A header filter's value that starts with a comparison: the operator, then the operand."""
+_NUMBER: Final = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?")
+"""A number as SQLite reads one, and nothing else."""
 
 
 class ColumnKind(StrEnum):
@@ -327,6 +334,32 @@ def select_text(name: str, *, columns: Sequence[str], where: str, order: str) ->
     return query
 
 
+def _check_name(engine: Engine, name: str) -> None:
+    """
+    Check that a name is a table or a report of the database, before it reaches any SQL.
+
+    :param engine: The profile database.
+    :param name: The name.
+    :raise steam_manager.browse.sql.QueryError: When the database holds no such table or view.
+    """
+    if name not in exportable(engine):
+        message = f"no table or report {name!r}"
+        raise QueryError(message)
+
+
+def _failed(error: DBAPIError, seconds: float) -> QueryError:
+    """
+    Say why SQLite refused or stopped the user's SQL.
+
+    :param error: What the driver raised.
+    :param seconds: The time limit the query ran under.
+    :return: The error to raise: the time limit, or SQLite's own message.
+    """
+    if str(error.orig) == "interrupted":
+        return QueryError(f"the query took longer than {seconds:g} s")
+    return QueryError(str(error.orig))
+
+
 def read_page(  # the page's name, filter, order, place, size and time limit
     engine: Engine,
     name: str,
@@ -358,9 +391,7 @@ def read_page(  # the page's name, filter, order, place, size and time limit
     if page < 1:
         message = f"there is no page {page}: pages count from 1"
         raise QueryError(message)
-    if name not in exportable(engine):
-        message = f"no table or report {name!r}"
-        raise QueryError(message)
+    _check_name(engine, name)
     rows = select_text(name, columns=(), where=where, order=order)
     counted = select_text(name, columns=(), where=where, order="")
     count = f"SELECT count(*) FROM (\n{counted}\n)"  # noqa: S608  # checked, run read-only
@@ -372,7 +403,98 @@ def read_page(  # the page's name, filter, order, place, size and time limit
             )
             return Page(list(result.keys()), [tuple(row) for row in result], total)
         except DBAPIError as error:
-            if str(error.orig) == "interrupted":
-                message = f"the query took longer than {seconds:g} s"
-                raise QueryError(message) from error
-            raise QueryError(str(error.orig)) from error
+            raise _failed(error, seconds) from error
+
+
+def _literal(words: str) -> str:
+    """
+    Write text as an SQL string.
+
+    :param words: The text.
+    :return: It between single quotes, each single quote in it doubled.
+    """
+    return "'" + words.replace("'", "''") + "'"
+
+
+def _contains(words: str) -> str:
+    r"""
+    Write a LIKE pattern matching any text that holds this text, read with ``ESCAPE '\'``.
+
+    :param words: The text to find.
+    :return: The pattern, as an SQL string, its ``%``, ``_`` and ``\`` escaped.
+    """
+    escaped = words.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return _literal(f"%{escaped}%")
+
+
+def column_filter(column: GridColumn, value: str) -> str:
+    """
+    Turn what the user set in a column's header filter into an SQL condition.
+
+    A text column finds the value anywhere in it, unless the value starts with a comparison, such
+    as ``>= 2020-01-01``, which compares it as text. A number column compares, ``=`` when no
+    operator comes first. A flag takes ``yes`` or ``no``; a list, one of its names.
+
+    :param column: The column, with its kind.
+    :param value: The header filter's value.
+    :return: The condition, its name quoted and its text escaped.
+    :raise steam_manager.browse.sql.FragmentError: When the value is no number for a number
+        column, or neither yes nor no for a flag.
+    """
+    name = quote_name(column.name)
+    value = value.strip()
+    compared = _OPERATOR.fullmatch(value)
+    operator, operand = (compared[1], compared[2].strip()) if compared else ("", value)
+    match column.kind:
+        case ColumnKind.FLAG if value.lower() in {"yes", "no"}:
+            return f"{name} = 1" if value.lower() == "yes" else f"coalesce({name}, 0) = 0"
+        case ColumnKind.FLAG:
+            message = f"the filter on {column.name} takes yes or no"
+            raise FragmentError(message)
+        case ColumnKind.NUMBER if _NUMBER.fullmatch(operand):
+            return f"{name} {operator or '='} {operand}"
+        case ColumnKind.NUMBER:
+            message = f"the filter on {column.name} takes a number, such as 5 or >= 1000"
+            raise FragmentError(message)
+        case ColumnKind.LIST if (separator := LIST_COLUMNS.get(column.name)) is not None:
+            padded = _literal(separator)
+            pattern = _contains(f"{separator}{value}{separator}")
+            return f"{padded} || {name} || {padded} LIKE {pattern} ESCAPE '\\'"
+        case ColumnKind.LIST:
+            return f"EXISTS (SELECT 1 FROM json_each({name}) WHERE value = {_literal(value)})"  # noqa: S608  # name quoted, text escaped
+        case _ if operator:
+            return f"{name} {operator} {_literal(operand)}"
+        case _:
+            return f"{name} LIKE {_contains(value)} ESCAPE '\\'"
+
+
+def list_values(engine: Engine, name: str, column: str) -> list[str]:
+    """
+    List the names a list column holds, for its header filter to offer.
+
+    :param engine: The profile database, opened with :func:`open_reader`.
+    :param name: The table or report.
+    :param column: One of :data:`LIST_COLUMNS`.
+    :return: Each name once, sorted.
+    :raise steam_manager.browse.sql.QueryError: When the column isn't a list column, the name
+        isn't a table or a report, or SQLite fails the query or runs past the time limit.
+    """
+    if column not in LIST_COLUMNS:
+        message = f"{column!r} isn't a list column"
+        raise QueryError(message)
+    _check_name(engine, name)
+    separator = LIST_COLUMNS[column]
+    source, quoted = quote_name(name), quote_name(column)
+    if separator is None:
+        query = f"SELECT DISTINCT value FROM {source} AS t, json_each(t.{quoted})"  # noqa: S608  # names quoted and checked
+    else:
+        query = f"SELECT DISTINCT {quoted} FROM {source} WHERE {quoted} IS NOT NULL"  # noqa: S608  # names quoted and checked
+    with engine.connect() as connection, guarded(connection, seconds=QUERY_SECONDS):
+        try:
+            found = connection.exec_driver_sql(query).scalars().all()
+        except DBAPIError as error:
+            raise _failed(error, QUERY_SECONDS) from error
+    names = (
+        found if separator is None else [part for text in found for part in text.split(separator)]
+    )
+    return sorted({str(each) for each in names if each not in {None, ""}})
