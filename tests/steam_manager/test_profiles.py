@@ -86,6 +86,11 @@ def test_augmented_steam_is_off_by_default() -> None:
     assert settings.max_age(Kind.AUGMENTED_APP) == timedelta(days=14)
 
 
+def test_itad_is_off_by_default() -> None:
+    """No profile asks IsThereAnyDeal until it says so, even with a key kept."""
+    assert Settings(steamid=STEAMID, home_country="BR").itad is False
+
+
 def test_igdb_answers_age_30_days() -> None:
     """IGDB's answers cover the whole catalog and move slowly, so they are asked monthly."""
     settings = Settings(steamid=STEAMID, home_country="BR")
