@@ -452,8 +452,11 @@ The builder's calls (2026-12-12):
 - A table or report name in an address reaches SQL only once the database is found to hold it,
   and every name is quoted.
 - Requests from elsewhere: one naming another host than `127.0.0.1` or `localhost` is refused,
-  which stops DNS rebinding; one that could change something (any method but GET and HEAD) is
-  refused unless its `Origin` is the server's own. Every answer sends
+  which stops DNS rebinding. One another site's page has the browser send (`Sec-Fetch-Site`
+  `cross-site` or `same-site`) is refused unless it opens a page, as following a link does: a
+  GET runs the user's SQL, and a page that could fetch it could time it. One that could change
+  something (any method but GET and HEAD) is refused unless its `Origin` is the server's own.
+  Every answer is for this origin alone (`Cross-Origin-Resource-Policy: same-origin`) and sends
   `Content-Security-Policy: default-src 'self'; img-src 'self' https:; object-src 'none'; frame-ancestors 'none'`,
   and a page passes its data to its script as JSON, never as inline script, so text from a store
   or a filter can't run as script.

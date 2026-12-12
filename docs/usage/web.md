@@ -94,5 +94,6 @@ A filter or an order runs only as a read of your own database:
 - A query still running after 10 seconds is stopped: `the query took longer than 10 s`.
 - Anything else SQLite refuses shows its own message, such as `no such column: nope`.
 
-The server refuses requests from other sites, and pages send no script but its own, so text a
-store sent, such as a game's name, shows as text.
+The server answers only this computer. Another site's page can link to it, but can't have your
+browser fetch from it, frame it or run its queries: the server refuses such a request. Pages run no
+script but the server's own, so text a store sent, such as a game's name, shows as text.
