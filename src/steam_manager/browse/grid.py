@@ -172,7 +172,9 @@ def open_reader(path: Path) -> Engine:
     :param path: The database file.
     :return: An engine whose connections open the file read-only, and refuse writes besides.
     """
-    url = URL.create("sqlite", database=path.as_uri(), query={"mode": "ro", "uri": "true"})
+    url = URL.create(
+        "sqlite", database=path.absolute().as_uri(), query={"mode": "ro", "uri": "true"}
+    )
     engine = create_engine(url)
     event.listen(engine, "connect", _read_only)
     return engine

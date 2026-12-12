@@ -221,6 +221,18 @@ def test_open_reader_is_read_only(reader: Engine) -> None:
         connection.exec_driver_sql("INSERT INTO t (n) VALUES (100)")
 
 
+def test_open_reader_takes_a_relative_path(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A database path relative to the working folder, as a relative data folder gives, opens."""
+    monkeypatch.chdir(path.parent)
+
+    engine = open_reader(path.relative_to(path.parent))
+    try:
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql("SELECT count(*) FROM t").scalar_one() == ROWS
+    finally:
+        engine.dispose()
+
+
 def test_select_text_quotes_and_places_the_fragments() -> None:
     """The names are quoted, and each fragment sits on lines of its own."""
     assert select_text(
