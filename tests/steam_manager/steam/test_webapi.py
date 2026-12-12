@@ -5,7 +5,7 @@ import json
 from datetime import UTC, datetime
 from urllib.parse import parse_qs
 
-import httpx
+import httpx2
 import pytest
 
 from steam_manager.answers import Kind
@@ -47,7 +47,7 @@ def test_item_answer_keeps_non_ascii_text_as_it_is() -> None:
 
 def test_response_answer_keeps_the_body_verbatim() -> None:
     """A whole answer is archived byte for byte as text, whitespace included."""
-    response = httpx.Response(200, text='{"response": {"tags": []}}')
+    response = httpx2.Response(200, text='{"response": {"tags": []}}')
 
     answer = response_answer(Kind.TAGS, response, key="english")
 
@@ -57,11 +57,11 @@ def test_response_answer_keeps_the_body_verbatim() -> None:
 
 def test_call_sends_input_json_to_the_versioned_method() -> None:
     """A Web API method is asked at /<interface>/<method>/v1/ with its input as compact JSON."""
-    seen: list[httpx.URL] = []
+    seen: list[httpx2.URL] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request.url)
-        return httpx.Response(200, json={"response": {}})
+        return httpx2.Response(200, json={"response": {}})
 
     transport = transport_for(handler, FakeClock())
 
@@ -82,11 +82,11 @@ def test_call_sends_input_json_to_the_versioned_method() -> None:
 
 def test_call_sends_plain_params_without_input_json() -> None:
     """Methods that take plain parameters get them as they are."""
-    seen: list[httpx.URL] = []
+    seen: list[httpx2.URL] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request.url)
-        return httpx.Response(200, json={"response": {}})
+        return httpx2.Response(200, json={"response": {}})
 
     transport = transport_for(handler, FakeClock())
 
@@ -123,7 +123,7 @@ def test_a_posted_call_sends_input_json_in_the_body_and_params_in_the_query() ->
 def test_an_answer_without_a_response_object_is_retried() -> None:
     """Steam's error pages come back as 200 HTML; they are retried like a server error."""
     clock = FakeClock()
-    steps = [httpx.Response(200, text="<html>"), httpx.Response(200, json={"response": {}})]
+    steps = [httpx2.Response(200, text="<html>"), httpx2.Response(200, json={"response": {}})]
     transport = transport_for(answers(steps), clock)
 
     asyncio.run(call(transport, "IStoreService", "GetTagList", interval=0))
@@ -135,12 +135,12 @@ def test_a_caller_check_runs_after_the_response_check() -> None:
     """A caller's own check sees only answers that have a response object."""
     clock = FakeClock()
     steps = [
-        httpx.Response(200, json={"response": {}}),
-        httpx.Response(200, json={"response": {"tags": []}}),
+        httpx2.Response(200, json={"response": {}}),
+        httpx2.Response(200, json={"response": {"tags": []}}),
     ]
     transport = transport_for(answers(steps), clock)
 
-    def has_tags(response: httpx.Response) -> str | None:
+    def has_tags(response: httpx2.Response) -> str | None:
         return None if "tags" in response.json()["response"] else "no tags"
 
     response = asyncio.run(
@@ -163,4 +163,4 @@ def test_a_caller_check_runs_after_the_response_check() -> None:
 )
 def test_has_response(body: str, problem: str | None) -> None:
     """A Web API answer must be JSON holding a ``response`` object."""
-    assert has_response(httpx.Response(200, text=body)) == problem
+    assert has_response(httpx2.Response(200, text=body)) == problem

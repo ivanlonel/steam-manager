@@ -14,7 +14,7 @@ from steam_manager.steam.webapi import is_json
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
 
-    import httpx
+    import httpx2
 
     from steam_manager.transport import Transport
 
@@ -212,7 +212,7 @@ def _headers(key: ItadKey) -> dict[str, str]:
     }
 
 
-def _named_by(asked: Collection[str]) -> Callable[[httpx.Response], str | None]:
+def _named_by(asked: Collection[str]) -> Callable[[httpx2.Response], str | None]:
     """
     Make a check that rejects a lookup not naming exactly the ids asked, each a game or null.
 
@@ -222,7 +222,7 @@ def _named_by(asked: Collection[str]) -> Callable[[httpx.Response], str | None]:
     :return: The check.
     """
 
-    def check(response: httpx.Response) -> str | None:
+    def check(response: httpx2.Response) -> str | None:
         if (problem := is_json(response)) is not None:
             return problem
         body = response.json()
@@ -236,7 +236,7 @@ def _named_by(asked: Collection[str]) -> Callable[[httpx.Response], str | None]:
     return check
 
 
-def _items_of(asked: Collection[str]) -> Callable[[httpx.Response], str | None]:
+def _items_of(asked: Collection[str]) -> Callable[[httpx2.Response], str | None]:
     """
     Make a check that rejects an answer that isn't items, or holds one for a game not asked.
 
@@ -247,7 +247,7 @@ def _items_of(asked: Collection[str]) -> Callable[[httpx.Response], str | None]:
     :return: The check.
     """
 
-    def check(response: httpx.Response) -> str | None:
+    def check(response: httpx2.Response) -> str | None:
         if response.status_code in REFUSED:
             return None
         return is_json(response) or _unasked(response.json(), asked)

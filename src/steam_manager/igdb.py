@@ -14,7 +14,7 @@ from steam_manager.transport import FetchError, RequestFailedError
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, MutableSequence, Sequence
 
-    import httpx
+    import httpx2
 
     from steam_manager.transport import Transport
 
@@ -148,7 +148,7 @@ class IgdbAppAnswer(SteamModel):
     """The times of the games those rows name."""
 
 
-def _has_token(response: httpx.Response) -> str | None:
+def _has_token(response: httpx2.Response) -> str | None:
     """
     Reject a token answer that isn't JSON holding an access token, unless it is a refusal.
 
@@ -210,7 +210,7 @@ async def revoke_token(transport: Transport, app: TwitchApp, token: str) -> None
         _LOGGER.warning("Twitch didn't end the app token: %s", error)
 
 
-def _is_rows(response: httpx.Response) -> str | None:
+def _is_rows(response: httpx2.Response) -> str | None:
     """
     Reject an answer that isn't a JSON list of rows, such as an error object.
 
@@ -225,7 +225,7 @@ def _is_rows(response: httpx.Response) -> str | None:
     return "not a list of rows"
 
 
-def _rows_for(key: str, asked: Collection[object]) -> Callable[[httpx.Response], str | None]:
+def _rows_for(key: str, asked: Collection[object]) -> Callable[[httpx2.Response], str | None]:
     """
     Make a check that rejects an answer that isn't rows, or holds one for an id not asked.
 
@@ -237,7 +237,7 @@ def _rows_for(key: str, asked: Collection[object]) -> Callable[[httpx.Response],
     :return: The check.
     """
 
-    def check(response: httpx.Response) -> str | None:
+    def check(response: httpx2.Response) -> str | None:
         if (problem := _is_rows(response)) is not None:
             return problem
         rows = cast("list[dict[str, object]]", response.json())

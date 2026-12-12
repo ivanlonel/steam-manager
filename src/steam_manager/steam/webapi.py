@@ -10,7 +10,7 @@ from steam_manager.answers import Answer, Kind
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Mapping, MutableSet
 
-    import httpx
+    import httpx2
 
     from steam_manager.transport import Transport
 
@@ -44,7 +44,7 @@ def item_answer(
 
 
 def response_answer(
-    kind: Kind, response: httpx.Response, *, key: str, country: str = ""
+    kind: Kind, response: httpx2.Response, *, key: str, country: str = ""
 ) -> Answer:
     """
     Make an answer from a whole response, keeping its text as it came.
@@ -58,7 +58,7 @@ def response_answer(
     return Answer(STEAM, kind, key, country, response.text, datetime.now(UTC))
 
 
-def is_json(response: httpx.Response) -> str | None:
+def is_json(response: httpx2.Response) -> str | None:
     """
     Tell whether an answer is JSON, as the store's own endpoints send unless they fail.
 
@@ -72,7 +72,7 @@ def is_json(response: httpx.Response) -> str | None:
     return None
 
 
-def has_response(response: httpx.Response) -> str | None:
+def has_response(response: httpx2.Response) -> str | None:
     """
     Tell whether a Web API answer is JSON holding a ``response`` object.
 
@@ -98,8 +98,8 @@ async def call(
     params: Mapping[str, str] | None = None,
     post: bool = False,
     allow: Collection[int] = (),
-    check: Callable[[httpx.Response], str | None] | None = None,
-) -> httpx.Response:
+    check: Callable[[httpx2.Response], str | None] | None = None,
+) -> httpx2.Response:
     """
     Ask a Web API method, retrying any answer that isn't a JSON ``response`` object.
 
@@ -120,7 +120,7 @@ async def call(
         {} if input_json is None else {"input_json": json.dumps(input_json, separators=(",", ":"))}
     )
 
-    def checked(response: httpx.Response) -> str | None:
+    def checked(response: httpx2.Response) -> str | None:
         return has_response(response) or (None if check is None else check(response))
 
     url = f"{WEB_API}/{interface}/{method}/v1/"

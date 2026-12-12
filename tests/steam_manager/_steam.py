@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import parse_qsl
 
-import httpx
+import httpx2
 
 from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._tokens import fake_token
@@ -101,7 +101,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         private: Sequence[int] | None = None,
         envelope: Mapping[str, object] | None = None,
         token: str = TOKEN,
-        fail: Callable[[httpx.Request], int | httpx.Response | None] | None = None,
+        fail: Callable[[httpx2.Request], int | httpx2.Response | None] | None = None,
     ) -> None:
         """
         Shape the answers.
@@ -144,14 +144,14 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """Fields sent beside the items of every batched answer the sync asks."""
         self.token = token
         """The access token it accepts; any other is refused."""
-        self.fail: Callable[[httpx.Request], int | httpx.Response | None] = fail or (
+        self.fail: Callable[[httpx2.Request], int | httpx2.Response | None] = fail or (
             lambda _request: None
         )
         """Gives a status, or a whole answer, to answer a request with instead, or ``None``."""
         self.asked: list[tuple[str, dict[str, Any]]] = []
         """Each request's path and parameters, ``input_json`` decoded, in order."""
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
         """
         Answer a request, unless :attr:`fail` gives a status or an answer for it.
 
@@ -172,18 +172,18 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             params["input_json"] = json.loads(params["input_json"])
         path = request.url.path
         self.asked.append((path, params))
-        if isinstance(status := self.fail(request), httpx.Response):
+        if isinstance(status := self.fail(request), httpx2.Response):
             return status
         if status is not None:
-            return httpx.Response(status, json={"response": {}})
+            return httpx2.Response(status, json={"response": {}})
         if path == "/dynamicstore/userdata/":
             if not request.headers.get("Cookie", "").endswith(f"%7C%7C{self.token}"):
-                return httpx.Response(200, json=recorded("account/store_userdata_refused.json"))
+                return httpx2.Response(200, json=recorded("account/store_userdata_refused.json"))
         elif params.get("access_token", self.token) != self.token:
-            return httpx.Response(
+            return httpx2.Response(
                 401, html="<html><head><title>401 Unauthorized</title></head></html>"
             )
-        return httpx.Response(200, json=self._answer(path, params))
+        return httpx2.Response(200, json=self._answer(path, params))
 
     def methods(self) -> list[str]:
         """
@@ -514,7 +514,7 @@ def _itad(path: str, ids: Sequence[str]) -> object:
     return [item for item in items if item["id"] in ids]
 
 
-def refused_by_itad(request: httpx.Request) -> httpx.Response | None:
+def refused_by_itad(request: httpx2.Request) -> httpx2.Response | None:
     """
     Refuse the key at IsThereAnyDeal's prices, as it refuses a wrong one, as FakeSteam's ``fail``.
 
@@ -523,4 +523,4 @@ def refused_by_itad(request: httpx.Request) -> httpx.Response | None:
     """
     if request.url.path != "/games/prices/v3":
         return None
-    return httpx.Response(403, json=json.loads((ITAD_FIXTURES / "refused.json").read_bytes()))
+    return httpx2.Response(403, json=json.loads((ITAD_FIXTURES / "refused.json").read_bytes()))

@@ -8,7 +8,7 @@ import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
-import httpx
+import httpx2
 
 from steam_manager import __version__
 
@@ -29,8 +29,12 @@ MAX_BACKOFF_SECONDS: Final = 120.0
 """The longest wait between two attempts when the server gives no ``Retry-After``."""
 MAX_RETRY_AFTER_SECONDS: Final = 300.0
 """A ``Retry-After`` longer than this fails the request instead of stalling the sync."""
-RETRYABLE_ERRORS: Final = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
-"""Network errors a later attempt can get past; any other httpx error fails at once."""
+RETRYABLE_ERRORS: Final = (
+    httpx2.TimeoutException,
+    httpx2.NetworkError,
+    httpx2.RemoteProtocolError,
+)
+"""Network errors a later attempt can get past; any other httpx2 error fails at once."""
 FAILURE_STREAK_LIMIT: Final = 10
 """Failed requests in a row to one host that stop it, and the step, for the rest of the run."""
 OFFLINE_STREAK_LIMIT: Final = 3
@@ -133,7 +137,7 @@ class FailureStreakError(FetchError):
         """Why the last one failed, as :attr:`RequestFailedError.reason`."""
 
 
-def endpoint_of(url: httpx.URL) -> str:
+def endpoint_of(url: httpx2.URL) -> str:
     """
     Name a URL the way errors and logs show it: scheme, host and path only.
 
@@ -152,13 +156,13 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
     refused for the rest of its life, and so is every host once it stops them all: build one per
     run, never one for a long-lived process.
 
-    Making one sets the ``httpx`` and ``httpcore`` loggers to ``WARNING``, for the whole process:
+    Making one sets the ``httpx2`` and ``httpcore2`` loggers to ``WARNING``, for the whole process:
     below it, they log what may hold a secret.
     """
 
     def __init__(
         self,
-        client: httpx.AsyncClient,
+        client: httpx2.AsyncClient,
         *,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -170,10 +174,10 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         :param clock: A monotonic clock, in seconds.
         :param sleep: Waits the given number of seconds.
         """
-        # httpx logs every URL at INFO, query string included, and httpcore logs response
+        # httpx2 logs every URL at INFO, query string included, and httpcore2 logs response
         # headers (Set-Cookie among them) at DEBUG. This class logs its own redacted lines.
         # Idempotent: every Transport sets the same levels.
-        for name in ("httpx", "httpcore"):
+        for name in ("httpx2", "httpcore2"):
             logging.getLogger(name).setLevel(logging.WARNING)
         self._client = client
         self._clock = clock
@@ -194,9 +198,9 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         params: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
         allow: Collection[int] = (),
-        check: Callable[[httpx.Response], str | None] | None = None,
+        check: Callable[[httpx2.Response], str | None] | None = None,
         waits_out: bool = False,
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
         """
         Send a GET request and return its answer.
 
@@ -233,8 +237,8 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         content: str | None = None,
         headers: Mapping[str, str] | None = None,
         allow: Collection[int] = (),
-        check: Callable[[httpx.Response], str | None] | None = None,
-    ) -> httpx.Response:
+        check: Callable[[httpx2.Response], str | None] | None = None,
+    ) -> httpx2.Response:
         """
         Send a POST request with a form or a text body and return its answer, retried as a GET is.
 
@@ -272,13 +276,13 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
 
     async def _request(
         self,
-        request: httpx.Request,
+        request: httpx2.Request,
         *,
         interval: float,
         allow: Collection[int],
-        check: Callable[[httpx.Response], str | None] | None,
+        check: Callable[[httpx2.Response], str | None] | None,
         waits_out: bool = False,
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
         """
         Send *request* once its host is free, paced and retried, counting its host's failures.
 
@@ -339,14 +343,14 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
 
     async def _send(
         self,
-        request: httpx.Request,
+        request: httpx2.Request,
         endpoint: str,
         host: str,
         *,
         interval: float,
         allow: Collection[int],
-        check: Callable[[httpx.Response], str | None] | None,
-    ) -> httpx.Response:
+        check: Callable[[httpx2.Response], str | None] | None,
+    ) -> httpx2.Response:
         """
         Send *request*, paced and retried, while the caller holds the host's lock.
 
@@ -367,12 +371,12 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
             # Other hosts' requests run while this one waits, and may have stopped every host.
             if EVERY_HOST in self._stopped:
                 raise FailureStreakError(EVERY_HOST, *self._stopped[EVERY_HOST])
-            # The httpx exception never leaves this method: its message holds the full URL.
+            # The httpx2 exception never leaves this method: its message holds the full URL.
             try:
                 # A client passed in may follow redirects; this one never does, so a redirect's
                 # target is never asked unpaced.
                 response = await self._client.send(request, follow_redirects=False)
-            except httpx.HTTPError as error:
+            except httpx2.HTTPError as error:
                 status, reason = None, type(error).__name__
                 wait = backoff_seconds(attempt) if isinstance(error, RETRYABLE_ERRORS) else None
             else:
@@ -469,7 +473,7 @@ def retry_after_seconds(value: str, *, sent: datetime | None = None) -> float | 
     return max(0.0, (when - start).total_seconds())
 
 
-def retry_wait(response: httpx.Response, attempt: int) -> float | None:
+def retry_wait(response: httpx2.Response, attempt: int) -> float | None:
     """
     Tell how long to wait before retrying after *response*, or that retrying is pointless.
 
@@ -478,7 +482,7 @@ def retry_wait(response: httpx.Response, attempt: int) -> float | None:
     :return: The seconds to wait, which the caller refuses when over
         :data:`MAX_RETRY_AFTER_SECONDS`, or ``None`` when the status isn't worth retrying.
     """
-    if response.status_code != httpx.codes.TOO_MANY_REQUESTS and not response.is_server_error:
+    if response.status_code != httpx2.codes.TOO_MANY_REQUESTS and not response.is_server_error:
         return None
     header = response.headers.get("Retry-After")
     date = response.headers.get("Date")
@@ -487,7 +491,7 @@ def retry_wait(response: httpx.Response, attempt: int) -> float | None:
     return backoff_seconds(attempt) if asked is None else asked
 
 
-def make_client() -> httpx.AsyncClient:
+def make_client() -> httpx2.AsyncClient:
     """
     Build the HTTP client the application uses, which names itself.
 
@@ -496,7 +500,7 @@ def make_client() -> httpx.AsyncClient:
 
     :return: A client to pass to :class:`Transport`, and to close when done.
     """
-    return httpx.AsyncClient(
+    return httpx2.AsyncClient(
         timeout=TIMEOUT_SECONDS,
         follow_redirects=False,
         # No domain is allowed: a cookie Steam sets, a renewed login among them, is dropped.

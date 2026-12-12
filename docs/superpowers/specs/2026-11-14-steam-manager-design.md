@@ -539,7 +539,7 @@ The builder's calls:
   account, then keeps it: `Kept the IsThereAnyDeal key for <steamid>.`, followed while the
   setting is off by `Set "itad": true in the profile's settings.json to have each sync ask for prices.`
   A blank answer ends it `no key was given`; one holding a character that isn't printable ASCII,
-  which httpx can't send in a header, ends it before any request with
+  which httpx2 can't send in a header, ends it before any request with
   `the key holds a character that isn't printable ASCII, as a file saved as UTF-16 or with a byte order mark does: nothing was kept`
   (the final review, 2026-12-12); a refusal,
   `IsThereAnyDeal refused the API key (HTTP <status>): nothing was kept`; no answer,
@@ -811,7 +811,7 @@ The builder's calls, where the owner set no value:
 
 ### Transport
 
-- One httpx `AsyncClient` wrapper. Per-host pacing with the intervals above; retries on 429 and
+- One httpx2 `AsyncClient` wrapper. Per-host pacing with the intervals above; retries on 429 and
   5xx that honour `Retry-After`; ten failures in a row on a host stop the step that was running,
   and nothing more goes to that host for the rest of the run. Three requests in a row that got
   no answer at all stop their host, or every host when they went to more than one.
@@ -867,7 +867,7 @@ The builder's calls, where the owner set no value:
 - A host that answers but keeps failing stalls its step until ten requests in a row have failed:
   with a plain 5xx, about 45 minutes of backoff (270 s a request); with a 5xx asking
   `Retry-After` 300, about 4.2 hours (1,500 s a request) (milestone 2, part 1b).
-- httpx and httpcore log below `WARNING` never reaches the log: they record full URLs and
+- httpx2 and httpcore2 log below `WARNING` never reaches the log: they record full URLs and
   response headers. The transport logs its own lines, naming the endpoint only.
 
 ### Raw archive

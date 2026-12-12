@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 from urllib.parse import parse_qs
 
-import httpx
+import httpx2
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -53,7 +53,7 @@ def fixture(name: str) -> object:
     return json.loads((FIXTURES / f"{name}.json").read_bytes())
 
 
-def sent_input(request: httpx.Request) -> dict[str, object]:
+def sent_input(request: httpx2.Request) -> dict[str, object]:
     """
     Read the ``input_json`` a request carried, in its query string or its form body.
 
@@ -380,7 +380,7 @@ def test_userdata_sends_the_login_cookie() -> None:
     assert (answer.kind, answer.key, answer.country) == (Kind.STORE_USERDATA, str(GABEN), "")
 
 
-def refused(request: httpx.Request) -> httpx.Response:
+def refused(request: httpx2.Request) -> httpx2.Response:
     """
     Answer as Steam answers a token it refuses.
 
@@ -388,8 +388,10 @@ def refused(request: httpx.Request) -> httpx.Response:
     :return: The Web API's 401 page, or the store's userdata with every list empty.
     """
     if request.url.host == "store.steampowered.com":
-        return httpx.Response(200, content=(FIXTURES / "store_userdata_refused.json").read_bytes())
-    return httpx.Response(401, html="<html><head><title>401 Unauthorized</title></head></html>")
+        return httpx2.Response(
+            200, content=(FIXTURES / "store_userdata_refused.json").read_bytes()
+        )
+    return httpx2.Response(401, html="<html><head><title>401 Unauthorized</title></head></html>")
 
 
 @pytest.mark.parametrize(

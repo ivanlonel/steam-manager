@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Final
 from steam_manager.steam.webapi import WEB_API, call, has_response
 
 if TYPE_CHECKING:
-    import httpx
+    import httpx2
 
     from steam_manager.transport import Transport
 
@@ -138,7 +138,7 @@ class Claims:
     """When it stops working, in UTC."""
 
 
-def _carried_out(response: httpx.Response) -> bool:
+def _carried_out(response: httpx2.Response) -> bool:
     """
     Tell whether Steam carried out a sign-in request.
 
@@ -245,7 +245,7 @@ def _encrypted(password: str, modulus: str, exponent: str) -> str:
     return base64.b64encode(pow(block, int(exponent, 16), key).to_bytes(size)).decode()
 
 
-def _refused(response: httpx.Response) -> SignInError:
+def _refused(response: httpx2.Response) -> SignInError:
     """
     Say why Steam refused a password sign-in, by its result alone.
 
@@ -254,7 +254,7 @@ def _refused(response: httpx.Response) -> SignInError:
     """
     eresult = response.headers.get("x-eresult")
     return SignInError(
-        f"{_REFUSALS.get(eresult, 'Steam refused the sign-in')} (EResult {eresult})"
+        f"{_REFUSALS.get(eresult or '', 'Steam refused the sign-in')} (EResult {eresult})"
     )
 
 

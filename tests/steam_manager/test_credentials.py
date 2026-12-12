@@ -6,7 +6,7 @@ import traceback
 from datetime import UTC, datetime, timedelta
 from typing import Final, NoReturn, override
 
-import httpx
+import httpx2
 import keyring.errors
 import pytest
 from keyring.backends.fail import Keyring as NoStore
@@ -52,7 +52,7 @@ NEWER: Final = fake_token(STEAMID, NOW + timedelta(days=210))
 """The token of a sign-in made after :data:`TOKEN`'s."""
 
 
-def no_requests(_request: httpx.Request) -> NoReturn:
+def no_requests(_request: httpx2.Request) -> NoReturn:
     """
     Fail the test when a request is sent.
 
@@ -224,9 +224,9 @@ def test_a_renewable_sign_in_mints_an_access_token() -> None:
     """A QR sign-in's refresh token buys a new access token for each sync."""
     fresh = fake_token(STEAMID, NOW + timedelta(days=1))
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         body = {"response": {"access_token": fresh}}
-        return httpx.Response(200, json=body, headers={"x-eresult": "1"})
+        return httpx2.Response(200, json=body, headers={"x-eresult": "1"})
 
     store = MemoryStore()
     remember(store, STEAMID, SignIn(TOKEN, renewable=True))
@@ -301,7 +301,7 @@ def test_a_replacement_steam_doesnt_answer_to_end_is_to_be_removed_by_hand() -> 
     store = FailingWrites()
     store.entries[SERVICE, str(STEAMID)] = json.dumps({"token": TOKEN, "renewable": True})
 
-    def unreachable(request: httpx.Request) -> int | httpx.Response | None:
+    def unreachable(request: httpx2.Request) -> int | httpx2.Response | None:
         return 503 if request.url.path.endswith("/RevokeToken/v1/") else auth(request)
 
     steam = FakeSteam(fail=unreachable)
@@ -320,7 +320,7 @@ def test_signing_out_or_in_during_a_renewal_isnt_undone(meanwhile: SignIn | None
     store = MemoryStore()
     remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
 
-    def another_command_runs(request: httpx.Request) -> httpx.Response | None:
+    def another_command_runs(request: httpx2.Request) -> httpx2.Response | None:
         answer = auth(request)
         if auth.replacement is not None:  # the first renewal, which Steam answers with it
             auth.replacement = None
@@ -344,7 +344,7 @@ def test_a_replacement_signed_out_of_that_steam_doesnt_end_is_to_be_removed_by_h
     store = MemoryStore()
     remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
 
-    def signed_out(request: httpx.Request) -> int | httpx.Response | None:
+    def signed_out(request: httpx2.Request) -> int | httpx2.Response | None:
         forget(store, STEAMID)
         return 503 if request.url.path.endswith("/RevokeToken/v1/") else auth(request)
 

@@ -8,7 +8,7 @@ from typing import Final
 from urllib.parse import parse_qs
 lazy from collections.abc import Callable, Mapping
 
-import httpx
+import httpx2
 import pytest
 
 from steam_manager.steam.signin import (
@@ -82,27 +82,27 @@ def signin_answer(name: str) -> str:
 
 def replying(
     *replies: tuple[str, str],
-) -> tuple[Callable[[httpx.Request], httpx.Response], list[httpx.Request]]:
+) -> tuple[Callable[[httpx2.Request], httpx2.Response], list[httpx2.Request]]:
     r"""
     Make a handler that answers each request with the next reply.
 
     :param \*replies: Each answer's JSON text and ``x-eresult`` header.
     :return: The handler, and the requests it received.
     """
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
     remaining = list(replies)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         text, eresult = remaining.pop(0)
-        return httpx.Response(200, text=text, headers={"x-eresult": eresult})
+        return httpx2.Response(200, text=text, headers={"x-eresult": eresult})
 
     return handler, requests
 
 
 def steam(
     *bodies: str, eresult: str = "1"
-) -> tuple[Callable[[httpx.Request], httpx.Response], list[httpx.Request]]:
+) -> tuple[Callable[[httpx2.Request], httpx2.Response], list[httpx2.Request]]:
     r"""
     Make a handler that answers with *bodies* in turn, repeating the last.
 
@@ -110,18 +110,18 @@ def steam(
     :param eresult: The ``x-eresult`` header of every answer.
     :return: The handler, and the requests it received.
     """
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
     remaining = list(bodies)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         body = remaining.pop(0) if len(remaining) > 1 else remaining[0]
-        return httpx.Response(200, text=body, headers={"x-eresult": eresult})
+        return httpx2.Response(200, text=body, headers={"x-eresult": eresult})
 
     return handler, requests
 
 
-def posted(request: httpx.Request) -> Mapping[str, object]:
+def posted(request: httpx2.Request) -> Mapping[str, object]:
     """
     Read the input a request posted.
 
@@ -134,7 +134,7 @@ def posted(request: httpx.Request) -> Mapping[str, object]:
     return inputs
 
 
-def form_of(request: httpx.Request) -> Mapping[str, str]:
+def form_of(request: httpx2.Request) -> Mapping[str, str]:
     """
     Read the plain form fields a request posted.
 
@@ -156,7 +156,7 @@ def decrypted(sent: str) -> bytes:
     return pow(int.from_bytes(base64.b64decode(sent)), PRIVATE, MODULUS).to_bytes(size)
 
 
-def begun(*replies: tuple[str, str]) -> tuple[PasswordChallenge, list[httpx.Request]]:
+def begun(*replies: tuple[str, str]) -> tuple[PasswordChallenge, list[httpx2.Request]]:
     r"""
     Begin a password sign-in against Steam's replies.
 
@@ -561,8 +561,8 @@ def test_a_refused_revocation_raises() -> None:
     """A sign-out Steam didn't carry out is an error naming Steam's result, never the token."""
     eresults = iter(["1", "8"])
 
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
             200, text=signin_answer("renewal"), headers={"x-eresult": next(eresults)}
         )
 

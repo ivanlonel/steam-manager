@@ -3,7 +3,7 @@
 from typing import NoReturn, override
 lazy from collections.abc import Callable, Coroutine, Sequence
 
-import httpx
+import httpx2
 import keyring.errors
 
 from steam_manager.transport import Transport
@@ -39,8 +39,8 @@ class FakeClock:
 
 def transport_for(
     handler: (
-        Callable[[httpx.Request], httpx.Response]
-        | Callable[[httpx.Request], Coroutine[None, None, httpx.Response]]
+        Callable[[httpx2.Request], httpx2.Response]
+        | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
     ),
     clock: FakeClock,
 ) -> Transport:
@@ -51,11 +51,11 @@ def transport_for(
     :param clock: The clock and sleep the transport uses.
     :return: A transport that never touches the network.
     """
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
     return Transport(client, clock=clock, sleep=clock.sleep)
 
 
-def answer(status: int) -> Callable[[httpx.Request], httpx.Response]:
+def answer(status: int) -> Callable[[httpx2.Request], httpx2.Response]:
     """
     Make a handler that always answers with *status*.
 
@@ -63,15 +63,15 @@ def answer(status: int) -> Callable[[httpx.Request], httpx.Response]:
     :return: The handler.
     """
 
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(status, json={"response": {}})
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(status, json={"response": {}})
 
     return handler
 
 
 def recorder(
     *, status: int = 200, json: object = None, text: str | None = None
-) -> tuple[Callable[[httpx.Request], httpx.Response], list[httpx.Request]]:
+) -> tuple[Callable[[httpx2.Request], httpx2.Response], list[httpx2.Request]]:
     """
     Make a handler that gives the same answer to every request and keeps each request.
 
@@ -80,13 +80,13 @@ def recorder(
     :param text: The answer's body as text.
     :return: The handler, and the requests it received, in order.
     """
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         if text is not None:
-            return httpx.Response(status, text=text)
-        return httpx.Response(status, json=json)
+            return httpx2.Response(status, text=text)
+        return httpx2.Response(status, json=json)
 
     return handler, requests
 
@@ -182,11 +182,11 @@ class FailingWrites(MemoryStore):
         raise self._error
 
 
-type Step = int | httpx.Response | type[httpx.RequestError]
+type Step = int | httpx2.Response | type[httpx2.RequestError]
 """One answer of :func:`answers`: a status, a whole response, or a network error to raise."""
 
 
-def answers(steps: Sequence[Step]) -> Callable[[httpx.Request], httpx.Response]:
+def answers(steps: Sequence[Step]) -> Callable[[httpx2.Request], httpx2.Response]:
     """
     Make a handler that answers each request with the next step, repeating the last one.
 
@@ -195,12 +195,12 @@ def answers(steps: Sequence[Step]) -> Callable[[httpx.Request], httpx.Response]:
     """
     remaining = list(steps)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         step = remaining.pop(0) if len(remaining) > 1 else remaining[0]
-        if isinstance(step, httpx.Response):
+        if isinstance(step, httpx2.Response):
             return step
         if isinstance(step, int):
-            return httpx.Response(step)
+            return httpx2.Response(step)
         message = "a simulated network error"
         raise step(message, request=request)
 

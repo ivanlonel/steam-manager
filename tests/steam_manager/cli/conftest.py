@@ -7,7 +7,7 @@ from io import StringIO
 from typing import TYPE_CHECKING, Final, Protocol, override
 from urllib.parse import parse_qsl
 
-import httpx
+import httpx2
 import pytest
 from keyring.backends.fail import Keyring as NoStore
 
@@ -90,7 +90,7 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         self.revocation = "1"
         """The ``x-eresult`` a revocation gets."""
 
-    def __call__(self, request: httpx.Request) -> httpx.Response | None:
+    def __call__(self, request: httpx2.Request) -> httpx2.Response | None:
         """
         Answer a sign-in request, and leave any other to FakeSteam.
 
@@ -135,9 +135,9 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         if self.replacement is not None and posted.get("renewal_type") == 1:
             answer = {"access_token": ACCESS, "refresh_token": self.replacement}
             text = json.dumps({"response": answer})
-        return httpx.Response(200, text=text, headers={"x-eresult": eresult})
+        return httpx2.Response(200, text=text, headers={"x-eresult": eresult})
 
-    def _begun(self) -> httpx.Response:
+    def _begun(self) -> httpx2.Response:
         """
         Answer the beginning of a password sign-in.
 
@@ -146,7 +146,9 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         """
         headers = {"x-eresult": self.begin_eresult}
         if self.begin_eresult != "1":
-            return httpx.Response(200, json=recorded("signin/begin_refused.json"), headers=headers)
+            return httpx2.Response(
+                200, json=recorded("signin/begin_refused.json"), headers=headers
+            )
         answer = recorded("signin/begin_password.json")
         assert answer is not None
         answer["response"]["steamid"] = str(self.account)
@@ -154,7 +156,7 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
             answer["response"]["allowed_confirmations"] = [
                 {"confirmation_type": confirmation} for confirmation in self.confirmations
             ]
-        return httpx.Response(200, json=answer, headers=headers)
+        return httpx2.Response(200, json=answer, headers=headers)
 
 
 class Run(Protocol):

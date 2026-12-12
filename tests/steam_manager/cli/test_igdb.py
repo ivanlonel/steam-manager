@@ -4,7 +4,7 @@ import io
 import json
 from typing import TYPE_CHECKING, Final
 
-import httpx
+import httpx2
 import pytest
 
 from steam_manager.credentials import IGDB_SERVICE, recall_twitch_app, remember_twitch_app
@@ -48,8 +48,8 @@ def refusing(status: int) -> FakeSteam:
     """
     body = json.loads((IGDB_FIXTURES / "refused_token.json").read_bytes())
 
-    def fail(request: httpx.Request) -> httpx.Response | None:
-        return httpx.Response(status, json=body) if request.url.path == "/oauth2/token" else None
+    def fail(request: httpx2.Request) -> httpx2.Response | None:
+        return httpx2.Response(status, json=body) if request.url.path == "/oauth2/token" else None
 
     return FakeSteam(fail=fail)
 
@@ -82,7 +82,7 @@ def test_igdb_keep_keeps_before_ending_the_checking_token(
     typing(monkeypatch, f"{CLIENT_ID}\n")
     kept_at_revoke: list[TwitchApp | None] = []
 
-    def watching(request: httpx.Request) -> None:
+    def watching(request: httpx2.Request) -> None:
         if request.url.path == "/oauth2/revoke":
             kept_at_revoke.append(recall_twitch_app(store, GABEN))
 
