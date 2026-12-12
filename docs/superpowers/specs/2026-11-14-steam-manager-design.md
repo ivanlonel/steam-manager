@@ -479,6 +479,21 @@ The builder's calls (2026-12-12):
   changed: which columns show and their order, not their widths. An empty choice forgets the
   grid's entry. The file is replaced through a temporary one in the same folder, so a save that
   fails leaves the old one whole.
+- The app page: every table of the Steam and user schemas that names an app, by an `appid`
+  column or a foreign key to `app.appid`, gives a section of its rows naming the app, in key
+  order, the app's own row first; a table naming apps in two columns gives one for each, so a
+  DLC's page shows the app listing it. An app no table names answers 404. One row shows as names
+  and values, several as a table, and every column whose name ends in `appid` links to that app's
+  page, in the grid too. The images are addressed on Steam's image server,
+  `https://shared.akamai.steamstatic.com/store_item_assets/` (checked 2026-12-12), followed by the
+  path the tables hold: `app_asset`'s `header` file in the app's asset folder, and each
+  `app_screenshot`'s filename, the mature ones included, after the others. IsThereAnyDeal's best
+  price is linked only when its address is `https://`.
+- Download: the rows the grid's filter keeps, in its order, with the columns it shows in their
+  order, in any export format, as `<grid>.<format>`. The user's SQL runs under the page's guard
+  without its time limit, since a whole export can outlast one, into a temporary file the answer
+  then streams. A refused filter, a missing extra or more rows than an Excel sheet holds answers
+  400 with the reason, which shows under the boxes.
 - Tabulator 6.7.1's release files live under `web/static/vendor/tabulator/`, byte for byte, with
   their license and checksums; the hooks skip them, and updating them is a pull request of its
   own, by hand.
