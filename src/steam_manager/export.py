@@ -14,12 +14,12 @@ from functools import partial
 from importlib import import_module
 from typing import IO, TYPE_CHECKING, Any, Final
 
-from sqlalchemy import func, select, table, text
+from sqlalchemy import select, table, text
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-    from sqlalchemy import Engine
+    from sqlalchemy import Connection, Engine
 
 __all__ = [
     "EXCEL_ROWS",
@@ -28,7 +28,9 @@ __all__ = [
     "TooManyRowsError",
     "UnknownNameError",
     "check_extra",
+    "declared_types",
     "export",
+    "export_rows",
     "exportable",
 ]
 
@@ -290,7 +292,7 @@ def _xlsx(columns: Sequence[str], rows: Iterable[Sequence[Any]], output: IO[byte
 type _Writer = Callable[[Sequence[str], Iterable[Sequence[Any]], IO[bytes]], int]
 
 _DECLARED: Final = text(
-    "SELECT type FROM pragma_table_xinfo(:name) WHERE hidden != 1 ORDER BY cid"
+    "SELECT name, type FROM pragma_table_xinfo(:name) WHERE hidden != 1 ORDER BY cid"
 )
 """Each column's declared type, in order: table_xinfo, as table_info leaves out generated ones."""
 _WRITERS: Final[dict[Format, _Writer]] = {
@@ -300,6 +302,53 @@ _WRITERS: Final[dict[Format, _Writer]] = {
     Format.JSONL: partial(_json, lines=True),
     Format.XLSX: _xlsx,
 }
+
+
+def declared_types(connection: Connection, name: str) -> dict[str, str]:
+    """
+    Read the declared type of each column of a table or a view.
+
+    :param connection: A connection to the profile database.
+    :param name: The table or view.
+    :return: Each column's declared type by its name, in order; generated columns included.
+    """
+    return dict(connection.execute(_DECLARED, {"name": name}).all())
+
+
+def export_rows(  # the query, its format and output, and how Parquet and Excel take it
+    connection: Connection,
+    statement: str,
+    fmt: Format,
+    output: IO[bytes],
+    *,
+    declared: Sequence[str],
+    excel_rows: int = EXCEL_ROWS,
+) -> int:
+    """
+    Export the rows a query selects.
+
+    :param connection: A connection to the profile database.
+    :param statement: The query: one ``SELECT``, run as written.
+    :param fmt: The format.
+    :param output: Where it goes, opened for binary writing; it stays open.
+    :param declared: Each selected column's declared type, in order: Parquet types a column no
+        row fills by it.
+    :param excel_rows: The rows an Excel sheet holds below its header.
+    :return: The rows written.
+    :raise TooManyRowsError: When Excel is asked for more rows than a sheet holds; nothing is
+        written.
+    :raise MissingExtraError: When the format needs an extra that isn't installed.
+    """
+    check_extra(fmt)
+    if fmt is Format.XLSX:
+        counting = f"SELECT count(*) FROM (\n{statement}\n)"  # noqa: S608  # the caller's query
+        rows = connection.exec_driver_sql(counting).scalar_one()
+        if rows > excel_rows:
+            raise TooManyRowsError(rows, excel_rows)
+    # Parquet is the one format that types its columns.
+    writer = partial(_parquet, declared=declared) if fmt is Format.PARQUET else _WRITERS[fmt]
+    result = connection.exec_driver_sql(statement)
+    return writer(list(result.keys()), result, output)
 
 
 def export(
@@ -323,16 +372,9 @@ def export(
     names = exportable(engine)
     if name not in names:
         raise UnknownNameError(name, names)
-    source = table(name)
+    every_row = str(select(text("*")).select_from(table(name)).compile(engine))
     with engine.connect() as connection:
-        if fmt is Format.XLSX:
-            rows = connection.execute(select(func.count()).select_from(source)).scalar_one()
-            if rows > excel_rows:
-                raise TooManyRowsError(rows, excel_rows)
-        if fmt is Format.PARQUET:  # the one format that types its columns
-            declared = connection.scalars(_DECLARED, {"name": name}).all()
-            writer: _Writer = partial(_parquet, declared=declared)
-        else:
-            writer = _WRITERS[fmt]
-        result = connection.execute(select(text("*")).select_from(source))
-        return writer(list(result.keys()), result, output)
+        declared = list(declared_types(connection, name).values())
+        return export_rows(
+            connection, every_row, fmt, output, declared=declared, excel_rows=excel_rows
+        )

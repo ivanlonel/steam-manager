@@ -19,7 +19,9 @@ from steam_manager.export import (
     TooManyRowsError,
     UnknownNameError,
     check_extra,
+    declared_types,
     export,
+    export_rows,
     exportable,
 )
 from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
@@ -259,3 +261,45 @@ def test_jsonl_keeps_a_row_on_its_line(engine: Engine) -> None:
     lines = exported(engine, "named", Format.JSONL).decode("utf-8").splitlines()
 
     assert [json.loads(line)["name"] for line in lines] == ["Part\u2028Two"]
+
+
+def test_export_rows_takes_a_statement(engine: Engine) -> None:
+    """A statement's rows export with its columns, in its order, as text and as Parquet."""
+    statement = 'SELECT "tagid", "appid" FROM "app_tag" WHERE "tagid" > 0 ORDER BY "tagid" DESC'
+    with engine.connect() as connection:
+        expected = [tuple(row) for row in connection.exec_driver_sql(statement)]
+        types = declared_types(connection, "app_tag")
+        declared = [types["tagid"], types["appid"]]
+        text_output, parquet_output = io.BytesIO(), io.BytesIO()
+        written = export_rows(connection, statement, Format.CSV, text_output, declared=declared)
+        export_rows(connection, statement, Format.PARQUET, parquet_output, declared=declared)
+
+    rows = list(csv.reader(io.StringIO(text_output.getvalue().decode("utf-8"))))
+    assert rows[0] == ["tagid", "appid"]
+    assert [(int(tagid), int(appid)) for tagid, appid in rows[1:]] == expected
+    assert written == len(expected) > 1
+    read = pyarrow.parquet.read_table(parquet_output)
+    assert read.column_names == ["tagid", "appid"]
+    assert read.column("tagid").to_pylist() == [tagid for tagid, _ in expected]
+
+
+def test_export_rows_counts_a_statement_for_excel(engine: Engine) -> None:
+    """Excel is refused a statement whose rows outnumber a sheet's, before anything is written."""
+    output = io.BytesIO()
+
+    with engine.connect() as connection, pytest.raises(TooManyRowsError):
+        export_rows(
+            connection, 'SELECT * FROM "app_tag"', Format.XLSX, output, declared=(), excel_rows=1
+        )
+    assert not output.getvalue()
+
+
+def test_declared_types_name_each_column(engine: Engine) -> None:
+    """Each column's declared type is read by its name, in order, generated columns included."""
+    with engine.connect() as connection:
+        tags = declared_types(connection, "app_tag")
+        prices = declared_types(connection, "offer_price")
+
+    assert list(tags)[:2] == ["appid", "tagid"]
+    assert tags["appid"] == "INTEGER"
+    assert "discount_pct" in prices
