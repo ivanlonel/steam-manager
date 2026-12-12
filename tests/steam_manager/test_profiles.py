@@ -258,6 +258,19 @@ def test_unreadable_settings_name_their_file(tmp_path: Path) -> None:
         read_settings(folder)
 
 
+def test_settings_naming_another_steamid_than_their_folder_are_refused(tmp_path: Path) -> None:
+    """A SteamID that isn't its folder's name, as a tool that rounds it writes, is refused."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    path = folder / SETTINGS_FILE
+    rounded = json.loads(path.read_text(encoding="utf-8")) | {"steamid": STEAMID + 8}
+    path.write_text(json.dumps(rounded), encoding="utf-8")
+
+    with pytest.raises(
+        SettingsError, match=rf"settings\.json: steamid: {STEAMID + 8} isn't {STEAMID}, "
+    ):
+        read_settings(folder)
+
+
 @pytest.mark.parametrize(
     ("damage", "reason"),
     [

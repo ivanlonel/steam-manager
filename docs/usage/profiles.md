@@ -84,6 +84,12 @@ A mistake in it stops that profile's commands, with a line naming the file and e
 that is wrong, or saying it isn't UTF-8 text (as Windows PowerShell 5.1's `>` writes UTF-16). The other profiles' commands still run, and `profile list` lists them before that
 line.
 
+`steamid`
+: The account's SteamID64, which is also the profile folder's name. Leave it as it is: a file
+naming another SteamID is refused. Edit the file as text: a tool that reads JSON numbers as
+floating point, such as one written in JavaScript or jq 1.6, rounds it (76561197960287930 becomes
+76561197960287940).
+
 `home_country`
 : The store whose prices the reports show. Two letters, as Steam's store writes them: `GB` for the
 United Kingdom, not `UK`. A code Steam doesn't know isn't an error to Steam: its store simply
