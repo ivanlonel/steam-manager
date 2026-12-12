@@ -4,7 +4,7 @@ import asyncio
 import json
 lazy from collections.abc import Callable
 
-import httpx
+import httpx2
 
 from steam_manager.answers import Kind
 from steam_manager.steam.reviews import app_reviews, exact_review_answers, review_histogram
@@ -13,7 +13,7 @@ from tests._fakes import FakeClock, answers, recorder, transport_for
 
 def totals_by_purchase_type(
     totals: dict[int, tuple[int, int]],
-) -> tuple[Callable[[httpx.Request], httpx.Response], list[int]]:
+) -> tuple[Callable[[httpx2.Request], httpx2.Response], list[int]]:
     """
     Make a handler answering ``GetAppReviews`` with the totals of the purchase type asked.
 
@@ -22,12 +22,12 @@ def totals_by_purchase_type(
     """
     asked: list[int] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         purchase_type = json.loads(request.url.params["input_json"])["purchase_type"]
         asked.append(purchase_type)
         positive, negative = totals[purchase_type]
         summary = {"total_positive": positive, "total_negative": negative}
-        return httpx.Response(200, json={"response": {"query_summary": summary}})
+        return httpx2.Response(200, json={"response": {"query_summary": summary}})
 
     return handler, asked
 
@@ -131,7 +131,7 @@ def test_review_histogram_is_asked_from_the_store() -> None:
 def test_a_histogram_that_is_not_json_is_retried() -> None:
     """The store's error pages are HTML: they are retried, not archived."""
     clock = FakeClock()
-    steps = [httpx.Response(200, text="<html>"), httpx.Response(200, json={"success": 1})]
+    steps = [httpx2.Response(200, text="<html>"), httpx2.Response(200, json={"success": 1})]
 
     asyncio.run(review_histogram(transport_for(answers(steps), clock), 620))
 

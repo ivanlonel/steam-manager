@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 from urllib.parse import parse_qs
 
-import httpx
+import httpx2
 import pytest
 from hypothesis import given, settings
 from pydantic import ValidationError
@@ -97,10 +97,10 @@ def recorded(name: str) -> object:
     return json.loads((FIXTURES / f"{name}.json").read_bytes())
 
 
-type Handler = Callable[[httpx.Request], httpx.Response]
+type Handler = Callable[[httpx2.Request], httpx2.Response]
 
 
-def igdb(external: object = None, times: object = None) -> tuple[Handler, list[httpx.Request]]:
+def igdb(external: object = None, times: object = None) -> tuple[Handler, list[httpx2.Request]]:
     """
     Answer Twitch's token request and IGDB's two endpoints, keeping every request.
 
@@ -108,7 +108,7 @@ def igdb(external: object = None, times: object = None) -> tuple[Handler, list[h
     :param times: What ``game_time_to_beats`` answers, or the recorded answer.
     :return: The handler, and the requests it received, in order.
     """
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
     bodies = {
         "/oauth2/token": recorded("token"),
         "/v4/external_games": external,
@@ -120,7 +120,7 @@ def igdb(external: object = None, times: object = None) -> tuple[Handler, list[h
         "/v4/game_time_to_beats": ("game_id", recorded("game_time_to_beats")),
     }
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         path = request.url.path
         body = bodies[path]
@@ -131,7 +131,7 @@ def igdb(external: object = None, times: object = None) -> tuple[Handler, list[h
             wanted = {part.strip('"') for part in ids[1].split(",")}
             listed = cast("list[dict[str, object]]", rows)
             body = [row for row in listed if str(row[key]) in wanted]
-        return body if isinstance(body, httpx.Response) else httpx.Response(200, json=body)
+        return body if isinstance(body, httpx2.Response) else httpx2.Response(200, json=body)
 
     return handler, requests
 
@@ -177,11 +177,11 @@ def test_the_token_request_sends_the_secret_in_the_body() -> None:
 )
 def test_a_refused_secret_raises_twitch_refused(status: int, body: object) -> None:
     """A wrong secret (403) or an unknown client ID (400) is asked once and names the status."""
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx.Response(status, json=body)
+        return httpx2.Response(status, json=body)
 
     with pytest.raises(TwitchRefusedError) as raised:
         asyncio.run(app_token(transport_for(handler, FakeClock()), APP))
@@ -195,9 +195,9 @@ def test_an_answer_without_a_token_is_a_failure() -> None:
     """A 200 without an access token is retried, then reported by its endpoint."""
     handler, _requests = igdb()
 
-    def tokenless(request: httpx.Request) -> httpx.Response:
+    def tokenless(request: httpx2.Request) -> httpx2.Response:
         handler(request)
-        return httpx.Response(200, json={"token_type": "bearer"})
+        return httpx2.Response(200, json={"token_type": "bearer"})
 
     with pytest.raises(RequestFailedError) as raised:
         asyncio.run(app_token(transport_for(tokenless, FakeClock()), APP))
@@ -210,8 +210,8 @@ def test_an_answer_without_a_token_is_a_failure() -> None:
 def test_a_token_answer_that_isnt_json_is_a_failure() -> None:
     """An error page sent as a 200 for the token is retried, then reported by its endpoint."""
 
-    def page(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text="<html>")
+    def page(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, text="<html>")
 
     with pytest.raises(RequestFailedError, match="HTTP 200, not JSON after 6 attempts"):
         asyncio.run(app_token(transport_for(page, FakeClock()), APP))
@@ -219,11 +219,11 @@ def test_a_token_answer_that_isnt_json_is_a_failure() -> None:
 
 def test_revoking_sends_the_token_in_a_form_body() -> None:
     """The client ID and the token go in a form body to Twitch, never in the URL."""
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
     asyncio.run(revoke_token(transport_for(handler, FakeClock()), APP, "ACCESS_TOKEN"))
 
@@ -239,8 +239,8 @@ def test_revoking_sends_the_token_in_a_form_body() -> None:
 def test_a_failed_revocation_is_only_logged(caplog: pytest.LogCaptureFixture) -> None:
     """Twitch refusing to end a token is logged by its endpoint alone; the token lapses anyway."""
 
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(400, json={"status": 400, "message": "Invalid token"})
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(400, json={"status": 400, "message": "Invalid token"})
 
     asyncio.run(revoke_token(transport_for(handler, FakeClock()), APP, "secret-token"))
 
@@ -317,16 +317,16 @@ def _named(appids: list[int], count: int) -> list[dict[str, object]]:
 
 def test_a_full_answer_is_asked_again_in_halves() -> None:
     """500 rows may be cut short, so the batch is asked again as two halves, each whole."""
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         if request.url.path == "/v4/game_time_to_beats":
-            return httpx.Response(200, json=[])
+            return httpx2.Response(200, json=[])
         query = request.content.decode()
         if '"1","2","3","4"' in query:
-            return httpx.Response(200, json=_named([1, 2, 3, 4], 500))
-        return httpx.Response(200, json=_named([1, 2] if '"1"' in query else [3, 4], 4))
+            return httpx2.Response(200, json=_named([1, 2, 3, 4], 500))
+        return httpx2.Response(200, json=_named([1, 2] if '"1"' in query else [3, 4], 4))
 
     answers = asked([1, 2, 3, 4], handler)
 
@@ -342,12 +342,12 @@ def test_a_full_answer_is_asked_again_in_halves() -> None:
 def test_one_appid_at_the_limit_fails_alone() -> None:
     """One appid's 500 rows can't be split further: it fails alone, and the others come."""
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/v4/game_time_to_beats":
-            return httpx.Response(200, json=[])
+            return httpx2.Response(200, json=[])
         query = request.content.decode()
         full = _named([1], 500) if '"1"' in query else []
-        return httpx.Response(200, json=full + (_named([2], 1) if '"2"' in query else []))
+        return httpx2.Response(200, json=full + (_named([2], 1) if '"2"' in query else []))
 
     answers, failures = asyncio.run(
         igdb_apps(transport_for(handler, FakeClock()), APP, "ACCESS_TOKEN", [1, 2])
@@ -405,7 +405,7 @@ def test_a_row_for_an_id_not_asked_is_refused(
 
 def test_an_answer_that_isnt_json_is_refused() -> None:
     """An error page sent as a 200 is retried, then a failure."""
-    handler, _requests = igdb(external=httpx.Response(200, text="<html>"))
+    handler, _requests = igdb(external=httpx2.Response(200, text="<html>"))
 
     with pytest.raises(RequestFailedError, match="HTTP 200, not JSON after 6 attempts"):
         asked([620], handler)
@@ -413,7 +413,7 @@ def test_an_answer_that_isnt_json_is_refused() -> None:
 
 def test_a_failed_second_request_archives_nothing_of_the_batch() -> None:
     """When the times fail after the games came, no appid of the batch gets an answer."""
-    handler, _requests = igdb(times=httpx.Response(500))
+    handler, _requests = igdb(times=httpx2.Response(500))
 
     with pytest.raises(RequestFailedError, match="game_time_to_beats failed: HTTP 500"):
         asked([620, 440], handler)
@@ -425,12 +425,12 @@ def test_no_secret_reaches_a_message_a_log_or_the_archive(secret: str, token: st
     """The client secret and the token never show in a message, a log, an answer or a repr."""
     app = TwitchApp("client-id", secret)
 
-    def refused(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(403, json=recorded("refused_token"))
+    def refused(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(403, json=recorded("refused_token"))
 
     shown = [repr(app)]
     for status in (500, 401):
-        failing, _requests = igdb(external=httpx.Response(status))
+        failing, _requests = igdb(external=httpx2.Response(status))
         transport = transport_for(failing, FakeClock())
         shown.append(everything_shown(igdb_apps(transport, app, token, [620])))
     transport = transport_for(refused, FakeClock())

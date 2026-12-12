@@ -10,7 +10,7 @@ from typing import Final, override
 from urllib.parse import parse_qs, quote, quote_plus
 lazy from collections.abc import Callable, Coroutine, Sequence
 
-import httpx
+import httpx2
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -45,9 +45,9 @@ def test_get_sends_the_params() -> None:
     """The parameters go into the request's query string."""
     seen: list[dict[str, str]] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(dict(request.url.params))
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
     transport = transport_for(handler, FakeClock())
 
@@ -102,9 +102,9 @@ def test_a_post_is_retried_like_a_get() -> None:
     """A POST is retried after a 503 as a GET is, body and all."""
     bodies: list[bytes] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         bodies.append(request.read())
-        return httpx.Response(503 if len(bodies) == 1 else 200)
+        return httpx2.Response(503 if len(bodies) == 1 else 200)
 
     transport = transport_for(handler, FakeClock())
 
@@ -151,7 +151,7 @@ def test_an_unexpected_status_fails_without_retrying() -> None:
 
 def recording(
     clock: FakeClock, *, takes: float = 0.0, status: int = 200
-) -> tuple[Callable[[httpx.Request], httpx.Response], list[float], list[str]]:
+) -> tuple[Callable[[httpx2.Request], httpx2.Response], list[float], list[str]]:
     """
     Make a handler that records when each request arrived and which ``id`` parameter it had.
 
@@ -163,11 +163,11 @@ def recording(
     arrivals: list[float] = []
     ids: list[str] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         arrivals.append(clock.now)
         ids.append(request.url.params.get("id", ""))
         clock.now += takes
-        return httpx.Response(status)
+        return httpx2.Response(status)
 
     return handler, arrivals, ids
 
@@ -245,11 +245,11 @@ def test_concurrent_calls_to_one_host_run_one_at_a_time_in_call_order() -> None:
 
 def test_a_redirect_is_a_failure_and_is_not_followed() -> None:
     """A retired endpoint's redirect fails instead of fetching the page it points to."""
-    calls: list[httpx.URL] = []
+    calls: list[httpx2.URL] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         calls.append(request.url)
-        return httpx.Response(302, headers={"Location": "https://store.steampowered.com/"})
+        return httpx2.Response(302, headers={"Location": "https://store.steampowered.com/"})
 
     transport = transport_for(handler, FakeClock())
 
@@ -262,38 +262,38 @@ def test_a_redirect_is_a_failure_and_is_not_followed() -> None:
 
 def test_a_client_that_follows_redirects_doesnt_through_the_transport() -> None:
     """A client passed in set to follow redirects still fails one, asking its target nothing."""
-    calls: list[httpx.URL] = []
+    calls: list[httpx2.URL] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         calls.append(request.url)
         if request.url.host == "store.steampowered.com":
-            return httpx.Response(200)
-        return httpx.Response(302, headers={"Location": STORE_URL})
+            return httpx2.Response(200)
+        return httpx2.Response(302, headers={"Location": STORE_URL})
 
     clock = FakeClock()
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=True)
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler), follow_redirects=True)
     transport = Transport(client, clock=clock, sleep=clock.sleep)
 
     with pytest.raises(RequestFailedError) as caught:
         asyncio.run(transport.get(URL, interval=0))
 
     assert caught.value.status == 302
-    assert calls == [httpx.URL(URL)]
+    assert calls == [httpx2.URL(URL)]
 
 
 def test_endpoint_of_keeps_a_port_and_ipv6_brackets() -> None:
     """An endpoint keeps a non-default port and an IPv6 host's brackets, and drops user info."""
-    assert endpoint_of(httpx.URL("http://u:p@[::1]:8080/x?k=v")) == "http://[::1]:8080/x"
+    assert endpoint_of(httpx2.URL("http://u:p@[::1]:8080/x?k=v")) == "http://[::1]:8080/x"
 
 
-def throttled(retry_after: str) -> httpx.Response:
+def throttled(retry_after: str) -> httpx2.Response:
     """
     Build a 429 answer carrying *retry_after*.
 
     :param retry_after: The ``Retry-After`` header's value.
     :return: The answer.
     """
-    return httpx.Response(429, headers={"Retry-After": retry_after})
+    return httpx2.Response(429, headers={"Retry-After": retry_after})
 
 
 @pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
@@ -349,7 +349,7 @@ def test_a_past_retry_after_date_retries_at_once(value: str) -> None:
 def test_retry_after_as_a_date_counts_from_the_answers_date() -> None:
     """A Retry-After date counts from the answer's own Date, whatever this machine's clock says."""
     clock = FakeClock()
-    late = httpx.Response(
+    late = httpx2.Response(
         429,
         headers={
             "Date": "Wed, 21 Oct 2015 07:28:00 GMT",
@@ -373,10 +373,10 @@ def test_retry_after_as_a_date_counts_from_the_answers_date() -> None:
 def test_a_retry_after_over_five_minutes_stops_the_host_at_once(value: str, reason: str) -> None:
     """A server asking for a long pause gets it: the step stops now, sending nothing more."""
     clock = FakeClock()
-    calls: list[httpx.URL] = []
+    calls: list[httpx2.URL] = []
     throttle = answers([throttled(value), 200])
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         calls.append(request.url)
         return throttle(request)
 
@@ -395,16 +395,16 @@ def test_a_retry_after_over_five_minutes_stops_the_host_at_once(value: str, reas
 
 def test_a_caller_that_waits_out_a_429_keeps_its_host() -> None:
     """A caller that waits out the server gets each long 429; the host is never stopped."""
-    calls: list[httpx.URL] = []
+    calls: list[httpx2.URL] = []
     throttle = answers([*[throttled("3000")] * 11, 200])
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         calls.append(request.url)
         return throttle(request)
 
     transport = transport_for(handler, FakeClock())
 
-    async def ask() -> httpx.Response:
+    async def ask() -> httpx2.Response:
         for _ in range(11):
             with pytest.raises(ThrottledError) as caught:
                 await transport.get(URL, interval=0, waits_out=True)
@@ -437,9 +437,9 @@ def test_a_malformed_retry_after_falls_back_to_the_backoff(value: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "error", [httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError]
+    "error", [httpx2.ConnectError, httpx2.ReadTimeout, httpx2.RemoteProtocolError]
 )
-def test_a_network_error_is_retried(error: type[httpx.RequestError]) -> None:
+def test_a_network_error_is_retried(error: type[httpx2.RequestError]) -> None:
     """A refused connection, a timeout or a dropped connection is retried."""
     transport = transport_for(answers([error, 200]), FakeClock())
 
@@ -450,7 +450,7 @@ def test_a_network_error_is_retried(error: type[httpx.RequestError]) -> None:
 
 def test_a_network_error_that_never_clears_fails_naming_its_type() -> None:
     """When the network never answers, the failure has no status and names the error's type."""
-    transport = transport_for(answers([httpx.ConnectError]), FakeClock())
+    transport = transport_for(answers([httpx2.ConnectError]), FakeClock())
 
     with pytest.raises(RequestFailedError) as caught:
         asyncio.run(transport.get(URL, interval=0))
@@ -460,10 +460,10 @@ def test_a_network_error_that_never_clears_fails_naming_its_type() -> None:
     assert caught.value.attempts == 6
 
 
-def test_another_httpx_error_fails_at_once() -> None:
+def test_another_httpx2_error_fails_at_once() -> None:
     """An error that a retry can't fix, such as an unsupported protocol, isn't retried."""
     clock = FakeClock()
-    transport = transport_for(answers([httpx.UnsupportedProtocol]), clock)
+    transport = transport_for(answers([httpx2.UnsupportedProtocol]), clock)
 
     with pytest.raises(RequestFailedError) as caught:
         asyncio.run(transport.get(URL, interval=0))
@@ -546,7 +546,7 @@ def test_a_stopped_host_is_refused_without_a_request() -> None:
 
 def unreachable(
     *, answering: str = "", status: int = 500
-) -> tuple[Callable[[httpx.Request], httpx.Response], list[str]]:
+) -> tuple[Callable[[httpx2.Request], httpx2.Response], list[str]]:
     """
     Make a handler for a network where no host answers, but perhaps one.
 
@@ -556,12 +556,12 @@ def unreachable(
     """
     hosts: list[str] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         hosts.append(request.url.host)
         if request.url.host == answering:
-            return httpx.Response(status)
+            return httpx2.Response(status)
         message = "a simulated network error"
-        raise httpx.ConnectError(message, request=request)
+        raise httpx2.ConnectError(message, request=request)
 
     return handler, hosts
 
@@ -651,16 +651,16 @@ def test_a_request_in_flight_when_every_host_stops_tells_the_same_stop(status: i
     unanswered, hosts = unreachable()
     sent, every_host = asyncio.Event(), asyncio.Event()
 
-    async def handler(request: httpx.Request) -> httpx.Response:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.host != "api.augmentedsteam.com":
             return unanswered(request)
         hosts.append(request.url.host)
         sent.set()
         await every_host.wait()
         if status is not None:
-            return httpx.Response(status)
+            return httpx2.Response(status)
         message = "a simulated decoding error"
-        raise httpx.DecodingError(message, request=request)
+        raise httpx2.DecodingError(message, request=request)
 
     clock = FakeClock()
     transport = transport_for(handler, clock)
@@ -711,12 +711,12 @@ def test_a_request_pacing_when_every_host_stops_sends_nothing() -> None:
     """A request waiting out its pace when every host stops sends nothing, and tells the stop."""
     hosts: list[str] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         hosts.append(request.url.host)
         if request.url.host == "api.augmentedsteam.com":
-            return httpx.Response(200)
+            return httpx2.Response(200)
         message = "a simulated decoding error"
-        raise httpx.DecodingError(message, request=request)
+        raise httpx2.DecodingError(message, request=request)
 
     clock = GatedClock()
     transport = transport_for(handler, clock)
@@ -743,9 +743,9 @@ def test_a_throttle_waited_out_resets_the_unanswered_streak() -> None:
     """A long pause the caller waits out is an answer: the run of requests without one restarts."""
     unanswered, _ = unreachable()
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.host == "api.augmentedsteam.com":
-            return httpx.Response(429, headers={"Retry-After": "3000"})
+            return httpx2.Response(429, headers={"Retry-After": "3000"})
         return unanswered(request)
 
     transport = transport_for(handler, FakeClock())
@@ -882,13 +882,20 @@ def everything_shown(
 
 
 def test_creating_a_transport_silences_the_loggers_that_show_urls_and_headers() -> None:
-    """A transport turns off the URLs httpx logs at INFO and the headers httpcore logs at DEBUG."""
-    # MockTransport never reaches httpcore, so its loggers are checked directly.
-    names = ("httpx", "httpcore.connection", "httpcore.http11", "httpcore.http2", "httpcore.proxy")
+    """A transport turns off the URLs httpx2 logs at INFO and httpcore2's headers at DEBUG."""
+    # MockTransport never reaches httpcore2, so its loggers are checked directly.
+    names = (
+        "httpx2",
+        "httpcore2.connection",
+        "httpcore2.http11",
+        "httpcore2.http2",
+        "httpcore2.proxy",
+        "httpcore2.socks",
+    )
     root = logging.getLogger()
     level = root.level
     root.setLevel(logging.DEBUG)
-    for name in ("httpx", "httpcore"):
+    for name in ("httpx2", "httpcore2"):
         logging.getLogger(name).setLevel(logging.NOTSET)
     try:
         transport_for(answer(200), FakeClock())
@@ -945,16 +952,16 @@ def test_a_failure_streak_never_shows_the_query_string(secret: str) -> None:
 def test_secrets_outside_the_query_string_never_show(secret: str) -> None:
     """A login cookie, a cookie Steam sets and an answer echoing the request never show."""
 
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
             500,
             headers={"Set-Cookie": f"sessionid={secret}"},
             content=f'{{"echo": "{secret}"}}'.encode(),
         )
 
     clock = FakeClock()
-    client = httpx.AsyncClient(
-        transport=httpx.MockTransport(handler), cookies={"steamLoginSecure": secret}
+    client = httpx2.AsyncClient(
+        transport=httpx2.MockTransport(handler), cookies={"steamLoginSecure": secret}
     )
     transport = Transport(client, clock=clock, sleep=clock.sleep)
 
@@ -984,7 +991,7 @@ def test_no_secret_in_a_failed_post_or_its_logs(secret: str) -> None:
     assert not any(form in shown for form in forms(secret))
 
 
-def has_store_items(response: httpx.Response) -> str | None:
+def has_store_items(response: httpx2.Response) -> str | None:
     """
     Reject an answer without ``store_items``, as the store endpoints do.
 
@@ -997,8 +1004,8 @@ def has_store_items(response: httpx.Response) -> str | None:
 def test_a_failed_check_is_retried() -> None:
     """A 200 the caller rejects is retried after the backoff, like a server error."""
     clock = FakeClock()
-    empty = httpx.Response(200, json={"response": {}})
-    full = httpx.Response(200, json={"response": {"store_items": []}})
+    empty = httpx2.Response(200, json={"response": {}})
+    full = httpx2.Response(200, json={"response": {"store_items": []}})
     transport = transport_for(answers([empty, full]), clock)
 
     response = asyncio.run(transport.get(URL, interval=0, check=has_store_items))
@@ -1009,7 +1016,7 @@ def test_a_failed_check_is_retried() -> None:
 
 def test_a_check_that_never_passes_fails_naming_its_reason() -> None:
     """When every answer is rejected, the failure names the status and the check's reason."""
-    transport = transport_for(answers([httpx.Response(200, json={"response": {}})]), FakeClock())
+    transport = transport_for(answers([httpx2.Response(200, json={"response": {}})]), FakeClock())
 
     with pytest.raises(RequestFailedError) as caught:
         asyncio.run(transport.get(URL, interval=0, check=has_store_items))
@@ -1031,8 +1038,8 @@ def test_make_client_identifies_the_application() -> None:
 def test_make_client_keeps_no_cookie() -> None:
     """A cookie Steam sets, such as a renewed login, is never sent with a later request."""
     client = make_client()
-    request = httpx.Request("GET", "https://store.steampowered.com/dynamicstore/userdata/")
-    response = httpx.Response(
+    request = httpx2.Request("GET", "https://store.steampowered.com/dynamicstore/userdata/")
+    response = httpx2.Response(
         200, headers={"Set-Cookie": "steamLoginSecure=secret-renewed; Path=/"}, request=request
     )
 

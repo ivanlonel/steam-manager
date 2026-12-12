@@ -10,7 +10,7 @@ from steam_manager.steam.models.base import SteamModel
 from steam_manager.steam.webapi import is_json
 
 if TYPE_CHECKING:
-    import httpx
+    import httpx2
 
     from steam_manager.transport import Transport
 
@@ -125,7 +125,7 @@ class AugmentedAppAnswer(SteamModel):
     """Scores from outside Steam."""
 
 
-def _has_sections(response: httpx.Response) -> str | None:
+def _has_sections(response: httpx2.Response) -> str | None:
     """
     Reject an answer that isn't JSON, or lacks one of the sections the server always sends.
 

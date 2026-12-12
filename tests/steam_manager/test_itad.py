@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-import httpx
+import httpx2
 import pytest
 from hypothesis import given, settings
 from pydantic import ValidationError
@@ -109,12 +109,12 @@ def recorded(name: str) -> Any:  # noqa: ANN401  # JSON data a test edits in pla
     return json.loads((FIXTURES / f"{name}.json").read_bytes())
 
 
-type Handler = Callable[[httpx.Request], httpx.Response]
+type Handler = Callable[[httpx2.Request], httpx2.Response]
 
 
 def itad(
     lookup: object = None, prices: object = None, lows: object = None
-) -> tuple[Handler, list[httpx.Request]]:
+) -> tuple[Handler, list[httpx2.Request]]:
     """
     Answer IsThereAnyDeal's three endpoints, keeping every request.
 
@@ -123,10 +123,10 @@ def itad(
     :param lows: What the historical lows answer, or ``None`` for the recorded items asked.
     :return: The handler, and the requests it received, in order.
     """
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
     answering = {LOOKUP: lookup, PRICES: prices, LOWS: lows}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         path = request.url.path
         body = answering[path]
@@ -137,7 +137,7 @@ def itad(
             else:
                 items = recorded("prices" if path == PRICES else "historylow")
                 body = [item for item in items if item["id"] in ids]
-        return body if isinstance(body, httpx.Response) else httpx.Response(200, json=body)
+        return body if isinstance(body, httpx2.Response) else httpx2.Response(200, json=body)
 
     return handler, requests
 
@@ -293,7 +293,7 @@ def test_an_answer_that_isnt_the_items_asked_is_refused(
 @pytest.mark.parametrize(("failing", "path"), [("lookup", LOOKUP), ("prices", PRICES)])
 def test_an_answer_that_isnt_json_is_refused(failing: str, path: str) -> None:
     """An error page sent as a 200 is retried, then a failure naming its endpoint."""
-    handler, _requests = itad(**{failing: httpx.Response(200, text="<html>")})
+    handler, _requests = itad(**{failing: httpx2.Response(200, text="<html>")})
 
     with pytest.raises(RequestFailedError) as raised:
         asked([620], handler)
@@ -306,7 +306,7 @@ def test_an_answer_that_isnt_json_is_refused(failing: str, path: str) -> None:
 @pytest.mark.parametrize("failing", ["prices", "lows"])
 def test_a_failed_price_request_archives_nothing_of_the_batch(failing: str) -> None:
     """When the prices or the lows fail after the lookup came, no appid of the batch gets one."""
-    handler, _requests = itad(**{failing: httpx.Response(500)})
+    handler, _requests = itad(**{failing: httpx2.Response(500)})
 
     with pytest.raises(RequestFailedError, match="failed: HTTP 500 after 6 attempts"):
         asked([620, 440], handler)
@@ -314,7 +314,7 @@ def test_a_failed_price_request_archives_nothing_of_the_batch(failing: str) -> N
 
 def test_a_refused_key_raises_itad_refused() -> None:
     """A key the prices refuse is asked once and names the status, never the key."""
-    handler, requests = itad(prices=httpx.Response(403, json=recorded("refused")))
+    handler, requests = itad(prices=httpx2.Response(403, json=recorded("refused")))
 
     with pytest.raises(ItadRefusedError) as raised:
         asked([620], handler)
@@ -338,7 +338,7 @@ def test_check_key_looks_up_portal_2_then_asks_its_prices() -> None:
 
 def test_check_key_raises_on_a_refused_key() -> None:
     """A key the prices refuse raises ItadRefusedError, naming the status."""
-    handler, _requests = itad(prices=httpx.Response(403, json=recorded("refused")))
+    handler, _requests = itad(prices=httpx2.Response(403, json=recorded("refused")))
 
     with pytest.raises(ItadRefusedError, match=r"refused the API key \(HTTP 403\)"):
         asyncio.run(check_key(transport_for(handler, FakeClock()), KEY))
@@ -350,10 +350,10 @@ def test_the_key_travels_in_a_header_and_reaches_no_message_log_or_archive(key: 
     """The key goes in its header alone, never the URL, and shows in no message, log or answer."""
     secret = ItadKey(key)
     caught = (FetchError, ItadRefusedError)
-    sent: list[httpx.Request] = []
+    sent: list[httpx2.Request] = []
     shown = [repr(secret)]
     for status in (500, 403):
-        failing, requests = itad(prices=httpx.Response(status, json=recorded("refused")))
+        failing, requests = itad(prices=httpx2.Response(status, json=recorded("refused")))
         transport = transport_for(failing, FakeClock())
         request = itad_apps(transport, secret, [620], country="US")
         shown.append(everything_shown(request, caught=caught))

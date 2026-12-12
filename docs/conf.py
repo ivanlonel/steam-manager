@@ -33,11 +33,11 @@ exclude_patterns: Final[list[str]] = ["_build", "superpowers"]
 
 # Unresolved cross-references are warnings, and the build treats warnings as errors.
 nitpicky: Final[bool] = True
-# httpx documents itself with MkDocs, so there is no inventory to link its classes to.
+# httpx2 documents itself with MkDocs, so there is no inventory to link its classes to.
 # DeclarativeBase's attribute docstrings use SQLAlchemy's private shorthands (_orm., _schema.),
 # which only its own documentation resolves.
 nitpick_ignore_regex: Final[list[tuple[str, str]]] = [
-    ("py:class", r"httpx\..*"),
+    ("py:class", r"httpx2\..*"),
     ("py:class", r"_(orm|schema)\..*"),
 ]
 # SQLAlchemy builds each mapped class's __init__ inside sqlalchemy.orm.instrumentation, whose

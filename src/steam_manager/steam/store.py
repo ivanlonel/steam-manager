@@ -22,7 +22,7 @@ from steam_manager.steam.webapi import (
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, MutableSet, Sequence
 
-    import httpx
+    import httpx2
 
     from steam_manager.transport import Transport
 
@@ -171,7 +171,7 @@ def appid_from(text: str) -> int:
     raise NotAnAppError(message)
 
 
-def _requires(keys: Sequence[str]) -> Callable[[httpx.Response], str | None]:
+def _requires(keys: Sequence[str]) -> Callable[[httpx2.Response], str | None]:
     """
     Make a check that rejects a Web API answer whose response object lacks one of *keys*.
 
@@ -179,7 +179,7 @@ def _requires(keys: Sequence[str]) -> Callable[[httpx.Response], str | None]:
     :return: The check.
     """
 
-    def check(response: httpx.Response) -> str | None:
+    def check(response: httpx2.Response) -> str | None:
         found = response.json()["response"]
         return next((f"no {key}" for key in keys if key not in found), None)
 
@@ -203,7 +203,7 @@ def _items_problem(found: Mapping[str, JsonValue]) -> str | None:
     return None
 
 
-def _items_check(response: httpx.Response) -> str | None:
+def _items_check(response: httpx2.Response) -> str | None:
     """
     Reject a ``GetItems`` answer whose store items can't be read.
 
@@ -213,7 +213,7 @@ def _items_check(response: httpx.Response) -> str | None:
     return _items_problem(response.json()["response"])
 
 
-def _page_check(start: int) -> Callable[[httpx.Response], str | None]:
+def _page_check(start: int) -> Callable[[httpx2.Response], str | None]:
     """
     Make a check for the ``Query`` page that starts at *start*.
 
@@ -224,7 +224,7 @@ def _page_check(start: int) -> Callable[[httpx.Response], str | None]:
     :return: The check.
     """
 
-    def check(response: httpx.Response) -> str | None:
+    def check(response: httpx2.Response) -> str | None:
         page = response.json()["response"]
         if "metadata" not in page:
             return "no metadata"
@@ -239,7 +239,7 @@ def _page_check(start: int) -> Callable[[httpx.Response], str | None]:
     return check
 
 
-def _store_items(response: httpx.Response) -> list[dict[str, JsonValue]]:
+def _store_items(response: httpx2.Response) -> list[dict[str, JsonValue]]:
     """
     Read the store items of an answer that its check accepted.
 

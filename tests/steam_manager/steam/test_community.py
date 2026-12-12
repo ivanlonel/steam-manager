@@ -3,7 +3,7 @@
 import asyncio
 from datetime import UTC, datetime
 
-import httpx
+import httpx2
 import pytest
 
 from steam_manager.answers import Kind
@@ -105,10 +105,10 @@ def test_the_error_never_shows_a_query_string() -> None:
 
 def test_a_lookup_answered_with_a_page_is_retried() -> None:
     """A page that isn't the profile's XML, such as a rate-limit page, is retried."""
-    answers = iter([httpx.Response(200, html="<html>Too many requests</html>")])
+    answers = iter([httpx2.Response(200, html="<html>Too many requests</html>")])
 
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return next(answers, httpx.Response(200, text=PROFILE_XML))
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return next(answers, httpx2.Response(200, text=PROFILE_XML))
 
     found = asyncio.run(resolve_steamid(transport_for(handler, FakeClock()), "gabelogannewell"))
 

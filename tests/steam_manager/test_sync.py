@@ -14,7 +14,7 @@ from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, NoReturn
 
-import httpx
+import httpx2
 import pytest
 from sqlalchemy import func, insert, select
 
@@ -236,7 +236,7 @@ def test_sync_measures_staleness_from_now(profile: OpenProfile) -> None:
 def test_a_failed_home_batch_isnt_asked_of_the_fallbacks(profile: OpenProfile) -> None:
     """Apps whose home batch failed have no row yet: no fallback asks them in the same run."""
 
-    def fail(request: httpx.Request) -> int | None:
+    def fail(request: httpx2.Request) -> int | None:
         asked = request.url.params.get("input_json", "")
         home = request.url.path.endswith("/GetItems/v1/") and '"country_code":"BR"' in asked
         return 400 if home else None
@@ -325,7 +325,7 @@ def augmented_keys(profile: OpenProfile) -> set[str]:
 
 def throttling(
     pattern: Sequence[bool], *, then: bool, pause: int = LONG_PAUSE
-) -> Callable[[httpx.Request], httpx.Response | None]:
+) -> Callable[[httpx2.Request], httpx2.Response | None]:
     """
     Throttle Augmented Steam's requests: each as *pattern* says, in order, then as *then* says.
 
@@ -336,9 +336,9 @@ def throttling(
     """
     queue = iter(pattern)
 
-    def fail(request: httpx.Request) -> httpx.Response | None:
+    def fail(request: httpx2.Request) -> httpx2.Response | None:
         if request.url.path.startswith("/app/") and next(queue, then):
-            return httpx.Response(429, headers={"Retry-After": str(pause)})
+            return httpx2.Response(429, headers={"Retry-After": str(pause)})
         return None
 
     return fail
@@ -360,7 +360,7 @@ class Hourly:
         self.waits: list[int] = []
         """Each ``Retry-After`` sent, in order."""
 
-    def __call__(self, request: httpx.Request) -> httpx.Response | None:
+    def __call__(self, request: httpx2.Request) -> httpx2.Response | None:
         """
         Throttle a request to the server once its hour's answers are spent.
 
@@ -374,7 +374,7 @@ class Hourly:
         if self._asked[hour] <= self._answers:
             return None
         self.waits.append(math.ceil((hour + 1) * HOUR - self._clock.now))
-        return httpx.Response(429, headers={"Retry-After": str(self.waits[-1])})
+        return httpx2.Response(429, headers={"Retry-After": str(self.waits[-1])})
 
 
 async def forever(_seconds: float) -> None:
@@ -394,14 +394,14 @@ def test_the_step_resumes_when_the_hour_resets_during_the_sync(tmp_path: Path) -
     answered: set[str] = set()
     every_app = asyncio.Event()
 
-    async def handler(request: httpx.Request) -> httpx.Response:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
         # The rest of the sync outlasts the waits: its players wait for every app's answer, or
         # a few seconds, so that a step that gives up fails the test instead of hanging it.
         if request.url.path.endswith("/GetNumberOfCurrentPlayers/v1/"):
             with suppress(TimeoutError):
                 await asyncio.wait_for(every_app.wait(), timeout=5)
         response = steam(request)
-        if request.url.path.startswith("/app/") and response.status_code == httpx.codes.OK:
+        if request.url.path.startswith("/app/") and response.status_code == httpx2.codes.OK:
             answered.add(request.url.path.split("/")[2])
             if answered == {"70", "400", "620"}:
                 every_app.set()
@@ -488,7 +488,7 @@ def test_a_step_that_raises_cancels_the_augmented_step(tmp_path: Path) -> None:
     """A bug in a later step cancels the waiting step: what it got is archived, no task is left."""
     throttle = throttling([False], then=True)
 
-    def fail(request: httpx.Request) -> httpx.Response | None:
+    def fail(request: httpx2.Request) -> httpx2.Response | None:
         if request.url.path.endswith("/GetNumberOfCurrentPlayers/v1/"):
             message = "a bug in a later step"
             raise RuntimeError(message)
@@ -512,7 +512,7 @@ def test_a_step_that_raises_retrieves_the_augmented_steps_failure(
 ) -> None:
     """A step that raises after the augmented step stopped leaves asyncio nothing to log."""
 
-    def fail(request: httpx.Request) -> int | None:
+    def fail(request: httpx2.Request) -> int | None:
         if request.url.path.endswith("/GetNumberOfCurrentPlayers/v1/"):
             message = "a bug in a later step"
             raise RuntimeError(message)
@@ -584,9 +584,9 @@ def test_an_hour_that_brings_no_answer_ends_the_step(tmp_path: Path) -> None:
 def test_a_wait_past_the_hour_ends_the_step(tmp_path: Path) -> None:
     """A 429 asking for a day isn't the server's hour: even the paced mode stops, unwaiting."""
 
-    def fail(request: httpx.Request) -> httpx.Response | None:
+    def fail(request: httpx2.Request) -> httpx2.Response | None:
         if request.url.path.startswith("/app/"):
-            return httpx.Response(429, headers={"Retry-After": "86400"})
+            return httpx2.Response(429, headers={"Retry-After": "86400"})
         return None
 
     waits = FakeClock()
@@ -664,7 +664,7 @@ def test_the_augmented_step_waits_for_consent(profile: OpenProfile) -> None:
 def test_a_failed_request_is_reported_and_the_sync_goes_on(profile: OpenProfile) -> None:
     """A request that fails is reported by its endpoint alone, and the rest of the sync lands."""
 
-    def fail(request: httpx.Request) -> int | None:
+    def fail(request: httpx2.Request) -> int | None:
         return 400 if request.url.path.endswith("/GetTagList/v1/") else None
 
     report = run(profile, FakeSteam(fail=fail), steps=ACCOUNT_LISTS)
@@ -715,7 +715,7 @@ def test_a_listing_that_misses_its_total_is_skipped(profile: OpenProfile) -> Non
 def test_light_entries_are_archived_a_page_at_a_time(profile: OpenProfile) -> None:
     """A listing that fails on its second page keeps its first page's light entries."""
 
-    def fail(request: httpx.Request) -> int | None:
+    def fail(request: httpx2.Request) -> int | None:
         second_page = '"start":1000' in request.url.params.get("input_json", "")
         return 400 if second_page else None
 
@@ -728,7 +728,7 @@ def test_light_entries_are_archived_a_page_at_a_time(profile: OpenProfile) -> No
     assert len(report.failed) == 1
 
 
-def first_asked(request: httpx.Request) -> int | None:
+def first_asked(request: httpx2.Request) -> int | None:
     """
     Tell which app a ``GetItems`` request asks first.
 
@@ -842,7 +842,7 @@ def test_a_failed_batch_skips_only_that_batch(tmp_path: Path) -> None:
 def test_a_streak_stops_only_its_host(tmp_path: Path) -> None:
     """A host failing ten requests in a row ends its step; what came is loaded, others go on."""
 
-    def fail(request: httpx.Request) -> int | None:
+    def fail(request: httpx2.Request) -> int | None:
         appid = first_asked(request)
         return 503 if appid is not None and appid > 200 else None
 
@@ -871,11 +871,11 @@ def test_a_streak_stops_only_its_host(tmp_path: Path) -> None:
 
 def test_a_host_stopped_once_is_reported_once(profile: OpenProfile) -> None:
     """A later step refused by a host that stopped sends nothing, and adds no second line."""
-    sent: list[httpx.Request] = []
+    sent: list[httpx2.Request] = []
 
-    def long_pause(request: httpx.Request) -> httpx.Response:
+    def long_pause(request: httpx2.Request) -> httpx2.Response:
         sent.append(request)
-        return httpx.Response(429, headers={"Retry-After": "600"})
+        return httpx2.Response(429, headers={"Retry-After": "600"})
 
     steps = [Step.WISHLIST, Step.FOLLOWED]
     report = asyncio.run(sync(profile, transport_for(long_pause, FakeClock()), steps=steps))
@@ -1012,7 +1012,7 @@ def test_the_full_catalog_fetches_every_listed_app(profile: OpenProfile) -> None
 def test_the_full_catalog_resumes(profile: OpenProfile) -> None:
     """A full catalog stopped by a failing host continues with what it didn't archive."""
 
-    def fail(request: httpx.Request) -> int | None:
+    def fail(request: httpx2.Request) -> int | None:
         appid = first_asked(request)
         return 503 if appid is not None and appid > 200 else None
 
@@ -1032,7 +1032,7 @@ def test_the_full_catalog_resumes(profile: OpenProfile) -> None:
 def test_a_failed_review_request_skips_only_its_app(tmp_path: Path) -> None:
     """An app whose totals fail is reported by its endpoint, and the next app's still land."""
 
-    def fail(request: httpx.Request) -> int | None:
+    def fail(request: httpx2.Request) -> int | None:
         asked = request.url.params.get("input_json", "")
         return 400 if "GetAppReviews" in request.url.path and '"appid":570' in asked else None
 
@@ -1084,7 +1084,7 @@ def test_a_part_a_stop_cuts_short_still_ends(tmp_path: Path) -> None:
 def test_a_failed_listing_fails_its_part(profile: OpenProfile) -> None:
     """A listing whose pages fail marks its part failed before it ends."""
 
-    def fail(request: httpx.Request) -> int | None:
+    def fail(request: httpx2.Request) -> int | None:
         return 500 if request.url.path.endswith("/Query/v1/") else None
 
     progress = Recorder()
@@ -1286,9 +1286,9 @@ def test_notes_skip_an_entry_without_an_id(
     """A game listed with notes but no id to ask them by is skipped, and the skip is logged."""
     listed = {"response": {"games_with_notes": [{"appid": 620}, {"appid": 0, "note_count": 1}]}}
 
-    def games(request: httpx.Request) -> httpx.Response | None:
+    def games(request: httpx2.Request) -> httpx2.Response | None:
         if request.url.path.endswith("/GetGamesWithNotes/v1/"):
-            return httpx.Response(200, json=listed)
+            return httpx2.Response(200, json=listed)
         return None
 
     steam = FakeSteam(fail=games)
@@ -1519,8 +1519,8 @@ def test_twitch_refusing_ends_the_step_and_the_rest_runs(profile: OpenProfile) -
     catalog(profile, [400])
     refused = json.loads((IGDB_FIXTURES / "refused_token.json").read_bytes())
 
-    def fail(request: httpx.Request) -> httpx.Response | None:
-        return httpx.Response(403, json=refused) if request.url.path == "/oauth2/token" else None
+    def fail(request: httpx2.Request) -> httpx2.Response | None:
+        return httpx2.Response(403, json=refused) if request.url.path == "/oauth2/token" else None
 
     steam = FakeSteam(wishlist=[620], followed=[], fail=fail)
 
@@ -1550,7 +1550,7 @@ def test_a_failed_batch_is_reported_and_the_next_is_asked(profile: OpenProfile) 
     """A batch that fails is reported and archives nothing; the next batch is asked as usual."""
     catalog(profile, range(1, 252))
 
-    def fail(request: httpx.Request) -> int | None:
+    def fail(request: httpx2.Request) -> int | None:
         return 500 if '("1",' in request.content.decode() else None
 
     steam = FakeSteam(fail=fail)
@@ -1661,10 +1661,10 @@ def test_twitch_refusing_fails_the_igdb_part(profile: OpenProfile) -> None:
     catalog(profile, [620])
     refused, unanswered = Recorder(), Recorder()
 
-    def refuse(request: httpx.Request) -> httpx.Response | None:
-        return httpx.Response(403, json={}) if request.url.path == "/oauth2/token" else None
+    def refuse(request: httpx2.Request) -> httpx2.Response | None:
+        return httpx2.Response(403, json={}) if request.url.path == "/oauth2/token" else None
 
-    def drop(request: httpx.Request) -> int | None:
+    def drop(request: httpx2.Request) -> int | None:
         return 500 if request.url.path == "/oauth2/token" else None
 
     run(profile, FakeSteam(fail=refuse), steps=[Step.IGDB], igdb=TWITCH, progress=refused)

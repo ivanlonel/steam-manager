@@ -7,7 +7,7 @@ import json
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final, NoReturn, override
 
-import httpx
+import httpx2
 import pytest
 from rich.console import Console
 
@@ -69,7 +69,7 @@ def test_sync_exits_1_when_it_stopped(
     """A host that keeps failing stops the sync: code 1, and the reason is printed."""
     add_profile(home)
 
-    def fail(request: httpx.Request) -> int | None:
+    def fail(request: httpx2.Request) -> int | None:
         return 503 if request.url.path.endswith("/GetItems/v1/") else None
 
     steam = FakeSteam(wishlist=range(1, 1201), followed=[], fail=fail)
@@ -127,7 +127,7 @@ def test_failed_requests_are_listed_by_endpoint(
     """A request that failed is listed by its endpoint, never its query string; the sync ends 0."""
     add_profile(home)
 
-    def fail(request: httpx.Request) -> int | None:
+    def fail(request: httpx2.Request) -> int | None:
         return 400 if request.url.path.endswith("/GetWishlist/v1/") else None
 
     assert run("sync", "wishlist", steam=FakeSteam(fail=fail)) == 0
@@ -413,7 +413,7 @@ def test_a_listing_that_failed_says_so_on_a_pipe(
     """A listing whose first page failed says so on its line, beside the summary's failures."""
     add_profile(home)
 
-    def fail(request: httpx.Request) -> int | None:
+    def fail(request: httpx2.Request) -> int | None:
         return 500 if request.url.path.endswith("/Query/v1/") else None
 
     run("sync", "catalog", steam=FakeSteam(fail=fail))
@@ -514,7 +514,7 @@ def test_a_renewal_steam_doesnt_answer_still_syncs_the_public_steps(
     add_profile(home)
     remember(store, GABEN, SignIn(Auth().refresh, renewable=True))
 
-    def unavailable(request: httpx.Request) -> int | None:
+    def unavailable(request: httpx2.Request) -> int | None:
         return 503 if request.url.path.endswith("/GenerateAccessTokenForApp/v1/") else None
 
     steam = FakeSteam(fail=unavailable)
@@ -643,9 +643,9 @@ def test_an_expired_sign_in_says_to_sign_in_once(
     add_profile(home)
     remember(store, GABEN, SignIn(Auth().refresh, renewable=True))
 
-    def refused(request: httpx.Request) -> httpx.Response | None:
+    def refused(request: httpx2.Request) -> httpx2.Response | None:
         if request.url.path.endswith("/GenerateAccessTokenForApp/v1/"):
-            return httpx.Response(200, json={"response": {}}, headers={"x-eresult": "8"})
+            return httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "8"})
         return None
 
     assert run("sync", "wishlist", steam=FakeSteam(fail=refused)) == 1
@@ -680,7 +680,7 @@ class TwitchLockedStore(MemoryStore):
         return super().get_password(service, username)
 
 
-def refused_by_twitch(request: httpx.Request) -> httpx.Response | None:
+def refused_by_twitch(request: httpx2.Request) -> httpx2.Response | None:
     """
     Refuse the Twitch app's credentials, as Twitch refuses a wrong secret.
 
@@ -688,7 +688,7 @@ def refused_by_twitch(request: httpx.Request) -> httpx.Response | None:
     :return: The refusal, for a token request.
     """
     if request.url.path == "/oauth2/token":
-        return httpx.Response(
+        return httpx2.Response(
             403, json=json.loads((IGDB_FIXTURES / "refused_token.json").read_bytes())
         )
     return None
@@ -995,7 +995,7 @@ def test_the_itad_line_comes_between_igdb_and_the_sign_in(
     remember_twitch_app(store, GABEN, TWITCH)
     remember_itad_key(store, GABEN, ITAD_KEY)
 
-    def refusing(request: httpx.Request) -> httpx.Response | None:
+    def refusing(request: httpx2.Request) -> httpx2.Response | None:
         return refused_by_twitch(request) or refused_by_itad(request)
 
     steam = FakeSteam(wishlist=[620], followed=[], listings={"BR": [620], "US": []}, fail=refusing)

@@ -57,7 +57,7 @@ class _Itad:
                 recall_itad_key(store, settings.steamid)
             if not (typed := self._context.read_secret(KEY).strip()):
                 return fail("no key was given")
-            # httpx sends headers as ASCII: anything else would end in a traceback, or be kept.
+            # httpx2 sends headers as ASCII: anything else would end in a traceback, or be kept.
             if not (typed.isascii() and typed.isprintable()):
                 return fail(
                     "the key holds a character that isn't printable ASCII, as a file saved as "

@@ -7,7 +7,7 @@ from steam_manager.answers import Answer, Kind
 from steam_manager.steam.webapi import call, response_answer
 
 if TYPE_CHECKING:
-    import httpx
+    import httpx2
 
     from steam_manager.transport import Transport
 
@@ -61,7 +61,7 @@ class ProfileNotFoundError(ValueError):
         """The SteamID64, profile URL or vanity name given."""
 
 
-def _profile_xml(response: httpx.Response) -> str | None:
+def _profile_xml(response: httpx2.Response) -> str | None:
     """
     Tell why an answer to a profile lookup isn't the profile's XML, such as a rate-limit page.
 

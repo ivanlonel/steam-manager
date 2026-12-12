@@ -16,7 +16,7 @@ from steam_manager.steam.webapi import (
 if TYPE_CHECKING:
     from collections.abc import Mapping, MutableSet, Sequence
 
-    import httpx
+    import httpx2
 
     from steam_manager.answers import Answer
     from steam_manager.transport import Transport
@@ -309,7 +309,7 @@ async def achievement_progress(
     ]
 
 
-def _signed_in(response: httpx.Response) -> str | None:
+def _signed_in(response: httpx2.Response) -> str | None:
     """
     Tell a signed-in userdata answer from a refusal, which comes back as a 200 with empty lists.
 

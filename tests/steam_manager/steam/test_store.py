@@ -5,7 +5,7 @@ import json
 from typing import Any, Final
 lazy from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 
-import httpx
+import httpx2
 import pytest
 
 from steam_manager.answers import Answer, Kind
@@ -43,7 +43,7 @@ def collect(generator: AsyncIterator[Answer]) -> list[Answer]:
 
 def query_pages(
     pages: Sequence[Sequence[int]], total: int, *, extra: Mapping[str, object] | None = None
-) -> tuple[Callable[[httpx.Request], httpx.Response], list[Any]]:
+) -> tuple[Callable[[httpx2.Request], httpx2.Response], list[Any]]:
     """
     Make a handler answering ``Query`` with one page of apps per request.
 
@@ -54,13 +54,13 @@ def query_pages(
     """
     asked: list[Any] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         asked.append(json.loads(request.url.params["input_json"]))
         ids = pages[len(asked) - 1]
         items = [{"id": n, "name": f"App {n}", "type": 0} for n in ids]
         metadata = {"total_matching_records": total, "start": 0, "count": len(ids)}
         found = {"metadata": metadata, "ids": [{"appid": n} for n in ids], "store_items": items}
-        return httpx.Response(200, json={"response": found | dict(extra or {})})
+        return httpx2.Response(200, json={"response": found | dict(extra or {})})
 
     return handler, asked
 
@@ -81,9 +81,9 @@ def test_list_apps_reports_page_fields_nothing_stores(caplog: pytest.LogCaptureF
 def test_get_items_reports_batch_fields_nothing_stores(caplog: pytest.LogCaptureFixture) -> None:
     """A new field beside GetItems' items is reported."""
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         found = {"store_items": [{"id": 620}], "explanation": "why some are missing"}
-        return httpx.Response(200, json={"response": found})
+        return httpx2.Response(200, json={"response": found})
 
     collect(get_items(transport_for(handler, FakeClock()), [620], country="BR"))
 
@@ -142,7 +142,7 @@ def test_list_apps_ends_at_the_apps_it_listed() -> None:
     grown, _ = query_pages([range(1000, 1002)], total=1002)
     totals: list[int] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         return grown(request) if asked else pages(request)
 
     listed = list_apps(transport_for(handler, FakeClock()), country="BR", on_total=totals.append)
@@ -210,14 +210,14 @@ def test_a_page_past_a_shrunken_total_ends_the_listing() -> None:
     """Apps leave the catalog mid-listing: a page past the new total has no items, and ends it."""
     clock = FakeClock()
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         start = json.loads(request.url.params["input_json"])["query"]["start"]
         if start == 0:
             items = [{"id": n} for n in range(1000)]
             found = {"metadata": {"total_matching_records": 1001}, "store_items": items}
         else:
             found = {"metadata": {"total_matching_records": 1000}}
-        return httpx.Response(200, json={"response": found})
+        return httpx2.Response(200, json={"response": found})
 
     found = collect(list_apps(transport_for(handler, clock), country="BR"))
 
@@ -231,12 +231,12 @@ def test_a_page_without_metadata_is_retried() -> None:
     clock = FakeClock()
     answered: list[int] = []
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         answered.append(1)
         found: dict[str, object] = {"store_items": [{"id": 620}]}
         if len(answered) > 1:
             found["metadata"] = {"total_matching_records": 1}
-        return httpx.Response(200, json={"response": found})
+        return httpx2.Response(200, json={"response": found})
 
     found = collect(list_apps(transport_for(handler, clock), country="BR"))
 
@@ -249,11 +249,11 @@ def test_a_page_without_a_total_is_retried() -> None:
     clock = FakeClock()
     answered: list[int] = []
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         answered.append(1)
         metadata = {"total_matching_records": 1} if len(answered) > 1 else {"start": 0}
         found = {"metadata": metadata, "store_items": [{"id": 620}]}
-        return httpx.Response(200, json={"response": found})
+        return httpx2.Response(200, json={"response": found})
 
     found = collect(list_apps(transport_for(handler, clock), country="BR"))
 
@@ -266,12 +266,12 @@ def test_a_page_short_of_the_total_without_items_is_retried() -> None:
     clock = FakeClock()
     pages: list[int] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         pages.append(json.loads(request.url.params["input_json"])["query"]["start"])
         found: dict[str, object] = {"metadata": {"total_matching_records": 1}}
         if len(pages) > 1:
             found["store_items"] = [{"id": 620}]
-        return httpx.Response(200, json={"response": found})
+        return httpx2.Response(200, json={"response": found})
 
     found = collect(list_apps(transport_for(handler, clock), country="BR"))
 
@@ -287,9 +287,9 @@ def bad_store(method: str, item: object) -> None:
     :param item: The store item.
     """
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
         found = {"metadata": {"total_matching_records": 1}, "store_items": [item]}
-        return httpx.Response(200, json={"response": found})
+        return httpx2.Response(200, json={"response": found})
 
     transport = transport_for(handler, FakeClock())
     if method == "IStoreQueryService/Query":
@@ -320,7 +320,7 @@ def test_a_store_item_that_isnt_an_object_fails_naming_the_endpoint(method: str)
 
 def items_handler(
     respond: Callable[[list[int]], list[dict[str, object]]],
-) -> tuple[Callable[[httpx.Request], httpx.Response], list[Any]]:
+) -> tuple[Callable[[httpx2.Request], httpx2.Response], list[Any]]:
     """
     Make a handler answering ``GetItems`` with the items *respond* builds for each batch.
 
@@ -329,11 +329,11 @@ def items_handler(
     """
     asked: list[Any] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.url.params["input_json"])
         asked.append(body)
         appids = [entry["appid"] for entry in body["ids"]]
-        return httpx.Response(200, json={"response": {"store_items": respond(appids)}})
+        return httpx2.Response(200, json={"response": {"store_items": respond(appids)}})
 
     return handler, asked
 
@@ -416,9 +416,9 @@ def test_items_are_dated_when_their_answer_arrived() -> None:
 def test_one_reported_set_logs_a_new_field_once(caplog: pytest.LogCaptureFixture) -> None:
     """Calls sharing what was reported, as a sync's batches do, log a new field once."""
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         appids = [entry["appid"] for entry in json.loads(request.url.params["input_json"])["ids"]]
-        return httpx.Response(
+        return httpx2.Response(
             200, json={"response": {"store_items": sold(appids), "explanation": "x"}}
         )
 
@@ -453,12 +453,12 @@ def test_get_items_retries_an_answer_without_items() -> None:
     clock = FakeClock()
     calls: list[int] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         calls.append(1)
         if len(calls) == 1:
-            return httpx.Response(200, json={"response": {}})
+            return httpx2.Response(200, json={"response": {}})
         body = json.loads(request.url.params["input_json"])
-        return httpx.Response(
+        return httpx2.Response(
             200, json={"response": {"store_items": sold([body["ids"][0]["appid"]])}}
         )
 
@@ -471,8 +471,8 @@ def test_get_items_retries_an_answer_without_items() -> None:
 def test_get_items_fails_naming_the_missing_items() -> None:
     """When the items never come, the failure says so."""
 
-    def empty(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"response": {}})
+    def empty(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json={"response": {}})
 
     with pytest.raises(RequestFailedError, match="no store_items"):
         collect(get_items(transport_for(empty, FakeClock()), [620], country="BR"))
@@ -523,8 +523,8 @@ def test_a_lookup_without_its_list_is_retried() -> None:
     """A lookup answer missing its list is a failure, like GetItems without items."""
     clock = FakeClock()
     steps = [
-        httpx.Response(200, json={"response": {}}),
-        httpx.Response(200, json={"response": {"tags": []}}),
+        httpx2.Response(200, json={"response": {}}),
+        httpx2.Response(200, json={"response": {"tags": []}}),
     ]
 
     asyncio.run(tag_list(transport_for(answers(steps), clock)))
@@ -552,7 +552,7 @@ def test_app_genres_ask_appdetails_for_genres_only() -> None:
 def test_app_genres_retry_an_answer_that_is_not_json() -> None:
     """The store's error pages are HTML: they are retried, not archived."""
     clock = FakeClock()
-    steps = [httpx.Response(200, text="<html>"), httpx.Response(200, json={})]
+    steps = [httpx2.Response(200, text="<html>"), httpx2.Response(200, json={})]
 
     asyncio.run(app_genres(transport_for(answers(steps), clock), 620, country="BR"))
 

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Final
 
-import httpx
+import httpx2
 import pytest
 from pydantic import ValidationError
 
@@ -46,8 +46,8 @@ def test_augmented_app_asks_the_apps_page() -> None:
 def test_augmented_app_waits_out_the_servers_limit() -> None:
     """The server's hourly limit reaches the caller, who waits it out; the host isn't stopped."""
 
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(429, headers={"Retry-After": "3338"})
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(429, headers={"Retry-After": "3338"})
 
     with pytest.raises(ThrottledError) as raised:
         asyncio.run(augmented_app(transport_for(handler, FakeClock()), 620))
