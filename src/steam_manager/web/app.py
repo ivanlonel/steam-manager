@@ -7,23 +7,33 @@ and every answer forbids scripts but the server's own, so text from a store can'
 """
 
 import math
+import threading
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Annotated, Final
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Body, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
-from steam_manager.browse.grid import PAGE_SIZES, grid_columns, read_page, shown_columns
-from steam_manager.browse.sql import QueryError, order_to_front
+from steam_manager.browse.grid import (
+    PAGE_SIZES,
+    GridColumn,
+    column_filter,
+    grid_columns,
+    list_values,
+    read_page,
+    shown_columns,
+)
+from steam_manager.browse.sql import QueryError, and_condition, order_to_front
 from steam_manager.db.reports import reports
 from steam_manager.export import exportable
+from steam_manager.profiles import SettingsError, read_settings, save_settings
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Sequence
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
     from pathlib import Path
 
     from sqlalchemy import Engine
@@ -92,14 +102,44 @@ async def _guard(
     return response
 
 
-def _refused(error: QueryError) -> JSONResponse:
+def _refused(error: ValueError) -> JSONResponse:
     """
-    Answer a refused or failed query with its reason, for the page to show.
+    Answer a refused or failed query, or settings that can't be read, with why, for the page.
 
-    :param error: Why.
+    :param error: Why: a :class:`~steam_manager.browse.sql.QueryError` or a
+        :class:`~steam_manager.profiles.SettingsError`.
     :return: A 400 holding the reason as ``error``.
     """
     return JSONResponse({"error": str(error)}, status_code=400)
+
+
+def _served(served: Mapping[int, WebProfile], steamid: int, name: str | None = None) -> WebProfile:
+    """
+    Find a served profile and, when given, check a name against its tables and reports.
+
+    :param served: The profiles, by SteamID64.
+    :param steamid: The profile's SteamID64, from the URL.
+    :param name: A table or report, from the URL, or ``None``.
+    :return: The profile.
+    :raise fastapi.HTTPException: 404, when no such profile is served or it has no such name.
+    """
+    if steamid not in served:
+        raise HTTPException(404, f"no profile {steamid}")
+    profile = served[steamid]
+    if name is not None and name not in exportable(profile.reader):
+        raise HTTPException(404, f"no table or report {name!r}")
+    return profile
+
+
+def _columns(profile: WebProfile, name: str) -> list[GridColumn]:
+    """
+    List a grid's columns, each with its kind.
+
+    :param profile: The profile.
+    :param name: Its table or report, already checked.
+    :return: The columns, in order.
+    """
+    return grid_columns(profile.reader, name, home_country=profile.settings.home_country)
 
 
 def make_web_app(profiles: Sequence[WebProfile]) -> FastAPI:
@@ -113,22 +153,24 @@ def make_web_app(profiles: Sequence[WebProfile]) -> FastAPI:
     environment = Environment(
         loader=PackageLoader("steam_manager.web"), autoescape=True, undefined=StrictUndefined
     )
-    templates = Jinja2Templates(env=environment)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS))
     app.middleware("http")(_guard)
     app.mount("/static", StaticFiles(packages=[("steam_manager.web", "static")]), name="static")
+    _browsing(app, served, Jinja2Templates(env=environment))
+    _filtering(app, served)
+    _choosing(app, served)
+    return app
 
-    def served_profile(steamid: int) -> WebProfile:
-        if steamid not in served:
-            raise HTTPException(404, f"no profile {steamid}")
-        return served[steamid]
 
-    def named(profile: WebProfile, name: str) -> list[str]:
-        names = exportable(profile.reader)
-        if name not in names:
-            raise HTTPException(404, f"no table or report {name!r}")
-        return names
+def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2Templates) -> None:
+    """
+    Serve the pages, and the rows and orders a grid asks for.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param templates: The pages' templates.
+    """
 
     @app.get("/")
     def index(request: Request) -> Response:
@@ -141,16 +183,18 @@ def make_web_app(profiles: Sequence[WebProfile]) -> FastAPI:
     def grid(
         request: Request, steamid: int, name: str, where: str = "", order: str = ""
     ) -> Response:
-        profile = served_profile(steamid)
-        names = named(profile, name)
-        home = profile.settings.home_country
-        columns = grid_columns(profile.reader, name, home_country=home)
-        shown = shown_columns(name, columns, None)
+        profile = _served(served, steamid, name)
+        names = exportable(profile.reader)
+        columns = _columns(profile, name)
+        shown = shown_columns(name, columns, read_settings(profile.folder).columns.get(name))
         hidden = [column for column in columns if column.name not in set(shown)]
         kinds = {column.name: column.kind for column in columns}
         config = {
             "rows": f"/p/{steamid}/rows/{name}",
             "reorder": f"/p/{steamid}/order",
+            "filter": f"/p/{steamid}/filter/{name}",
+            "values": f"/p/{steamid}/values/{name}",
+            "keep": f"/p/{steamid}/columns/{name}",
             "where": where,
             "order": order,
             "page_sizes": PAGE_SIZES,
@@ -159,6 +203,7 @@ def make_web_app(profiles: Sequence[WebProfile]) -> FastAPI:
                 *({"name": column.name, "kind": column.kind, "shown": False} for column in hidden),
             ],
         }
+        home = profile.settings.home_country
         report_names = [report for report in reports(home_country=home) if report in names]
         context = {
             "settings": profile.settings,
@@ -175,8 +220,7 @@ def make_web_app(profiles: Sequence[WebProfile]) -> FastAPI:
     def rows(
         steamid: int, name: str, *, where: str = "", order: str = "", page: int = 1, size: int = 50
     ) -> Response:
-        profile = served_profile(steamid)
-        named(profile, name)
+        profile = _served(served, steamid, name)
         try:
             found = read_page(profile.reader, name, where=where, order=order, page=page, size=size)
         except QueryError as error:
@@ -187,10 +231,70 @@ def make_web_app(profiles: Sequence[WebProfile]) -> FastAPI:
 
     @app.get("/p/{steamid}/order")
     def reorder(steamid: int, column: str, order: str = "") -> Response:
-        served_profile(steamid)
+        _served(served, steamid)
         try:
             return JSONResponse({"order": order_to_front(order, column)})
         except QueryError as error:
             return _refused(error)
 
-    return app
+
+def _filtering(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
+    """
+    Serve a header filter's SQL, and the names a list column's filter offers.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    """
+
+    @app.get("/p/{steamid}/filter/{name}")
+    def add_filter(
+        steamid: int, name: str, *, column: str, value: str, where: str = ""
+    ) -> Response:
+        profile = _served(served, steamid, name)
+        found = {each.name: each for each in _columns(profile, name)}
+        if column not in found:
+            return _refused(QueryError(f"{name} has no column {column!r}"))
+        try:
+            return JSONResponse(
+                {"where": and_condition(where, column_filter(found[column], value))}
+            )
+        except QueryError as error:
+            return _refused(error)
+
+    @app.get("/p/{steamid}/values/{name}/{column}")
+    def values(steamid: int, name: str, column: str) -> Response:
+        profile = _served(served, steamid, name)
+        try:
+            return JSONResponse({"values": list_values(profile.reader, name, column)})
+        except QueryError as error:
+            return _refused(error)
+
+
+def _choosing(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
+    """
+    Keep the columns the user chose for a grid in the profile's settings.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    """
+    saving = threading.Lock()  # two choices saved at once would each drop the other's
+
+    @app.put("/p/{steamid}/columns/{name}")
+    def keep_columns(
+        steamid: int, name: str, columns: Annotated[list[str], Body(embed=True)]
+    ) -> Response:
+        profile = _served(served, steamid, name)
+        existing = {column.name for column in _columns(profile, name)}
+        chosen = tuple(dict.fromkeys(column for column in columns if column in existing))
+        with saving:
+            try:
+                settings = read_settings(profile.folder)
+            except SettingsError as error:
+                return _refused(error)
+            kept = {grid: shown for grid, shown in settings.columns.items() if grid != name}
+            if chosen:
+                kept[name] = chosen
+            save_settings(
+                profile.folder, settings.model_copy(update={"columns": frozendict(kept)})
+            )
+        return Response(status_code=204)
