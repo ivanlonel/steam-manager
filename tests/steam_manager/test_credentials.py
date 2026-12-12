@@ -13,21 +13,27 @@ from keyring.backends.fail import Keyring as NoStore
 
 from steam_manager.credentials import (
     IGDB_SERVICE,
+    ITAD_SERVICE,
     SERVICE,
     CredentialStoreError,
+    DamagedItadKeyError,
     DamagedSignInError,
     DamagedTwitchAppError,
     NoCredentialStoreError,
     SignIn,
     access_token,
     forget,
+    forget_itad_key,
     forget_twitch_app,
     recall,
+    recall_itad_key,
     recall_twitch_app,
     remember,
+    remember_itad_key,
     remember_twitch_app,
 )
 from steam_manager.igdb import TwitchApp
+from steam_manager.itad import ItadKey
 from steam_manager.steam.signin import SignInError
 from tests._fakes import FailingWrites, FakeClock, MemoryStore, transport_for
 from tests.steam_manager._steam import FakeSteam, fake_transport
@@ -529,3 +535,81 @@ def test_no_credential_store_cant_keep_a_twitch_app() -> None:
         with pytest.raises(NoCredentialStoreError) as caught:
             attempt()
         assert str(caught.value) == message
+
+
+ITAD_KEY: Final = ItadKey("secret-itad")
+"""An IsThereAnyDeal key to keep."""
+
+
+def test_an_itad_key_is_kept_per_profile() -> None:
+    """One entry per profile, under IsThereAnyDeal's own service name and the SteamID."""
+    store = MemoryStore()
+
+    remember_itad_key(store, STEAMID, ITAD_KEY)
+
+    assert ITAD_SERVICE == "steam-manager-itad"
+    assert store.entries[ITAD_SERVICE, str(STEAMID)] == "secret-itad"
+    assert recall_itad_key(store, STEAMID) == ITAD_KEY
+    assert recall_itad_key(store, STEAMID + 1) is None
+
+
+def test_forgetting_an_itad_key_says_whether_there_was_one() -> None:
+    """Forgetting removes the entry, and tells whether there was one, without the others'."""
+    store = MemoryStore()
+    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember_twitch_app(store, STEAMID, TWITCH)
+    remember_itad_key(store, STEAMID, ITAD_KEY)
+
+    assert forget_itad_key(store, STEAMID) is True
+    assert forget_itad_key(store, STEAMID) is False
+    assert recall_itad_key(store, STEAMID) is None
+    assert recall(store, STEAMID) == SignIn(TOKEN, renewable=True)
+    assert recall_twitch_app(store, STEAMID) == TWITCH
+
+
+@pytest.mark.parametrize("entry", ["", " ", "\t\n"])
+def test_a_blank_itad_key_is_damaged(entry: str) -> None:
+    """A blank entry, as a hand edit can leave it, is no key: it is damaged, and says so."""
+    store = MemoryStore()
+    store.entries[ITAD_SERVICE, str(STEAMID)] = entry
+    message = f"the IsThereAnyDeal key kept for {STEAMID} is damaged: run steam-manager itad keep"
+
+    with pytest.raises(DamagedItadKeyError, match=f"^{message}$") as caught:
+        recall_itad_key(store, STEAMID)
+
+    assert isinstance(caught.value, CredentialStoreError)
+    assert forget_itad_key(store, STEAMID) is True
+
+
+def test_the_itad_keys_repr_never_shows_it() -> None:
+    """A key in a traceback or a log line never shows."""
+    assert "secret-itad" not in repr(ITAD_KEY)
+
+
+def test_no_credential_store_cant_keep_an_itad_key() -> None:
+    """A system without a store says it can't keep a key, whatever was asked of it."""
+    message = (
+        "this system has no credential store steam-manager can use, "
+        "so it can't keep an IsThereAnyDeal key"
+    )
+
+    for attempt in (
+        lambda: remember_itad_key(NO_STORE, STEAMID, ITAD_KEY),
+        lambda: recall_itad_key(NO_STORE, STEAMID),
+        lambda: forget_itad_key(NO_STORE, STEAMID),
+    ):
+        with pytest.raises(NoCredentialStoreError) as caught:
+            attempt()
+        assert str(caught.value) == message
+
+
+def test_a_failing_store_never_quotes_the_itad_key() -> None:
+    """A store that fails while reading a key is one error naming its kind, quoting nothing."""
+    for attempt in (
+        lambda: recall_itad_key(LockedStore(), STEAMID),
+        lambda: forget_itad_key(LockedStore(), STEAMID),
+    ):
+        with pytest.raises(CredentialStoreError) as caught:
+            attempt()
+        assert str(caught.value) == "the system's credential store failed (KeyringError)"
+        assert TOKEN not in "".join(traceback.format_exception(caught.value))
