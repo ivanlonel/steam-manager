@@ -25,6 +25,8 @@ AUGMENTED: Final = (
 """The answer Augmented Steam's server gives about any app: the one recorded for 620."""
 IGDB_FIXTURES: Final = Path(__file__).parents[1] / "fixtures" / "igdb"
 """The answers recorded from IGDB and Twitch, about a few public apps."""
+ITAD_FIXTURES: Final = Path(__file__).parents[1] / "fixtures" / "itad"
+"""The answers recorded from IsThereAnyDeal, about a few public apps."""
 TOKEN: Final = fake_token(76561197960265729, datetime(2030, 1, 1, tzinfo=UTC))
 """The access token the fake Steam accepts; it refuses any other as Steam does."""
 
@@ -162,6 +164,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         params: dict[str, Any] = dict(request.url.params)
         if request.url.host == "api.igdb.com":
             params["query"] = request.content.decode()  # Apicalypse, not a form
+        elif request.url.host == "api.isthereanydeal.com":
+            params["ids"] = json.loads(request.content)  # a JSON list, not a form
         elif request.method == "POST":
             params |= dict(parse_qsl(request.content.decode()))
         if "input_json" in params:
@@ -188,7 +192,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         :return: The names.
         """
         parts = [path.strip("/").split("/") for path, _ in self.asked]
-        return [part[0] if part[0] in {"appreviewhistogram", "app"} else part[1] for part in parts]
+        first = {"appreviewhistogram", "app", "lookup"}
+        return [part[0] if part[0] in first else part[1] for part in parts]
 
     def augmented_asked(self) -> list[int]:
         """
@@ -208,6 +213,18 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             [int(uid) for uid in re.findall(r'"(\d+)"', params["query"])]
             for path, params in self.asked
             if path == "/v4/external_games"
+        ]
+
+    def itad_asked(self) -> list[list[int]]:
+        """
+        List the appids IsThereAnyDeal was asked about, a batch at a time, in order.
+
+        :return: Each lookup's appids.
+        """
+        return [
+            [int(shop_id.removeprefix("app/")) for shop_id in params["ids"]]
+            for path, params in self.asked
+            if path.startswith("/lookup/")
         ]
 
     def items_asked(self, country: str) -> list[int]:
@@ -241,6 +258,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             return {}  # Twitch's 200 has no body; nothing reads this one
         if path in {"/oauth2/token", "/v4/external_games", "/v4/game_time_to_beats"}:
             return _igdb(path, params.get("query", ""))
+        if path.startswith(("/lookup/", "/games/")):
+            return _itad(path, params["ids"])
         routes: dict[str, Callable[[], object]] = {
             "/IStoreBrowseService/GetStoreCategories/v1/": lambda: recorded(
                 "store_categories.json"
@@ -476,3 +495,20 @@ def _igdb(path: str, query: str) -> object:
     wanted = set(listed.group(1).replace('"', "").split(",")) if listed else set()
     field = "uid" if name == "external_games" else "game_id"
     return [row for row in found if str(row[field]) in wanted]
+
+
+def _itad(path: str, ids: Sequence[str]) -> object:
+    """
+    Answer a request to IsThereAnyDeal from the recorded answers.
+
+    :param path: The request's path.
+    :param ids: What it asks about: appids, such as ``app/620``, or games.
+    :return: The lookup's game for each appid, null for one not recorded; or the recorded items
+        of the games asked.
+    """
+    if path.startswith("/lookup/"):
+        games = json.loads((ITAD_FIXTURES / "lookup.json").read_bytes())
+        return {shop_id: games.get(shop_id) for shop_id in ids}
+    name = "prices" if path == "/games/prices/v3" else "historylow"
+    items = json.loads((ITAD_FIXTURES / f"{name}.json").read_bytes())
+    return [item for item in items if item["id"] in ids]

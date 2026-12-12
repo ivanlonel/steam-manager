@@ -25,8 +25,8 @@ from steam_manager.credentials import (
 )
 from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
-from steam_manager.profiles import SETTINGS_FILE, read_settings
-from tests._fakes import MemoryStore
+from steam_manager.profiles import SETTINGS_FILE
+from tests._fakes import LockedServiceStore, MemoryStore
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.cli.conftest import (
@@ -37,6 +37,7 @@ from tests.steam_manager.cli.conftest import (
     Auth,
     Terminal,
     add_profile,
+    itad_on,
 )
 
 if TYPE_CHECKING:
@@ -304,44 +305,6 @@ def test_profile_show_says_whether_signed_in(
             "so it can't keep a sign-in"
         ),
     ]
-
-
-class LockedServiceStore(MemoryStore):
-    """A store that keeps every entry but one service's, at which it fails, as a store can once."""
-
-    def __init__(self, locked: str) -> None:
-        """
-        Start empty, failing at one service.
-
-        :param locked: The service whose entries can't be read.
-        """
-        super().__init__()
-        self.locked: str = locked
-        """The service whose entries can't be read."""
-
-    @override
-    def get_password(self, service: str, username: str) -> str | None:
-        """
-        Read an entry, or fail at the locked service's.
-
-        :param service: The service it belongs to.
-        :param username: The user it belongs to.
-        :return: The entry, or ``None``.
-        :raise keyring.errors.KeyringLocked: For the locked service.
-        """
-        if service == self.locked:
-            raise keyring.errors.KeyringLocked
-        return super().get_password(service, username)
-
-
-def itad_on(folder: Path) -> None:
-    """
-    Turn IsThereAnyDeal on in a profile's settings, as an edit of the file does.
-
-    :param folder: The profile's folder.
-    """
-    settings = read_settings(folder).model_copy(update={"itad": True})
-    (folder / SETTINGS_FILE).write_bytes(settings.model_dump_json().encode())
 
 
 def test_profile_show_says_whether_igdb_is_on(

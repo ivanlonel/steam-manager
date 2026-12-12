@@ -12,7 +12,7 @@ import pytest
 from keyring.backends.fail import Keyring as NoStore
 
 from steam_manager.cli import make_app
-from steam_manager.profiles import Settings, create_profile
+from steam_manager.profiles import SETTINGS_FILE, Settings, create_profile, read_settings
 from tests._fakes import MemoryStore
 from tests.steam_manager._steam import FakeSteam, fake_transport, recorded
 from tests.steam_manager._tokens import MODULUS, fake_token
@@ -259,3 +259,13 @@ def add_profile(home: Path, steamid: int = GABEN) -> Path:
     :return: The profile's folder.
     """
     return create_profile(home, Settings(steamid=steamid, home_country="BR"))
+
+
+def itad_on(folder: Path) -> None:
+    """
+    Turn IsThereAnyDeal on in a profile's settings, as an edit of the file does.
+
+    :param folder: The profile's folder.
+    """
+    settings = read_settings(folder).model_copy(update={"itad": True})
+    (folder / SETTINGS_FILE).write_bytes(settings.model_dump_json().encode())

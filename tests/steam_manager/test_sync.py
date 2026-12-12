@@ -30,9 +30,11 @@ from steam_manager.db.schema.account import (
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.igdb import IgdbApp
+from steam_manager.db.schema.itad import ItadApp
 from steam_manager.db.schema.library import AchievementProgress, GameNote, OwnedGame, PrivateApp
 from steam_manager.db.user_tables import CustomList, CustomListApp, TrackedApp
 from steam_manager.igdb import IGDB, TwitchApp
+from steam_manager.itad import ITAD, ItadKey
 from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
@@ -48,6 +50,7 @@ from tests.steam_manager._progress import Recorder
 from tests.steam_manager._steam import (
     AUGMENTED,
     IGDB_FIXTURES,
+    ITAD_FIXTURES,
     TOKEN,
     FakeSteam,
     fake_transport,
@@ -72,13 +75,19 @@ HOUR: Final = 3600
 """The seconds in Augmented Steam's hour, over which it answers a limited number of requests."""
 TWITCH: Final = TwitchApp("client-id", "secret-client")
 """The Twitch app a profile keeps to ask IGDB."""
+KEY: Final = ItadKey("secret-itad")
+"""The IsThereAnyDeal key a profile keeps."""
 LONG_PAUSE: Final = 3000
 """The ``Retry-After`` of the 429s :func:`throttling` sends: over what the transport waits."""
 
 
 @contextmanager
 def opened(
-    tmp_path: Path, countries: Sequence[str] = ("BR", "US"), *, augmented: bool = False
+    tmp_path: Path,
+    countries: Sequence[str] = ("BR", "US"),
+    *,
+    augmented: bool = False,
+    itad: bool = False,
 ) -> Generator[OpenProfile]:
     """
     Create a profile and open it.
@@ -86,6 +95,7 @@ def opened(
     :param tmp_path: The data folder.
     :param countries: Its home country, then its fallback countries.
     :param augmented: Whether it asks Augmented Steam's server.
+    :param itad: Whether it asks IsThereAnyDeal.
     :yield: The open profile.
     """
     home, *fallbacks = countries
@@ -94,6 +104,7 @@ def opened(
         home_country=home,
         fallback_countries=tuple(fallbacks),
         augmented_steam=augmented,
+        itad=itad,
     )
     with open_profile(create_profile(tmp_path, settings)) as profile:
         yield profile
@@ -1473,7 +1484,7 @@ def test_igdb_runs_after_apps_and_before_reviews(profile: OpenProfile) -> None:
     methods = steam.methods()
     assert methods.index("token") > methods.index("GetItems")
     assert methods.index("game_time_to_beats") < methods.index("GetAppReviews")
-    assert list(Step).index(Step.IGDB) == list(Step).index(Step.APPS) + 1
+    assert list(Step).index(Step.IGDB) == list(Step).index(Step.ITAD) + 1
 
 
 def test_without_a_twitch_app_there_is_no_igdb_step(profile: OpenProfile) -> None:
@@ -1674,3 +1685,107 @@ def test_igdb_answers_load_into_igdb_app(profile: OpenProfile) -> None:
         ).all()
     assert [tuple(row) for row in rows] == [(620, "Portal 2", 621)]
     assert report.fetched[Kind.IGDB_APP] == 1
+
+
+def itad_refused(request: httpx.Request) -> httpx.Response | None:
+    """
+    Refuse the key at IsThereAnyDeal's prices, as it refuses a wrong one.
+
+    :param request: The request.
+    :return: The recorded refusal for the prices, or ``None``.
+    """
+    if request.url.path != "/games/prices/v3":
+        return None
+    return httpx.Response(403, json=json.loads((ITAD_FIXTURES / "refused.json").read_bytes()))
+
+
+def test_the_itad_step_asks_the_stale_account_apps_in_the_home_country(tmp_path: Path) -> None:
+    """Stale account apps go in the home country: a fresh answer isn't, one from abroad is."""
+    body = (ITAD_FIXTURES / "itad_app-620.json").read_text(encoding="utf-8")
+    steam = FakeSteam(wishlist=[620, 440, 292030], followed=[])
+    with opened(tmp_path, itad=True) as profile:
+        now = datetime.now(UTC)
+        put(profile.archive, Kind.ITAD_APP, "620", "BR", body, at=now, source=ITAD)
+        put(profile.archive, Kind.ITAD_APP, "440", "US", body, at=now, source=ITAD)
+
+        report = run(profile, steam, steps=[Step.WISHLIST, Step.ITAD], itad=KEY)
+
+        asked_in = set(profile.archive.fetched_at(ITAD, Kind.ITAD_APP, country="BR"))
+    assert steam.itad_asked() == [[440, 292030]]
+    assert [params["country"] for path, params in steam.asked if path.startswith("/games/")] == [
+        "BR",
+        "BR",
+    ]
+    assert report.fetched[Kind.ITAD_APP] == 2
+    assert asked_in == {"440", "620", "292030"}
+
+
+def test_itad_asks_in_batches_of_200(tmp_path: Path) -> None:
+    """The account apps are asked 200 at a time, the most a request for prices takes."""
+    steam = FakeSteam(wishlist=range(1, 202), followed=[])
+    with opened(tmp_path, itad=True) as profile:
+        run(profile, steam, steps=[Step.WISHLIST, Step.ITAD], itad=KEY)
+
+    assert steam.itad_asked() == [list(range(1, 201)), [201]]
+
+
+def test_without_the_setting_and_a_key_there_is_no_itad_step(tmp_path: Path) -> None:
+    """The step runs only for a profile that turned IsThereAnyDeal on and keeps a key."""
+    steam = FakeSteam(wishlist=[620], followed=[])
+    with opened(tmp_path / "off") as profile:
+        run(profile, steam, steps=[Step.WISHLIST, Step.ITAD], itad=KEY)
+        run(profile, steam, itad=KEY)
+    with opened(tmp_path / "keyless", itad=True) as profile:
+        run(profile, steam, steps=[Step.WISHLIST, Step.ITAD])
+
+    assert steam.itad_asked() == []
+
+
+def test_itad_runs_after_apps_and_before_igdb(tmp_path: Path) -> None:
+    """The step asks once the apps' full entries are in, so every account app has its row."""
+    steam = FakeSteam(wishlist=[620], followed=[])
+    with opened(tmp_path, itad=True) as profile:
+        run(profile, steam, steps=[Step.ITAD, Step.APPS, Step.WISHLIST], itad=KEY)
+
+    methods = steam.methods()
+    assert methods.index("lookup") > len(methods) - 1 - methods[::-1].index("GetItems")
+    assert list(Step).index(Step.ITAD) == list(Step).index(Step.APPS) + 1
+
+
+def test_a_refused_key_ends_the_itad_step_and_the_rest_runs(tmp_path: Path) -> None:
+    """A refused key ends the step at its first batch; the report says so and the rest runs."""
+    steam = FakeSteam(wishlist=range(620, 821), followed=[], fail=itad_refused)
+    with opened(tmp_path, itad=True) as profile:
+        report = run(profile, steam, steps=[Step.WISHLIST, Step.ITAD, Step.REVIEWS], itad=KEY)
+
+        kept = profile.archive.fetched_at(ITAD, Kind.ITAD_APP, country="BR")
+    assert report.itad_refused == "the key was refused (HTTP 403)"
+    assert report.failed == []
+    assert steam.itad_asked() == [list(range(620, 820))]
+    assert kept == {}
+    assert steam.methods()[-1] == "appreviewhistogram"
+
+
+def test_a_refused_key_fails_the_itad_part(tmp_path: Path) -> None:
+    """The step's part counts the apps to ask, and a refused key fails it."""
+    refused = Recorder()
+    steam = FakeSteam(wishlist=[620], followed=[], fail=itad_refused)
+    with opened(tmp_path, itad=True) as profile:
+        run(profile, steam, steps=[Step.WISHLIST, Step.ITAD], itad=KEY, progress=refused)
+
+    start = refused.events.index("begin itad: 1")
+    assert refused.events[start : start + 3] == ["begin itad: 1", "fail", "end"]
+
+
+def test_itad_answers_load_into_itad_app(tmp_path: Path) -> None:
+    """What IsThereAnyDeal says about an account app reaches its row, in the home country."""
+    steam = FakeSteam(wishlist=[620], followed=[])
+    with opened(tmp_path, itad=True) as profile:
+        report = run(profile, steam, steps=[Step.WISHLIST, Step.ITAD], itad=KEY)
+
+        with profile.engine.connect() as connection:
+            rows = connection.execute(
+                select(ItadApp.appid, ItadApp.country, ItadApp.itad_best_shop)
+            ).all()
+    assert [tuple(row) for row in rows] == [(620, "BR", "Steam")]
+    assert report.fetched[Kind.ITAD_APP] == 1

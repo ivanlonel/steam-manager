@@ -4,6 +4,7 @@ from typing import NoReturn, override
 lazy from collections.abc import Callable, Coroutine, Sequence
 
 import httpx
+import keyring.errors
 
 from steam_manager.transport import Transport
 
@@ -126,6 +127,34 @@ class MemoryStore:
         :param username: The user it belongs to.
         """
         del self.entries[service, username]
+
+
+class LockedServiceStore(MemoryStore):
+    """A store that keeps every entry but one service's, at which it fails, as a store can once."""
+
+    def __init__(self, locked: str) -> None:
+        """
+        Start empty, failing at one service.
+
+        :param locked: The service whose entries can't be read.
+        """
+        super().__init__()
+        self.locked: str = locked
+        """The service whose entries can't be read."""
+
+    @override
+    def get_password(self, service: str, username: str) -> str | None:
+        """
+        Read an entry, or fail at the locked service's.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        :return: The entry, or ``None``.
+        :raise keyring.errors.KeyringLocked: For the locked service.
+        """
+        if service == self.locked:
+            raise keyring.errors.KeyringLocked
+        return super().get_password(service, username)
 
 
 class FailingWrites(MemoryStore):
