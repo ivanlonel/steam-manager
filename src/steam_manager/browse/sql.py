@@ -12,7 +12,14 @@ from typing import TYPE_CHECKING, Final
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
-__all__ = ["FragmentError", "QueryError", "check_fragment", "order_to_front", "quote_name"]
+__all__ = [
+    "FragmentError",
+    "QueryError",
+    "and_condition",
+    "check_fragment",
+    "order_to_front",
+    "quote_name",
+]
 
 _TOKEN: Final = re.compile(
     r"""
@@ -193,3 +200,27 @@ def order_to_front(order: str, column: str) -> str:
         case _:
             front = [f"{quoted} ASC"]
     return ", ".join([*front, *rest])
+
+
+def and_condition(expression: str, addition: str) -> str:
+    """
+    Join a condition to the user's filter by AND, as a header filter does.
+
+    The filter goes in parentheses first when it holds an OR outside parentheses, strings, quoted
+    names and comments: OR is the one operator SQLite binds more loosely than AND.
+
+    :param expression: The user's filter; empty for none.
+    :param addition: The condition to join, already safe.
+    :return: The filter AND the condition; the condition alone when the filter is empty.
+    :raise FragmentError: When the filter holds a ``;`` or leaves something open.
+    """
+    tokens = list(_tokens(expression, "the filter"))
+    if all(kind in _QUIET for kind, _, _ in tokens):
+        return addition
+    text = _text(tokens)
+    if any(
+        kind == "word" and token.upper() == "OR" and not depth for kind, token, depth in tokens
+    ):
+        text = f"({text})"
+    separator = "" if text.endswith("\n") else " "
+    return f"{text}{separator}AND {addition}"

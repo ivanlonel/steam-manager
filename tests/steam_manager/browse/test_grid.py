@@ -25,8 +25,10 @@ from steam_manager.browse.grid import (
     ColumnKind,
     GridColumn,
     Page,
+    column_filter,
     grid_columns,
     guarded,
+    list_values,
     open_reader,
     read_page,
     select_text,
@@ -92,6 +94,30 @@ def reader_fixture(path: Path) -> Generator[Engine]:
     :param path: The database file.
     :yield: Its reader.
     """
+    engine = open_reader(path)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(name="lists")
+def lists_fixture(tmp_path: Path) -> Generator[Engine]:
+    """
+    Open, read-only, a database whose table ``l`` holds a list column of each shape.
+
+    :param tmp_path: The folder.
+    :yield: Its reader.
+    """
+    path = tmp_path / "lists.sqlite"
+    made = create_engine(f"sqlite:///{path.as_posix()}")
+    with made.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE l (n INTEGER PRIMARY KEY, custom_lists TEXT, genres TEXT)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO l VALUES (1, '[\"Co-op\", \"Later\"]', 'Action, Indie'),"
+            " (2, '[\"Later\"]', 'Action'), (3, NULL, NULL), (4, '[]', 'Casual, Action RPG')"
+        )
+    made.dispose()
     engine = open_reader(path)
     yield engine
     engine.dispose()
@@ -310,3 +336,82 @@ def test_shown_columns() -> None:
     assert shown_columns("t", columns, ["gone"]) == ["appid", "name", "type", "x"]
     assert shown_columns("t", columns, None) == ["appid", "name", "type", "x"]
     assert shown_columns("v_games", games, None) == list(DEFAULT_COLUMNS["v_games"])
+
+
+NAME = GridColumn("name", ColumnKind.TEXT)
+"""A text column."""
+COUNT = GridColumn("n", ColumnKind.NUMBER)
+"""A number column."""
+OWNED = GridColumn("owned", ColumnKind.FLAG)
+"""A flag column."""
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "expected"),
+    [
+        (NAME, "50%_off", "\"name\" LIKE '%50\\%\\_off%' ESCAPE '\\'"),
+        (NAME, "it's", "\"name\" LIKE '%it''s%' ESCAPE '\\'"),
+        (NAME, ">= 2020-01-01", "\"name\" >= '2020-01-01'"),
+        (COUNT, ">= 1000", '"n" >= 1000'),
+        (COUNT, "5", '"n" = 5'),
+        (COUNT, "<> 2.5", '"n" <> 2.5'),
+        (OWNED, "yes", '"owned" = 1'),
+        (OWNED, "no", 'coalesce("owned", 0) = 0'),
+        (
+            GridColumn("custom_lists", ColumnKind.LIST),
+            "Co-op",
+            "EXISTS (SELECT 1 FROM json_each(\"custom_lists\") WHERE value = 'Co-op')",
+        ),
+        (
+            GridColumn("genres", ColumnKind.LIST),
+            "Action",
+            "', ' || \"genres\" || ', ' LIKE '%, Action, %' ESCAPE '\\'",
+        ),
+    ],
+)
+def test_column_filter(column: GridColumn, value: str, expected: str) -> None:
+    """Each kind's header filter writes its SQL, with the name quoted and the text escaped."""
+    assert column_filter(column, value) == expected
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [(COUNT, "abc"), (COUNT, "1 OR 1"), (COUNT, "nan"), (COUNT, ">= inf"), (OWNED, "maybe")],
+)
+def test_column_filter_refuses(column: GridColumn, value: str) -> None:
+    """A value its column's kind can't take is refused, never passed on as SQL."""
+    with pytest.raises(FragmentError, match=column.name):
+        column_filter(column, value)
+
+
+def test_column_filter_runs(reader: Engine, lists: Engine) -> None:
+    """Each kind's SQL selects the rows it promises when it runs."""
+
+    def matching(engine: Engine, name: str, column: GridColumn, value: str) -> list[object]:
+        where = column_filter(column, value)
+        found = read_page(engine, name, where=where, order='"n"', page=1, size=25)
+        return [row[0] for row in found.rows]
+
+    assert matching(reader, "t", GridColumn("s", ColumnKind.TEXT), "e 7") == [7]
+    assert matching(reader, "t", GridColumn("s", ColumnKind.TEXT), ">= name 5") == [5, 6, 7]
+    assert matching(reader, "t", COUNT, ">= 6") == [6, 7]
+    assert matching(reader, "t", GridColumn("r", ColumnKind.NUMBER), "3.5") == [7]
+    assert matching(reader, "t", GridColumn("b", ColumnKind.FLAG), "yes") == [2, 4, 6]
+    assert matching(reader, "t", GridColumn("b", ColumnKind.FLAG), "no") == [1, 3, 5, 7]
+    assert matching(reader, "t", GridColumn("vr_support.vrhmd", ColumnKind.NUMBER), "0") == [3, 6]
+    assert matching(lists, "l", GridColumn("custom_lists", ColumnKind.LIST), "Co-op") == [1]
+    assert matching(lists, "l", GridColumn("custom_lists", ColumnKind.LIST), "Later") == [1, 2]
+    assert matching(lists, "l", GridColumn("genres", ColumnKind.LIST), "Action") == [1, 2]
+
+
+def test_list_values(lists: Engine) -> None:
+    """A list column offers each name it holds once, sorted; joined text is split."""
+    assert list_values(lists, "l", "custom_lists") == ["Co-op", "Later"]
+    assert list_values(lists, "l", "genres") == ["Action", "Action RPG", "Casual", "Indie"]
+
+
+@pytest.mark.parametrize(("name", "column"), [("l", "n"), ("nope", "genres")])
+def test_list_values_refuses(lists: Engine, name: str, column: str) -> None:
+    """Only a list column, of a table or report the database holds, offers values."""
+    with pytest.raises(QueryError):
+        list_values(lists, name, column)
