@@ -82,7 +82,7 @@ myst_substitutions: Final[dict[str, str]] = {
     "release": release,
     "install_block": f"```text\nuv tool install {_WHEEL}\n```",
     "install_extras_block": (
-        f'```text\nuv tool install "steam-manager[parquet,excel] @ {_WHEEL}"\n```'
+        f'```text\nuv tool install "steam-manager[web,parquet,excel] @ {_WHEEL}"\n```'
     ),
     "uvx_block": f"```text\nuvx --from {_WHEEL} steam-manager --help\n```",
 }

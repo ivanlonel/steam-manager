@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Command line: `web` serves every profile's reports and tables in the browser, on this computer alone (`127.0.0.1`), with the `web` extra (`steam-manager[web]`). Each opens in a grid a page at a time, with a WHERE box that takes a SQL condition and an ORDER BY box that a header click fills; each report opens on its main columns. The SQL runs read-only, refused anything but reading, and stopped after 10 seconds.
+
 ### Changed
 
 - HTTP transport: steam-manager sends its requests with httpx2 instead of httpx.

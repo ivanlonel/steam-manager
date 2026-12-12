@@ -122,7 +122,7 @@ interview with the owner on 2026-12-12.
 
 - **CI and the docs** need the extra's packages: the `test` and `doc` groups list them, as `test`
   lists `pyarrow`. The docs ignore unresolvable `fastapi.*` and `starlette.*` references, as they
-  ignore `httpx.*`. FastAPI documents itself with MkDocs, so it has no inventory.
+  ignore `httpx2.*`. FastAPI documents itself with MkDocs, so it has no inventory.
 
 - **Default columns:** `DEFAULT_COLUMNS` names a dozen or so per report (Task 2). A report or
   table it doesn't name shows every column.
