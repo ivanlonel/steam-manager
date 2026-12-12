@@ -131,8 +131,8 @@ order, with the columns shown, in their order. It takes any of the formats of
 `steam-manager export` (CSV, TSV, JSON, JSON Lines, Parquet and Excel), and the file is named
 after the grid, such as `v_games.csv`. Parquet and Excel need their extras, as `export` does,
 and an Excel sheet holds at most 1,048,575 rows; either refusal shows under the boxes. The filter
-runs under the same guard as a page, but without the 10-second limit, since writing every row can
-take longer.
+runs under the same guard as a page, but stops after 5 minutes instead of 10 seconds, since
+writing every row takes longer. Only the grid's own page can start a download.
 
 ## What it refuses
 

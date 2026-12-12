@@ -455,7 +455,8 @@ The builder's calls (2026-12-12):
 - Requests from elsewhere: one naming another host than `127.0.0.1` or `localhost` is refused,
   which stops DNS rebinding. One another site's page has the browser send (`Sec-Fetch-Site`
   `cross-site` or `same-site`) is refused unless it opens a page, as following a link does: a
-  GET runs the user's SQL, and a page that could fetch it could time it. One that could change
+  GET runs the user's SQL, and a page that could fetch it could time it. A download is refused
+  even then: its query may run for minutes. One that could change
   something (any method but GET and HEAD) is refused unless its `Origin` is the server's own.
   Every answer is for this origin alone (`Cross-Origin-Resource-Policy: same-origin`) and sends
   `Content-Security-Policy: default-src 'self'; img-src 'self' https:; object-src 'none'; frame-ancestors 'none'`,
@@ -491,8 +492,10 @@ The builder's calls (2026-12-12):
   price is linked only when its address is `https://`.
 - Download: the rows the grid's filter keeps, in its order, with the columns it shows in their
   order, in any export format, as `<grid>.<format>`. The user's SQL runs under the page's guard
-  without its time limit, since a whole export can outlast one, into a temporary file the answer
-  then streams. A refused filter, a missing extra or more rows than an Excel sheet holds answers
+  with a limit of 300 s instead of 10 (`DOWNLOAD_SECONDS`), since a whole export outlasts a page
+  (the 224,725 rows of `v_games` took about 4 s, 2026-12-12), into a temporary file the answer
+  then streams. Another site's page can't start one, even by navigating to it: a download with
+  `Sec-Fetch-Site` `cross-site` or `same-site` answers 403. A refused filter, a missing extra or more rows than an Excel sheet holds answers
   400 with the reason, which shows under the boxes.
 - Tabulator 6.7.1's release files live under `web/static/vendor/tabulator/`, byte for byte, with
   their license and checksums; the hooks skip them, and updating them is a pull request of its

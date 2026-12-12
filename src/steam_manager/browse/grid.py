@@ -46,6 +46,7 @@ __all__ = [
     "guarded",
     "list_values",
     "open_reader",
+    "query_error",
     "read_page",
     "select_text",
     "shown_columns",
@@ -347,7 +348,7 @@ def _check_name(engine: Engine, name: str) -> None:
         raise QueryError(message)
 
 
-def _failed(error: DBAPIError, seconds: float) -> QueryError:
+def query_error(error: DBAPIError, seconds: float) -> QueryError:
     """
     Say why SQLite refused or stopped the user's SQL.
 
@@ -403,7 +404,7 @@ def read_page(  # the page's name, filter, order, place, size and time limit
             )
             return Page(list(result.keys()), [tuple(row) for row in result], total)
         except DBAPIError as error:
-            raise _failed(error, seconds) from error
+            raise query_error(error, seconds) from error
 
 
 def _literal(words: str) -> str:
@@ -497,7 +498,7 @@ def list_values(engine: Engine, name: str, column: str) -> list[str]:
         try:
             found = connection.exec_driver_sql(query).scalars().all()
         except DBAPIError as error:
-            raise _failed(error, QUERY_SECONDS) from error
+            raise query_error(error, QUERY_SECONDS) from error
     names = (
         found if separator is None else [part for text in found for part in text.split(separator)]
     )
