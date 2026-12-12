@@ -1,13 +1,15 @@
 name: "🏷 PR Labeler"
 
-# pull_request_target so pull requests from forks can be labelled too. Safe: the job never
-# checks out or runs the pull request's code, it only reads which files and branch it touches.
-on: # zizmor: ignore[dangerous-triggers]
-  - pull_request_target
+# pull_request, since GitHub blocks pull_request_target on public repositories by default
+# (enforced since 2026-12-02). A pull request from a branch of this repository gets the write
+# token below; one from a fork gets a read-only token, so the job skips forks.
+on:
+  - pull_request
 
 jobs:
   triage:
     name: "🏷 Label the pull request"
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
