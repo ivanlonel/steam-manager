@@ -474,3 +474,30 @@ def test_download_stops_at_its_limit(client: TestClient, monkeypatch: pytest.Mon
 
     assert answer.status_code == 400
     assert "longer than 0.2 s" in answer.text
+
+
+@pytest.mark.parametrize(
+    ("url", "linked"),
+    [
+        ("https://isthereanydeal.com/game/portal-2/", True),
+        ("javascript:alert(1)", False),
+        ("http://isthereanydeal.com/game/portal-2/", False),
+    ],
+)
+def test_app_page_links_a_deal_only_on_the_web(tmp_path: Path, url: str, *, linked: bool) -> None:
+    """IsThereAnyDeal's best price is linked only when its address is an https:// page."""
+    profile = web_profile(tmp_path)
+    with open_profile(profile.folder) as opened, opened.engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO itad_app (appid, country, itad_game_id, itad_best_url)"
+                " VALUES (620, 'BR', 'portal-2', :url)"
+            ),
+            {"url": url},
+        )
+    with TestClient(make_web_app([profile]), base_url=LOCAL) as client:
+        page = client.get(f"/p/{STEAMID}/app/620").text
+    profile.reader.dispose()
+
+    assert (f'href="{url}"' in page) is linked
+    assert ("IsThereAnyDeal" in page) is linked
