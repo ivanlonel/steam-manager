@@ -97,7 +97,7 @@ What a filter takes depends on what its column holds:
   range: `>= 2020-01-01` on `steam_release_date` writes `"steam_release_date" >= '2020-01-01'`.
 - **Numbers**, such as `price`: a number, after one of those operators if you like. `>= 10`
   writes `"price" >= 10`, and `5` writes `"price" = 5`. Anything else is refused with the reason.
-- **Flags**, such as `owned`: a tick writes `"owned" = 1`, and a cross
+- **Flags**, such as `owned`: `yes` writes `"owned" = 1`, and `no` writes
   `coalesce("owned", 0) = 0`, which keeps the rows without a value too.
 - **Lists**: `genres`, `store_categories`, `custom_lists` and `wishlist_categories` offer the names
   the column holds. Choosing `Co-op` in `custom_lists` writes
@@ -105,7 +105,7 @@ What a filter takes depends on what its column holds:
   `genres` writes `', ' || "genres" || ', ' LIKE '%, Action, %' ESCAPE '\'`, which leaves out
   `Action RPG`.
 
-Typed filters apply on Enter, or on leaving the box.
+Typed filters apply on Enter, or on leaving the box, never halfway through typing.
 
 ## Columns
 

@@ -12,6 +12,8 @@
   const orderBox = document.getElementById("order");
   const error = document.getElementById("error");
   const chooser = document.getElementById("columns");
+  let applying = false; // header filters are on their way into the filter box, then the page
+  let refocus = null; // the Up or Down button a move came from, to focus in the new list
 
   function showError(message) {
     error.textContent = message;
@@ -45,16 +47,11 @@
     }
   }
 
-  // A header filter's value as the server reads it: a flag's tick is yes, its cross no.
-  function filterValue(value) {
-    return value === true ? "yes" : value === false ? "no" : String(value);
-  }
-
   // Turn the header filters just set into SQL in the filter box, one after another, and apply it.
   async function addFilters(filters) {
     let where = whereBox.value;
     for (const filter of filters) {
-      const value = filterValue(filter.value);
+      const value = String(filter.value);
       ({ where } = await getJSON(config.filter, { where, column: filter.field, value }));
     }
     whereBox.value = where;
@@ -62,14 +59,18 @@
   }
 
   async function rows(url, _options, params) {
+    // Tabulator sends every header filter set; the first call applies them, and the page reloads.
     if (params.filter?.length) {
-      try {
-        await addFilters(params.filter);
-        return { last_page: 1, last_row: 0, data: [] };
-      } catch (failure) {
-        showError(failure.message);
-        return { last_page: 1, last_row: 0, data: [] };
+      if (!applying) {
+        applying = true;
+        try {
+          await addFilters(params.filter);
+        } catch (failure) {
+          applying = false;
+          showError(failure.message);
+        }
       }
+      return { last_page: 1, last_row: 0, data: [] };
     }
     try {
       const body = await getJSON(url, {
@@ -86,11 +87,12 @@
     }
   }
 
-  // Each kind's header filter: text and numbers are typed, a flag ticked, a list's name chosen.
+  // Each kind's header filter: text and numbers are typed, a flag's yes or no or a list's name
+  // chosen.
   function headerFilter(column) {
     switch (column.kind) {
       case "flag":
-        return { headerFilter: "tickCross", headerFilterParams: { tristate: true } };
+        return { headerFilter: "list", headerFilterParams: { values: ["yes", "no"] } };
       case "list":
         return {
           headerFilter: "list",
@@ -123,7 +125,6 @@
     ajaxURL: config.rows,
     ajaxRequestFunc: rows,
     filterMode: "remote", // the header filters become SQL in the box; Tabulator filters nothing
-    headerFilterLiveFilter: false, // a typed filter applies on Enter, or on leaving its box
     movableColumns: true,
     columns: config.columns.map((column) => ({
       title: column.name,
@@ -134,6 +135,7 @@
       headerClick: () => moveToFront(column.name),
       hozAlign: column.kind === "number" ? "right" : "left",
       ...headerFilter(column),
+      headerFilterLiveFilter: false, // a typed filter applies on Enter, or on leaving its box
     })),
   });
 
@@ -153,15 +155,15 @@
     }
   }
 
-  function moveButton(label, move) {
+  // Moving a column fires Tabulator's columnMoved, which lists the columns again and keeps them.
+  function moveButton(field, label, move) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = label;
     button.disabled = !move;
     button.addEventListener("click", () => {
+      refocus = { field, label };
       move();
-      listColumns();
-      keepColumns();
     });
     return button;
   }
@@ -188,14 +190,23 @@
         const before = columns[index - 1]?.getField();
         const after = columns[index + 1]?.getField();
         const item = document.createElement("li");
+        item.dataset.field = field;
         item.append(
           label,
-          moveButton("Up", before && (() => table.moveColumn(field, before, false))),
-          moveButton("Down", after && (() => table.moveColumn(field, after, true))),
+          moveButton(field, "Up", before && (() => table.moveColumn(field, before, false))),
+          moveButton(field, "Down", after && (() => table.moveColumn(field, after, true))),
         );
         return item;
       }),
     );
+    if (refocus) {
+      const { field, label } = refocus;
+      const item = [...chooser.children].find((each) => each.dataset.field === field);
+      const buttons = [...item.querySelectorAll("button")];
+      const same = buttons.find((button) => button.textContent === label && !button.disabled);
+      (same ?? item.querySelector("input")).focus();
+      refocus = null;
+    }
   }
 
   table.on("tableBuilt", listColumns);
