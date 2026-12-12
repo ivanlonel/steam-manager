@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 import keyring.errors
 
 from steam_manager.igdb import TwitchApp
+from steam_manager.itad import ItadKey
 from steam_manager.steam.signin import SignInError, renew_access, revoke, token_claims
 from steam_manager.transport import FetchError
 
@@ -20,9 +21,11 @@ if TYPE_CHECKING:
 
 __all__ = [
     "IGDB_SERVICE",
+    "ITAD_SERVICE",
     "SERVICE",
     "CredentialStoreError",
     "Credentials",
+    "DamagedItadKeyError",
     "DamagedSignInError",
     "DamagedTwitchAppError",
     "NoCredentialStoreError",
@@ -30,11 +33,14 @@ __all__ = [
     "access_token",
     "check_token",
     "forget",
+    "forget_itad_key",
     "forget_twitch_app",
     "keep",
     "recall",
+    "recall_itad_key",
     "recall_twitch_app",
     "remember",
+    "remember_itad_key",
     "remember_twitch_app",
 ]
 
@@ -42,7 +48,10 @@ SERVICE: Final = "steam-manager"
 """The service every sign-in belongs to; its user name is the profile's SteamID64."""
 IGDB_SERVICE: Final = "steam-manager-igdb"
 """The service every Twitch app belongs to; its user name is the profile's SteamID64."""
+ITAD_SERVICE: Final = "steam-manager-itad"
+"""The service every IsThereAnyDeal key belongs to; its user name is the profile's SteamID64."""
 _TWITCH_APP: Final = "a Twitch app"
+_ITAD_KEY: Final = "an IsThereAnyDeal key"
 
 
 class Credentials(Protocol):
@@ -106,6 +115,20 @@ class DamagedTwitchAppError(CredentialStoreError):
         """
         super().__init__(
             f"the Twitch app kept for {steamid} is damaged: run steam-manager igdb keep"
+        )
+
+
+class DamagedItadKeyError(CredentialStoreError):
+    """A profile's IsThereAnyDeal key in the store is blank, so no key at all."""
+
+    def __init__(self, steamid: int) -> None:
+        """
+        Name the profile whose entry is damaged.
+
+        :param steamid: The profile's SteamID64.
+        """
+        super().__init__(
+            f"the IsThereAnyDeal key kept for {steamid} is damaged: run steam-manager itad keep"
         )
 
 
@@ -246,6 +269,51 @@ def forget_twitch_app(store: Credentials, steamid: int) -> bool:
     if _using(lambda: store.get_password(IGDB_SERVICE, str(steamid)), _TWITCH_APP) is None:
         return False
     _using(lambda: store.delete_password(IGDB_SERVICE, str(steamid)), _TWITCH_APP)
+    return True
+
+
+def remember_itad_key(store: Credentials, steamid: int, key: ItadKey) -> None:
+    """
+    Keep a profile's IsThereAnyDeal key, replacing any it had.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :param key: The key.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    _using(lambda: store.set_password(ITAD_SERVICE, str(steamid), key.key), _ITAD_KEY)
+
+
+def recall_itad_key(store: Credentials, steamid: int) -> ItadKey | None:
+    """
+    Read a profile's IsThereAnyDeal key.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: The key, or ``None`` when the profile keeps none.
+    :raise DamagedItadKeyError: When its entry is blank, as a hand edit can leave it.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    entry = _using(lambda: store.get_password(ITAD_SERVICE, str(steamid)), _ITAD_KEY)
+    if entry is None:
+        return None
+    if not entry.strip():
+        raise DamagedItadKeyError(steamid)
+    return ItadKey(entry)
+
+
+def forget_itad_key(store: Credentials, steamid: int) -> bool:
+    """
+    Forget a profile's IsThereAnyDeal key.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: Whether it had one, damaged or not.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    if _using(lambda: store.get_password(ITAD_SERVICE, str(steamid)), _ITAD_KEY) is None:
+        return False
+    _using(lambda: store.delete_password(ITAD_SERVICE, str(steamid)), _ITAD_KEY)
     return True
 
 
