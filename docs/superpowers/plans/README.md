@@ -29,15 +29,15 @@ normative; each stage's plan sits next to this file.
 
 The owner's order (2026-12-01):
 
-| Part | Stage                                                                                             | Pull request |
-| ---: | ------------------------------------------------------------------------------------------------- | ------------ |
-|    1 | Sign-in (QR code, pasted token) and the signed-in account data                                    | #31–#34      |
-|   1b | Pay down the deferred minors and the owed items                                                   | #35–#41      |
-|   1c | Keep a QR sign-in alive: take the refresh token Steam renews                                      | #42          |
-|    2 | Sign-in by username, password and Steam Guard (the sign-in, the minors, then the first run's fix) | #46–#47, #49 |
-|    3 | Tracking status and custom lists (the tables, reports and sync, then the commands and import)     | #50–#51      |
-|    4 | IGDB's time-to-beat (the storage, the fetch, then part 2's minors and Steam's new fields)         | #53–#55      |
-|    5 | IsThereAnyDeal's prices (parts 3 and 4's minors, the storage, then the fetch)                     | #56–#58      |
+| Part | Stage                                                                                               | Pull request |
+| ---: | --------------------------------------------------------------------------------------------------- | ------------ |
+|    1 | Sign-in (QR code, pasted token) and the signed-in account data                                      | #31–#34      |
+|   1b | Pay down the deferred minors and the owed items                                                     | #35–#41      |
+|   1c | Keep a QR sign-in alive: take the refresh token Steam renews                                        | #42          |
+|    2 | Sign-in by username, password and Steam Guard (the sign-in, the minors, then the first run's fix)   | #46–#47, #49 |
+|    3 | Tracking status and custom lists (the tables, reports and sync, then the commands and import)       | #50–#51      |
+|    4 | IGDB's time-to-beat (the storage, the fetch, then part 2's minors and Steam's new fields)           | #53–#55      |
+|    5 | IsThereAnyDeal's prices (parts 3 and 4's minors, the storage, the fetch, then the live check's fix) | #56–#59      |
 
 The owner's decisions of 2026-12-01: this order, and Augmented Steam asks every account app,
 private ones included, once the library and ignored apps join them; profiles that already opted
@@ -122,8 +122,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 - Nobody here has seen Steam replace a refresh token yet. In the last two months of the owner's
   sign-in (if it dates from part 1, it ends about 2027-07-01), see whether a sync moved the date
   `profile show` gives, and correct the spec and `docs/usage/signin.md` either way.
-- IsThereAnyDeal's prices at other stores and historical lows (the user's own key): the owner's
-  choice of 2026-11-30.
 - The first migration that alters a user table: SQLite refuses to rename a table while any view
   names a missing one, the user's own views included, so it runs its batch operations with
   `PRAGMA legacy_alter_table = ON`, as CONTRIBUTING says; the open writes the reports' views
@@ -137,7 +135,31 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-None: milestone 2's part 5 paid down every one parts 3 and 4 deferred.
+**Milestone 2, part 5 (pull requests #56–#59)**
+
+- `Naming.error` is typed `type[ValueError]`; `type[UserDataError]` would keep a new naming error
+  from slipping past `refusing`.
+- `test_common.py`'s module docstring and `Context.today`'s docstring predate the `zone` field.
+- `voucher` is among `_DEAL`'s used fields though nothing stores it: a deal that needs a voucher,
+  should one ever come by default, passes unreported.
+- No archive-level test pins that two currencies keep the previous row, or that two appids naming
+  one game each get a row; both hold by construction.
+- The two-currencies error says "two" for three or more; the usage docs say "store" where the
+  columns say "shop".
+- A failing prices endpoint never stops the host: each lookup that succeeds resets the failure
+  streak, so an outage adds about 270 s of backoff per batch, as it does in IGDB's step. A
+  step-level stop after a few failed batches in a row would cover both.
+- `profile show` says "IsThereAnyDeal: unknown" with the reason when the setting is off and the
+  credential store fails.
+- No sync-level test pins that a failed `itad` batch is reported and the next batch still
+  archives.
+- `check_key` posts an empty list (HTTP 400, "didn't answer") if the lookup ever names no game
+  for app 620.
+- A repeated item id in a prices or historical-low answer silently replaces the first.
+- The spec's Sync section has no IsThereAnyDeal bullet beside IGDB's, and `reports.md`'s
+  IsThereAnyDeal section doesn't link `itad.md`.
+- `igdb keep` sends the client ID in a header without refusing a non-ASCII one, as `itad keep`
+  now refuses its key (pre-existing).
 
 ## The owner's to-dos
 
