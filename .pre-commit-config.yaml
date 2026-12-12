@@ -8,6 +8,9 @@ default_install_hook_types:
 default_language_version:
   python: python3.15
 
+# Vendored release files are kept byte for byte, so no hook may check or change them.
+exclude: ^src/steam_manager/web/static/vendor/
+
 repos:
   - repo: meta
     hooks:
