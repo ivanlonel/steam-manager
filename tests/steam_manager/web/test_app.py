@@ -2,7 +2,7 @@
 
 import json
 import re
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,13 +10,15 @@ from sqlalchemy import text
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
-from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
+from steam_manager.browse.grid import DEFAULT_COLUMNS, list_values, open_reader
 from steam_manager.profiles import (
     ARCHIVE_FILE,
     DATABASE_FILE,
+    SETTINGS_FILE,
     Settings,
     create_profile,
     open_profile,
+    read_settings,
 )
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.web.app import CONTENT_SECURITY_POLICY, WebProfile, make_web_app
@@ -262,3 +264,76 @@ def test_static_files_are_served(client: TestClient) -> None:
     """The grid's script and Tabulator come from the package."""
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/static/vendor/tabulator/tabulator.min.js").status_code == 200
+
+
+def test_filter_adds_to_the_expression(client: TestClient) -> None:
+    """A header filter's SQL joins the filter box's by AND, wrapping an OR."""
+    params = {"where": "a = 1 OR b = 2", "column": "price", "value": ">= 1000"}
+
+    answer = client.get(f"/p/{STEAMID}/filter/v_games", params=params)
+
+    assert answer.status_code == 200
+    assert answer.json() == {"where": '(a = 1 OR b = 2) AND "price" >= 1000'}
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "reason"),
+    [("price", "abc", "takes a number"), ("owned", "maybe", "yes or no"), ("nope", "1", "nope")],
+)
+def test_filter_refuses_what_its_column_cant_take(
+    client: TestClient, column: str, value: str, reason: str
+) -> None:
+    """A value its column's kind can't take, or a column the grid lacks, is refused with why."""
+    params = {"column": column, "value": value}
+
+    answer = client.get(f"/p/{STEAMID}/filter/v_games", params=params)
+
+    assert answer.status_code == 400
+    assert reason in answer.json()["error"]
+
+
+def test_values_lists_a_list_columns_names(client: TestClient, profile: WebProfile) -> None:
+    """A list column's header filter is offered the names the column holds."""
+    answer = client.get(f"/p/{STEAMID}/values/v_games/genres")
+
+    assert answer.status_code == 200
+    assert answer.json() == {"values": list_values(profile.reader, "v_games", "genres")}
+    assert answer.json()["values"]
+    assert client.get(f"/p/{STEAMID}/values/v_games/name").status_code == 400
+
+
+def test_columns_are_kept(client: TestClient, profile: WebProfile) -> None:
+    """The columns chosen show in their order on the next load, kept in the profile's settings."""
+    url = f"/p/{STEAMID}/columns/v_games"
+    origin = {"Origin": LOCAL}
+
+    answer = client.put(url, json={"columns": ["name", "gone", "appid"]}, headers=origin)
+
+    assert answer.status_code == 204
+    config = grid_config(client.get(f"/p/{STEAMID}/grid/v_games").text)
+    columns = cast("list[dict[str, object]]", config["columns"])
+    assert [column["name"] for column in columns if column["shown"]] == ["name", "appid"]
+    assert read_settings(profile.folder).columns == {"v_games": ("name", "appid")}
+    assert str(STEAMID) in (profile.folder / SETTINGS_FILE).read_text(encoding="utf-8")
+
+    assert client.put(url, json={"columns": []}, headers=origin).status_code == 204
+    config = grid_config(client.get(f"/p/{STEAMID}/grid/v_games").text)
+    columns = cast("list[dict[str, object]]", config["columns"])
+    assert [column["name"] for column in columns if column["shown"]] == list(
+        DEFAULT_COLUMNS["v_games"]
+    )
+    assert not read_settings(profile.folder).columns
+
+
+def test_columns_put_needs_our_origin(client: TestClient, profile: WebProfile) -> None:
+    """Another site's page can't change the columns a profile keeps."""
+    url = f"/p/{STEAMID}/columns/v_games"
+
+    assert client.put(url, json={"columns": ["name"]}).status_code == 403
+    assert (
+        client.put(
+            url, json={"columns": ["name"]}, headers={"Origin": "https://evil.example"}
+        ).status_code
+        == 403
+    )
+    assert not read_settings(profile.folder).columns

@@ -24,7 +24,8 @@ nav details {
   position: relative;
 }
 
-nav details ul {
+nav details ul,
+#chooser ol {
   position: absolute;
   z-index: 20;
   max-height: 60vh;
@@ -63,6 +64,22 @@ h1 {
 #query button {
   grid-column: 2;
   justify-self: start;
+}
+
+#chooser {
+  position: relative;
+  margin-bottom: 0.5rem;
+}
+
+#chooser li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+#chooser label {
+  flex: 1;
+  white-space: nowrap;
 }
 
 #error {
