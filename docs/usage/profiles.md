@@ -22,10 +22,14 @@ SteamID64, holding three files:
   Steam or an import, as it was sent. The database is built from it, so `steam-manager rebuild` can fill the database again without asking Steam, all but your tracking statuses and custom lists, which only the database holds. It grows
   to gigabytes with a full catalog.
 
-`steam-manager profile show` prints a profile's folder, its settings, whether it asks IGDB, and
-whether it is signed in. The IGDB line says `IGDB: on` while the profile keeps a Twitch app
-([IGDB's time to beat](igdb.md)), `IGDB: off`, or `IGDB: unknown, <reason>` when the credential
-store can't be read. The last line says `Signed in: until <date> UTC`, `Signed in: no`,
+`steam-manager profile show` prints a profile's folder, its settings, whether it asks IGDB and
+IsThereAnyDeal, and whether it is signed in. The IGDB line says `IGDB: on` while the profile
+keeps a Twitch app ([IGDB's time to beat](igdb.md)), `IGDB: off`, or `IGDB: unknown, <reason>`
+when the credential store can't be read. The IsThereAnyDeal line says `IsThereAnyDeal: on` when
+the `itad` setting is on and the profile keeps a key ([IsThereAnyDeal's prices](itad.md)),
+`IsThereAnyDeal: off`, `IsThereAnyDeal: off, a key is kept`,
+`IsThereAnyDeal: on, but no key is kept: run steam-manager itad keep`, or
+`IsThereAnyDeal: unknown, <reason>`. The last line says `Signed in: until <date> UTC`, `Signed in: no`,
 `Signed in: no, the pasted token expired at <date> UTC`, or `Signed in: unknown, <reason>`
 ([Signing in](signin.md)).
 
@@ -71,7 +75,8 @@ editor, and the next command reads it. A typical file:
   "fallback_countries": ["US"],
   "language": "english",
   "max_ages": {"store_item": "P3D"},
-  "augmented_steam": false
+  "augmented_steam": false,
+  "itad": false
 }
 ```
 
@@ -105,6 +110,10 @@ brings.
 : Whether a sync asks Augmented Steam's server about the account apps
 ([below](#augmented-steam)). Off unless you turn it on.
 
+`itad`
+: Whether a sync asks IsThereAnyDeal for the account apps' prices, with the key the profile keeps
+([IsThereAnyDeal's prices](itad.md)). Off unless you turn it on, as `profile add --itad` does.
+
 ## Maximum ages
 
 Each age is an ISO 8601 duration: `PT30M` is 30 minutes, `PT12H` 12 hours, `P3D` 3 days.
@@ -131,6 +140,7 @@ Each age is an ISO 8601 duration: `PT30M` is 30 minutes, `PT12H` 12 hours, `P3D`
 | `review_histogram`         | `P7D`   | An app's review history                                    |
 | `augmented_app`            | `P14D`  | An app's figures from Augmented Steam                      |
 | `igdb_app`                 | `P30D`  | An app's IGDB game and its time to beat                    |
+| `itad_app`                 | `P1D`   | An app's prices from IsThereAnyDeal                        |
 
 The wishlist, the followed apps and the signed-in lists are one request each, so their hour
 mostly means that a sync run again right after an interruption skips them.

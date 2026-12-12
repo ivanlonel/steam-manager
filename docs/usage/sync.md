@@ -37,6 +37,10 @@ requires, demos, base game, soundtrack and the like), asked from the home store 
 the apps the earlier ones don't sell. Then the account apps' current players, and the names of
 genres the store hasn't named yet.
 
+`itad`
+: IsThereAnyDeal's prices for the account apps, in the home country, when the profile turned it on
+and keeps a key ([IsThereAnyDeal's prices](itad.md)).
+
 `igdb`
 : IGDB's game and time to beat for every app in the catalog, when the profile keeps a Twitch app
 ([IGDB's time to beat](igdb.md)).
@@ -46,8 +50,8 @@ genres the store hasn't named yet.
 most reviewed first, then the account apps' review history. Up to 100 reviews, the store's own
 figures give the totals exactly already.
 
-`steam-manager sync` runs every step, the signed-in ones only when the profile is signed in, and
-`igdb` only when it keeps a Twitch app.
+`steam-manager sync` runs every step, the signed-in ones only when the profile is signed in,
+`itad` only when it turned IsThereAnyDeal on, and `igdb` only when it keeps a Twitch app.
 Name steps to run only those, still in their order:
 
 ```text
@@ -137,14 +141,20 @@ It can also hold:
   ([IGDB's time to beat](igdb.md#what-a-sync-asks)), or the credential store failed to give it;
   either exits 1. `IGDB: the catalog isn't listed yet; run steam-manager sync catalog.` says
   IGDB waits for a listing, and isn't a failure. It comes before the `Sign-in:` line.
+- `IsThereAnyDeal: <reason>.`: IsThereAnyDeal refused the profile's key, or the profile turned
+  IsThereAnyDeal on but keeps no key the credential store can give
+  ([IsThereAnyDeal's prices](itad.md#what-a-sync-asks)); either exits 1. It comes after the
+  `IGDB:` line and before the `Sign-in:` line.
 - `Sign-in: <reason>…`: see [above](#signed-in).
 
 A sync exits with code 0 when it ran to the end, even when some requests failed. It exits 1
 when a host stopped, when the profile's sign-in no longer works, when Twitch refused its Twitch
-app or the credential store failed to give it, and when it couldn't start: a command line it can't read, no profile it can choose, a
-`settings.json` with a mistake, `augmented` or `--augmented-all` asked of a profile that hasn't
-turned Augmented Steam on, `ignored` or `library` asked of a profile that isn't signed in, or
-`igdb` asked of a profile that keeps no Twitch app.
+app or the credential store failed to give it, when IsThereAnyDeal refused its key or a profile
+that turned IsThereAnyDeal on keeps none, and when it couldn't start: a command line it can't
+read, no profile it can choose, a `settings.json` with a mistake, `augmented` or
+`--augmented-all` asked of a profile that hasn't turned Augmented Steam on, `ignored` or
+`library` asked of a profile that isn't signed in, `itad` asked of a profile that hasn't turned
+IsThereAnyDeal on or keeps no key, or `igdb` asked of a profile that keeps no Twitch app.
 
 A store that lists no app at all is warned about after the sync: Steam answers a country code it
 doesn't know, such as `UK` (the United Kingdom is `GB`), with an empty store rather than an error.
@@ -231,10 +241,12 @@ tracking statuses and custom lists aren't Steam's, and a rebuild keeps them.
 ## What leaves your computer
 
 Only requests: to `store.steampowered.com`, `api.steampowered.com` and `steamcommunity.com`;
-when the profile turned it on, to `api.augmentedsteam.com`; and when it keeps a Twitch app, to
-`id.twitch.tv` and `api.igdb.com`. None carries a password, and no cookie a server set is kept.
-The Twitch app's secret goes to Twitch's token request alone, in its body; IGDB gets appids,
-the client ID and the token. Signed in, the requests that read the account carry its
+when the profile turned it on, to `api.augmentedsteam.com`; when it turned IsThereAnyDeal on and
+keeps a key, to `api.isthereanydeal.com`; and when it keeps a Twitch app, to `id.twitch.tv` and
+`api.igdb.com`. None carries a password, and no cookie a server set is kept. The Twitch app's
+secret goes to Twitch's token request alone, in its body; IGDB gets appids, the client ID and the
+token. IsThereAnyDeal gets the account apps' appids and the home country, with the key in a
+header. Signed in, the requests that read the account carry its
 access token, to Steam alone: the store's userdata page in its login cookie, the others as a
 parameter. The profile's files stay in its folder; an export is written only where you ask.
 
