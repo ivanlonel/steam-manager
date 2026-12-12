@@ -469,7 +469,7 @@ The builder's calls (2026-12-12):
   the box stays the grid's one filter. Text finds the value with `LIKE … ESCAPE '\'`, its `%`, `_`
   and `\` escaped, or compares it as text when it starts with `=`, `<>`, `!=`, `<`, `<=`, `>` or
   `>=`, which gives ISO dates a range. A number takes one of those operators, or `=` when none,
-  and a number as SQLite reads one; anything else is refused. A flag's tick is `= 1`, its cross
+  and a number as SQLite reads one; anything else is refused. A flag offers yes, `= 1`, and no,
   `coalesce(column, 0) = 0`. A list takes one of its names: `json_each` finds it in a JSON
   array, and `genres`, text joined by `, `, is padded with the separator and searched with
   `LIKE`. A list's names are the column's distinct values, read under the same guard and time
