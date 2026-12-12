@@ -10,26 +10,15 @@ import pytest
 from steam_manager.itad import ItadAppAnswer
 from steam_manager.loader.itad import prices
 from steam_manager.loader.rows import Findings, MalformedAnswerError, Rows
+from tests.steam_manager.db.reports._samples import ITAD_COLUMNS
 
 FIXTURES: Final = Path(__file__).parents[2] / "fixtures" / "itad"
 """IsThereAnyDeal's recorded answers, and the answers about apps built from them."""
-BEST: Final = (
-    "itad_best_price_amount_int",
-    "itad_best_regular_amount_int",
-    "itad_best_cut",
-    "itad_best_shop",
-    "itad_best_url",
-)
+BEST: Final = ITAD_COLUMNS[1:6]
 """The columns of the best deal now."""
-LOW: Final = (
-    "itad_low_price_amount_int",
-    "itad_low_regular_amount_int",
-    "itad_low_cut",
-    "itad_low_shop",
-    "itad_low_at",
-)
+LOW: Final = ITAD_COLUMNS[6:11]
 """The columns of the historical low."""
-PERIODS: Final = ("itad_low_1y_amount_int", "itad_low_3m_amount_int")
+PERIODS: Final = ITAD_COLUMNS[11:]
 """The columns of the lows of the last year and the last three months."""
 
 

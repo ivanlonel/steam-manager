@@ -3,7 +3,12 @@
 from typing import TYPE_CHECKING, Final
 
 from tests.steam_manager.db.reports._parity import mismatches, notebook_view, report_view
-from tests.steam_manager.db.reports._samples import FULL_GAME, OUTSIDE_COLUMNS, TRACKING_COLUMNS
+from tests.steam_manager.db.reports._samples import (
+    FULL_GAME,
+    OUTSIDE_COLUMNS,
+    TRACKING_COLUMNS,
+    itad_spliced,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -21,8 +26,8 @@ IGNORED: Final[Sample] = {
 
 
 def test_ignored_has_the_notebooks_columns_plus_store_categories(tmp_path: Path) -> None:
-    """The notebook's columns in order, then store categories and figures from beyond Steam."""
-    notebooks = notebook_view("v_ignored", {}).columns
+    """The notebook's columns in order with ITAD's prices, then store categories and the rest."""
+    notebooks = itad_spliced(notebook_view("v_ignored", {}).columns)
 
     assert report_view(tmp_path, "v_ignored", {}).columns == [
         *notebooks,

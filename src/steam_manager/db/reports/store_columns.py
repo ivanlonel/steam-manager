@@ -26,6 +26,7 @@ from steam_manager.db.schema.classification import (
 )
 from steam_manager.db.schema.creators import AppCredit, Credit
 from steam_manager.db.schema.igdb import IgdbApp
+from steam_manager.db.schema.itad import ItadApp
 from steam_manager.db.schema.lookups import Anticheat, Genre, RatingAgency, StoreCategory
 from steam_manager.db.schema.offers import AppOffer, Offer, OfferPrice
 from steam_manager.db.schema.relations import AppRelated
@@ -45,6 +46,7 @@ __all__ = [
     "content_descriptors",
     "epoch",
     "genres",
+    "itad_columns",
     "json_rows",
     "outside_columns",
     "related_ids",
@@ -149,6 +151,10 @@ class Store:  # pylint: disable=too-many-instance-attributes
             .outerjoin(self.totals, self.totals.appid == self.listed.appid)
             .outerjoin(AugmentedApp, AugmentedApp.appid == self.listed.appid)
             .outerjoin(IgdbApp, IgdbApp.appid == self.listed.appid)
+            .outerjoin(
+                ItadApp,
+                and_(ItadApp.appid == self.listed.appid, ItadApp.country == home_country),
+            )
         )
 
 
@@ -177,6 +183,34 @@ def outside_columns() -> dict[str, SQLColumnExpression[Any]]:
         "peak_players_all_time": figures.peak_players_all_time,
         "metacritic_user_score": figures.metacritic_user_score,
         "opencritic_score": figures.opencritic_score,
+    }
+
+
+def itad_columns() -> dict[str, SQLColumnExpression[Any]]:
+    """
+    Name IsThereAnyDeal's prices a report shows beside Steam's.
+
+    The best deal now at any shop comes first, then the historical low with its shop and date,
+    then the lows of the last year and three months. The report joins ``itad_app`` on the app
+    and the home country: an app IsThereAnyDeal doesn't know, or whose prices were asked for a
+    former home country, shows blanks.
+
+    :return: The columns of ``itad_app`` but its key, its country and its game's id, by name.
+    """
+    return {
+        "itad_currency": ItadApp.itad_currency,
+        "itad_best_price_amount_int": ItadApp.itad_best_price_amount_int,
+        "itad_best_regular_amount_int": ItadApp.itad_best_regular_amount_int,
+        "itad_best_cut": ItadApp.itad_best_cut,
+        "itad_best_shop": ItadApp.itad_best_shop,
+        "itad_best_url": ItadApp.itad_best_url,
+        "itad_low_price_amount_int": ItadApp.itad_low_price_amount_int,
+        "itad_low_regular_amount_int": ItadApp.itad_low_regular_amount_int,
+        "itad_low_cut": ItadApp.itad_low_cut,
+        "itad_low_shop": ItadApp.itad_low_shop,
+        "itad_low_at": ItadApp.itad_low_at,
+        "itad_low_1y_amount_int": ItadApp.itad_low_1y_amount_int,
+        "itad_low_3m_amount_int": ItadApp.itad_low_3m_amount_int,
     }
 
 
@@ -514,6 +548,7 @@ def store_columns(store: Store, home_country: str) -> dict[str, SQLColumnExpress
         "price_before_bundle_discount": p.price_before_bundle_discount,
         "formatted_price_before_bundle_discount": p.formatted_price_before_bundle_discount,
         "combined_discount_pct": p.combined_discount_pct,
+        **itad_columns(),
         "steam_release_date": a.steam_release_date,
         "original_release_date": a.original_release_date,
         "original_steam_release_date": a.original_steam_release_date,

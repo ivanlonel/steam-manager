@@ -18,6 +18,9 @@ from tests.steam_manager.db.reports._samples import (
     FALLBACK_WITH_HOME_PRICE,
     IGDB,
     IGDB_COLUMNS,
+    ITAD,
+    ITAD_COLUMNS,
+    ITAD_VALUES,
     OUTSIDE_COLUMNS,
     TRACKED,
     TRACKING_COLUMNS,
@@ -146,6 +149,8 @@ def test_games_has_the_notebooks_columns_less_the_owners_own(tmp_path: Path) -> 
     status = notebooks.index("status")
     notebooks[status : status + 1] = TRACKING_COLUMNS
     expected = [column for column in notebooks if column not in ACCOUNT_COLUMNS]
+    price = expected.index("price") + 1
+    expected[price:price] = ITAD_COLUMNS
     after = expected.index("steam_release_date") + 1
     expected[after:after] = OUTSIDE_COLUMNS
 
@@ -187,6 +192,28 @@ def test_games_shows_igdbs_figures(tmp_path: Path) -> None:
         (400, *[None] * 6),
         (620, 277, 621, 1625, 36, 72, "Portal 2"),
     ]
+
+
+def test_games_shows_itads_prices_after_steams(tmp_path: Path) -> None:
+    """An app IsThereAnyDeal knows shows its prices right after Steam's, and any other blanks."""
+    shown = report_view(tmp_path, "v_games", {**GAMES, **ITAD})
+
+    price = shown.columns.index("price")
+    assert shown.columns[price + 1 : price + 1 + len(ITAD_COLUMNS)] == list(ITAD_COLUMNS)
+    assert [(row["appid"], *(row[column] for column in ITAD_COLUMNS)) for row in shown.rows] == [
+        (70, *[None] * 13),
+        (400, *[None] * 13),
+        (620, *ITAD_VALUES),
+    ]
+
+
+def test_games_hides_itads_prices_from_another_country(tmp_path: Path) -> None:
+    """Prices asked for a former home country show blanks until a sync asks the new one."""
+    abroad: Sample = {"itad_app": [{**ITAD["itad_app"][0], "country": "US"}]}
+
+    rows = report_view(tmp_path, "v_games", {**GAMES, **abroad}).rows
+
+    assert {row[column] for row in rows for column in ITAD_COLUMNS} == {None}
 
 
 def test_games_matches_the_notebook_on_the_same_rows(tmp_path: Path) -> None:
