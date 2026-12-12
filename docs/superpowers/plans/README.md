@@ -78,6 +78,15 @@ game's id and name. A sync asks about every catalog app, not only the account ap
 spike comes first, with a Twitch app the owner already had. Its plan is
 `2026-12-09-m2-part4-igdb-time-to-beat.md`.
 
+The owner's decisions of 2026-12-11, for part 5: the IsThereAnyDeal key lives in the system's
+credential store, one entry per profile, and a new setting, `itad`, turns the step on; a sync
+asks only with both. A sync asks about the account apps. Beside Steam's own price, the reports
+show the best price now at any store (its store, price, regular price, cut and link), the
+historical low with its store and date, and the 1-year and 3-month lows, in the home country's
+currency. A live spike comes first, with a key the owner registers. Part 5 also pays down every
+deferred minor of parts 3 and 4, since milestone 2 has no part 6. Its plan is
+`2026-12-11-m2-part5-itad-prices.md`.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
