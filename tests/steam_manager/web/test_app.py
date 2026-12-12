@@ -445,3 +445,31 @@ def test_download_names_a_missing_extra(
 
     assert answer.status_code == 400
     assert "steam-manager[excel]" in answer.text
+
+
+@pytest.mark.parametrize("site", ["cross-site", "same-site"])
+def test_download_refuses_another_sites_navigation(client: TestClient, site: str) -> None:
+    """Another site's page can't start a download, even by navigating to it."""
+    headers = {"Sec-Fetch-Site": site, "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+
+    answer = client.get(
+        f"/p/{STEAMID}/download/v_games", params={"format": "csv"}, headers=headers
+    )
+
+    assert answer.status_code == 403
+
+
+def test_download_stops_at_its_limit(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A download whose query runs on is stopped at its time limit, and says so."""
+    monkeypatch.setattr(web_app, "DOWNLOAD_SECONDS", 0.2)
+    forever = (
+        "appid IN (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c)"
+        " SELECT x FROM c WHERE x < 0)"
+    )
+
+    answer = client.get(
+        f"/p/{STEAMID}/download/v_games", params={"format": "csv", "where": forever}
+    )
+
+    assert answer.status_code == 400
+    assert "longer than 0.2 s" in answer.text

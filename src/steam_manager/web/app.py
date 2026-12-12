@@ -30,6 +30,7 @@ from steam_manager.browse.grid import (
     grid_columns,
     guarded,
     list_values,
+    query_error,
     read_page,
     select_text,
     shown_columns,
@@ -55,7 +56,7 @@ if TYPE_CHECKING:
 
     from steam_manager.profiles import Settings
 
-__all__ = ["CONTENT_SECURITY_POLICY", "WebProfile", "make_web_app"]
+__all__ = ["CONTENT_SECURITY_POLICY", "DOWNLOAD_SECONDS", "WebProfile", "make_web_app"]
 
 CONTENT_SECURITY_POLICY: Final = (
     "default-src 'self'; img-src 'self' https:; object-src 'none'; frame-ancestors 'none'"
@@ -69,6 +70,8 @@ _SAFE: Final = frozenset({"GET", "HEAD"})
 """The methods that change nothing, which any page may send."""
 _FIRST_PAGE: Final = "v_games"
 """The grid a profile opens on."""
+DOWNLOAD_SECONDS: Final = 300.0
+"""How long a download's query may run: longer than a page's, as it writes every row."""
 _SPOOLED_BYTES: Final = 16 * 1024 * 1024
 """How much of a download stays in memory before it moves to a temporary file."""
 _CHUNK_BYTES: Final = 64 * 1024
@@ -310,6 +313,7 @@ def _downloading(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
 
     @app.get("/p/{steamid}/download/{name}")
     def download(  # the grid, then its format, filter, order and columns
+        request: Request,
         steamid: int,
         name: str,
         *,
@@ -318,6 +322,9 @@ def _downloading(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
         order: str = "",
         columns: Annotated[list[str] | None, Query()] = None,
     ) -> Response:
+        # Not even by navigating, as a link may open a page: a download runs for minutes.
+        if request.headers.get("sec-fetch-site") in _FOREIGN:
+            raise HTTPException(403, "refused: only steam-manager's own pages may download")
         profile = _served(served, steamid, name)
         known = [column.name for column in _columns(profile, name)]
         chosen = columns or known
@@ -353,7 +360,7 @@ def _write_rows(  # the grid, its format and output, then what it shows
     """
     Write the rows a grid shows, with SQLite allowing the user's SQL nothing but reading.
 
-    It has no time limit: a whole export can outlast the one a page has.
+    Its time limit is :data:`DOWNLOAD_SECONDS`, as a whole export outlasts the one a page has.
 
     :param engine: The profile database, opened with
         :func:`~steam_manager.browse.grid.open_reader`.
@@ -363,8 +370,8 @@ def _write_rows(  # the grid, its format and output, then what it shows
     :param columns: The columns to write, already checked, in order.
     :param where: The user's filter; empty for none.
     :param order: The user's ORDER BY, without the keywords; empty for none.
-    :raise steam_manager.browse.sql.QueryError: When a fragment is refused, or SQLite refuses or
-        fails the query.
+    :raise steam_manager.browse.sql.QueryError: When a fragment is refused, SQLite refuses or
+        fails the query, or it runs past its time limit.
     :raise steam_manager.export.MissingExtraError: When the format needs an extra that isn't
         installed.
     :raise steam_manager.export.TooManyRowsError: When Excel is asked for more rows than a sheet
@@ -375,11 +382,11 @@ def _write_rows(  # the grid, its format and output, then what it shows
     with engine.connect() as connection:
         types = declared_types(connection, name)
         declared = [types[column] for column in columns]
-        with guarded(connection, seconds=None):
+        with guarded(connection, seconds=DOWNLOAD_SECONDS):
             try:
                 export_rows(connection, statement, fmt, output, declared=declared)
             except DBAPIError as error:
-                raise QueryError(str(error.orig)) from error
+                raise query_error(error, DOWNLOAD_SECONDS) from error
 
 
 def _chunks(output: IO[bytes]) -> Iterator[bytes]:
