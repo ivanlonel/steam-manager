@@ -121,8 +121,9 @@ shows the app's name, its header image and screenshots, which your browser loads
 image server, and links to its store page and to IsThereAnyDeal's best price when the database has
 one. Below them comes everything the database holds about the app, a section for each table that
 names it: one row as names and values, several as a table. A table naming apps in two columns,
-such as `app_dlc`, gives a section for each, so a DLC's page shows the game that lists it. Every
-appid on the page links to that app's page too.
+such as `app_dlc`, gives a section for each, so a DLC's page shows the game that lists it. The
+prices and discounts of the offers its store page sells, such as the game alone or a bundle,
+follow too. Every appid on the page links to that app's page too.
 
 ## Download
 

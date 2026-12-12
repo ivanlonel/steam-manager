@@ -483,7 +483,10 @@ The builder's calls (2026-12-12):
 - The app page: every table of the Steam and user schemas that names an app, by an `appid`
   column or a foreign key to `app.appid`, gives a section of its rows naming the app, in key
   order, the app's own row first; a table naming apps in two columns gives one for each, so a
-  DLC's page shows the app listing it. An app no table names answers 404. One row shows as names
+  DLC's page shows the app listing it. A table keyed by an offer (`offer_price`,
+  `offer_discount`, `offer_category`, `offer_content_descriptor`) gives a section of the rows of
+  the offers the app's store page sells, which `app_offer` lists, so the page shows the app's
+  prices. An app no table names answers 404. One row shows as names
   and values, several as a table, and every column whose name ends in `appid` links to that app's
   page, in the grid too. The images are addressed on Steam's image server,
   `https://shared.akamai.steamstatic.com/store_item_assets/` (checked 2026-12-12), followed by the

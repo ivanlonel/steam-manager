@@ -26,7 +26,7 @@
   {% endif %}
   {% for section in sections %}
   <section>
-    <h2>{{ section.table }}{% if section.column != "appid" %} <small>naming it in {{ section.column }}</small>{% endif %}</h2>
+    <h2>{{ section.table }}{% if section.column is none %} <small>of the offers its store page sells</small>{% elif section.column != "appid" %} <small>naming it in {{ section.column }}</small>{% endif %}</h2>
     {% if section.rows|length == 1 %}
     <table class="record">
       {% for column in section.columns %}

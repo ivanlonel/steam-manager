@@ -49,7 +49,17 @@ def row(section: Section) -> dict[str, object]:
     :param section: The section.
     :return: Its first row.
     """
-    return dict(zip(section.columns, section.rows[0], strict=True))
+    return rows(section)[0]
+
+
+def rows(section: Section) -> list[dict[str, object]]:
+    """
+    Read a section's rows by column name.
+
+    :param section: The section.
+    :return: Its rows.
+    """
+    return [dict(zip(section.columns, values, strict=True)) for values in section.rows]
 
 
 def test_app_sections_gathers_every_table(reader: Engine) -> None:
@@ -102,3 +112,15 @@ def test_app_images_of_an_app_without_any(reader: Engine) -> None:
 
     assert images.header is None
     assert not images.screenshots
+
+
+def test_app_sections_reach_the_apps_offers(reader: Engine) -> None:
+    """The prices of the offers the app's store page sells show, keyed by their offer."""
+    found = {
+        (section.table, section.column): section for section in app_sections(reader, PORTAL_2)
+    }
+    offers = {(record["kind"], record["id"]) for record in rows(found["app_offer", "appid"])}
+
+    prices = found["offer_price", None]
+    assert {(record["kind"], record["id"]) for record in rows(prices)} <= offers
+    assert ("offer_app", None) not in found
