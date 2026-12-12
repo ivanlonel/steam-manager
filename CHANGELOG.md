@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
 ### Added
 
 - Command line: `signin` keeps a profile's sign-in, by a QR code the Steam Mobile App approves, by the account name, password and Steam Guard code, or by a token pasted from the browser's `steamLoginSecure` cookie, in the system's credential store; `signout` ends it at Steam and forgets it. `profile show` says until when a profile is signed in, and `profile remove` signs it out first.

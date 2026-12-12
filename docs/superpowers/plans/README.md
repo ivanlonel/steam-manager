@@ -1,7 +1,8 @@
 # Milestones 1 and 2: where they stand
 
 Milestone 1 is done; v0.1.0 is its release. Milestone 2 began with its interview with the owner
-on 2026-12-01, which set its parts below.
+on 2026-12-01, which set its parts below; it is done, and v0.2.0 is its release. Milestone 3, the
+web interface, begins with its own interview with the owner.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -160,6 +161,9 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   IsThereAnyDeal section doesn't link `itad.md`.
 - `igdb keep` sends the client ID in a header without refusing a non-ASCII one, as `itad keep`
   now refuses its key (pre-existing).
+- IsThereAnyDeal answers HTTP 400 "Unknown Country" for `XK` and `ZZ`; AD, LI and TV answer 200
+  (probed 2026-12-12). Nobody has checked whether Steam uses `XK` (Kosovo) as a country: if it
+  does, every `itad` batch fails for a profile whose home country is `XK`.
 
 ## The owner's to-dos
 
