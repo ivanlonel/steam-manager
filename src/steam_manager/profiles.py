@@ -76,6 +76,8 @@ MAX_AGES: Final[Mapping[Kind, timedelta]] = MappingProxyType(
         Kind.AUGMENTED_APP: timedelta(days=14),
         # The whole catalog is asked at once, and averages over many players move slowly.
         Kind.IGDB_APP: timedelta(days=30),
+        # Prices change with each sale.
+        Kind.ITAD_APP: timedelta(days=1),
     }
 )
 """
