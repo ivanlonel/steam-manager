@@ -94,7 +94,7 @@ The owner's order (2026-12-12):
 
 | Part | Stage                                                                                  | Pull request |
 | ---: | -------------------------------------------------------------------------------------- | ------------ |
-|    1 | Browsing: the server and the grid, header filters and the column chooser, the app page |              |
+|    1 | Browsing: the server and the grid, header filters and the column chooser, the app page | #63–#65      |
 |    2 | Organizing apps from rows, in bulk on a selection or a search                          |              |
 |    3 | Syncs from the browser with progress, and syncing chosen apps on demand                |              |
 |    4 | Sign-in, keys and profiles in the browser                                              |              |
@@ -161,6 +161,9 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 2, part 5 (pull requests #56–#59)**
 
+Milestone 3's part 2 touches `organize` and owns `Naming.error`; part 3 touches the sync and
+`itad`, and owns the rest of this list.
+
 - `Naming.error` is typed `type[ValueError]`; `type[UserDataError]` would keep a new naming error
   from slipping past `refusing`.
 - `test_common.py`'s module docstring and `Context.today`'s docstring predate the `zone` field.
@@ -180,13 +183,39 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - `check_key` posts an empty list (HTTP 400, "didn't answer") if the lookup ever names no game
   for app 620.
 - A repeated item id in a prices or historical-low answer silently replaces the first.
-- The spec's Sync section has no IsThereAnyDeal bullet beside IGDB's, and `reports.md`'s
-  IsThereAnyDeal section doesn't link `itad.md`.
 - `igdb keep` sends the client ID in a header without refusing a non-ASCII one, as `itad keep`
   now refuses its key (pre-existing).
 - IsThereAnyDeal answers HTTP 400 "Unknown Country" for `XK` and `ZZ`; AD, LI and TV answer 200
   (probed 2026-12-12). Nobody has checked whether Steam uses `XK` (Kosovo) as a country: if it
   does, every `itad` batch fails for a profile whose home country is `XK`.
+
+**Milestone 3, part 1 (pull requests #63–#65)**
+
+- Chrome asks for `/favicon.ico`, which answers 404: one console error on a first load.
+- The time limit can be overshot by one long step: `randomblob(30000000)` ran 2.4 s under a 0.2 s
+  limit. Capping `SQLITE_LIMIT_LENGTH` inside `guarded` would bound it.
+- The page size returns to 50 on every Apply or header click; the address could carry it.
+- `app.js` reads every error answer as JSON, so a plain-text 403 or a 500 shows a JSON.parse
+  error instead of the reason.
+- `--port` takes 70000 or -1 and ends in an OverflowError traceback; a refused privileged port
+  reads "taken".
+- The grid's addresses (rows, filter, values, keep, download) aren't percent-encoded: a table the
+  user made named `app?x` would read `app`'s rows and save its columns under `app`.
+- `HOSTS` isn't in `__all__`; `set(shown)` is rebuilt per column; `reports()` is built twice
+  per grid page; the escape test has no `pragma_table_info` case.
+- `v_owned`'s `genres` holds bare ids (22, 30, 33, 34, 5) for some apps, which the genres
+  dropdown lists beside the names: the report's genre join lacks a description for them.
+- `_NUMBER`'s `\d` takes Unicode digits (٣, ５), which reach SQLite as names: "no such column"
+  instead of "takes a number". `re.ASCII` fixes it.
+- Column choices sent in quick succession can land out of order, an older one winning; a failed
+  save shows the status, not the reason; a network failure is an unhandled rejection. Chaining
+  the saves on one promise fixes all three.
+- A failing list of values (time limit, bad JSON) leaves the dropdown "Searching ..." with the
+  reason only in the console.
+- On Windows, a grid page reading `settings.json` while a save replaces it can fail the replace
+  (access denied, 500); nothing is synced to disk before the replace.
+- `list_values` hitting SQLite's error or the time limit, and a save over a broken settings file,
+  have no test.
 
 ## The owner's to-dos
 
