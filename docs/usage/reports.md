@@ -100,6 +100,37 @@ The times are in whole minutes, rounded down, as HowLongToBeat's are. An app IGD
 shows blanks in all six columns. A game IGDB has no time for shows its id and name, with blank
 times, and a time nobody submitted is blank: many games IGDB knows have no times yet.
 
+### IsThereAnyDeal's prices
+
+The `itad_app` table holds, for each account app IsThereAnyDeal knows, its prices at the stores
+IsThereAnyDeal follows, in the home country's currency. `v_games`, `v_wishlist`, `v_owned`,
+`v_followed`, `v_ignored` and `v_tracked` show them right after Steam's prices:
+
+| Column                         | What it holds                                                          |
+| ------------------------------ | ---------------------------------------------------------------------- |
+| `itad_currency`                | The currency of every amount below                                     |
+| `itad_best_price_amount_int`   | The lowest price now, at any store                                     |
+| `itad_best_regular_amount_int` | That store's price without its cut                                     |
+| `itad_best_cut`                | That store's cut, in percent                                           |
+| `itad_best_shop`               | The store; when several tie, the one with the lowest IsThereAnyDeal id |
+| `itad_best_url`                | The link to the deal, through IsThereAnyDeal                           |
+| `itad_low_price_amount_int`    | The lowest price ever, at any store                                    |
+| `itad_low_regular_amount_int`  | That store's price without its cut, then                               |
+| `itad_low_cut`                 | That store's cut then, in percent                                      |
+| `itad_low_shop`                | The store that sold it so                                              |
+| `itad_low_at`                  | When, as IsThereAnyDeal gives it                                       |
+| `itad_low_1y_amount_int`       | The lowest price in the last year                                      |
+| `itad_low_3m_amount_int`       | The lowest price in the last three months                              |
+
+Amounts are whole numbers in the currency's smallest unit as IsThereAnyDeal counts it: cents
+for most currencies, so 1999 is 19.99, but whole yen, won and rupiah. Steam's `*_in_cents`
+columns count hundredths in every currency, so in yen, won and rupiah the two differ by a
+factor of 100.
+
+An app IsThereAnyDeal doesn't know shows blanks in every column. One no store sells now shows
+blank best and period columns, and one without a historical low, blank low columns. After the
+home country changes, the prices show blank until a sync asks them for the new country.
+
 ### Tracking statuses and custom lists
 
 `v_games`, `v_wishlist`, `v_owned`, `v_followed`, `v_ignored` and `v_tracked` show how you
