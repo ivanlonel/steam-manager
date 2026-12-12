@@ -249,12 +249,12 @@ def read_settings(folder: Path) -> Settings:
 
     :param folder: The profile's folder.
     :return: Its settings.
-    :raise SettingsError: When the file can't be read or isn't valid; the message names it and
-        each problem.
+    :raise SettingsError: When the file can't be read, isn't valid or names another SteamID than
+        the folder's; the message names it and each problem.
     """
     path = folder / SETTINGS_FILE
     try:
-        return Settings.model_validate_json(path.read_text(encoding="utf-8"))
+        settings = Settings.model_validate_json(path.read_text(encoding="utf-8"))
     except UnicodeDecodeError:
         message = f"{path}: isn't UTF-8 text"
         raise SettingsError(message) from None
@@ -268,6 +268,12 @@ def read_settings(folder: Path) -> Settings:
         )
         message = f"{path}: {problems}"
         raise SettingsError(message) from error
+    # A tool that reads JSON numbers as doubles, such as JavaScript or jq 1.6, rounds a SteamID64:
+    # the profile would then sync another account.
+    if str(settings.steamid) != folder.name:
+        message = f"{path}: steamid: {settings.steamid} isn't {folder.name}, the folder's name"
+        raise SettingsError(message)
+    return settings
 
 
 def list_profiles(home: Path) -> tuple[list[Settings], list[SettingsError]]:

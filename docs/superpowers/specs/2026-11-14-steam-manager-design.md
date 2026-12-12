@@ -112,7 +112,9 @@ The builder's calls (2026-11-28):
   language, the maximum ages, `augmented_steam` and `itad` (both off by default; `itad` from
   milestone 2, part 5). Only the ages the user
   changed are written, as ISO 8601 durations, so a release's new defaults reach existing
-  profiles.
+  profiles. A SteamID other than the profile folder's name is refused when the file is read:
+  a tool that reads JSON numbers as floating point rounds a SteamID64, and the profile would
+  sync another account.
 - **Countries** are stripped, upper-cased and refused unless they are two ASCII letters: a
   lower-case `br` would show no prices. The fallbacks drop the home country and repeats,
   keeping the first.
