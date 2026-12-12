@@ -1,6 +1,8 @@
 """Profiles: one folder per Steam account, holding its settings, database and raw archive."""
 
+import os
 import sys
+import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -50,6 +52,7 @@ __all__ = [
     "list_profiles",
     "open_profile",
     "read_settings",
+    "save_settings",
 ]
 
 MAX_AGES: Final[Mapping[Kind, timedelta]] = MappingProxyType(
@@ -162,6 +165,10 @@ class Settings(BaseModel):
     """Whether a sync asks Augmented Steam's server about the account apps, telling it the ids."""
     itad: bool = False
     """Whether a sync asks IsThereAnyDeal for the account apps' prices, with the key kept."""
+    columns: frozendict[str, tuple[str, ...]] = Field(
+        default_factory=frozendict, exclude_if=lambda columns: not columns
+    )
+    """The columns the user chose to show in each grid, in order; others show their defaults."""
 
     @field_validator("home_country")
     @classmethod
@@ -237,6 +244,25 @@ def create_profile(home: Path, settings: Settings) -> Path:
     folder.mkdir(parents=True)
     (folder / SETTINGS_FILE).write_text(settings.model_dump_json(indent=2), encoding="utf-8")
     return folder
+
+
+def save_settings(folder: Path, settings: Settings) -> None:
+    """
+    Replace a profile's settings all at once: a save that fails leaves the old file whole.
+
+    :param folder: The profile's folder.
+    :param settings: Its new settings.
+    :raise OSError: When the new file can't be written or put in place; the old one stays.
+    """
+    handle, name = tempfile.mkstemp(prefix=f".{SETTINGS_FILE}.", dir=folder)
+    os.close(handle)
+    written = Path(name)
+    try:
+        written.write_bytes(settings.model_dump_json(indent=2).encode())
+        written.replace(folder / SETTINGS_FILE)
+    except BaseException:
+        written.unlink(missing_ok=True)
+        raise
 
 
 class SettingsError(ValueError):
