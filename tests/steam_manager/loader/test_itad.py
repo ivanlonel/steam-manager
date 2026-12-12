@@ -106,6 +106,17 @@ def test_the_best_deal_is_the_lowest_price_then_the_lowest_shop() -> None:
     assert best == [("Blizzard", 1999, 60), ("Epic Game Store", 2499, 0)]
 
 
+def test_a_lower_price_beats_a_lower_shop_id() -> None:
+    """Steam, the highest shop id in Hades' three-way tie, wins once it undersells the others."""
+    answer: Any = answer_for(1145360)
+    [steam] = [deal for deal in answer["prices"]["deals"] if deal["shop"]["id"] == 61]
+    steam["price"] |= {"amount": 19.99, "amountInt": 1999}
+
+    [row], _ = turned(1145360, answer)
+
+    assert (row["itad_best_shop"], row["itad_best_price_amount_int"]) == ("Steam", 1999)
+
+
 def test_a_game_without_deals_has_blank_best_columns() -> None:
     """A game left out of the prices has blank best and period columns; no deals, best only."""
     left_out = recorded("itad_app-620")
