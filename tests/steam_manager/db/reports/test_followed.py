@@ -8,6 +8,7 @@ from tests.steam_manager.db.reports._samples import (
     FULL_GAME,
     OUTSIDE_COLUMNS,
     TRACKING_COLUMNS,
+    itad_spliced,
 )
 
 if TYPE_CHECKING:
@@ -15,8 +16,8 @@ if TYPE_CHECKING:
 
 
 def test_followed_has_the_notebooks_columns_plus_store_categories(tmp_path: Path) -> None:
-    """The notebook's columns in order, then store categories and figures from beyond Steam."""
-    notebooks = notebook_view("v_followed", {}).columns
+    """The notebook's columns in order with ITAD's prices, then store categories and the rest."""
+    notebooks = itad_spliced(notebook_view("v_followed", {}).columns)
 
     assert report_view(tmp_path, "v_followed", {}).columns == [
         *notebooks,

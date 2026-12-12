@@ -3,6 +3,8 @@
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from tests.steam_manager.db.reports._parity import Sample
 
 _RELATED: Final = (621, 622, 623, 624, 625, 626)
@@ -361,3 +363,62 @@ IGDB: Final[Sample] = {
     ]
 }
 """IGDB's time to beat for Portal 2 alone: no other app is one IGDB knows."""
+
+ITAD_COLUMNS: Final = (
+    "itad_currency",
+    "itad_best_price_amount_int",
+    "itad_best_regular_amount_int",
+    "itad_best_cut",
+    "itad_best_shop",
+    "itad_best_url",
+    "itad_low_price_amount_int",
+    "itad_low_regular_amount_int",
+    "itad_low_cut",
+    "itad_low_shop",
+    "itad_low_at",
+    "itad_low_1y_amount_int",
+    "itad_low_3m_amount_int",
+)
+"""The columns of IsThereAnyDeal's prices, which the notebook's reports don't have."""
+
+ITAD_VALUES: Final = (
+    "BRL",
+    1599,
+    3699,
+    57,
+    "Nuuvem",
+    "https://itad.link/018d9386-b04c-7082-93ee-cf4eb9246544/?app=fixture",
+    369,
+    3699,
+    90,
+    "Steam",
+    "2019-06-26T06:04:36+02:00",
+    739,
+    739,
+)
+"""Portal 2's figures in :data:`ITAD`, in the columns' order."""
+
+ITAD: Final[Sample] = {
+    "itad_app": [
+        {
+            "appid": 620,
+            "country": "BR",
+            "itad_game_id": "018d937f-21e1-728e-86d7-9acb3c59f2bb",
+            **dict(zip(ITAD_COLUMNS, ITAD_VALUES, strict=True)),
+        }
+    ]
+}
+"""IsThereAnyDeal's prices for Portal 2 alone, asked for the sample's home country."""
+
+
+def itad_spliced(columns: Iterable[str]) -> list[str]:
+    """
+    Splice IsThereAnyDeal's columns in after Steam's last price column, as the lists do.
+
+    :param columns: A list's other columns, in order.
+    :return: The columns, IsThereAnyDeal's included.
+    """
+    spliced = list(columns)
+    after = spliced.index("combined_discount_pct") + 1
+    spliced[after:after] = ITAD_COLUMNS
+    return spliced

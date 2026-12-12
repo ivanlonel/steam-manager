@@ -3,7 +3,12 @@
 from typing import TYPE_CHECKING, Final
 
 from tests.steam_manager.db.reports._parity import mismatches, notebook_view, report_view
-from tests.steam_manager.db.reports._samples import FULL_GAME, OUTSIDE_COLUMNS, TRACKING_COLUMNS
+from tests.steam_manager.db.reports._samples import (
+    FULL_GAME,
+    OUTSIDE_COLUMNS,
+    TRACKING_COLUMNS,
+    itad_spliced,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -46,7 +51,7 @@ OWNED: Final[Sample] = {
 
 def test_owned_has_the_notebooks_columns_with_the_owners_changes(tmp_path: Path) -> None:
     """The describing store after visible, and the store categories as a list, as the wishlist."""
-    expected = list(notebook_view("v_owned", {}).columns)
+    expected = itad_spliced(notebook_view("v_owned", {}).columns)
     expected.insert(expected.index("visible") + 1, "store_country")
     expected.insert(expected.index("extra.season_pass.appid") + 1, "store_categories")
     expected.extend((*OUTSIDE_COLUMNS, *TRACKING_COLUMNS))

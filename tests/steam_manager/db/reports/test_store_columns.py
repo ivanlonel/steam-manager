@@ -12,6 +12,9 @@ from tests.steam_manager.db.reports._samples import (
     FULL_GAME,
     IGDB,
     IGDB_COLUMNS,
+    ITAD,
+    ITAD_COLUMNS,
+    ITAD_VALUES,
     TRACKED,
     TRACKING_COLUMNS,
 )
@@ -32,6 +35,12 @@ PRICE_COLUMNS: Final = (
     "discount_pct",
 )
 """Columns that hold a price or come from one."""
+
+BOTH_TRACKED: Final = [
+    {"appid": appid, "tracking_status": "playing", "tracking_status_changed": "2026-12-08"}
+    for appid in (70, 620)
+]
+"""Both of the full game sample's apps given a tracking status, so ``v_tracked`` lists them."""
 
 
 def test_store_categories_lists_internal_names(tmp_path: Path) -> None:
@@ -100,6 +109,32 @@ def test_the_lists_show_igdbs_figures(tmp_path: Path, view: str) -> None:
         (70, *[None] * 6),
         (620, 277, 621, 1625, 36, 72, "Portal 2"),
     ]
+
+
+@pytest.mark.parametrize("view", ["v_wishlist", "v_owned", "v_followed", "v_ignored", "v_tracked"])
+def test_the_lists_show_itads_prices(tmp_path: Path, view: str) -> None:
+    """An app IsThereAnyDeal knows shows its prices after Steam's, and any other blanks."""
+    shown = report_view(tmp_path, view, _on_every_list({**ITAD, "tracked_app": BOTH_TRACKED}))
+
+    after = shown.columns.index("combined_discount_pct") + 1
+    assert shown.columns[after : after + len(ITAD_COLUMNS)] == list(ITAD_COLUMNS)
+    assert [(row["appid"], *(row[column] for column in ITAD_COLUMNS)) for row in shown.rows] == [
+        (70, *[None] * 13),
+        (620, *ITAD_VALUES),
+    ]
+
+
+@pytest.mark.parametrize("view", ["v_wishlist", "v_owned", "v_followed", "v_ignored", "v_tracked"])
+def test_prices_from_another_country_dont_show(tmp_path: Path, view: str) -> None:
+    """Prices asked for a former home country show blanks until a sync asks the new one."""
+    abroad: Sample = {
+        "itad_app": [{**ITAD["itad_app"][0], "country": "US"}],
+        "tracked_app": BOTH_TRACKED,
+    }
+
+    rows = report_view(tmp_path, view, _on_every_list(abroad)).rows
+
+    assert {row[column] for row in rows for column in ITAD_COLUMNS} == {None}
 
 
 @pytest.mark.parametrize("view", STORE_REPORTS)

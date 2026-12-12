@@ -8,6 +8,7 @@ from tests.steam_manager.db.reports._samples import (
     FULL_GAME,
     OUTSIDE_COLUMNS,
     TRACKING_COLUMNS,
+    itad_spliced,
 )
 
 if TYPE_CHECKING:
@@ -44,7 +45,7 @@ WISHLIST: Final[Sample] = {
 
 def test_wishlist_has_the_notebooks_columns_with_the_owners_changes(tmp_path: Path) -> None:
     """No recommended order, the describing store after visible, both kinds of category lists."""
-    expected = list(notebook_view("v_wishlist", {}).columns)
+    expected = itad_spliced(notebook_view("v_wishlist", {}).columns)
     expected.remove("recommended_sort_order")
     expected.insert(expected.index("visible") + 1, "store_country")
     expected.insert(expected.index("name") + 1, "wishlist_categories")
