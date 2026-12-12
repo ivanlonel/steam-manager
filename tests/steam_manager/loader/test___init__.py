@@ -28,6 +28,7 @@ from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import AppTag
 from steam_manager.db.schema.igdb import IgdbApp
+from steam_manager.db.schema.itad import ItadApp
 from steam_manager.db.schema.library import (
     AchievementProgress,
     GameNote,
@@ -46,6 +47,7 @@ from steam_manager.db.schema.reviews import (
 )
 from steam_manager.db.user_tables import TrackedApp
 from steam_manager.igdb import IGDB
+from steam_manager.itad import ITAD
 from steam_manager.kaggle import KAGGLE
 from steam_manager.loader import (
     ForeignKeyViolationError,
@@ -1184,6 +1186,76 @@ def test_a_malformed_igdb_answer_keeps_the_row(archive: Archive, engine: Engine)
     with engine.connect() as connection:
         stored = connection.execute(select(IgdbApp.appid, IgdbApp.igdb_normally_minutes)).all()
     assert [tuple(row) for row in stored] == [(620, 621)]
+
+
+def itad_prices(engine: Engine) -> list[tuple[object, ...]]:
+    """
+    Read the stored IsThereAnyDeal rows.
+
+    :param engine: The profile's database.
+    :return: Each row's appid, country and best price.
+    """
+    with engine.connect() as connection:
+        stored = connection.execute(
+            select(ItadApp.appid, ItadApp.country, ItadApp.itad_best_price_amount_int)
+        ).all()
+    return [tuple(row) for row in stored]
+
+
+def test_a_newer_itad_answer_replaces_the_row(archive: Archive, engine: Engine) -> None:
+    """A later IsThereAnyDeal answer replaces the app's row; a load with nothing new keeps it."""
+
+    def cheaper(answer: dict[str, object]) -> None:
+        found = answer["prices"]
+        assert isinstance(found, dict)
+        found["deals"][0]["price"]["amountInt"] = 499
+
+    name = "../itad/itad_app-620.json"
+    put(archive, Kind.ITAD_APP, "620", "BR", recorded(name), source=ITAD)
+    load(archive, engine, countries=COUNTRIES)
+    later = changed(name, cheaper)
+    put(archive, Kind.ITAD_APP, "620", "BR", later, at=AT + timedelta(hours=1), source=ITAD)
+
+    load(archive, engine, countries=COUNTRIES)
+    load(archive, engine, countries=COUNTRIES)
+
+    assert itad_prices(engine) == [(620, "BR", 499)]
+
+
+def test_a_newer_itad_answer_naming_no_game_deletes_the_row(
+    archive: Archive, engine: Engine
+) -> None:
+    """Once IsThereAnyDeal no longer names a game for the app, the app's row goes."""
+    put(archive, Kind.ITAD_APP, "620", "BR", recorded("../itad/itad_app-620.json"), source=ITAD)
+    load(archive, engine, countries=COUNTRIES)
+    later = AT + timedelta(hours=1)
+    empty = '{"game": null, "prices": null, "history_low": null}'
+    put(archive, Kind.ITAD_APP, "620", "BR", empty, at=later, source=ITAD)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert itad_prices(engine) == []
+
+
+def test_a_malformed_itad_answer_keeps_the_row(archive: Archive, engine: Engine) -> None:
+    """An answer missing a key is reported as malformed, and the app keeps its last good row."""
+    put(archive, Kind.ITAD_APP, "620", "BR", recorded("../itad/itad_app-620.json"), source=ITAD)
+    load(archive, engine, countries=COUNTRIES)
+    later = AT + timedelta(hours=1)
+    put(
+        archive,
+        Kind.ITAD_APP,
+        "620",
+        "BR",
+        '{"game": null, "prices": null}',
+        at=later,
+        source=ITAD,
+    )
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert [(problem.kind, problem.key) for problem in report.malformed] == [("itad_app", "620")]
+    assert itad_prices(engine) == [(620, "BR", 999)]
 
 
 def wishlisted(engine: Engine) -> list[tuple[int, int]]:

@@ -48,6 +48,7 @@ from steam_manager.db.schema.account import (
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.igdb import IgdbApp
+from steam_manager.db.schema.itad import ItadApp
 from steam_manager.db.schema.library import (
     AchievementProgress,
     GameNote,
@@ -66,11 +67,13 @@ from steam_manager.db.schema.reviews import (
     ReviewHistory,
 )
 from steam_manager.igdb import IgdbAppAnswer
+from steam_manager.itad import ItadAppAnswer
 from steam_manager.loader import (
     account,
     augmented,
     details,
     igdb,
+    itad,
     library,
     lookups,
     media,
@@ -139,6 +142,7 @@ __all__ = [
     "augmented",
     "details",
     "igdb",
+    "itad",
     "library",
     "load",
     "lookups",
@@ -473,6 +477,7 @@ class _Load:
         self._histograms()
         self._augmented()
         self._igdb()
+        self._itad()
         self._replace_list(Kind.WISHLIST, WishlistAnswer, wishlist, WishlistItem)
         self._replace_list(Kind.FOLLOWED_APPS, FollowedAppsAnswer, followed, FollowedApp)
         self._library()
@@ -1086,6 +1091,19 @@ class _Load:
                 appids.append(int(key))
                 new.extend(found)
         self._writer.clear([IgdbApp], appids)
+        self._writer.write(new, home=True)
+
+    def _itad(self) -> None:
+        """Replace the rows of IsThereAnyDeal's prices whose answer changed, from the latest."""
+        new = Rows()
+        appids = []
+        for key, stamp in self._latest_changed(Kind.ITAD_APP).items():
+            turn = partial(itad.prices, int(key), stamp.country)
+            found = self._turn(stamp, ItadAppAnswer, turn)
+            if found is not None:
+                appids.append(int(key))
+                new.extend(found)
+        self._writer.clear([ItadApp], appids)
         self._writer.write(new, home=True)
 
     def _replace_list[M: BaseModel](
