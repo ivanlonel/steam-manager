@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
+from steam_manager.browse.app_page import app_images, app_sections
 from steam_manager.browse.grid import (
     PAGE_SIZES,
     GridColumn,
@@ -157,7 +158,9 @@ def make_web_app(profiles: Sequence[WebProfile]) -> FastAPI:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS))
     app.middleware("http")(_guard)
     app.mount("/static", StaticFiles(packages=[("steam_manager.web", "static")]), name="static")
-    _browsing(app, served, Jinja2Templates(env=environment))
+    templates = Jinja2Templates(env=environment)
+    _browsing(app, served, templates)
+    _showing_apps(app, served, templates)
     _filtering(app, served)
     _choosing(app, served)
     return app
@@ -195,6 +198,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "filter": f"/p/{steamid}/filter/{name}",
             "values": f"/p/{steamid}/values/{name}",
             "keep": f"/p/{steamid}/columns/{name}",
+            "app": f"/p/{steamid}/app",
             "where": where,
             "order": order,
             "page_sizes": PAGE_SIZES,
@@ -236,6 +240,43 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             return JSONResponse({"order": order_to_front(order, column)})
         except QueryError as error:
             return _refused(error)
+
+
+def _showing_apps(
+    app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2Templates
+) -> None:
+    """
+    Serve each app's page: everything the database holds about it.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param templates: The pages' templates.
+    """
+
+    @app.get("/p/{steamid}/app/{appid}")
+    def app_page(request: Request, steamid: int, appid: int) -> Response:
+        profile = _served(served, steamid)
+        sections = app_sections(profile.reader, appid)
+        if not sections:
+            raise HTTPException(404, f"the database holds nothing about app {appid}")
+        records = {
+            section.table: dict(zip(section.columns, section.rows[0], strict=True))
+            for section in sections
+            if section.column == "appid"
+        }
+        name = records.get("app", {}).get("name") or f"App {appid}"
+        deal = records.get("itad_app", {}).get("itad_best_url")
+        context = {
+            "settings": profile.settings,
+            "appid": appid,
+            "name": name,
+            # A link the user follows goes only to a web page, whatever IsThereAnyDeal sent.
+            "deal": deal if isinstance(deal, str) and deal.startswith("https://") else None,
+            "images": app_images(sections),
+            "sections": sections,
+            "app_url": f"/p/{steamid}/app",
+        }
+        return templates.TemplateResponse(request, "app.html", context)
 
 
 def _filtering(app: FastAPI, served: Mapping[int, WebProfile]) -> None:

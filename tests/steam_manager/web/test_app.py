@@ -8,21 +8,17 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from steam_manager.answers import Kind
-from steam_manager.archive import Archive
+from steam_manager.browse.app_page import STEAM_IMAGES
 from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
 from steam_manager.profiles import (
-    ARCHIVE_FILE,
     DATABASE_FILE,
     SETTINGS_FILE,
-    Settings,
-    create_profile,
     open_profile,
     read_settings,
 )
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.web.app import CONTENT_SECURITY_POLICY, WebProfile, make_web_app
-from tests.steam_manager.loader._archive import put, recorded
+from tests.steam_manager._database import portal_profile
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -46,16 +42,13 @@ def web_profile(home: Path, steamid: int = STEAMID, *, name: str | None = None) 
     :param name: A name to give Portal 2 instead of its own, or ``None``.
     :return: The profile, read through its reader.
     """
-    settings = Settings(steamid=steamid, home_country="BR")
-    folder = create_profile(home, settings)
-    with Archive(folder / ARCHIVE_FILE) as archive:
-        put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
-    with open_profile(folder) as profile, profile.engine.begin() as connection:
-        if name is not None:
+    folder = portal_profile(home, steamid)
+    if name is not None:
+        with open_profile(folder) as profile, profile.engine.begin() as connection:
             connection.execute(
                 text("UPDATE app SET name = :name WHERE appid = 620"), {"name": name}
             )
-    return WebProfile(folder, settings, open_reader(folder / DATABASE_FILE))
+    return WebProfile(folder, read_settings(folder), open_reader(folder / DATABASE_FILE))
 
 
 @pytest.fixture(name="profile")
@@ -343,3 +336,47 @@ def test_columns_put_needs_our_origin(client: TestClient, profile: WebProfile) -
         == 403
     )
     assert not read_settings(profile.folder).columns
+
+
+def test_app_page_shows_what_the_database_holds(client: TestClient) -> None:
+    """An app's page shows its name, images, store link and a section per table that holds it."""
+    answer = client.get(f"/p/{STEAMID}/app/620")
+
+    assert answer.status_code == 200
+    page = answer.text
+    assert "<h1>Portal 2</h1>" in page
+    assert (
+        f'src="{STEAM_IMAGES}steam/apps/620/faffc0f560786e2f05104a8d2fac837c6969bf13/header.jpg'
+        in page
+    )
+    assert (
+        f'src="{STEAM_IMAGES}steam/apps/620/ss_f3f6787d74739d3b2ec8a484b5c994b3d31ef325.jpg'
+        in page
+    )
+    assert 'href="https://store.steampowered.com/app/620/"' in page
+    assert "app_review_summary" in page
+    assert f'href="/p/{STEAMID}/app/323180"' in page
+
+
+def test_app_page_escapes_store_text(tmp_path: Path) -> None:
+    """Text a store sent shows as text on an app's page, never as markup."""
+    profile = web_profile(tmp_path, name="<img src=x onerror=alert(1)>")
+    with TestClient(make_web_app([profile]), base_url=LOCAL) as client:
+        page = client.get(f"/p/{STEAMID}/app/620").text
+    profile.reader.dispose()
+
+    assert "&lt;img src=x onerror=alert(1)&gt;" in page
+    assert "<img src=x" not in page
+
+
+def test_unknown_app_is_404(client: TestClient) -> None:
+    """An app the database holds nothing about has no page."""
+    assert client.get(f"/p/{STEAMID}/app/1").status_code == 404
+    assert client.get(f"/p/{STEAMID + 1}/app/620").status_code == 404
+
+
+def test_grid_links_its_apps(client: TestClient) -> None:
+    """The grid is told where an app's page is, for its appid cells to link."""
+    config = grid_config(client.get(f"/p/{STEAMID}/grid/v_games").text)
+
+    assert config["app"] == f"/p/{STEAMID}/app"
