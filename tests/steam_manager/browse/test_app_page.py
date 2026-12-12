@@ -124,3 +124,19 @@ def test_app_sections_reach_the_apps_offers(reader: Engine) -> None:
     prices = found["offer_price", None]
     assert {(record["kind"], record["id"]) for record in rows(prices)} <= offers
     assert ("offer_app", None) not in found
+
+
+def test_app_images_use_the_assets_owner(tmp_path: Path) -> None:
+    """An app whose store assets belong to another app finds its header in that app's folder."""
+    folder = portal_profile(tmp_path, INDIVIDUAL_BASE + 1234)
+    with open_profile(folder) as profile, profile.engine.begin() as connection:
+        connection.execute(text("UPDATE app SET assets_appid = 323180 WHERE appid = 620"))
+    engine = open_reader(folder / DATABASE_FILE)
+
+    images = app_images(app_sections(engine, PORTAL_2))
+    engine.dispose()
+
+    owner = f"{STEAM_IMAGES}steam/apps/323180/"
+    assert (
+        images.header == f"{owner}faffc0f560786e2f05104a8d2fac837c6969bf13/header.jpg?t=1790187113"
+    )
