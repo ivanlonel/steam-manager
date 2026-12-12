@@ -1,0 +1,178 @@
+"""Tests for the web command."""
+
+import socket
+import sys
+import webbrowser
+from typing import TYPE_CHECKING
+
+import pytest
+import uvicorn
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from steam_manager.answers import Kind
+from steam_manager.archive import Archive
+from steam_manager.profiles import ARCHIVE_FILE, SETTINGS_FILE
+from tests.steam_manager.cli.conftest import GABEN, OTHER, add_profile
+from tests.steam_manager.loader._archive import put, recorded
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from tests.steam_manager.cli.conftest import Run
+
+
+type Served = list[tuple[uvicorn.Server, list[tuple[str, int]]]]
+"""Each server the command ran, with the addresses of the sockets it was given."""
+
+
+@pytest.fixture(name="served")
+def served_fixture(monkeypatch: pytest.MonkeyPatch) -> Served:
+    """
+    Run no server: record each one, as started and then stopped at once.
+
+    :param monkeypatch: Replaces :meth:`uvicorn.Server.run`.
+    :return: The servers run, with their sockets' addresses read before the command closes them.
+    """
+    served: Served = []
+
+    def run(self: uvicorn.Server, sockets: list[socket.socket] | None = None) -> None:
+        self.started = True
+        served.append((self, [sock.getsockname() for sock in sockets or []]))
+
+    monkeypatch.setattr(uvicorn.Server, "run", run)
+    return served
+
+
+@pytest.fixture(name="opened")
+def opened_fixture(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """
+    Open no browser: record each address it would have opened.
+
+    :param monkeypatch: Replaces :func:`webbrowser.open`.
+    :return: The addresses.
+    """
+    opened: list[str] = []
+
+    def record(url: str) -> bool:
+        opened.append(url)
+        return True
+
+    monkeypatch.setattr(webbrowser, "open", record)
+    return opened
+
+
+@pytest.mark.parametrize("module", ["steam_manager.web.app", "uvicorn"])
+def test_web_needs_the_extra(
+    run: Run,
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    module: str,
+) -> None:
+    """Without the web extra, the command says how to install it, and serves nothing."""
+    add_profile(home)
+    monkeypatch.setitem(sys.modules, module, None)
+
+    assert run("web") == 1
+
+    assert "install steam-manager[web]" in capsys.readouterr().err
+
+
+def test_web_without_profiles(
+    run: Run, served: Served, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With no profile there is nothing to serve."""
+    assert run("web") == 1
+
+    assert "no profile yet" in capsys.readouterr().err
+    assert not served
+
+
+def test_web_serves_on_localhost(
+    run: Run,
+    home: Path,
+    served: Served,
+    opened: list[str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The profiles are loaded first, then served on this computer alone, and the browser opens."""
+    folder = add_profile(home)
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+
+    assert run("web", "--port", "0") == 0
+
+    [(server, [(host, port)])] = served
+    assert host == "127.0.0.1"
+    assert server.config.host == "127.0.0.1"
+    url = f"http://127.0.0.1:{port}/"
+    assert opened == [url]
+    out = capsys.readouterr().out
+    assert "Loaded" in out
+    assert f"Serving on {url}" in out
+    assert isinstance(server.config.app, FastAPI)
+    client = TestClient(server.config.app, base_url="http://127.0.0.1")
+    assert (
+        client.get("/", follow_redirects=False).headers["location"] == f"/p/{GABEN}/grid/v_games"
+    )
+
+
+def test_web_no_browser(run: Run, home: Path, served: Served, opened: list[str]) -> None:
+    """With --no-browser, the server runs and no browser opens."""
+    add_profile(home)
+
+    assert run("web", "--port", "0", "--no-browser") == 0
+
+    assert len(served) == 1
+    assert not opened
+
+
+def test_web_opens_no_browser_for_a_server_that_never_started(
+    run: Run, home: Path, monkeypatch: pytest.MonkeyPatch, opened: list[str]
+) -> None:
+    """A server that stops before it answers, as one whose startup failed, opens no browser."""
+    add_profile(home)
+
+    def run_and_fail(_self: uvicorn.Server, sockets: list[socket.socket] | None = None) -> None:
+        del sockets
+
+    monkeypatch.setattr(uvicorn.Server, "run", run_and_fail)
+
+    assert run("web", "--port", "0") == 0
+
+    assert not opened
+
+
+def test_web_reports_a_taken_port(
+    run: Run, home: Path, served: Served, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A port another program listens on is refused before any profile opens."""
+    add_profile(home)
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        port = taken.getsockname()[1]
+
+        assert run("web", "--port", str(port)) == 1
+
+    assert f"port {port} is taken: choose another with --port" in capsys.readouterr().err
+    assert not served
+
+
+def test_web_skips_a_broken_profile(
+    run: Run, home: Path, served: Served, opened: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A profile whose settings can't be read is reported, and the others are served."""
+    add_profile(home)
+    broken = add_profile(home, OTHER)
+    (broken / SETTINGS_FILE).write_bytes(b"{")
+
+    assert run("web", "--port", "0") == 0
+
+    assert str(OTHER) in capsys.readouterr().err
+    [(server, _addresses)] = served
+    assert isinstance(server.config.app, FastAPI)
+    client = TestClient(server.config.app, base_url="http://127.0.0.1")
+    assert (
+        client.get("/", follow_redirects=False).headers["location"] == f"/p/{GABEN}/grid/v_games"
+    )
+    assert len(opened) == 1

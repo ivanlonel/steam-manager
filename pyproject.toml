@@ -42,6 +42,7 @@ optional-dependencies.parquet = [
 optional-dependencies.web = [
   "fastapi~=0.168.0",
   "jinja2~=3.1.6",
+  "uvicorn~=0.56.0",
 ]
 urls.Repository = "https://github.com/ivanlonel/steam-manager"
 scripts.steam-manager = "steam_manager.cli:main"
@@ -65,6 +66,7 @@ test = [
   "pyarrow~=26.0.1",
   "pytest~=9.2.0",
   "pytest-cov~=7.1.0",
+  "uvicorn~=0.56.0",
   "xlsxwriter~=3.3.4",
 ]
 type = [
@@ -80,6 +82,7 @@ doc = [
   "sphinx-autodoc-typehints~=3.17.5",
   "sphinx-copybutton~=0.5.2",
   "sphinx-rtd-theme~=3.1.0",
+  "uvicorn~=0.56.0",
 ]
 # Packages that are not installed in the local environment but run as git hooks. Listing them
 # keeps their versions in uv.lock, from where sync-with-uv copies them into

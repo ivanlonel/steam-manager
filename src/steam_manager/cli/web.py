@@ -1,0 +1,133 @@
+"""The ``web`` command: the profiles' tables and reports in the browser, on this computer alone."""
+
+import socket
+import threading
+import time
+import webbrowser
+from importlib import import_module
+from typing import TYPE_CHECKING, Final
+
+lazy import uvicorn
+
+from steam_manager.browse.grid import open_reader
+from steam_manager.cli.common import fail
+from steam_manager.cli.output import load_summary
+from steam_manager.loader import LoadReport
+from steam_manager.profiles import DATABASE_FILE, list_profiles, open_profile
+lazy from steam_manager.web.app import WebProfile, make_web_app
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+    from pathlib import Path
+
+    from cyclopts import App
+
+    from steam_manager.cli.common import Context
+    from steam_manager.profiles import Settings
+
+__all__ = ["register"]
+
+HOST: Final = "127.0.0.1"
+"""The address the server listens on: this computer's own, which no other computer reaches."""
+_EXTRA: Final = ("steam_manager.web.app", "uvicorn")
+"""The modules the web extra makes importable."""
+
+
+def _open_when_started(server: uvicorn.Server, url: str, stopped: threading.Event) -> None:
+    """
+    Open the browser once the server answers, unless it stops first without having started.
+
+    :param server: The server.
+    :param url: The address to open.
+    :param stopped: Set when the server has stopped.
+    """
+    while not (server.started or stopped.is_set()):
+        time.sleep(0.05)
+    if server.started:
+        webbrowser.open(url)
+
+
+def _opened(home: Path, found: Iterable[Settings]) -> list[WebProfile]:
+    """
+    Open each profile as other commands do, saying what it loaded, then read it from then on.
+
+    :param home: The data folder.
+    :param found: The profiles' settings.
+    :return: The profiles, each read through a read-only engine.
+    """
+    profiles: list[WebProfile] = []
+    for settings in found:
+        folder = home / str(settings.steamid)
+        with open_profile(folder) as opened:
+            if opened.report != LoadReport():
+                print("\n".join(load_summary(opened.report)))
+        profiles.append(WebProfile(folder, settings, open_reader(folder / DATABASE_FILE)))
+    return profiles
+
+
+def _serve(profiles: Sequence[WebProfile], listening: socket.socket, *, browser: bool) -> None:
+    """
+    Serve the profiles until Ctrl-C, opening the browser once the server answers.
+
+    :param profiles: The profiles.
+    :param listening: The socket to serve on, bound to this computer's address.
+    :param browser: Whether to open the browser.
+    """
+    url = f"http://{HOST}:{listening.getsockname()[1]}/"
+    server = uvicorn.Server(uvicorn.Config(make_web_app(profiles), host=HOST, log_level="warning"))
+    stopped = threading.Event()
+    opener = threading.Thread(target=_open_when_started, args=(server, url, stopped), daemon=True)
+    if browser:
+        opener.start()
+    print(f"Serving on {url} (Ctrl-C stops it)")
+    try:
+        server.run(sockets=[listening])
+    finally:
+        stopped.set()
+        if opener.is_alive():
+            opener.join()
+
+
+def register(app: App, context: Context) -> None:
+    """
+    Add ``web`` to the command line.
+
+    :param app: The command line.
+    :param context: What it runs with.
+    """
+
+    @app.command
+    def web(*, port: int = 8765, no_browser: bool = False) -> int:
+        """
+        Serve the profiles' tables and reports in the browser, on this computer alone.
+
+        Each profile is opened first, which loads what its archive holds that's new; after
+        that, the server only reads. Ctrl-C stops it.
+
+        :param port: The port to listen on.
+        :param no_browser: Don't open the browser.
+        :return: The exit code.
+        """
+        try:
+            for module in _EXTRA:
+                import_module(module)
+        except ImportError:
+            return fail("the web interface needs the web extra: install steam-manager[web]")
+        found, errors = list_profiles(context.home)
+        for error in errors:
+            fail(str(error))
+        if not found:
+            return fail("no profile yet: add one with `steam-manager profile add`")
+        try:
+            # Bound here, not by uvicorn, so a taken port is refused before the profiles open.
+            listening = socket.create_server((HOST, port))
+        except OSError:
+            return fail(f"port {port} is taken: choose another with --port")
+        with listening:
+            profiles = _opened(context.home, found)
+            try:
+                _serve(profiles, listening, browser=not no_browser)
+            finally:
+                for profile in profiles:
+                    profile.reader.dispose()
+        return 0
