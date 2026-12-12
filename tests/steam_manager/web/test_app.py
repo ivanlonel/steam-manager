@@ -193,6 +193,41 @@ def test_foreign_origin_is_refused(client: TestClient) -> None:
     assert client.post("/", headers={"Origin": LOCAL}).status_code == 405
 
 
+@pytest.mark.parametrize("site", ["cross-site", "same-site"])
+@pytest.mark.parametrize(
+    ("mode", "dest"), [("no-cors", "script"), ("cors", "empty"), ("navigate", "iframe")]
+)
+def test_another_sites_requests_are_refused(
+    client: TestClient, site: str, mode: str, dest: str
+) -> None:
+    """Another site's page can't have the browser run SQL here, as a script, a fetch or a frame."""
+    headers = {"Sec-Fetch-Site": site, "Sec-Fetch-Mode": mode, "Sec-Fetch-Dest": dest}
+
+    answer = client.get(f"/p/{STEAMID}/rows/v_games", headers=headers)
+
+    assert answer.status_code == 403
+
+
+def test_own_and_direct_requests_are_served(client: TestClient) -> None:
+    """The server's own pages, an address typed or followed from elsewhere, and curl are served."""
+    rows, grid = f"/p/{STEAMID}/rows/v_games", f"/p/{STEAMID}/grid/v_games"
+    own = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"}
+    typed = {"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+    followed = typed | {"Sec-Fetch-Site": "cross-site"}
+
+    assert client.get(rows, headers=own).status_code == 200
+    assert client.get(rows).status_code == 200
+    assert client.get(grid, headers=typed).status_code == 200
+    assert client.get(grid, headers=followed).status_code == 200
+
+
+def test_answers_are_for_this_origin_alone(client: TestClient) -> None:
+    """A browser hands no answer to another site's page, even one it let through."""
+    answer = client.get(f"/p/{STEAMID}/rows/v_games")
+
+    assert answer.headers["cross-origin-resource-policy"] == "same-origin"
+
+
 def test_pages_send_the_content_security_policy(client: TestClient) -> None:
     """Every answer forbids scripts from anywhere but the server, inline ones included."""
     assert CONTENT_SECURITY_POLICY == (

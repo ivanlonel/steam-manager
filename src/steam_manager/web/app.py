@@ -38,6 +38,8 @@ CONTENT_SECURITY_POLICY: Final = (
 """What every answer allows a browser: scripts and styles from the server alone; any image."""
 HOSTS: Final = ("127.0.0.1", "localhost")
 """The hosts a request may name: this computer's."""
+_FOREIGN: Final = frozenset({"cross-site", "same-site"})
+"""The browser's ``Sec-Fetch-Site`` values for a request another site's page sent."""
 _SAFE: Final = frozenset({"GET", "HEAD"})
 """The methods that change nothing, which any page may send."""
 _FIRST_PAGE: Final = "v_games"
@@ -60,20 +62,33 @@ async def _guard(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     """
-    Refuse a request that could change something unless it comes from the server's own pages.
+    Refuse another site's request, and one that could change something from anywhere but here.
+
+    A browser names the site behind each request in ``Sec-Fetch-Site``. Another site's page may
+    open one of ours, as a link does, but not have the browser fetch, frame or run one: a GET
+    runs the user's SQL, and the page could time it. A request that could change something
+    (any method but GET and HEAD) needs the server's own ``Origin`` besides.
 
     :param request: The request.
     :param call_next: What answers it.
-    :return: The answer, which forbids scripts but the server's own; 403 for a refused request.
+    :return: The answer, which forbids scripts but the server's own and is for this origin
+        alone; 403 for a refused request.
     """
-    own = f"http://{request.headers.get('host', '')}"
-    if request.method not in _SAFE and request.headers.get("origin") != own:
+    headers = request.headers
+    opened = (headers.get("sec-fetch-mode"), headers.get("sec-fetch-dest")) == (
+        "navigate",
+        "document",
+    )
+    foreign = headers.get("sec-fetch-site") in _FOREIGN and not opened
+    own = f"http://{headers.get('host', '')}"
+    if foreign or (request.method not in _SAFE and headers.get("origin") != own):
         response: Response = PlainTextResponse(
             "refused: only steam-manager's own pages may send this", status_code=403
         )
     else:
         response = await call_next(request)
     response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
     return response
 
 
