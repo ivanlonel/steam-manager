@@ -1,0 +1,229 @@
+"""Tests for the web interface's pages and JSON."""
+
+import json
+import re
+from typing import TYPE_CHECKING, Final
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from steam_manager.answers import Kind
+from steam_manager.archive import Archive
+from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
+from steam_manager.profiles import (
+    ARCHIVE_FILE,
+    DATABASE_FILE,
+    Settings,
+    create_profile,
+    open_profile,
+)
+from steam_manager.steam.community import INDIVIDUAL_BASE
+from steam_manager.web.app import CONTENT_SECURITY_POLICY, WebProfile, make_web_app
+from tests.steam_manager.loader._archive import put, recorded
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+    from pathlib import Path
+
+STEAMID: Final = INDIVIDUAL_BASE + 1234
+"""The profile's SteamID64."""
+LOCAL: Final = "http://127.0.0.1"
+"""Where the server answers."""
+_CONFIG: Final = re.compile(
+    r'<script type="application/json" id="grid-config">(.*?)</script>', re.DOTALL
+)
+
+
+def web_profile(home: Path, steamid: int = STEAMID, *, name: str | None = None) -> WebProfile:
+    """
+    Create a profile with Portal 2 loaded, and open it as the web interface does.
+
+    :param home: The data folder.
+    :param steamid: The profile's SteamID64.
+    :param name: A name to give Portal 2 instead of its own, or ``None``.
+    :return: The profile, read through its reader.
+    """
+    settings = Settings(steamid=steamid, home_country="BR")
+    folder = create_profile(home, settings)
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
+    with open_profile(folder) as profile, profile.engine.begin() as connection:
+        if name is not None:
+            connection.execute(
+                text("UPDATE app SET name = :name WHERE appid = 620"), {"name": name}
+            )
+    return WebProfile(folder, settings, open_reader(folder / DATABASE_FILE))
+
+
+@pytest.fixture(name="profile")
+def profile_fixture(tmp_path: Path) -> Generator[WebProfile]:
+    """
+    Create one profile.
+
+    :param tmp_path: The data folder.
+    :yield: The profile; its reader is disposed of afterwards.
+    """
+    profile = web_profile(tmp_path)
+    yield profile
+    profile.reader.dispose()
+
+
+@pytest.fixture(name="client")
+def client_fixture(profile: WebProfile) -> Generator[TestClient]:
+    """
+    Serve the one profile.
+
+    :param profile: The profile.
+    :yield: A client of the server, at its own address.
+    """
+    with TestClient(make_web_app([profile]), base_url=LOCAL) as client:
+        yield client
+
+
+def grid_config(page: str) -> dict[str, object]:
+    """
+    Read the configuration a grid page passes to its script.
+
+    :param page: The page's HTML.
+    :return: The configuration.
+    """
+    found = _CONFIG.search(page)
+    assert found is not None
+    config: dict[str, object] = json.loads(found.group(1))
+    return config
+
+
+def test_index_redirects_to_the_only_profile(client: TestClient) -> None:
+    """With one profile, the index opens its games."""
+    answer = client.get("/", follow_redirects=False)
+
+    assert answer.is_redirect
+    assert answer.headers["location"] == f"/p/{STEAMID}/grid/v_games"
+
+
+def test_index_lists_profiles(tmp_path: Path) -> None:
+    """With several profiles, the index links each one."""
+    profiles = [web_profile(tmp_path), web_profile(tmp_path, STEAMID + 1)]
+    with TestClient(make_web_app(profiles), base_url=LOCAL) as client:
+        answer = client.get("/")
+    for profile in profiles:
+        profile.reader.dispose()
+
+    assert answer.status_code == 200
+    assert f"/p/{STEAMID}/grid/v_games" in answer.text
+    assert f"/p/{STEAMID + 1}/grid/v_games" in answer.text
+
+
+def test_grid_page_lists_reports_and_tables(client: TestClient) -> None:
+    """A grid page links every report and table, and passes its columns, filter and order."""
+    answer = client.get(
+        f"/p/{STEAMID}/grid/v_games", params={"where": "appid > 0", "order": "name"}
+    )
+
+    assert answer.status_code == 200
+    assert f'href="/p/{STEAMID}/grid/v_wishlist"' in answer.text
+    assert f'href="/p/{STEAMID}/grid/app"' in answer.text
+    config = grid_config(answer.text)
+    assert config["where"] == "appid > 0"
+    assert config["order"] == "name"
+    assert config["rows"] == f"/p/{STEAMID}/rows/v_games"
+    columns = config["columns"]
+    assert isinstance(columns, list)
+    assert [column["name"] for column in columns if column["shown"]] == list(
+        DEFAULT_COLUMNS["v_games"]
+    )
+    assert {"name": "owned", "kind": "flag", "shown": True} in columns
+
+
+def test_rows_pages_filters_and_orders(client: TestClient) -> None:
+    """The rows come a page at a time, filtered and ordered, with the count Tabulator reads."""
+    answer = client.get(
+        f"/p/{STEAMID}/rows/v_games",
+        params={"where": "appid = 620", "order": "appid DESC", "page": 1, "size": 25},
+    )
+
+    assert answer.status_code == 200
+    body = answer.json()
+    assert body["last_page"] == 1
+    assert body["last_row"] == 1
+    assert body["data"][0]["appid"] == 620
+    assert body["data"][0]["name"] == "Portal 2"
+
+
+def test_rows_reports_sqlite_errors(client: TestClient) -> None:
+    """A query SQLite refuses answers 400 with SQLite's message."""
+    answer = client.get(f"/p/{STEAMID}/rows/v_games", params={"where": "nope = 1"})
+
+    assert answer.status_code == 400
+    assert "no such column: nope" in answer.json()["error"]
+
+
+def test_unknown_profile_or_name_is_404(client: TestClient) -> None:
+    """A profile or a name the server doesn't serve is not found."""
+    assert client.get("/p/1/grid/v_games").status_code == 404
+    assert client.get(f"/p/{STEAMID}/grid/nope").status_code == 404
+    assert client.get(f"/p/{STEAMID}/rows/nope").status_code == 404
+
+
+def test_order_moves_the_column_to_the_front(client: TestClient) -> None:
+    """A header click's column moves to the front of the order."""
+    answer = client.get(f"/p/{STEAMID}/order", params={"order": "appid", "column": "name"})
+
+    assert answer.json() == {"order": '"name" ASC, appid'}
+
+
+def test_order_refuses_a_bad_fragment(client: TestClient) -> None:
+    """An order left open answers 400 with the reason."""
+    answer = client.get(f"/p/{STEAMID}/order", params={"order": "appid; x", "column": "name"})
+
+    assert answer.status_code == 400
+    assert "the order" in answer.json()["error"]
+
+
+def test_foreign_host_is_refused(client: TestClient) -> None:
+    """A request naming another host, as DNS rebinding sends, is refused."""
+    assert client.get("/", headers={"Host": "evil.example"}).status_code == 400
+
+
+def test_foreign_origin_is_refused(client: TestClient) -> None:
+    """A request that could change something is refused unless it comes from our own pages."""
+    assert client.post("/", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/").status_code == 403
+    assert client.post("/", headers={"Origin": LOCAL}).status_code == 405
+
+
+def test_pages_send_the_content_security_policy(client: TestClient) -> None:
+    """Every answer forbids scripts from anywhere but the server, inline ones included."""
+    assert CONTENT_SECURITY_POLICY == (
+        "default-src 'self'; img-src 'self' https:; object-src 'none'; frame-ancestors 'none'"
+    )
+    for path in (f"/p/{STEAMID}/grid/v_games", f"/p/{STEAMID}/rows/v_games", "/static/app.js"):
+        assert client.get(path).headers["content-security-policy"] == CONTENT_SECURITY_POLICY
+
+
+def test_query_text_is_escaped(client: TestClient) -> None:
+    """A filter that holds markup reaches the page as data, never as a script."""
+    where = "name = '</script><script>alert(1)</script>'"
+    answer = client.get(f"/p/{STEAMID}/grid/v_games", params={"where": where})
+
+    assert "<script>alert(1)" not in answer.text
+    assert grid_config(answer.text)["where"] == where
+
+
+def test_store_text_reaches_the_grid_as_data(tmp_path: Path) -> None:
+    """An app's name holding markup comes as JSON text, for the grid to show as text."""
+    name = "<img src=x onerror=alert(1)>"
+    profile = web_profile(tmp_path, name=name)
+    with TestClient(make_web_app([profile]), base_url=LOCAL) as client:
+        answer = client.get(f"/p/{STEAMID}/rows/v_games", params={"where": "appid = 620"})
+    profile.reader.dispose()
+
+    assert answer.headers["content-type"] == "application/json"
+    assert answer.json()["data"][0]["name"] == name
+
+
+def test_static_files_are_served(client: TestClient) -> None:
+    """The grid's script and Tabulator come from the package."""
+    assert client.get("/static/app.js").status_code == 200
+    assert client.get("/static/vendor/tabulator/tabulator.min.js").status_code == 200

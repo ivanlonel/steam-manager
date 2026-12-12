@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · steam-manager{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/vendor/tabulator/tabulator.min.css">{% endblock %}
+{% block body %}
+<header>
+  <nav aria-label="Reports and tables">
+    <a href="/">{{ settings.steamid }}</a> <span>({{ settings.home_country }})</span>
+    {% for report in report_names %}
+    <a href="/p/{{ settings.steamid }}/grid/{{ report|urlencode }}"{% if report == name %} aria-current="page"{% endif %}>{{ report }}</a>
+    {% endfor %}
+    <details>
+      <summary>Tables</summary>
+      <ul>
+        {% for table in table_names %}
+        <li><a href="/p/{{ settings.steamid }}/grid/{{ table|urlencode }}"{% if table == name %} aria-current="page"{% endif %}>{{ table }}</a></li>
+        {% endfor %}
+      </ul>
+    </details>
+  </nav>
+</header>
+<main>
+  <h1>{{ name }}</h1>
+  <form id="query" method="get">
+    <label for="where">WHERE</label>
+    <textarea id="where" name="where" rows="2" spellcheck="false">{{ where }}</textarea>
+    <label for="order">ORDER BY</label>
+    <input id="order" name="order" value="{{ order }}" spellcheck="false">
+    <button type="submit">Apply</button>
+  </form>
+  <p id="error" role="alert" hidden></p>
+  <div id="grid"></div>
+</main>
+<script type="application/json" id="grid-config">{{ config|tojson }}</script>
+<script src="/static/vendor/tabulator/tabulator.min.js"></script>
+<script src="/static/app.js"></script>
+{% endblock %}

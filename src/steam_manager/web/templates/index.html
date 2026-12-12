@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block body %}
+<main>
+  <h1>steam-manager</h1>
+  <p>Choose a profile.</p>
+  <ul>
+    {% for profile in profiles %}
+    <li><a href="/p/{{ profile.steamid }}/grid/v_games">{{ profile.steamid }}</a> ({{ profile.home_country }})</li>
+    {% endfor %}
+  </ul>
+</main>
+{% endblock %}
