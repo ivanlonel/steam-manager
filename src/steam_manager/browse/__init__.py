@@ -4,7 +4,7 @@ Browsing the database: its tables and reports, a page at a time, filtered and or
 The web interface calls these; nothing here needs a web library.
 """
 
-from steam_manager.browse import sql
+from steam_manager.browse import grid, sql
 
 # The submodules are listed so the docs give each a page.
-__all__ = ["sql"]
+__all__ = ["grid", "sql"]

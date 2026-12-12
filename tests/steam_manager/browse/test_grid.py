@@ -1,0 +1,300 @@
+"""Tests for reading a page of a table or a report, filtered and ordered by the user."""
+
+import time
+from typing import TYPE_CHECKING
+
+import pytest
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Float,
+    Integer,
+    MetaData,
+    Table,
+    Text,
+    create_engine,
+    insert,
+    text,
+)
+from sqlalchemy.exc import DatabaseError, OperationalError
+
+from steam_manager.browse.grid import (
+    DEFAULT_COLUMNS,
+    LIST_COLUMNS,
+    PAGE_SIZES,
+    ColumnKind,
+    GridColumn,
+    Page,
+    grid_columns,
+    guarded,
+    open_reader,
+    read_page,
+    select_text,
+    shown_columns,
+)
+from steam_manager.browse.sql import FragmentError, QueryError
+from steam_manager.db.reports import create_views, reports
+from tests.steam_manager._database import first_opened
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+    from pathlib import Path
+
+    from sqlalchemy import Engine
+
+ROWS = 7
+"""The rows of the test table: n from 1 to 7."""
+
+
+@pytest.fixture(name="path")
+def path_fixture(tmp_path: Path) -> Path:
+    """
+    Write a small database: a table of each column kind, and a view over it.
+
+    :param tmp_path: The folder.
+    :return: The database file.
+    """
+    path = tmp_path / "small.sqlite"
+    metadata = MetaData()
+    table = Table(
+        "t",
+        metadata,
+        Column("n", Integer, primary_key=True),
+        Column("r", Float),
+        Column("b", Boolean),
+        Column("s", Text),
+        Column("vr_support.vrhmd", Integer),
+    )
+    engine = create_engine(f"sqlite:///{path.as_posix()}")
+    metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(
+            insert(table),
+            [
+                {"n": n, "r": n / 2, "b": n % 2 == 0, "s": f"name {n}", "vr_support.vrhmd": n % 3}
+                for n in range(1, ROWS + 1)
+            ],
+        )
+        connection.exec_driver_sql("CREATE VIEW v AS SELECT * FROM t")
+        connection.exec_driver_sql(
+            "CREATE VIEW many AS WITH RECURSIVE c(x) AS"
+            " (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 60) SELECT x FROM c"
+        )
+    engine.dispose()
+    return path
+
+
+@pytest.fixture(name="reader")
+def reader_fixture(path: Path) -> Generator[Engine]:
+    """
+    Open the small database read-only.
+
+    :param path: The database file.
+    :yield: Its reader.
+    """
+    engine = open_reader(path)
+    yield engine
+    engine.dispose()
+
+
+def page(reader: Engine, where: str = "", order: str = "", **options: float) -> Page:
+    """
+    Read the first page of the table, 25 rows at most.
+
+    :param reader: The reader.
+    :param where: The filter.
+    :param order: The order.
+    :param options: Other options ``read_page`` takes, such as ``seconds``.
+    :return: The page.
+    """
+    return read_page(reader, "t", where=where, order=order, page=1, size=25, **options)
+
+
+def test_read_page_pages_and_counts(reader: Engine) -> None:
+    """A page holds its share of the matching rows, in order, and counts them all."""
+    found = read_page(reader, "v", where="n >= 3", order='"n" DESC', page=2, size=25)
+
+    assert found.total == 5
+    assert not found.rows
+    first = page(reader, where="n >= 3", order='"n" DESC')
+    assert [row[0] for row in first.rows] == [7, 6, 5, 4, 3]
+    assert first.columns == ["n", "r", "b", "s", "vr_support.vrhmd"]
+
+
+def test_read_page_limits_the_page(reader: Engine) -> None:
+    """A page holds at most its size of rows, from its offset; the count holds them all."""
+    found = read_page(reader, "many", where="", order="x", page=3, size=PAGE_SIZES[0])
+
+    assert [row[0] for row in found.rows] == list(range(51, 61))
+    assert found.total == 60
+
+
+def test_read_page_refuses_other_sizes(reader: Engine) -> None:
+    """Only the sizes the grid offers are read, so no request asks for the whole table."""
+    with pytest.raises(QueryError, match="page size"):
+        read_page(reader, "t", where="", order="", page=1, size=1_000_000)
+    with pytest.raises(QueryError, match="page"):
+        read_page(reader, "t", where="", order="", page=0, size=25)
+
+
+def test_read_page_keeps_colons_and_question_marks_in_strings(reader: Engine) -> None:
+    """Text the user quotes reaches SQLite as typed, never as a parameter."""
+    found = page(reader, where="s != ':x ?' AND s != '%s'")
+
+    assert found.total == ROWS
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        "1) UNION SELECT sql FROM sqlite_schema --",
+        "1; DELETE FROM t",
+        "(SELECT writefile('x', 1))",
+        "n = load_extension('x')",
+        "n IN (SELECT 1) OR (SELECT 1 FROM t WHERE (n = 1)) -- )",
+        "1) UNION SELECT n, r, b, s, 0 FROM t WHERE (1",
+    ],
+)
+def test_read_page_refuses_writes_and_escapes(path: Path, reader: Engine, where: str) -> None:
+    """A filter that escapes its place is refused, or reads; it never writes or drops the limit."""
+    try:
+        found = read_page(reader, "t", where=where, order="", page=1, size=25)
+    except QueryError:
+        pass
+    else:
+        assert len(found.rows) <= 25
+
+    writer = create_engine(f"sqlite:///{path.as_posix()}")
+    with writer.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM t")).scalar_one() == ROWS
+    writer.dispose()
+    assert not (path.parent / "x").exists()
+
+
+def test_guarded_allows_only_reads(reader: Engine) -> None:
+    """Under the guard, SQLite refuses anything but reading, a temporary table included."""
+    with reader.connect() as connection:
+        with (
+            guarded(connection, seconds=None),
+            pytest.raises(DatabaseError, match="not authorized"),
+        ):
+            connection.exec_driver_sql("CREATE TEMP TABLE x (a)")
+        # Once the guard is gone, the connection is as it was.
+        assert connection.exec_driver_sql("SELECT count(*) FROM t").scalar_one() == ROWS
+
+
+def test_read_page_stops_at_the_limit(reader: Engine) -> None:
+    """A query that runs on is interrupted at its time limit, and says so."""
+    forever = (
+        "n IN (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c)"
+        " SELECT x FROM c WHERE x < 0)"
+    )
+    started = time.monotonic()
+
+    with pytest.raises(QueryError, match=r"longer than 0\.2 s"):
+        page(reader, where=forever, seconds=0.2)
+
+    assert time.monotonic() - started < 5
+
+
+def test_read_page_reports_sqlite_errors(reader: Engine) -> None:
+    """SQLite's own message reaches the user."""
+    with pytest.raises(QueryError, match="no such column: nope"):
+        page(reader, where="nope = 1")
+
+
+def test_read_page_refuses_a_bad_fragment(reader: Engine) -> None:
+    """A fragment left open is refused before anything runs."""
+    with pytest.raises(FragmentError, match="the order"):
+        page(reader, order="n DESC; DROP TABLE t")
+
+
+def test_read_page_refuses_unknown_names(reader: Engine) -> None:
+    """A name that is neither a table nor a view never reaches SQL."""
+    with pytest.raises(QueryError, match="no table or report"):
+        read_page(reader, 'nope" --', where="", order="", page=1, size=25)
+
+
+def test_open_reader_is_read_only(reader: Engine) -> None:
+    """Nothing can be written through the reader."""
+    with reader.connect() as connection, pytest.raises(OperationalError):
+        connection.exec_driver_sql("INSERT INTO t (n) VALUES (100)")
+
+
+def test_select_text_quotes_and_places_the_fragments() -> None:
+    """The names are quoted, and each fragment sits on lines of its own."""
+    assert select_text(
+        "t", columns=["vr_support.vrhmd", "n"], where="n > 1 -- big", order="n"
+    ) == ('SELECT "vr_support.vrhmd", "n" FROM "t"\nWHERE (\nn > 1 -- big\n)\nORDER BY n')
+    assert select_text("t", columns=[], where=" ", order="") == 'SELECT * FROM "t"'
+
+
+def test_grid_columns_of_a_table(reader: Engine) -> None:
+    """A table's columns take their kind from their declared type."""
+    assert grid_columns(reader, "t", home_country="BR") == [
+        GridColumn("n", ColumnKind.NUMBER),
+        GridColumn("r", ColumnKind.NUMBER),
+        GridColumn("b", ColumnKind.FLAG),
+        GridColumn("s", ColumnKind.TEXT),
+        GridColumn("vr_support.vrhmd", ColumnKind.NUMBER),
+    ]
+
+
+def test_grid_columns_of_the_reports(tmp_path: Path) -> None:
+    """A report's columns take their kind from the report, and its lists are lists."""
+    path = tmp_path / "steam.sqlite"
+    with first_opened(path) as engine:
+        create_views(engine, home_country="BR")
+    reader = open_reader(path)
+
+    games = {
+        column.name: column.kind for column in grid_columns(reader, "v_games", home_country="BR")
+    }
+    owned = {
+        column.name: column.kind for column in grid_columns(reader, "v_owned", home_country="BR")
+    }
+    app = {column.name: column.kind for column in grid_columns(reader, "app", home_country="BR")}
+    reader.dispose()
+
+    assert games["owned"] is ColumnKind.FLAG
+    assert games["price"] is ColumnKind.NUMBER
+    assert games["name"] is ColumnKind.TEXT
+    assert games["custom_lists"] is ColumnKind.LIST
+    assert owned["genres"] is ColumnKind.LIST
+    assert owned["store_categories"] is ColumnKind.LIST
+    assert app["is_free"] is ColumnKind.FLAG
+    assert list(games) == [
+        column.name for column in reports(home_country="BR")["v_games"].selected_columns
+    ]
+
+
+def test_list_columns_are_report_columns() -> None:
+    """Every list column is a column of some report."""
+    names = {
+        column.name
+        for report in reports(home_country="BR").values()
+        for column in report.selected_columns
+    }
+    assert set(LIST_COLUMNS) <= names
+
+
+def test_default_columns_exist() -> None:
+    """Every default column is a column of its report, named once."""
+    every = reports(home_country="BR")
+    for name, defaults in DEFAULT_COLUMNS.items():
+        assert set(defaults) <= {column.name for column in every[name].selected_columns}, name
+        assert len(set(defaults)) == len(defaults), name
+
+
+def test_shown_columns() -> None:
+    """Kept columns win in their order; then the defaults; then every column."""
+    columns = [GridColumn(name, ColumnKind.TEXT) for name in ("appid", "name", "type", "x")]
+    games = [
+        GridColumn(column.name, ColumnKind.TEXT)
+        for column in reports(home_country="BR")["v_games"].selected_columns
+    ]
+
+    assert shown_columns("t", columns, ["x", "gone", "appid"]) == ["x", "appid"]
+    assert shown_columns("t", columns, ["gone"]) == ["appid", "name", "type", "x"]
+    assert shown_columns("t", columns, None) == ["appid", "name", "type", "x"]
+    assert shown_columns("v_games", games, None) == list(DEFAULT_COLUMNS["v_games"])
