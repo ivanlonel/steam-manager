@@ -29,6 +29,7 @@ from steam_manager.profiles import (
     list_profiles,
     open_profile,
     read_settings,
+    save_settings,
 )
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from tests.steam_manager._locks import write_locked
@@ -199,6 +200,37 @@ def test_a_profile_round_trips(tmp_path: Path) -> None:
     assert list_profiles(home) == ([second, first], [])
     with pytest.raises(FileExistsError):
         create_profile(home, first)
+
+
+def test_settings_keep_columns(tmp_path: Path) -> None:
+    """A grid's chosen columns round-trip through the settings file; none chosen writes none."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    chosen = Settings(
+        steamid=STEAMID, home_country="BR", columns=frozendict({"v_games": ("name", "appid")})
+    )
+
+    assert "columns" not in json.loads((folder / SETTINGS_FILE).read_bytes())
+    save_settings(folder, chosen)
+    assert read_settings(folder) == chosen
+    assert json.loads((folder / SETTINGS_FILE).read_bytes())["columns"] == {
+        "v_games": ["name", "appid"]
+    }
+
+
+def test_save_settings_is_atomic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A save that fails leaves the old settings whole, and no other file behind."""
+    settings = Settings(steamid=STEAMID, home_country="BR")
+    folder = create_profile(tmp_path, settings)
+
+    def refuse(_path: Path, _target: Path) -> NoReturn:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    with pytest.raises(OSError, match="No space"):
+        save_settings(folder, Settings(steamid=STEAMID, home_country="JP"))
+
+    assert read_settings(folder) == settings
+    assert [path.name for path in folder.iterdir()] == [SETTINGS_FILE]
 
 
 def test_list_profiles_of_a_missing_home_is_empty(tmp_path: Path) -> None:
