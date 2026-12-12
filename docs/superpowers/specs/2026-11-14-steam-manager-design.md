@@ -1147,10 +1147,12 @@ The builder's calls (2026-11-28):
   quarter of the spike's games tied. A game IsThereAnyDeal has no deal for, which it leaves out
   of its prices, has blank best and period columns; one with no historical low, blank low
   columns. Amounts in two currencies make the answer malformed, so the app keeps its row and the
-  load says so. Read and not stored: each amount's `amount`, which `amountInt` repeats; each
-  deal's `voucher` (none comes by default, and the owner's figures name none), `storeLow`,
-  `flag`, `drm`, `platforms`, `timestamp` and `expiry`; and the prices' all-time low, which
-  the historical low repeats with its shop and date. Any other field is reported.
+  load says so. Read and not stored: the `id` of the prices and of the historical low, the game
+  the answer names; each shop's `id`, which breaks ties, as its name is stored; each amount's
+  `amount`, which `amountInt` repeats; each deal's `voucher` (none comes by default, and the
+  owner's figures name none), `storeLow`, `flag`, `drm`, `platforms`, `timestamp` and
+  `expiry`; and the prices' `all` low, which the historical low repeats with its shop and date.
+  Any other field is reported.
 - **Signed-in answers** (2026-12-02): each table is replaced whole when one of its latest answers
   changed: the private and the ignored apps from theirs; `owned_game` and `playtime` from the
   library and the play dates; the wishlist categories and memberships from theirs, or when the
