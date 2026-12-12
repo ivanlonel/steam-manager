@@ -86,9 +86,10 @@ line.
 
 `steamid`
 : The account's SteamID64, which is also the profile folder's name. Leave it as it is: a file
-naming another SteamID is refused. Edit the file as text: a tool that reads JSON numbers as
-floating point, such as one written in JavaScript or jq 1.6, rounds it (76561197960287930 becomes
-76561197960287940).
+naming another SteamID is refused, as is a profile folder copied or renamed under another name
+(rename it back, or remove it). Edit the file as text: a tool that reads its numbers as floating
+point, such as JavaScript's `JSON.parse` or jq 1.6, rounds the SteamID (76561197960287930
+becomes 76561197960287940).
 
 `home_country`
 : The store whose prices the reports show. Two letters, as Steam's store writes them: `GB` for the

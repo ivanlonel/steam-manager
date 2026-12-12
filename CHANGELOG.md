@@ -39,7 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Command line: a `settings.json` whose `steamid` isn't its profile folder's name, as a tool that reads JSON numbers as floating point leaves it (JavaScript, jq 1.6), is an error line naming both, instead of a profile that syncs another account.
+- Command line: a `settings.json` whose `steamid` isn't its profile folder's name, as a tool that reads JSON numbers as floating point leaves it (JavaScript's `JSON.parse`, jq 1.6), is an error line naming both, instead of a profile that syncs another account.
 - Command line: `lists add` says "2 apps were in it already", and an app no sync has fetched yet is "it", not "them"; `lists import` counts the apps it moves, not their memberships; a status or list name holding a control character is refused, typed or imported; a store URL is read by its ASCII digits alone, and an error never shows a URL's user name and password; and a bug met while a command loads is a traceback, not one error line.
 - Sync: IGDB's answer holding a row for an appid or game not asked is retried, then reported, instead of dropped; an app whose own answer is cut short fails alone, not its batch; and the app token each sync and `igdb keep` mint is ended once they are done with it. A Twitch app kept with a blank client ID or secret is damaged, and `sync igdb` says so alone.
 - Command line: end of input at a hidden prompt (Ctrl-D on Linux and macOS), such as `signin --token`'s, ends the command with one line instead of a traceback.
