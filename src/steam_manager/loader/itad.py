@@ -38,10 +38,12 @@ def prices(
     """
     Turn IsThereAnyDeal's answer about an app into its one row, or none when it names no game.
 
-    The best deal is the lowest price, then the lowest shop id. Not stored: each amount's
-    ``amount``, which ``amount_int`` repeats; each deal's ``voucher`` (none comes by default),
-    ``store_low``, ``flag``, ``drm``, ``platforms``, ``timestamp`` and ``expiry``; and the
-    prices' all-time low, which the historical low repeats with its shop and date.
+    The best deal is the lowest price, then the lowest shop id. Not stored: the prices' and the
+    historical low's ``id``, the game the answer names; each shop's ``id``, which breaks ties,
+    as its name is stored; each amount's ``amount``, which ``amount_int`` repeats; each deal's
+    ``voucher`` (none comes by default), ``store_low``, ``flag``, ``drm``, ``platforms``,
+    ``timestamp`` and ``expiry``; and the prices' ``all_time`` low, which the historical low
+    repeats with its shop and date.
 
     :param appid: The app.
     :param country: The home country the prices were asked for.

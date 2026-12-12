@@ -125,7 +125,8 @@ IsThereAnyDeal follows, in the home country's currency. `v_games`, `v_wishlist`,
 Amounts are whole numbers in the currency's smallest unit as IsThereAnyDeal counts it: cents
 for most currencies, so 1999 is 19.99, but whole yen, won and rupiah. Steam's `*_in_cents`
 columns count hundredths in every currency, so in yen, won and rupiah the two differ by a
-factor of 100.
+factor of 100. `price` in `v_games` is in whole units: IsThereAnyDeal's amounts are 100 times
+it, except in yen, won and rupiah, where the two match.
 
 An app IsThereAnyDeal doesn't know shows blanks in every column. One no store sells now shows
 blank best and period columns, and one without a historical low, blank low columns. After the
