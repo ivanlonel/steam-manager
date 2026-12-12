@@ -114,6 +114,26 @@ Typed filters apply on Enter, or on leaving the box, never halfway through typin
 `settings.json`, under `columns`, and the grid opens with it next time. Hiding every column
 returns the grid to its default columns.
 
+## An app's page
+
+An appid in a grid, in `appid` or any column whose name ends in it, opens that app's page. It
+shows the app's name, its header image and screenshots, which your browser loads from Steam's
+image server, and links to its store page and to IsThereAnyDeal's best price when the database has
+one. Below them comes everything the database holds about the app, a section for each table that
+names it: one row as names and values, several as a table. A table naming apps in two columns,
+such as `app_dlc`, gives a section for each, so a DLC's page shows the game that lists it. Every
+appid on the page links to that app's page too.
+
+## Download
+
+**Download** writes what the grid shows: the rows the WHERE box keeps, in the ORDER BY box's
+order, with the columns shown, in their order. It takes any of the formats of
+`steam-manager export` (CSV, TSV, JSON, JSON Lines, Parquet and Excel), and the file is named
+after the grid, such as `v_games.csv`. Parquet and Excel need their extras, as `export` does,
+and an Excel sheet holds at most 1,048,575 rows; either refusal shows under the boxes. The filter
+runs under the same guard as a page, but without the 10-second limit, since writing every row can
+take longer.
+
 ## What it refuses
 
 A filter or an order runs only as a read of your own database:
