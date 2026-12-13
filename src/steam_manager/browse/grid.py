@@ -19,7 +19,6 @@ from sqlalchemy import URL, Boolean, Float, Integer, Numeric, create_engine, eve
 from sqlalchemy.exc import DBAPIError
 
 from steam_manager.browse.sql import FragmentError, QueryError, check_fragment, quote_name
-from steam_manager.db.reports import reports
 from steam_manager.db.schema import Flag, SteamBase
 from steam_manager.db.user_tables import UserBase
 from steam_manager.export import exportable
@@ -32,6 +31,8 @@ if TYPE_CHECKING:
     from sqlalchemy.engine.interfaces import DBAPIConnection
     from sqlalchemy.pool import ConnectionPoolEntry
     from sqlalchemy.types import TypeEngine
+
+    from steam_manager.db.reports.scores import Report
 
 __all__ = [
     "DEFAULT_COLUMNS",
@@ -275,16 +276,16 @@ def _kind(name: str, sql_type: TypeEngine[Any] | None, declared: str) -> ColumnK
     return ColumnKind.NUMBER if any(part in upper for part in numeric) else ColumnKind.TEXT
 
 
-def grid_columns(engine: Engine, name: str, *, home_country: str) -> list[GridColumn]:
+def grid_columns(engine: Engine, name: str, *, report: Report | None) -> list[GridColumn]:
     """
     List a table's or a report's columns, each with what it holds.
 
     :param engine: The profile database.
     :param name: A table or a report, as :func:`steam_manager.export.exportable` lists it.
-    :param home_country: The profile's home country, which the reports are built for.
+    :param report: Its query when it is a report, as :func:`~steam_manager.db.reports.reports`
+        builds it for the profile; ``None`` for a table.
     :return: The columns, in order; empty for a name the database doesn't hold.
     """
-    report = reports(home_country=home_country).get(name)
     model = SteamBase.metadata.tables.get(name)
     if model is None:
         model = UserBase.metadata.tables.get(name)

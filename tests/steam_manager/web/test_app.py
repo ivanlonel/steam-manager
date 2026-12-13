@@ -17,6 +17,7 @@ from sqlalchemy import URL, create_engine, text
 from steam_manager.browse.app_page import STEAM_IMAGES
 from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
 from steam_manager.db.engine import BUSY, open_database
+from steam_manager.db.reports import reports
 from steam_manager.export import export_rows
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.profiles import (
@@ -34,6 +35,8 @@ from tests.steam_manager._locks import write_locked
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
     from pathlib import Path
+
+    from steam_manager.db.reports.scores import Report
 
 STEAMID: Final = INDIVIDUAL_BASE + 1234
 """The profile's SteamID64."""
@@ -155,6 +158,24 @@ def test_grid_page_lists_reports_and_tables(client: TestClient) -> None:
         DEFAULT_COLUMNS["v_games"]
     )
     assert {"name": "owned", "kind": "flag", "shown": True} in columns
+
+
+def test_a_grid_page_builds_the_reports_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A grid page builds the reports' queries once, for its columns and its list of reports."""
+    built: list[str] = []
+
+    def building(*, home_country: str) -> dict[str, Report]:
+        built.append(home_country)
+        return reports(home_country=home_country)
+
+    monkeypatch.setattr("steam_manager.web.app.reports", building)
+    monkeypatch.setattr("steam_manager.browse.grid.reports", building, raising=False)
+
+    assert client.get(f"/p/{STEAMID}/grid/v_games").status_code == 200
+
+    assert len(built) == 1
 
 
 def test_rows_pages_filters_and_orders(client: TestClient) -> None:
