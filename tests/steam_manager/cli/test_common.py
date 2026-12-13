@@ -1,4 +1,4 @@
-"""Tests for what every command shares: choosing the profile it works on."""
+"""Tests for what every command shares: its profile, its questions, its errors and its date."""
 
 import shutil
 from datetime import UTC, date, datetime, timedelta, timezone
