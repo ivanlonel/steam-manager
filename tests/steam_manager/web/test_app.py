@@ -1259,3 +1259,11 @@ def test_moving_a_status_down(client: TestClient, profile: WebProfile) -> None:
         "dropped",
         "on-hold",
     ]
+
+
+def test_app_page_ids_leave_the_grids_menu_alone(client: TestClient) -> None:
+    """The app page's Organize section takes no id that styles the grid's Organize menu."""
+    page = client.get(f"/p/{STEAMID}/app/620").text
+
+    assert 'id="organizing"' not in page
+    assert 'id="organize"' not in page
