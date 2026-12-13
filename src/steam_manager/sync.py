@@ -272,8 +272,9 @@ def showing(progress: Progress, name: str, total: int | None) -> Generator[Part]
     :param name: The part's name.
     :param total: How much it has to do, or ``None``.
     :yield: The part; it ends with the block, however the block ends, failed when the block
-        raised an error or Ctrl-C stopped it midway. A cancellation doesn't fail it: a load
-        raises its cancellation only once it has ended.
+        raised an error or Ctrl-C interrupted it. A cancellation, which a sync's first Ctrl-C
+        is, doesn't fail it: a load raises its cancellation only once it has ended, and a step's
+        count tells how far it got.
     :raise Exception: What the block raised, once the part is marked failed.
     :raise KeyboardInterrupt: When Ctrl-C stopped the block, once the part is marked failed.
     """
@@ -299,8 +300,8 @@ class SyncReport:  # pylint: disable=too-many-instance-attributes  # a field per
     """What every load of the sync did and found, added up."""
     stopped: list[str] = field(default_factory=list)
     """
-    Why requests to a host stopped, one line per host that kept failing; the later steps went
-    on without it.
+    Why requests to a host, or a step's batches, stopped: one line per host or step that kept
+    failing; the later steps went on without it.
     """
     waiting: int = 0
     """

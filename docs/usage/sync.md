@@ -131,6 +131,9 @@ It can also hold:
 - `Stopped: stopping requests to <host>: <reason> (<n> failed requests in a row)`: ten requests
   in a row failed on that host, three got no answer at all, or it asked for a longer pause than
   the retries allow, so the sync asked it nothing more. The steps that use other hosts still ran.
+- `Stopped: stopping IsThereAnyDeal's batches: 3 failed in a row`, or `IGDB's`: three batches in
+  a row failed, so the step asked about no more apps; each failed batch has its `Failed:` line.
+  The steps after it still ran, and the next sync asks for those apps again.
 - `Stopped: stopping requests to every host: <reason> (<n> failed requests in a row)`: requests
   in a row to more than one host got no answer at all, so the network looks down, and the sync
   asked nothing more. Sync again once it is back.
