@@ -739,6 +739,28 @@ def test_new_routes_need_our_origin(
     assert tracked(profile) == []
 
 
+def test_grid_offers_organizing_only_with_appids(client: TestClient) -> None:
+    """A grid whose rows name apps offers to organize them; one without appids doesn't."""
+    page = client.get(f"/p/{STEAMID}/grid/v_games").text
+    assert grid_config(page)["organize"] == f"/p/{STEAMID}/organize"
+    assert 'id="organize"' in page
+
+    page = client.get(f"/p/{STEAMID}/grid/tracking_status").text
+    assert grid_config(page)["organize"] is None
+    assert 'id="organize"' not in page
+
+
+def test_grid_lists_the_statuses_and_lists(client: TestClient, profile: WebProfile) -> None:
+    """The grid offers every tracking status, in order, and every custom list to choose from."""
+    custom_lists.create(profile.writer, "Co-op")
+
+    page = client.get(f"/p/{STEAMID}/grid/v_games").text
+
+    found = re.findall(r'<datalist id="(\w+)">(.*?)</datalist>', page, re.DOTALL)
+    options = {key: re.findall(r'<option value="([^"]*)">', body) for key, body in found}
+    assert options == {"statuses": STATUSES, "lists": ["Co-op"]}
+
+
 @pytest.mark.parametrize(("asked", "size"), [("100", 100), ("7", 50), ("", 50)])
 def test_grid_keeps_the_page_size(client: TestClient, asked: str, size: int) -> None:
     """The page size the address carries is kept; one the pager doesn't offer reads as 50."""

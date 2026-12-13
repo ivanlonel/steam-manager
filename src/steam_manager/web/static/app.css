@@ -26,7 +26,8 @@ nav details {
 
 nav details ul,
 #chooser ol,
-#download ul {
+#download ul,
+#organizing {
   position: absolute;
   z-index: 20;
   max-height: 60vh;
@@ -74,8 +75,25 @@ h1 {
 }
 
 #chooser,
-#download {
+#download,
+#organize {
   position: relative;
+}
+
+#organizing {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 18rem;
+}
+
+#organizing fieldset {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+}
+
+#organizing button {
+  justify-self: start;
 }
 
 #chooser li {

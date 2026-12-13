@@ -41,7 +41,31 @@
         {% endfor %}
       </ul>
     </details>
+    {% if config.organize %}
+    <details id="organize">
+      <summary>Organize</summary>
+      <form id="organizing">
+        <fieldset>
+          <legend>Apps</legend>
+          <label><input type="radio" name="scope" value="ticked" checked> Ticked rows (<output id="ticked">0</output>)</label>
+          <label><input type="radio" name="scope" value="filter"> Every row the filter keeps</label>
+        </fieldset>
+        <label>Action
+          <select name="action">
+            <option value="set-status">Set the tracking status</option>
+            <option value="clear-status">Clear the tracking status</option>
+            <option value="add-to-list">Add to a custom list</option>
+            <option value="remove-from-list">Remove from a custom list</option>
+          </select>
+        </label>
+        <label>Name <input name="target" list="statuses" autocomplete="off" spellcheck="false"></label>
+        <button type="submit">Apply</button>
+      </form>
+    </details>
+    {% endif %}
   </div>
+  <datalist id="statuses">{% for status in statuses %}<option value="{{ status }}">{% endfor %}</datalist>
+  <datalist id="lists">{% for list in lists %}<option value="{{ list }}">{% endfor %}</datalist>
   <p id="error" role="alert" hidden></p>
   <p id="message" role="status" hidden></p>
   <div id="grid"></div>
