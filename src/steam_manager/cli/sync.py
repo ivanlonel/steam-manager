@@ -320,7 +320,8 @@ def _finish(
     :param sign_in: Why the profile's sign-in couldn't serve, or ``None``.
     :param igdb: Why the profile's Twitch app couldn't be read, or ``None``.
     :param itad: Why the profile, which asks IsThereAnyDeal, has no key it can read, or ``None``.
-    :return: The exit code: 1 when a host kept failing; when Twitch refused the Twitch app, or a
+    :return: The exit code: 1 when a host, or a step's batches, kept failing; when Twitch refused
+        the Twitch app, or a
         working credential store couldn't give it; when IsThereAnyDeal refused the key, or a
         profile asking it has none; or when a sign-in kept in a working credential store
         couldn't serve, Steam's refusal and its failing to answer alike.
@@ -463,14 +464,14 @@ class _Steam:
         :param augmented_all: Ask Augmented Steam about every stale account app, 18 s apart so
             its hourly limit holds; the sync waits for it. It runs ``augmented`` whatever other
             steps are named.
-        :return: The exit code: 1 when a host kept failing and the later steps went on without
-            it, when ``augmented`` or ``--augmented-all`` is named for a profile that hasn't
-            opted in, when the profile's sign-in couldn't serve, when ``ignored`` or
-            ``library`` is named for a profile that isn't signed in, when ``igdb`` is named for
-            one that keeps no Twitch app, when Twitch refused the one it keeps or the credential
-            store failed to give it, when ``itad`` is named for a profile that doesn't ask
-            IsThereAnyDeal, or when a profile that asks it has no key it can read, or its key
-            was refused.
+        :return: The exit code: 1 when a host, or the ``itad`` or ``igdb`` step's batches, kept
+            failing and the later steps went on without it, when ``augmented`` or
+            ``--augmented-all`` is named for a profile that hasn't opted in, when the profile's
+            sign-in couldn't serve, when ``ignored`` or ``library`` is named for a profile that
+            isn't signed in, when ``igdb`` is named for one that keeps no Twitch app, when
+            Twitch refused the one it keeps or the credential store failed to give it, when
+            ``itad`` is named for a profile that doesn't ask IsThereAnyDeal, or when a profile
+            that asks it has no key it can read, or its key was refused.
         """
         folder = self._context.profile(profile)
         if augmented_all and steps:
