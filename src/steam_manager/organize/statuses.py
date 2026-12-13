@@ -36,10 +36,12 @@ __all__ = [
     "clear",
     "give",
     "listed",
+    "move",
     "read_import",
     "remove",
     "rename",
     "replace",
+    "status_of",
     "tracked",
 ]
 
@@ -119,6 +121,37 @@ def _append(connection: Connection, name: str) -> None:
     """
     last = connection.scalar(select(func.max(TrackingStatus.position))) or 0
     connection.execute(insert(TrackingStatus).values(name=name, position=last + 1))
+
+
+def move(engine: Engine, name: str, *, up: bool) -> None:
+    """
+    Move a tracking status one place up or down, past the status beside it.
+
+    :param engine: The profile database.
+    :param name: The status.
+    :param up: Up, towards the first, or down, towards the last.
+    :raise StatusError: When the status doesn't exist, or is already first or last.
+    """
+    with writing(engine) as connection:
+        _NAMING.known(connection, name)
+        query = select(TrackingStatus.name, TrackingStatus.position)
+        order = [
+            (row[0], row[1]) for row in connection.execute(query.order_by(TrackingStatus.position))
+        ]
+        at = [each for each, _ in order].index(name)
+        beside = at - 1 if up else at + 1
+        if not 0 <= beside < len(order):
+            message = f'"{name}" is already {"first" if up else "last"}'
+            raise StatusError(message)
+        other = order[beside][0]
+        # Positions are unique: the status waits past the last while the other takes its place.
+        for status, position in (
+            (name, order[-1][1] + 1),
+            (other, order[at][1]),
+            (name, order[beside][1]),
+        ):
+            moving = update(TrackingStatus).where(TrackingStatus.name == status)
+            connection.execute(moving.values(position=position))
 
 
 def rename(engine: Engine, name: str, new: str) -> str:
@@ -232,6 +265,19 @@ def give(  # the database, the status, its apps and day, then whether to create 
         changing = sorted(wanted - had)
         _set(connection, dict.fromkeys(changing, status), today)
     return Given(len(changing), len(wanted) - len(changing), created=created)
+
+
+def status_of(engine: Engine, appid: int) -> str | None:
+    """
+    Read an app's tracking status.
+
+    :param engine: The profile database.
+    :param appid: The app.
+    :return: Its status, or ``None`` when it has none.
+    """
+    query = select(TrackedApp.tracking_status).where(TrackedApp.appid == appid)
+    with engine.connect() as connection:
+        return connection.scalar(query)
 
 
 def clear(engine: Engine, appids: Iterable[int]) -> int:
