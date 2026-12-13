@@ -69,7 +69,8 @@ _NAMING: Final = Naming(
     "custom list",
     "list",
     "lists",
-    "there are no lists yet: create one with steam-manager lists create",
+    "there are no lists yet",
+    "create one with steam-manager lists create",
 )
 
 

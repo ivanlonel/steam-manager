@@ -52,6 +52,20 @@ _SEPARATORS: Final = ",;\t"
 class UserDataError(ValueError):
     """What the user asked of their own data can't be done, or what they gave can't be read."""
 
+    advice: str
+    """What to do about it on the command line, such as a command to run, or nothing."""
+
+    def __init__(self, message: str, *, advice: str = "") -> None:
+        """
+        Say what can't be done, and what the command line can do about it.
+
+        :param message: What can't be done, and why.
+        :param advice: A command or an option that helps, which only the commands print: a page
+            offers controls of its own.
+        """
+        super().__init__(message)
+        self.advice = advice
+
 
 class ImportFileError(UserDataError):
     """A file to import can't be: unreadable, not UTF-8, without a column, or with bad rows."""
@@ -292,6 +306,8 @@ class Naming:  # pylint: disable=too-many-instance-attributes
     """And several, such as ``statuses``."""
     none_yet: str
     """The error when there are none to choose from."""
+    add_one: str
+    """That error's advice: the command that adds one."""
 
     def clean(self, text: str) -> str:
         """
@@ -324,7 +340,7 @@ class Naming:  # pylint: disable=too-many-instance-attributes
         if name in names:
             return name
         if not names:
-            raise self.error(self.none_yet)
+            raise self.error(self.none_yet, advice=self.add_one)
         message = f'no {self.short} "{name}"; the {self.plural} are: {", ".join(names)}'
         raise self.error(message)
 
