@@ -4,6 +4,7 @@
 
 import json
 import re
+import sqlite3
 import sys
 from dataclasses import replace
 from datetime import date
@@ -14,6 +15,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, cast
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import URL, create_engine, text
+from sqlalchemy.exc import OperationalError
 
 from steam_manager.browse.app_page import STEAM_IMAGES
 from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
@@ -1049,6 +1051,11 @@ def test_list_routes_change_the_lists(client: TestClient, profile: WebProfile) -
             "a tracking status's name can't hold a control character, as 'a\\x1bb' does",
         ),
         ("statuses/move", {"name": "backlog", "up": True}, '"backlog" is already first'),
+        (
+            "statuses/remove",
+            {"name": "backlog", "to": "nope"},
+            'no status "nope"; the statuses are: backlog, playing, played, dropped, on-hold',
+        ),
         ("lists/create", {"name": "Co-op"}, 'there is already a list "Co-op"'),
         ("lists/delete", {"name": "nope"}, 'no list "nope"; the lists are: Co-op'),
         ("lists/rename", {"name": "Co-op", "new": " "}, "a custom list needs a name"),
@@ -1184,3 +1191,50 @@ def test_set_buttons_name_what_they_act_on(client: TestClient, profile: WebProfi
     for label in ("Rename backlog", "Remove backlog", "Rename Co-op", "Delete Co-op"):
         assert f'aria-label="{label}"' in page
     assert 'aria-label="Take it out of Co-op"' in app
+
+
+def test_app_page_escapes_its_organize_section(client: TestClient, profile: WebProfile) -> None:
+    """A status or a list named with markup shows on an app's page as text, in every place."""
+    status, listed = "<i>x</i>", '"><b>y</b>'
+    statuses.give(profile.writer, status, [620], TODAY, create=True)
+    custom_lists.add(profile.writer, listed, [620], create=True)
+
+    page = client.get(f"/p/{STEAMID}/app/620").text
+
+    assert status not in page
+    assert listed not in page
+    assert "Tracking status: <strong>&lt;i&gt;x&lt;/i&gt;</strong>" in page
+    assert 'aria-label="Take it out of &#34;&gt;&lt;b&gt;y&lt;/b&gt;"' in page
+    assert {
+        "action": "remove-from-list",
+        "target": "&#34;&gt;&lt;b&gt;y&lt;/b&gt;",
+        "appids": "620",
+    } in app_forms(page)
+
+
+def test_organize_raises_a_database_failure_other_than_busy(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A database failure other than another program's lock isn't refused: it is raised."""
+
+    def failing(*_args: object) -> str:
+        statement = "UPDATE tracked_app SET tracking_status = ?"
+        raise OperationalError(statement, {}, sqlite3.OperationalError("disk I/O error"))
+
+    monkeypatch.setattr("steam_manager.web.app._change", failing)
+
+    with pytest.raises(OperationalError, match="disk I/O error"):
+        organize(client, action="set-status", target="playing", appids=[620])
+
+
+def test_moving_a_status_down(client: TestClient, profile: WebProfile) -> None:
+    """The Down button's up=false moves a status one place towards the last."""
+    assert changed(client, "statuses/move", name="backlog", up="false") == (204, None)
+
+    assert [name for name, _ in statuses.listed(profile.reader)] == [
+        "playing",
+        "backlog",
+        "played",
+        "dropped",
+        "on-hold",
+    ]
