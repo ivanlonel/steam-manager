@@ -358,6 +358,18 @@ def test_profile_show_says_whether_it_asks_itad(
     assert not [line for line in lines if "secret-" in line]
 
 
+def test_itad_off_with_a_failing_store_says_off(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With the setting off, the profile doesn't ask IsThereAnyDeal, whatever the store says."""
+    add_profile(home)
+
+    run("profile", "show", credentials=LockedServiceStore(ITAD_SERVICE))
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if line.startswith("IsThereAnyDeal")] == ["IsThereAnyDeal: off"]
+
+
 def test_show_with_a_damaged_sign_in(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
