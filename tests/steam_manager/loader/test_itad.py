@@ -157,9 +157,31 @@ def test_two_currencies_make_the_answer_malformed() -> None:
     answer["history_low"]["low"]["price"]["currency"] = "EUR"
 
     with pytest.raises(
-        MalformedAnswerError, match="itad_app has prices in two currencies: EUR, USD"
+        MalformedAnswerError, match="itad_app has prices in more than one currency: EUR, USD"
     ):
         turned(620, answer)
+
+
+def test_three_currencies_are_named_together() -> None:
+    """Every currency an answer mixes is named, however many there are."""
+    answer = recorded("itad_app-620")
+    answer["prices"]["deals"][0]["price"]["currency"] = "BRL"
+    answer["history_low"]["low"]["price"]["currency"] = "EUR"
+
+    with pytest.raises(
+        MalformedAnswerError, match="itad_app has prices in more than one currency: BRL, EUR, USD"
+    ):
+        turned(620, answer)
+
+
+def test_a_deal_with_a_voucher_is_reported() -> None:
+    """Nothing stores a voucher, so a deal that needs one is counted where it sits."""
+    answer = recorded("itad_app-620")
+    answer["prices"]["deals"][0]["voucher"] = "SAVE10"
+
+    _, findings = turned(620, answer)
+
+    assert findings.unknown == Counter({"itad_app.prices.deals[].voucher": 1})
 
 
 def test_itad_fields_nothing_stores_are_reported() -> None:
