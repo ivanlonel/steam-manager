@@ -267,7 +267,11 @@ def _unasked(items: object, asked: Collection[str]) -> str | None:
         return "not a list of items"
     # An id of another shape, such as a list, would make ``in`` raise: it is refused too.
     matched = all(isinstance(game := item.get("id"), str) and game in asked for item in items)
-    return None if matched else "an item for a game not asked"
+    if not matched:
+        return "an item for a game not asked"
+    # A second item would replace the first unseen.
+    games = [item["id"] for item in items]
+    return None if len(set(games)) == len(games) else "two items for one game"
 
 
 async def _games(
