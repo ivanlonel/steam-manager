@@ -159,6 +159,27 @@ such as `app_dlc`, gives a section for each, so a DLC's page shows the game that
 prices and discounts of the offers its store page sells, such as the game alone or a bundle,
 follow too. Every appid on the page links to that app's page too.
 
+Under the links, **Organize** shows the app's tracking status and custom lists. It sets the status
+or clears it, takes the app out of a list or adds it to one, at once. **Name** boxes offer the
+statuses and the lists there are, and one nobody has yet is created on the way, as in a grid. The
+page shows the change once it reloads.
+
+## Statuses and lists
+
+**Statuses and lists**, linked from every grid and app page, does what the `tracking` and `lists`
+commands do to the sets themselves ([Tracking statuses and custom lists](tracking.md)):
+
+- Each tracking status, in order, with how many apps have it. **Up** and **Down** move it one place,
+  which only this page does. **Rename** renames it on its apps too. **Remove** removes it: when apps
+  have it, first choose the status they move to, dated today.
+- **Add a status** adds one after the others.
+- Each custom list, with how many apps it holds. **Rename** keeps its apps. **Delete** asks first
+  when it holds apps, such as `Delete the list Co-op and its 12 apps?`.
+- **Create a list** creates an empty one.
+
+A name taken, or one holding a control character, is refused with the reason, and a busy database
+gets the same answer as organizing apps.
+
 ## Download
 
 **Download** writes what the grid shows: the rows the WHERE box keeps, in the ORDER BY box's
