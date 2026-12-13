@@ -436,6 +436,10 @@ def _showing_apps(
             "images": app_images(sections),
             "sections": sections,
             "app_url": f"/p/{steamid}/app",
+            "status": statuses.status_of(profile.reader, appid),
+            "lists": custom_lists.lists_of(profile.reader, appid),
+            "statuses": [each for each, _ in statuses.listed(profile.reader)],
+            "list_names": [each for each, _ in custom_lists.listed(profile.reader)],
         }
         return templates.TemplateResponse(request, "app.html", context)
 

@@ -1027,3 +1027,63 @@ def test_set_routes_name_a_busy_database(tmp_path: Path) -> None:
     finally:
         close(busy)
         profile.writer.dispose()
+
+
+def app_forms(page: str) -> list[dict[str, str]]:
+    """
+    Read the hidden fields of an app page's organize forms.
+
+    :param page: The page.
+    :return: Each form's hidden fields, in the page's order.
+    """
+    forms = re.findall(
+        r'<form data-post="([^"]*)" data-arrays="appids">(.*?)</form>', page, re.DOTALL
+    )
+    assert {url for url, _ in forms} == {f"/p/{STEAMID}/organize"}
+    pattern = r'<input type="hidden" name="(\w+)" value="([^"]*)">'
+    return [dict(re.findall(pattern, body)) for _, body in forms]
+
+
+def test_app_page_organizes_its_app(client: TestClient, profile: WebProfile) -> None:
+    """An app's page shows its status and lists, with forms to change either, which work."""
+    statuses.give(profile.writer, "playing", [620], TODAY)
+    custom_lists.add(profile.writer, "Co-op", [620], create=True)
+
+    page = client.get(f"/p/{STEAMID}/app/620").text
+
+    assert "Tracking status: <strong>playing</strong>" in page
+    forms = app_forms(page)
+    assert forms == [
+        {"action": "set-status", "appids": "620"},
+        {"action": "clear-status", "appids": "620"},
+        {"action": "remove-from-list", "target": "Co-op", "appids": "620"},
+        {"action": "add-to-list", "appids": "620"},
+    ]
+    found = re.findall(r'<datalist id="(\w+)">(.*?)</datalist>', page, re.DOTALL)
+    options = {key: re.findall(r'<option value="([^"]*)">', body) for key, body in found}
+    assert options == {"statuses": STATUSES, "lists": ["Co-op"]}
+    assert '<script type="module" src="/static/forms.js"></script>' in page
+
+    sent = {**forms[0], "target": "played", "appids": [620]}
+    assert organize(client, **sent)[0] == 200
+    assert tracked(profile) == [(620, "played", "2026-12-13")]
+
+
+def test_app_page_of_an_app_not_organized(client: TestClient) -> None:
+    """An app with no status and in no list offers to give it one and to add it to one."""
+    page = client.get(f"/p/{STEAMID}/app/620").text
+
+    assert "Tracking status: <strong>none</strong>" in page
+    assert [form["action"] for form in app_forms(page)] == ["set-status", "add-to-list"]
+
+
+def test_app_page_nav_links_the_profile_and_the_sets(client: TestClient) -> None:
+    """An app's page links the profile, as the grid does, and the Statuses and lists page."""
+    page = client.get(f"/p/{STEAMID}/app/620").text
+
+    nav = re.search(r'<nav aria-label="Profile">(.*?)</nav>', page, re.DOTALL)
+    assert nav is not None
+    assert re.findall(r'<a href="([^"]*)">([^<]*)</a>', nav.group(1)) == [
+        ("/", str(STEAMID)),
+        (f"/p/{STEAMID}/statuses-and-lists", "Statuses and lists"),
+    ]
