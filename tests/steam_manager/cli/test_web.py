@@ -2,8 +2,10 @@
 
 import io
 import socket
+import sqlite3
 import sys
 import webbrowser
+from contextlib import closing
 from typing import TYPE_CHECKING, override
 
 import pytest
@@ -13,8 +15,8 @@ from fastapi.testclient import TestClient
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
-from steam_manager.profiles import ARCHIVE_FILE, SETTINGS_FILE
-from tests.steam_manager.cli.conftest import GABEN, OTHER, add_profile
+from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE, SETTINGS_FILE
+from tests.steam_manager.cli.conftest import GABEN, NOW, OTHER, add_profile
 from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:
@@ -255,3 +257,23 @@ def test_web_skips_a_broken_profile(
         client.get("/", follow_redirects=False).headers["location"] == f"/p/{GABEN}/grid/v_games"
     )
     assert len(opened) == 1
+
+
+def test_web_dates_changes_by_the_local_date(run: Run, home: Path, served: Served) -> None:
+    """A tracking status given in the browser is dated by this computer's local date."""
+    folder = add_profile(home)
+
+    assert run("web", "--port", "0", "--no-browser") == 0
+
+    [(server, _)] = served
+    assert isinstance(server.config.app, FastAPI)
+    client = TestClient(server.config.app, base_url="http://127.0.0.1")
+    answer = client.post(
+        f"/p/{GABEN}/organize",
+        json={"action": "set-status", "target": "playing", "appids": [620]},
+        headers={"Origin": "http://127.0.0.1"},
+    )
+    assert answer.status_code == 200
+    with closing(sqlite3.connect(folder / DATABASE_FILE)) as connection:
+        found = connection.execute("SELECT tracking_status_changed FROM tracked_app").fetchall()
+    assert found == [(NOW.astimezone().date().isoformat(),)]

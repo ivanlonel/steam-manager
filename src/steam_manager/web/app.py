@@ -1,5 +1,5 @@
 """
-Serve the profiles' tables and reports: pages, and the JSON the grid asks for.
+Serve the profiles' tables and reports, pages and the JSON the grid asks for, and organize apps.
 
 The server answers this computer alone. A request naming another host is refused, which stops DNS
 rebinding; one that could change something is refused unless it comes from the server's own pages;
@@ -9,6 +9,8 @@ and every answer forbids scripts but the server's own, so text from a store can'
 import math
 import threading
 from dataclasses import dataclass
+from datetime import date
+from enum import StrEnum
 from functools import partial
 from tempfile import SpooledTemporaryFile
 from typing import IO, TYPE_CHECKING, Annotated, Final
@@ -20,13 +22,15 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, PackageLoader, StrictUndefined
-from sqlalchemy.exc import DBAPIError
+from pydantic import BaseModel, PositiveInt
+from sqlalchemy.exc import DBAPIError, OperationalError
 
 from steam_manager.browse.app_page import app_images, app_sections
 from steam_manager.browse.grid import (
     PAGE_SIZES,
     GridColumn,
     column_filter,
+    filtered_appids,
     grid_columns,
     guarded,
     list_values,
@@ -36,6 +40,7 @@ from steam_manager.browse.grid import (
     shown_columns,
 )
 from steam_manager.browse.sql import QueryError, and_condition, order_to_front
+from steam_manager.db.engine import BUSY, is_busy
 from steam_manager.db.reports import reports
 from steam_manager.export import (
     Format,
@@ -46,17 +51,26 @@ from steam_manager.export import (
     export_rows,
     exportable,
 )
+from steam_manager.organize import custom_lists, statuses
+from steam_manager.organize.common import UserDataError, app_count, clean_name, unknown_apps
 from steam_manager.profiles import SettingsError, read_settings, save_settings
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sqlalchemy import Engine
 
     from steam_manager.profiles import Settings
 
-__all__ = ["CONTENT_SECURITY_POLICY", "DOWNLOAD_SECONDS", "WebProfile", "make_web_app"]
+__all__ = [
+    "CONTENT_SECURITY_POLICY",
+    "DOWNLOAD_SECONDS",
+    "HOSTS",
+    "OrganizeAction",
+    "WebProfile",
+    "make_web_app",
+]
 
 CONTENT_SECURITY_POLICY: Final = (
     "default-src 'self'; img-src 'self' https:; object-src 'none'; frame-ancestors 'none'"
@@ -76,6 +90,10 @@ _SPOOLED_BYTES: Final = 16 * 1024 * 1024
 """How much of a download stays in memory before it moves to a temporary file."""
 _CHUNK_BYTES: Final = 64 * 1024
 """How much of a download goes out at a time."""
+_STATUS: Final = "tracking status"
+"""What a status is called in its errors."""
+_LIST: Final = "custom list"
+"""What a list is called in its errors."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +106,38 @@ class WebProfile:
     """Its settings, as they were when the server started."""
     reader: Engine
     """Its database, opened read-only."""
+    writer: Engine
+    """Its database, opened to change the user's own data: tracking statuses and custom lists."""
+
+
+class OrganizeAction(StrEnum):
+    """What organizing does to the apps chosen."""
+
+    SET_STATUS = "set-status"
+    """Give them a tracking status, created first when nobody has it yet."""
+    CLEAR_STATUS = "clear-status"
+    """Take their tracking status away."""
+    ADD_TO_LIST = "add-to-list"
+    """Put them in a custom list, created first when it doesn't exist yet."""
+    REMOVE_FROM_LIST = "remove-from-list"
+    """Take them out of a custom list."""
+
+
+class _Organizing(BaseModel):
+    """What to organize: the apps, ticked or kept by a grid's filter, and what to do to them."""
+
+    action: OrganizeAction
+    """What to do."""
+    target: str = ""
+    """The tracking status or custom list, as typed; unused to clear a status."""
+    appids: list[PositiveInt] | None = None
+    """The apps ticked, or ``None`` for those a grid's filter keeps."""
+    grid: str | None = None
+    """The table or report whose filter keeps the apps, or ``None`` for ticked apps."""
+    where: str = ""
+    """That grid's filter, as the grid applied it; empty for none."""
+    apply: bool = False
+    """For a grid's apps: change them, instead of asking first."""
 
 
 async def _guard(
@@ -164,11 +214,14 @@ def _columns(profile: WebProfile, name: str) -> list[GridColumn]:
     return grid_columns(profile.reader, name, home_country=profile.settings.home_country)
 
 
-def make_web_app(profiles: Sequence[WebProfile]) -> FastAPI:
+def make_web_app(
+    profiles: Sequence[WebProfile], *, today: Callable[[], date] = date.today
+) -> FastAPI:
     """
     Build the web interface over some profiles.
 
     :param profiles: The profiles to show, each already opened.
+    :param today: Tells the local date, which a change to the user's own data is dated by.
     :return: The application, for uvicorn to serve.
     """
     served = {profile.settings.steamid: profile for profile in profiles}
@@ -185,6 +238,7 @@ def make_web_app(profiles: Sequence[WebProfile]) -> FastAPI:
     _filtering(app, served)
     _downloading(app, served)
     _choosing(app, served)
+    _organizing(app, served, today)
     return app
 
 
@@ -461,3 +515,145 @@ def _choosing(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
                 profile.folder, settings.model_copy(update={"columns": frozendict(kept)})
             )
         return Response(status_code=204)
+
+
+def _organizing(app: FastAPI, served: Mapping[int, WebProfile], today: Callable[[], date]) -> None:
+    """
+    Give apps a tracking status or put them in a custom list, or take either away.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param today: Tells the local date, which a status given is dated by.
+    """
+
+    @app.post("/p/{steamid}/organize")
+    def organize(steamid: int, asked: _Organizing) -> Response:
+        profile = _served(served, steamid, asked.grid)
+        if (asked.appids is None) == (asked.grid is None):
+            return _refused(UserDataError("name the apps, or the grid whose filter keeps them"))
+        try:
+            name = _named(asked)
+            if asked.grid is not None:
+                appids = filtered_appids(profile.reader, asked.grid, where=asked.where)
+                if not appids:
+                    return JSONResponse({"apps": 0, "message": "The filter keeps no app."})
+                if not asked.apply:
+                    question = _question(profile, asked.action, name, len(appids))
+                    return JSONResponse({"apps": len(appids), "question": question})
+            else:
+                appids = asked.appids or []
+            message = _change(profile, asked.action, name, appids, today())
+        except (UserDataError, QueryError) as error:
+            return _refused(error)
+        except OperationalError as error:
+            if not is_busy(error):
+                raise
+            return JSONResponse({"error": BUSY}, status_code=409)
+        return JSONResponse(
+            {
+                "apps": len(set(appids)),
+                "message": message,
+                "statuses": [each for each, _ in statuses.listed(profile.reader)],
+                "lists": [each for each, _ in custom_lists.listed(profile.reader)],
+            }
+        )
+
+
+def _named(asked: _Organizing) -> str:
+    """
+    Read the tracking status or custom list a request names.
+
+    :param asked: The request.
+    :return: The name without the spaces around it.
+    :raise steam_manager.organize.common.UserDataError: When a status to give or a list to add to
+        is left empty or holds a control character.
+    """
+    match asked.action:
+        case OrganizeAction.SET_STATUS:
+            return clean_name(asked.target, _STATUS)
+        case OrganizeAction.ADD_TO_LIST:
+            return clean_name(asked.target, _LIST)
+        case _:
+            return asked.target.strip()
+
+
+def _question(profile: WebProfile, action: OrganizeAction, name: str, count: int) -> str:
+    """
+    Ask before changing the apps a grid's filter keeps, saying what it creates.
+
+    :param profile: The profile.
+    :param action: What to do.
+    :param name: The tracking status or custom list.
+    :param count: How many apps the filter keeps.
+    :return: The question.
+    :raise steam_manager.organize.custom_lists.ListError: When the list to take them out of
+        doesn't exist.
+    """
+    apps = app_count(count)
+    match action:
+        case OrganizeAction.SET_STATUS:
+            there = [each for each, _ in statuses.listed(profile.reader)]
+            creates = "" if name in there else f" It creates the status {name}."
+            return f"Give the status {name} to {apps}, every one the filter keeps?{creates}"
+        case OrganizeAction.CLEAR_STATUS:
+            return f"Clear the status of {apps}, every one the filter keeps?"
+        case OrganizeAction.ADD_TO_LIST:
+            there = [each for each, _ in custom_lists.listed(profile.reader)]
+            creates = "" if name in there else f" It creates the list {name}."
+            return f"Add {apps}, every one the filter keeps, to {name}?{creates}"
+        case OrganizeAction.REMOVE_FROM_LIST:
+            custom_lists.known(profile.reader, name)
+            return f"Take {apps}, every one the filter keeps, out of {name}?"
+
+
+def _change(  # the profile, then what to do, to which apps and when
+    profile: WebProfile, action: OrganizeAction, name: str, appids: Sequence[int], day: date
+) -> str:
+    """
+    Change the apps' tracking status or custom list, and say what changed.
+
+    :param profile: The profile.
+    :param action: What to do.
+    :param name: The tracking status or custom list.
+    :param appids: The apps.
+    :param day: The local date, which a status given is dated by.
+    :return: What changed, in a sentence or two.
+    :raise steam_manager.organize.common.UserDataError: When the list to take them out of doesn't
+        exist.
+    :raise sqlalchemy.exc.OperationalError: When another program holds the write lock for too
+        long.
+    """
+    writer = profile.writer
+    match action:
+        case OrganizeAction.SET_STATUS:
+            given = statuses.give(writer, name, appids, day, create=True)
+            had = f"; {app_count(given.had)} had it already" if given.had else ""
+            created = f" Created the status {name}." if given.created else ""
+            done = f"Gave {name} to {app_count(given.changed)}{had}.{created}"
+            return done + _not_fetched(profile, appids)
+        case OrganizeAction.CLEAR_STATUS:
+            return f"Cleared the status of {app_count(statuses.clear(writer, appids))}."
+        case OrganizeAction.ADD_TO_LIST:
+            added = custom_lists.add(writer, name, appids, create=True)
+            were = "was" if added.had == 1 else "were"
+            had = f"; {app_count(added.had)} {were} in it already" if added.had else ""
+            created = f" Created the list {name}." if added.created else ""
+            done = f"Added {app_count(added.added)} to {name}{had}.{created}"
+            return done + _not_fetched(profile, appids)
+        case OrganizeAction.REMOVE_FROM_LIST:
+            return f"Took {app_count(custom_lists.remove(writer, name, appids))} out of {name}."
+
+
+def _not_fetched(profile: WebProfile, appids: Iterable[int]) -> str:
+    """
+    Count the apps no sync has fetched yet, which the next sync fetches.
+
+    :param profile: The profile.
+    :param appids: The apps.
+    :return: A sentence saying so, with a space before it, or nothing when there are none.
+    """
+    unknown = unknown_apps(profile.reader, appids)
+    if not unknown:
+        return ""
+    are, them = ("isn't", "it") if len(unknown) == 1 else ("aren't", "them")
+    return f" {app_count(len(unknown))} {are} in the database yet: the next sync fetches {them}."

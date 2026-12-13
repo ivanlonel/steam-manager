@@ -16,10 +16,12 @@ if TYPE_CHECKING:
     from sqlalchemy.exc import DBAPIError
     from sqlalchemy.pool import ConnectionPoolEntry
 
-__all__ = ["MINIMUM_SQLITE", "WAL_WAIT", "is_busy", "open_database", "use_wal"]
+__all__ = ["BUSY", "MINIMUM_SQLITE", "WAL_WAIT", "is_busy", "open_database", "use_wal"]
 
 MINIMUM_SQLITE: Final = (3, 44)
 """The oldest SQLite the database works with: the reports order rows inside aggregates."""
+BUSY: Final = "another program is writing this profile's files: try again once it ends"
+"""What the user is told when another program holds a profile's file for too long."""
 WAL_WAIT: Final = 5.0
 """Seconds to wait for another process before switching a file to WAL, as for any other lock."""
 
