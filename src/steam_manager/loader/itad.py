@@ -19,7 +19,6 @@ _DEAL: Final = frozenset(
         "price",
         "regular",
         "cut",
-        "voucher",
         "store_low",
         "flag",
         "drm",
@@ -41,16 +40,16 @@ def prices(
     The best deal is the lowest price, then the lowest shop id. Not stored: the prices' and the
     historical low's ``id``, the game the answer names; each shop's ``id``, which breaks ties,
     as its name is stored; each amount's ``amount``, which ``amount_int`` repeats; each deal's
-    ``voucher`` (none comes by default), ``store_low``, ``flag``, ``drm``, ``platforms``,
-    ``timestamp`` and ``expiry``; and the prices' ``all_time`` low, which the historical low
-    repeats with its shop and date.
+    ``store_low``, ``flag``, ``drm``, ``platforms``, ``timestamp`` and ``expiry``; and the
+    prices' ``all_time`` low, which the historical low repeats with its shop and date. A deal's
+    ``voucher`` is reported: none comes by default, and nothing stores it.
 
     :param appid: The app.
     :param country: The home country the prices were asked for.
     :param answer: IsThereAnyDeal's game for the appid, its prices and its historical low.
     :param rows: Where the row goes.
     :param findings: Where fields nothing stores are counted.
-    :raise MalformedAnswerError: When the amounts come in two currencies.
+    :raise MalformedAnswerError: When the amounts come in more than one currency.
     """
     findings.rest(answer, "itad_app", {"game", "prices", "history_low"})
     if answer.game is None:
@@ -75,7 +74,7 @@ def prices(
         amounts += _low(low, answer, findings)
     currencies = sorted({amount.currency for amount in amounts})
     if len(currencies) > 1:
-        message = f"itad_app has prices in two currencies: {', '.join(currencies)}"
+        message = f"itad_app has prices in more than one currency: {', '.join(currencies)}"
         raise MalformedAnswerError(message)
     rows.add(
         ItadApp,
