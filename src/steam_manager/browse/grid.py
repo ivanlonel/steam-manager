@@ -133,6 +133,11 @@ _READING: Final = frozenset(
 """The actions the authorizer allows the user's SQL: reading, and nothing else."""
 _STEPS: Final = 1000
 """SQLite's virtual machine steps between two looks at the clock."""
+_MOST_BYTES: Final = 16 * 1024 * 1024
+"""
+The most one string or blob may hold under the guard: SQLite looks at the clock between steps,
+and one step building a bigger value, as ``randomblob(30000000)`` does, overshoots the limit.
+"""
 _OPERATOR: Final = re.compile(r"\s*(<=|>=|<>|!=|=|<|>)\s*(.*)", re.DOTALL)
 """A header filter's value that starts with a comparison: the operator, then the operand."""
 _NUMBER: Final = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?")
@@ -226,12 +231,15 @@ def guarded(connection: Connection, *, seconds: float | None) -> Generator[None]
     """
     Run the user's SQL with SQLite allowing nothing but reading, and stopping it in time.
 
+    One value may hold at most 16 MiB meanwhile, so that no single step outlasts the limit.
+
     :param connection: The connection the SQL runs on.
     :param seconds: How long it may run before it is interrupted; ``None`` for as long as it takes.
     :yield: Nothing; the guard ends with the block.
     """
     raw = cast("sqlite3.Connection", connection.connection.driver_connection)
     raw.set_authorizer(_authorize)
+    length = raw.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MOST_BYTES)
     if seconds is not None:
         deadline = time.monotonic() + seconds
         raw.set_progress_handler(lambda: time.monotonic() > deadline, _STEPS)
@@ -239,6 +247,7 @@ def guarded(connection: Connection, *, seconds: float | None) -> Generator[None]
         yield
     finally:
         raw.set_authorizer(None)
+        raw.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, length)
         raw.set_progress_handler(None, 0)
 
 
