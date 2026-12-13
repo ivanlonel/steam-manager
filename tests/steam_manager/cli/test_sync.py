@@ -198,6 +198,29 @@ def test_catalog_fetch_full_force(run: Run, home: Path) -> None:
     assert steam.items_asked("BR") == [400, 620, 400, 620]
 
 
+def test_catalog_fetch_shows_the_opening_as_a_part(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The full catalog shows opening the profile as a part before its own, as a sync does."""
+    add_profile(home)
+    steam = FakeSteam(listings={"BR": [620]})
+    run("sync", "catalog", steam=steam)
+    capsys.readouterr()
+
+    assert run("catalog", "fetch", "--full", steam=steam) == 0
+    assert capsys.readouterr().err.splitlines()[0] == "opening: done"
+
+
+def test_catalog_import_shows_the_opening_as_a_part(
+    run: Run, home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An import shows opening the profile as a part before its own, as a sync does."""
+    add_profile(home)
+
+    assert run("catalog", "import", str(write_notebook(tmp_path / "kaggle"))) == 0
+    assert capsys.readouterr().err.splitlines()[0] == "opening: done"
+
+
 def test_sync_force(run: Run, home: Path) -> None:
     """With --force, a sync asks the apps whose full entries are fresh too."""
     add_profile(home)
@@ -445,7 +468,7 @@ def test_fetch_full_on_a_never_listed_profile_says_to_list_first(
     assert run("catalog", "fetch", "--full", steam=steam) == 1
 
     error = "error: the catalog isn't listed yet: run steam-manager sync catalog first\n"
-    assert capsys.readouterr().err == error
+    assert capsys.readouterr().err == f"opening: done\n{error}"
     assert not steam.asked
 
 
@@ -460,6 +483,19 @@ def test_the_renewal_shows_as_a_part(
     assert run("sync", "library", steam=FakeSteam(fail=auth, token=ACCESS)) == 0
 
     assert "sign-in: done" in capsys.readouterr().err.splitlines()
+
+
+def test_opening_the_profile_shows_as_a_part_before_the_steps(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Opening the profile, which can load the whole archive, shows as a part before the steps."""
+    add_profile(home)
+
+    assert run("sync", "lookups", steam=FakeSteam()) == 0
+
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[0] == "opening: done"
+    assert lines[1].startswith("lookups: ")
 
 
 def test_a_terminal_gets_bars_and_a_pipe_lines() -> None:

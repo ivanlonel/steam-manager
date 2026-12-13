@@ -3,7 +3,7 @@
 import os
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
 from operator import attrgetter
@@ -34,7 +34,8 @@ from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.store import API_LANGUAGES
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import Callable, Generator, Mapping
+    from contextlib import AbstractContextManager
 
     from sqlalchemy import Engine
 
@@ -349,7 +350,11 @@ def _loaded_before(engine: Engine) -> bool:
 
 @contextmanager
 def open_profile(
-    folder: Path, *, rebuild_all: bool = False, skip_load: bool = False
+    folder: Path,
+    *,
+    rebuild_all: bool = False,
+    skip_load: bool = False,
+    opening: Callable[[], AbstractContextManager[object]] = nullcontext,
 ) -> Generator[OpenProfile]:
     """
     Open a profile, bringing its database up to date with this release and its archive.
@@ -366,22 +371,25 @@ def open_profile(
         on the user's own data does while a sync runs. Steam tables no load has filled yet, such
         as those a new release recreated, are loaded all the same, or the database would hold no
         app; and a rebuild asked for is never skipped.
+    :param opening: Gives the block the open's work runs in, as a progress shows it: after a
+        release changes the Steam tables, it loads the whole archive, which takes minutes.
     :yield: The open profile.
     """
     settings = read_settings(folder)
     with Archive(folder / ARCHIVE_FILE) as archive:
         engine = open_database(folder / DATABASE_FILE)
         try:
-            upgrade_user_tables(engine)
-            ensure_steam_schema(engine)
-            report = (
-                LoadReport()
-                if skip_load and not rebuild_all and _loaded_before(engine)
-                else (rebuild if rebuild_all else load)(
-                    archive, engine, countries=settings.countries
+            with opening():
+                upgrade_user_tables(engine)
+                ensure_steam_schema(engine)
+                report = (
+                    LoadReport()
+                    if skip_load and not rebuild_all and _loaded_before(engine)
+                    else (rebuild if rebuild_all else load)(
+                        archive, engine, countries=settings.countries
+                    )
                 )
-            )
-            create_views(engine, home_country=settings.home_country)
+                create_views(engine, home_country=settings.home_country)
             yield OpenProfile(folder, settings, archive, engine, report)
         finally:
             engine.dispose()

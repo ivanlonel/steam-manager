@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, NoReturn, cast
@@ -17,7 +17,7 @@ from steam_manager.db.engine import open_database
 from steam_manager.db.schema.apps import App
 from steam_manager.db.steam_schema import ensure_steam_schema
 from steam_manager.db.user_tables import CustomList, CustomListApp, TrackedApp, TrackingStatus
-from steam_manager.loader import LoadReport
+from steam_manager.loader import LoadReport, load
 from steam_manager.profiles import (
     ARCHIVE_FILE,
     DATABASE_FILE,
@@ -36,7 +36,7 @@ from tests.steam_manager._locks import write_locked
 from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, MutableMapping
+    from collections.abc import Callable, Generator, MutableMapping, Sequence
 
     from sqlalchemy import Engine
 
@@ -263,6 +263,31 @@ def test_opening_loads_what_was_archived(tmp_path: Path) -> None:
     assert names == ["Portal 2"]
     assert profile.report.loaded["app"] >= 1
     assert profile.settings.home_country == "BR"
+
+
+def test_opening_shows_as_a_block_around_the_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The open's load runs inside its opening block, which has ended when the body runs."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    events: list[str] = []
+
+    def loading(archive: Archive, engine: Engine, *, countries: Sequence[str]) -> LoadReport:
+        events.append("load")
+        return load(archive, engine, countries=countries)
+
+    @contextmanager
+    def opening() -> Generator[None]:
+        events.append("began")
+        yield
+        events.append("ended")
+
+    monkeypatch.setattr("steam_manager.profiles.load", loading)
+
+    with open_profile(folder, opening=opening):
+        events.append("body")
+
+    assert events == ["began", "load", "ended", "body"]
 
 
 def test_opening_to_rebuild_skips_the_load(
