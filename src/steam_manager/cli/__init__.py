@@ -28,7 +28,7 @@ from steam_manager.cli import (
     web,
 )
 from steam_manager.cli.common import Context, ProfileChoiceError, fail
-from steam_manager.db.engine import is_busy
+from steam_manager.db.engine import BUSY, is_busy
 from steam_manager.db.user_schema import DatabaseVersionError
 from steam_manager.profiles import SettingsError, default_home
 from steam_manager.transport import Transport, make_client
@@ -155,8 +155,7 @@ def main() -> None:
         if not is_busy(error):
             raise
         # Never the error's own text: it holds the statement and its parameters.
-        message = "another program is writing this profile's files: try again once it ends"
-        sys.exit(fail(message))
+        sys.exit(fail(BUSY))
     except DatabaseError as error:
         # Exactly the driver's DatabaseError: a subclass, such as IntegrityError, is a bug.
         exact = type(error.orig) is sqlite3.DatabaseError  # pylint: disable=unidiomatic-typecheck  # not a subclass

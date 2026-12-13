@@ -3,16 +3,20 @@
 import json
 import re
 import sys
+from dataclasses import replace
+from datetime import date
 from functools import partial
 from typing import TYPE_CHECKING, Final, cast
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import URL, create_engine, text
 
 from steam_manager.browse.app_page import STEAM_IMAGES
 from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
+from steam_manager.db.engine import BUSY, open_database
 from steam_manager.export import export_rows
+from steam_manager.organize import custom_lists
 from steam_manager.profiles import (
     DATABASE_FILE,
     SETTINGS_FILE,
@@ -23,6 +27,7 @@ from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.web import app as web_app
 from steam_manager.web.app import CONTENT_SECURITY_POLICY, WebProfile, make_web_app
 from tests.steam_manager._database import portal_profile
+from tests.steam_manager._locks import write_locked
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
@@ -32,6 +37,10 @@ STEAMID: Final = INDIVIDUAL_BASE + 1234
 """The profile's SteamID64."""
 LOCAL: Final = "http://127.0.0.1"
 """Where the server answers."""
+TODAY: Final = date(2026, 12, 13)
+"""The day the server dates changes on."""
+STATUSES: Final = ["backlog", "playing", "played", "dropped", "on-hold"]
+"""The tracking statuses a profile starts with, in order."""
 _CONFIG: Final = re.compile(
     r'<script type="application/json" id="grid-config">(.*?)</script>', re.DOTALL
 )
@@ -44,7 +53,7 @@ def web_profile(home: Path, steamid: int = STEAMID, *, name: str | None = None) 
     :param home: The data folder.
     :param steamid: The profile's SteamID64.
     :param name: A name to give Portal 2 instead of its own, or ``None``.
-    :return: The profile, read through its reader.
+    :return: The profile, read through its reader and written through its writer.
     """
     folder = portal_profile(home, steamid)
     if name is not None:
@@ -52,7 +61,18 @@ def web_profile(home: Path, steamid: int = STEAMID, *, name: str | None = None) 
             connection.execute(
                 text("UPDATE app SET name = :name WHERE appid = 620"), {"name": name}
             )
-    return WebProfile(folder, read_settings(folder), open_reader(folder / DATABASE_FILE))
+    path = folder / DATABASE_FILE
+    return WebProfile(folder, read_settings(folder), open_reader(path), open_database(path))
+
+
+def close(profile: WebProfile) -> None:
+    """
+    Dispose of a profile's engines.
+
+    :param profile: The profile.
+    """
+    profile.reader.dispose()
+    profile.writer.dispose()
 
 
 @pytest.fixture(name="profile")
@@ -65,7 +85,7 @@ def profile_fixture(tmp_path: Path) -> Generator[WebProfile]:
     """
     profile = web_profile(tmp_path)
     yield profile
-    profile.reader.dispose()
+    close(profile)
 
 
 @pytest.fixture(name="client")
@@ -76,7 +96,7 @@ def client_fixture(profile: WebProfile) -> Generator[TestClient]:
     :param profile: The profile.
     :yield: A client of the server, at its own address.
     """
-    with TestClient(make_web_app([profile]), base_url=LOCAL) as client:
+    with TestClient(make_web_app([profile], today=lambda: TODAY), base_url=LOCAL) as client:
         yield client
 
 
@@ -107,7 +127,7 @@ def test_index_lists_profiles(tmp_path: Path) -> None:
     with TestClient(make_web_app(profiles), base_url=LOCAL) as client:
         answer = client.get("/")
     for profile in profiles:
-        profile.reader.dispose()
+        close(profile)
 
     assert answer.status_code == 200
     assert f"/p/{STEAMID}/grid/v_games" in answer.text
@@ -251,7 +271,7 @@ def test_store_text_reaches_the_grid_as_data(tmp_path: Path) -> None:
     profile = web_profile(tmp_path, name=name)
     with TestClient(make_web_app([profile]), base_url=LOCAL) as client:
         answer = client.get(f"/p/{STEAMID}/rows/v_games", params={"where": "appid = 620"})
-    profile.reader.dispose()
+    close(profile)
 
     assert answer.headers["content-type"] == "application/json"
     assert answer.json()["data"][0]["name"] == name
@@ -368,7 +388,7 @@ def test_app_page_escapes_store_text(tmp_path: Path) -> None:
     profile = web_profile(tmp_path, name="<img src=x onerror=alert(1)>")
     with TestClient(make_web_app([profile]), base_url=LOCAL) as client:
         page = client.get(f"/p/{STEAMID}/app/620").text
-    profile.reader.dispose()
+    close(profile)
 
     assert "&lt;img src=x onerror=alert(1)&gt;" in page
     assert "<img src=x" not in page
@@ -497,7 +517,223 @@ def test_app_page_links_a_deal_only_on_the_web(tmp_path: Path, url: str, *, link
         )
     with TestClient(make_web_app([profile]), base_url=LOCAL) as client:
         page = client.get(f"/p/{STEAMID}/app/620").text
-    profile.reader.dispose()
+    close(profile)
 
     assert (f'href="{url}"' in page) is linked
     assert ("IsThereAnyDeal" in page) is linked
+
+
+def organize(client: TestClient, **body: object) -> tuple[int, dict[str, object]]:
+    r"""
+    Ask the server to organize apps, as its own pages do.
+
+    :param client: The client.
+    :param \*\*body: The request's JSON.
+    :return: The answer's status and JSON.
+    """
+    answer = client.post(f"/p/{STEAMID}/organize", json=body, headers={"Origin": LOCAL})
+    return answer.status_code, answer.json()
+
+
+def tracked(profile: WebProfile) -> list[tuple[int, str, str]]:
+    """
+    Read every tracked app.
+
+    :param profile: The profile.
+    :return: Each app, its status and the day it changed, by appid.
+    """
+    query = "SELECT appid, tracking_status, tracking_status_changed FROM tracked_app ORDER BY 1"
+    with profile.reader.connect() as connection:
+        return [(row[0], row[1], row[2]) for row in connection.exec_driver_sql(query)]
+
+
+def test_organize_gives_ticked_apps_a_status(client: TestClient, profile: WebProfile) -> None:
+    """Ticked apps take the status at once, dated today, and the answer says what changed."""
+    assert organize(client, action="set-status", target="playing", appids=[620]) == (
+        200,
+        {"apps": 1, "message": "Gave playing to 1 app.", "statuses": STATUSES, "lists": []},
+    )
+    assert tracked(profile) == [(620, "playing", "2026-12-13")]
+
+    _, body = organize(client, action="set-status", target="playing", appids=[620])
+    assert body["message"] == "Gave playing to 0 apps; 1 app had it already."
+
+
+def test_organize_creates_a_status_on_the_way(client: TestClient, profile: WebProfile) -> None:
+    """A status nobody has yet is created, without its spaces, and the answer says so."""
+    status, body = organize(client, action="set-status", target=" wishlisted ", appids=[620])
+
+    assert status == 200
+    assert body["message"] == "Gave wishlisted to 1 app. Created the status wishlisted."
+    assert body["statuses"] == [*STATUSES, "wishlisted"]
+    assert tracked(profile) == [(620, "wishlisted", "2026-12-13")]
+
+
+def test_organize_clears_a_status(client: TestClient, profile: WebProfile) -> None:
+    """Clearing counts only the apps that had a status."""
+    organize(client, action="set-status", target="playing", appids=[620])
+
+    status, body = organize(client, action="clear-status", appids=[620, 440])
+
+    assert (status, body["message"]) == (200, "Cleared the status of 1 app.")
+    assert tracked(profile) == []
+
+
+def test_organize_adds_to_and_removes_from_a_list(client: TestClient, profile: WebProfile) -> None:
+    """Apps go in a list, created on the way, and come out of it, each change counted."""
+    _, body = organize(client, action="add-to-list", target="Co-op", appids=[620])
+    assert body["message"] == "Added 1 app to Co-op. Created the list Co-op."
+    assert body["lists"] == ["Co-op"]
+
+    _, body = organize(client, action="add-to-list", target="Co-op", appids=[620])
+    assert body["message"] == "Added 0 apps to Co-op; 1 app was in it already."
+
+    _, body = organize(client, action="remove-from-list", target="Co-op", appids=[620])
+    assert body["message"] == "Took 1 app out of Co-op."
+    assert custom_lists.listed(profile.reader) == [("Co-op", 0)]
+
+
+def test_organize_names_apps_no_sync_has_fetched(client: TestClient) -> None:
+    """Apps the database doesn't hold yet are counted, as the next sync fetches them."""
+    _, body = organize(client, action="set-status", target="backlog", appids=[999999])
+    assert body["message"] == (
+        "Gave backlog to 1 app. 1 app isn't in the database yet: the next sync fetches it."
+    )
+
+    _, body = organize(client, action="add-to-list", target="Later", appids=[620, 9998, 9999])
+    assert body["message"] == (
+        "Added 3 apps to Later. Created the list Later."
+        " 2 apps aren't in the database yet: the next sync fetches them."
+    )
+
+
+def test_organize_a_search_asks_first(client: TestClient, profile: WebProfile) -> None:
+    """The rows a filter keeps change only once asked again, after the question names them."""
+    asked = {
+        "action": "set-status",
+        "target": "playing",
+        "grid": "v_games",
+        "where": "appid = 620",
+    }
+
+    assert organize(client, **asked) == (
+        200,
+        {"apps": 1, "question": "Give the status playing to 1 app, every one the filter keeps?"},
+    )
+    assert tracked(profile) == []
+
+    status, body = organize(client, **asked, apply=True)
+    assert (status, body["message"]) == (200, "Gave playing to 1 app.")
+    assert tracked(profile) == [(620, "playing", "2026-12-13")]
+
+
+@pytest.mark.parametrize(
+    ("action", "target", "question"),
+    [
+        (
+            "set-status",
+            " new ",
+            "Give the status new to 1 app, every one the filter keeps? It creates the status new.",
+        ),
+        ("clear-status", "", "Clear the status of 1 app, every one the filter keeps?"),
+        (
+            "add-to-list",
+            "Later",
+            "Add 1 app, every one the filter keeps, to Later? It creates the list Later.",
+        ),
+        ("add-to-list", "Co-op", "Add 1 app, every one the filter keeps, to Co-op?"),
+        ("remove-from-list", "Co-op", "Take 1 app, every one the filter keeps, out of Co-op?"),
+    ],
+)
+def test_organize_a_search_says_what_it_does(
+    client: TestClient, profile: WebProfile, action: str, target: str, question: str
+) -> None:
+    """Each action's question names the apps, the status or list, and what it creates."""
+    custom_lists.create(profile.writer, "Co-op")
+
+    body = {"action": action, "target": target, "grid": "v_games", "where": "appid = 620"}
+
+    assert organize(client, **body) == (200, {"apps": 1, "question": question})
+
+
+def test_organize_a_search_that_keeps_no_app(client: TestClient) -> None:
+    """A filter that keeps no app asks nothing and says so."""
+    assert organize(client, action="clear-status", grid="v_games", where="appid = 1") == (
+        200,
+        {"apps": 0, "message": "The filter keeps no app."},
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ({"action": "clear-status"}, 400),
+        ({"action": "clear-status", "appids": [620], "grid": "v_games"}, 400),
+        ({"action": "clear-status", "grid": "nope"}, 404),
+        ({"action": "clear-status", "grid": "tracking_status"}, 400),
+        ({"action": "clear-status", "grid": "v_games", "where": "1; DROP TABLE app"}, 400),
+        ({"action": "set-status", "target": "a\x1bb", "appids": [620]}, 400),
+        ({"action": "set-status", "target": "  ", "appids": [620]}, 400),
+        ({"action": "remove-from-list", "target": "x", "appids": [620]}, 400),
+        ({"action": "clear-status", "appids": [0]}, 422),
+        ({"action": "rename", "appids": [620]}, 422),
+    ],
+)
+def test_organize_refuses_a_bad_request(
+    client: TestClient, profile: WebProfile, body: dict[str, object], status: int
+) -> None:
+    """A request naming no apps or both ways, or a bad grid, filter or name changes nothing."""
+    answer = client.post(f"/p/{STEAMID}/organize", json=body, headers={"Origin": LOCAL})
+
+    assert answer.status_code == status
+    if status == 400:
+        assert answer.json()["error"]
+    assert tracked(profile) == []
+    assert custom_lists.listed(profile.reader) == []
+
+
+def test_organize_names_the_lists_there_are(client: TestClient, profile: WebProfile) -> None:
+    """Taking apps out of a list that doesn't exist names the lists there are."""
+    custom_lists.create(profile.writer, "Co-op")
+
+    assert organize(client, action="remove-from-list", target="x", appids=[620]) == (
+        400,
+        {"error": 'no list "x"; the lists are: Co-op'},
+    )
+
+
+def test_organize_names_a_busy_database(tmp_path: Path) -> None:
+    """While another program holds the write lock, a change waits, says so and changes nothing."""
+    profile = web_profile(tmp_path)
+    path = profile.folder / DATABASE_FILE
+    waiting = create_engine(
+        URL.create("sqlite", database=str(path)), connect_args={"timeout": 0.1}
+    )
+    busy = replace(profile, writer=waiting)
+    app = make_web_app([busy], today=lambda: TODAY)
+    try:
+        with TestClient(app, base_url=LOCAL) as client, write_locked(path):
+            answer = organize(client, action="set-status", target="playing", appids=[620])
+
+        assert answer == (409, {"error": BUSY})
+        assert tracked(profile) == []
+    finally:
+        close(busy)
+        profile.writer.dispose()
+
+
+NEW_ROUTES: Final = [
+    (f"/p/{STEAMID}/organize", {"action": "set-status", "target": "playing", "appids": [620]}),
+]
+"""Each route that changes what the user organized, with a request it would carry out."""
+
+
+@pytest.mark.parametrize(("url", "body"), NEW_ROUTES)
+def test_new_routes_need_our_origin(
+    client: TestClient, profile: WebProfile, url: str, body: dict[str, object]
+) -> None:
+    """Another site's page can't change what the user organized, whatever Origin it sends."""
+    assert client.post(url, json=body).status_code == 403
+    evil = {"Origin": "https://evil.example"}
+    assert client.post(url, json=body, headers=evil).status_code == 403
+    assert tracked(profile) == []

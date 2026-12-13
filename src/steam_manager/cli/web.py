@@ -13,12 +13,14 @@ lazy import uvicorn
 from steam_manager.browse.grid import open_reader
 from steam_manager.cli.common import fail
 from steam_manager.cli.output import load_summary
+from steam_manager.db.engine import open_database
 from steam_manager.loader import LoadReport
 from steam_manager.profiles import DATABASE_FILE, list_profiles, open_profile
 lazy from steam_manager.web.app import WebProfile, make_web_app
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
+    from datetime import date
     from pathlib import Path
 
     from cyclopts import App
@@ -54,7 +56,7 @@ def _opened(home: Path, found: Iterable[Settings]) -> list[WebProfile]:
 
     :param home: The data folder.
     :param found: The profiles' settings.
-    :return: The profiles, each read through a read-only engine.
+    :return: The profiles, each read through a read-only engine, and written through another.
     """
     profiles: list[WebProfile] = []
     for settings in found:
@@ -62,20 +64,29 @@ def _opened(home: Path, found: Iterable[Settings]) -> list[WebProfile]:
         with open_profile(folder) as opened:
             if opened.report != LoadReport():
                 print("\n".join(load_summary(opened.report)))
-        profiles.append(WebProfile(folder, settings, open_reader(folder / DATABASE_FILE)))
+        path = folder / DATABASE_FILE
+        profiles.append(WebProfile(folder, settings, open_reader(path), open_database(path)))
     return profiles
 
 
-def _serve(profiles: Sequence[WebProfile], listening: socket.socket, *, browser: bool) -> None:
+def _serve(
+    profiles: Sequence[WebProfile],
+    listening: socket.socket,
+    *,
+    browser: bool,
+    today: Callable[[], date],
+) -> None:
     """
     Serve the profiles until Ctrl-C, opening the browser once the server answers.
 
     :param profiles: The profiles.
     :param listening: The socket to serve on, bound to this computer's address.
     :param browser: Whether to open the browser.
+    :param today: Tells the local date, which a change to the user's own data is dated by.
     """
     url = f"http://{HOST}:{listening.getsockname()[1]}/"
-    server = uvicorn.Server(uvicorn.Config(make_web_app(profiles), host=HOST, log_level="warning"))
+    app = make_web_app(profiles, today=today)
+    server = uvicorn.Server(uvicorn.Config(app, host=HOST, log_level="warning"))
     stopped = threading.Event()
     opener = threading.Thread(target=_open_when_started, args=(server, url, stopped), daemon=True)
     if browser:
@@ -134,8 +145,9 @@ def register(app: App, context: Context) -> None:
         with listening:
             profiles = _opened(context.home, found)
             try:
-                _serve(profiles, listening, browser=not no_browser)
+                _serve(profiles, listening, browser=not no_browser, today=context.today)
             finally:
                 for profile in profiles:
                     profile.reader.dispose()
+                    profile.writer.dispose()
         return 0
