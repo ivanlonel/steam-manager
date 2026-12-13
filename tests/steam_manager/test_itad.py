@@ -274,6 +274,8 @@ def test_a_lookup_naming_an_id_not_asked_is_rejected(lookup: object) -> None:
         (PRICES, [{"id": [game_of(620)]}], "an item for a game not asked"),
         (PRICES, {"status_code": 400, "reason_phrase": "Bad Request"}, "not a list of items"),
         (LOWS, ["not an item"], "not a list of items"),
+        (PRICES, [{"id": game_of(620)}, {"id": game_of(620)}], "two items for one game"),
+        (LOWS, [{"id": game_of(620)}, {"id": game_of(620)}], "two items for one game"),
     ],
 )
 def test_an_answer_that_isnt_the_items_asked_is_refused(
