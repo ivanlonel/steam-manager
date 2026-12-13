@@ -119,6 +119,13 @@ reorders and removes the statuses and lists. Acting on the rows the filter keeps
 it changes and asks first; ticked rows change at once. Its plan is
 `2026-12-13-m3-part2-web-organize.md`.
 
+The owner's decisions of 2026-12-13, for part 3: syncing chosen apps (one app, ticked rows, or every
+row a filter keeps) asks every source the profile uses about them, IGDB included, which then learns
+which apps were chosen; it fetches them again whatever their age, a search still saying how many
+apps first and asking; it fetches only the chosen apps, not the apps they point at. The browser
+starts a sync, with its steps and options, and the full catalog fetch, not an import. Its plan is
+`2026-12-13-m3-part3-web-sync.md`.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
