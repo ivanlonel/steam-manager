@@ -500,7 +500,9 @@ class _Steam:
                 needs = "needs" if len(named) == 1 else "need"
                 why = f", and {sign_in}" if sign_in else ": run steam-manager signin"
                 return fail(f"{' and '.join(named)} {needs} a sign-in{why}")
-            with open_profile(folder) as opened:
+            with open_profile(
+                folder, opening=lambda: showing(progress, "opening", None)
+            ) as opened:
                 report = await sync_profile(
                     opened,
                     transport,
@@ -539,7 +541,7 @@ class _Steam:
             )
         folder = self._context.profile(profile)
         progress = self._progress()
-        with open_profile(folder) as opened:
+        with open_profile(folder, opening=lambda: showing(progress, "opening", None)) as opened:
             archive, countries = opened.archive, opened.settings.countries
             if all(archive.get(STEAM, Kind.LISTING, "", country) is None for country in countries):
                 return fail("the catalog isn't listed yet: run steam-manager sync catalog first")
@@ -561,7 +563,7 @@ class _Steam:
         """
         chosen = self._context.profile(profile)
         progress = self._progress()
-        with open_profile(chosen) as opened:
+        with open_profile(chosen, opening=lambda: showing(progress, "opening", None)) as opened:
             try:
                 report = import_catalog(opened, folder, progress=progress, now=self._context.now)
             except ImportInputError as error:

@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - HTTP transport: steam-manager sends its requests with httpx2 instead of httpx.
 
+### Fixed
+
+- Command line: `sync`, `catalog fetch --full` and `catalog import` show opening the profile as a part, `opening`. After an upgrade, the open loads the whole archive, which takes minutes, and showed nothing: a sync seemed stuck after its `sign-in` bar.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
