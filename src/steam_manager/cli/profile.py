@@ -96,7 +96,8 @@ def _itad(store: Credentials, settings: Settings) -> str:
     try:
         key = recall_itad_key(store, settings.steamid)
     except CredentialStoreError as error:
-        return f"IsThereAnyDeal: unknown, {error}"
+        # Off, the profile asks nothing, whether a key is kept or not.
+        return "IsThereAnyDeal: off" if not settings.itad else f"IsThereAnyDeal: unknown, {error}"
     if not settings.itad:
         return "IsThereAnyDeal: off" if key is None else "IsThereAnyDeal: off, a key is kept"
     if key is None:
