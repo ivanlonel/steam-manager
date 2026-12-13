@@ -31,7 +31,8 @@ steam-manager tracking remove-status paused --to dropped
 ```
 
 A status that apps have is removed only with `--to`, which first moves them to another status,
-dated today.
+dated today. The web interface's [Statuses and lists](web.md#statuses-and-lists) page does all
+this too, and also moves a status up or down.
 
 ## Custom lists
 
