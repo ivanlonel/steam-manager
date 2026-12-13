@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, PackageLoader, StrictUndefined
-from pydantic import BaseModel, PositiveInt
+from pydantic import BaseModel
 from sqlalchemy.exc import DBAPIError, OperationalError
 
 from steam_manager.browse.app_page import app_images, app_sections
@@ -96,6 +96,8 @@ _STATUS: Final = "tracking status"
 """What a status is called in its errors."""
 _LIST: Final = "custom list"
 """What a list is called in its errors."""
+_LARGEST: Final = 2**63 - 1
+"""The largest integer SQLite holds, and so the largest appid."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,8 +134,8 @@ class _Organizing(BaseModel):
     """What to do."""
     target: str = ""
     """The tracking status or custom list, as typed; unused to clear a status."""
-    appids: list[PositiveInt] | None = None
-    """The apps ticked, or ``None`` for those a grid's filter keeps."""
+    appids: list[int] | None = None
+    """The apps ticked, or ``None`` for those a grid's filter keeps; one no app has is skipped."""
     grid: str | None = None
     """The table or report whose filter keeps the apps, or ``None`` for ticked apps."""
     where: str = ""
@@ -580,13 +582,15 @@ def _organizing(app: FastAPI, served: Mapping[int, WebProfile], today: Callable[
             name = _named(asked)
             if asked.grid is not None:
                 appids = filtered_appids(profile.reader, asked.grid, where=asked.where)
-                if not appids:
-                    return JSONResponse({"apps": 0, "message": "The filter keeps no app."})
-                if not asked.apply:
-                    question = _question(profile, asked.action, name, len(appids))
-                    return JSONResponse({"apps": len(appids), "question": question})
+                none = "The filter keeps no app."
             else:
-                appids = asked.appids or []
+                appids = sorted({each for each in asked.appids or [] if 0 < each <= _LARGEST})
+                none = "The ticked rows name no app."
+            if not appids:
+                return JSONResponse({"apps": 0, "message": none})
+            if asked.grid is not None and not asked.apply:
+                question = _question(profile, asked.action, name, len(appids))
+                return JSONResponse({"apps": len(appids), "question": question})
             message = _change(profile, asked.action, name, appids, today())
         except (UserDataError, QueryError) as error:
             return _refused(error)
@@ -596,7 +600,7 @@ def _organizing(app: FastAPI, served: Mapping[int, WebProfile], today: Callable[
             return JSONResponse({"error": BUSY}, status_code=409)
         return JSONResponse(
             {
-                "apps": len(set(appids)),
+                "apps": len(appids),
                 "message": message,
                 "statuses": [each for each, _ in statuses.listed(profile.reader)],
                 "lists": [each for each, _ in custom_lists.listed(profile.reader)],
