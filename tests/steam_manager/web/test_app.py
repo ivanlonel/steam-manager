@@ -1180,13 +1180,14 @@ def test_app_page_of_an_app_not_organized(client: TestClient) -> None:
     assert [form["action"] for form in app_forms(page)] == ["set-status", "add-to-list"]
 
 
-def test_app_page_nav_links_the_profile_and_the_sets(client: TestClient) -> None:
-    """An app's page links the profile, as the grid does, and the Statuses and lists page."""
-    page = client.get(f"/p/{STEAMID}/app/620").text
+@pytest.mark.parametrize("path", ["app/620", "statuses-and-lists"])
+def test_page_nav_links_the_profile_and_the_sets(client: TestClient, path: str) -> None:
+    """A page links the profile, as the grid does, and the Statuses and lists page."""
+    page = client.get(f"/p/{STEAMID}/{path}").text
 
     nav = re.search(r'<nav aria-label="Profile">(.*?)</nav>', page, re.DOTALL)
     assert nav is not None
-    assert re.findall(r'<a href="([^"]*)">([^<]*)</a>', nav.group(1)) == [
+    assert re.findall(r'<a href="([^"]*)"[^>]*>([^<]*)</a>', nav.group(1)) == [
         ("/", str(STEAMID)),
         (f"/p/{STEAMID}/statuses-and-lists", "Statuses and lists"),
     ]
