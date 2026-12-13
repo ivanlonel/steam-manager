@@ -134,7 +134,8 @@ h1 {
 }
 
 .app h2,
-.sets h2 {
+.sets h2,
+.sync h2 {
   margin: 1.25rem 0 0.25rem;
   font-size: 1rem;
 }
@@ -195,4 +196,34 @@ h1 {
 
 .sets .count {
   min-width: 5rem;
+}
+
+.sync form {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  margin-bottom: 1rem;
+}
+
+.sync fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+
+.sync #parts {
+  padding: 0;
+  list-style: none;
+}
+
+.sync #parts li {
+  display: grid;
+  grid-template-columns: 14rem 16rem auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.sync pre {
+  white-space: pre-wrap;
 }

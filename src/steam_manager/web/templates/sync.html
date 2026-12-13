@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% set base = "/p/" ~ settings.steamid %}
+{% block title %}Sync · steam-manager{% endblock %}
+{% block body %}
+<header>
+  <nav aria-label="Profile">
+    <a href="/">{{ settings.steamid }}</a> <span>({{ settings.home_country }})</span>
+    <a href="{{ base }}/statuses-and-lists">Statuses and lists</a>
+    <a href="{{ base }}/sync" aria-current="page">Sync</a>
+  </nav>
+</header>
+<main class="sync" data-base="{{ base }}">
+  <h1>Sync</h1>
+  <p id="error" role="alert"></p>
+  <p id="message" role="status"></p>
+  <form id="start">
+    <fieldset>
+      <legend>Steps: none ticked runs every one</legend>
+      {% for step in steps %}
+      <label><input type="checkbox" name="steps" value="{{ step }}"> {{ step }}</label>
+      {% endfor %}
+    </fieldset>
+    <label><input type="checkbox" name="force"> Fetch fresh answers too</label>
+    <label><input type="checkbox" name="catalog_reviews"> Exact review totals for every app with enough reviews</label>
+    <label><input type="checkbox" name="augmented_all"> Ask Augmented Steam about every stale account app, 18 s apart</label>
+    <button>Start</button>
+  </form>
+  <form id="catalog">
+    <label><input type="checkbox" name="force"> Fetch fresh full entries too</label>
+    <button>Fetch the whole catalog</button>
+  </form>
+  <button id="stop" type="button" disabled>Stop</button>
+  <section aria-labelledby="run-title">
+    <h2 id="run-title">The last run</h2>
+    <ul id="parts"></ul>
+    <pre id="summary"></pre>
+    <pre id="notes"></pre>
+  </section>
+</main>
+<script type="module" src="/static/sync.js"></script>
+{% endblock %}
