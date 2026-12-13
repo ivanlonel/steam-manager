@@ -52,6 +52,11 @@ if TYPE_CHECKING:
 __all__ = ["PlainProgress", "RichProgress", "progress_for", "register"]
 
 _LOADING: Final = "loading (Ctrl-C waits for the load to finish)"
+_OPENING: Final = "opening (Ctrl-C may wait for it to end; a second one stops it)"
+"""
+A sync's open runs on its event loop's thread, so a first Ctrl-C waits for it; a second stops
+it, and the next open loads again what it had loaded.
+"""
 _SIGNED_IN: Final = (Step.IGNORED, Step.LIBRARY)
 """The steps that need a sign-in."""
 _TOKENED: Final = frozenset({Step.WISHLIST, *_SIGNED_IN})
@@ -60,12 +65,12 @@ _TOKENED: Final = frozenset({Step.WISHLIST, *_SIGNED_IN})
 
 def _described(part: str) -> str:
     """
-    Describe a part: a load can't stop halfway, so its description says so.
+    Describe a part: what Ctrl-C does to a load or an open, which can't stop at once, is said.
 
     :param part: The part's name.
     :return: Its description.
     """
-    return _LOADING if part == "loading" else part
+    return {"loading": _LOADING, "opening": _OPENING}.get(part, part)
 
 
 class _Bar(Part):

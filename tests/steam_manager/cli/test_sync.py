@@ -316,6 +316,17 @@ def test_the_loading_part_says_ctrl_c_waits() -> None:
     assert "Ctrl-C waits" in screen.getvalue()
 
 
+def test_the_opening_part_says_what_ctrl_c_does() -> None:
+    """A sync's open can't stop at the first Ctrl-C, so its bar says a second one stops it."""
+    screen = io.StringIO()
+    console = Console(file=screen, force_terminal=True, width=120)
+    progress = RichProgress(console)
+
+    progress.begin("opening", None).end()
+
+    assert "a second one stops it" in screen.getvalue()
+
+
 def test_a_bar_shows_its_count() -> None:
     """A part's bar shows how much of its total is done, its total learned late."""
     screen = io.StringIO()
