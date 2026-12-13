@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from sqlalchemy import Connection, Engine
 
 __all__ = [
+    "Given",
     "StatusError",
     "Tracked",
     "add",
@@ -57,6 +58,17 @@ _NAMING: Final = Naming(
     "statuses",
     "there are no statuses: add one with steam-manager tracking add-status",
 )
+
+
+class Given(NamedTuple):
+    """What giving apps a tracking status did."""
+
+    changed: int
+    """The apps whose status it changed."""
+    had: int
+    """The apps that had that status already."""
+    created: bool
+    """Whether it created the status first."""
 
 
 class Tracked(NamedTuple):
@@ -94,9 +106,19 @@ def add(engine: Engine, name: str) -> str:
     name = _NAMING.clean(name)
     with writing(engine) as connection:
         _NAMING.free(connection, name)
-        last = connection.scalar(select(func.max(TrackingStatus.position))) or 0
-        connection.execute(insert(TrackingStatus).values(name=name, position=last + 1))
+        _append(connection, name)
     return name
+
+
+def _append(connection: Connection, name: str) -> None:
+    """
+    Add a tracking status after the others.
+
+    :param connection: The profile database, in a transaction.
+    :param name: Its name, already cleaned and free.
+    """
+    last = connection.scalar(select(func.max(TrackingStatus.position))) or 0
+    connection.execute(insert(TrackingStatus).values(name=name, position=last + 1))
 
 
 def rename(engine: Engine, name: str, new: str) -> str:
@@ -174,7 +196,9 @@ def _set(connection: Connection, wanted: Mapping[int, str], today: date) -> None
     )
 
 
-def give(engine: Engine, status: str, appids: Iterable[int], today: date) -> tuple[int, int]:
+def give(  # the database, the status, its apps and day, then whether to create it
+    engine: Engine, status: str, appids: Iterable[int], today: date, *, create: bool = False
+) -> Given:
     """
     Give apps a tracking status, dated today where it changes.
 
@@ -182,18 +206,32 @@ def give(engine: Engine, status: str, appids: Iterable[int], today: date) -> tup
     :param status: The status.
     :param appids: The apps, which no sync may have fetched yet.
     :param today: The day of the change.
-    :return: How many apps it changed, and how many had that status already.
-    :raise StatusError: When the status doesn't exist.
+    :param create: Create the status first, after the others, when it doesn't exist; its name
+        loses the spaces around it.
+    :return: How many apps it changed, how many had that status already, and whether it created
+        the status.
+    :raise StatusError: When the status doesn't exist and *create* is false.
+    :raise UserDataError: When *create* is true and the name is empty or holds a control
+        character.
     """
     wanted = set(appids)
+    if create:
+        status = _NAMING.clean(status)
     with writing(engine) as connection:
-        _NAMING.known(connection, status)
-        query = select(TrackedApp.appid).where(
-            TrackedApp.appid.in_(wanted), TrackedApp.tracking_status == status
-        )
-        changing = sorted(wanted - set(connection.scalars(query)))
+        created = create and status not in _NAMING.names(connection)
+        if created:
+            _append(connection, status)
+        else:
+            _NAMING.known(connection, status)
+        had: set[int] = set()
+        for chunk in itertools.batched(sorted(wanted), BATCH, strict=False):
+            query = select(TrackedApp.appid).where(
+                TrackedApp.appid.in_(chunk), TrackedApp.tracking_status == status
+            )
+            had.update(connection.scalars(query))
+        changing = sorted(wanted - had)
         _set(connection, dict.fromkeys(changing, status), today)
-    return len(changing), len(wanted) - len(changing)
+    return Given(len(changing), len(wanted) - len(changing), created=created)
 
 
 def clear(engine: Engine, appids: Iterable[int]) -> int:
@@ -205,9 +243,10 @@ def clear(engine: Engine, appids: Iterable[int]) -> int:
     :return: How many had one.
     """
     with writing(engine) as connection:
-        return connection.execute(
-            delete(TrackedApp).where(TrackedApp.appid.in_(set(appids)))
-        ).rowcount
+        return sum(
+            connection.execute(delete(TrackedApp).where(TrackedApp.appid.in_(chunk))).rowcount
+            for chunk in itertools.batched(sorted(set(appids)), BATCH, strict=False)
+        )
 
 
 def tracked(engine: Engine, status: str | None = None) -> list[Tracked]:

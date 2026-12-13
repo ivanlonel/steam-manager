@@ -9,8 +9,8 @@ from sqlalchemy import insert, select
 from steam_manager.db.schema.apps import App
 from steam_manager.db.user_tables import TrackedApp
 from steam_manager.organize import statuses
-from steam_manager.organize.common import Changes, ImportFileError
-from steam_manager.organize.statuses import StatusError, Tracked
+from steam_manager.organize.common import Changes, ImportFileError, UserDataError
+from steam_manager.organize.statuses import Given, StatusError, Tracked
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -23,6 +23,8 @@ EARLIER: Final = date(2026, 11, 30)
 """A day before it."""
 DEFAULTS: Final = ["backlog", "playing", "played", "dropped", "on-hold"]
 """The statuses a profile starts with, in order."""
+MANY: Final = range(1, 1201)
+"""More apps than one statement on the narrow engine can name."""
 
 
 def _rows(engine: Engine) -> list[tuple[int, str, str]]:
@@ -41,7 +43,7 @@ def _rows(engine: Engine) -> list[tuple[int, str, str]]:
 
 def test_giving_a_status_dates_it_today(engine: Engine) -> None:
     """Apps given a status get it with today's date, and the count of those it changed."""
-    assert statuses.give(engine, "playing", [620, 440], TODAY) == (2, 0)
+    assert statuses.give(engine, "playing", [620, 440], TODAY) == Given(2, 0, created=False)
 
     assert _rows(engine) == [(440, "playing", "2026-12-08"), (620, "playing", "2026-12-08")]
 
@@ -50,7 +52,7 @@ def test_giving_the_status_an_app_has_keeps_its_date(engine: Engine) -> None:
     """An app given the status it has is left as it was, and counted apart."""
     statuses.give(engine, "playing", [620], EARLIER)
 
-    assert statuses.give(engine, "playing", [620, 440], TODAY) == (1, 1)
+    assert statuses.give(engine, "playing", [620, 440], TODAY) == Given(1, 1, created=False)
 
     assert _rows(engine) == [(440, "playing", "2026-12-08"), (620, "playing", "2026-11-30")]
 
@@ -59,7 +61,7 @@ def test_giving_apps_the_status_they_have_changes_nothing(engine: Engine) -> Non
     """Apps given the status each has already are all counted as unchanged."""
     statuses.give(engine, "playing", [620], EARLIER)
 
-    assert statuses.give(engine, "playing", [620], TODAY) == (0, 1)
+    assert statuses.give(engine, "playing", [620], TODAY) == Given(0, 1, created=False)
 
     assert _rows(engine) == [(620, "playing", "2026-11-30")]
 
@@ -94,6 +96,51 @@ def test_with_no_status_left_the_error_says_how_to_add_one(engine: Engine) -> No
         match=r"^there are no statuses: add one with steam-manager tracking add-status$",
     ):
         statuses.give(engine, "playing", [620], TODAY)
+
+
+def test_give_names_more_apps_than_a_statement_binds(narrow_engine: Engine) -> None:
+    """Apps past what one statement can name are given the status all the same, and counted."""
+    assert statuses.give(narrow_engine, "playing", MANY, TODAY) == Given(1200, 0, created=False)
+    assert statuses.give(narrow_engine, "playing", MANY, TODAY) == Given(0, 1200, created=False)
+
+
+def test_clear_names_more_apps_than_a_statement_binds(
+    engine: Engine, narrow_engine: Engine
+) -> None:
+    """Apps past what one statement can name lose their status all the same, and are counted."""
+    statuses.give(engine, "playing", MANY, TODAY)
+
+    assert statuses.clear(narrow_engine, MANY) == 1200
+
+    assert _rows(engine) == []
+
+
+def test_give_creates_the_status_when_asked(engine: Engine) -> None:
+    """Asked to, giving a status nobody has creates it after the others, without its spaces."""
+    assert statuses.give(engine, "  wishlisted ", [620], TODAY, create=True) == Given(
+        1, 0, created=True
+    )
+
+    assert statuses.listed(engine) == [*((name, 0) for name in DEFAULTS), ("wishlisted", 1)]
+    assert _rows(engine) == [(620, "wishlisted", "2026-12-08")]
+
+
+def test_give_with_create_uses_a_status_there_is(engine: Engine) -> None:
+    """Asked to create a status that exists, giving it creates nothing."""
+    assert statuses.give(engine, " playing", [620], TODAY, create=True) == Given(
+        1, 0, created=False
+    )
+
+    assert [name for name, _ in statuses.listed(engine)] == DEFAULTS
+
+
+def test_give_with_create_refuses_a_control_character(engine: Engine) -> None:
+    """A status to create holding a control character is refused, and nothing changes."""
+    with pytest.raises(UserDataError, match="control character"):
+        statuses.give(engine, "a\x1bb", [620], TODAY, create=True)
+
+    assert [name for name, _ in statuses.listed(engine)] == DEFAULTS
+    assert _rows(engine) == []
 
 
 def test_a_status_added_goes_last_without_its_spaces(engine: Engine) -> None:

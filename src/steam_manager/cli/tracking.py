@@ -8,13 +8,13 @@ from cyclopts import App
 
 from steam_manager.cli.common import (
     NOT_FETCHED,
-    app_count,
     organizing,
     refusing,
     replace_after_asking,
     report_unknown,
 )
 from steam_manager.organize import statuses
+from steam_manager.organize.common import app_count
 from steam_manager.steam.store import appid_from
 
 if TYPE_CHECKING:
@@ -62,9 +62,9 @@ class _Tracking:
         """
         appids = [appid_from(app) for app in apps]
         with organizing(self._context, profile) as opened:
-            changed, had = statuses.give(opened.engine, status, appids, self._context.today())
-            already = f"; {app_count(had)} had it already" if had else ""
-            print(f"Gave {status} to {app_count(changed)}{already}.")
+            given = statuses.give(opened.engine, status, appids, self._context.today())
+            already = f"; {app_count(given.had)} had it already" if given.had else ""
+            print(f"Gave {status} to {app_count(given.changed)}{already}.")
             report_unknown(opened.engine, appids)
         return 0
 

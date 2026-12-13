@@ -10,7 +10,6 @@ from steam_manager.cli.common import (
     PROFILE_ENV,
     Context,
     ProfileChoiceError,
-    app_count,
     confirm,
     refusing,
 )
@@ -149,11 +148,6 @@ def test_confirm_refuses_anything_else(monkeypatch: pytest.MonkeyPatch, typed: s
     monkeypatch.setattr("sys.stdin", Terminal(typed))
 
     assert not confirm("Go? [y/N] ")
-
-
-def test_apps_counts_in_words() -> None:
-    """A count of apps reads as English does."""
-    assert [app_count(count) for count in (0, 1, 2)] == ["0 apps", "1 app", "2 apps"]
 
 
 @pytest.mark.parametrize(

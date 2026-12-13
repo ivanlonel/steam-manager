@@ -2,7 +2,7 @@
 
 import itertools
 import json
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from sqlalchemy import delete, func, insert, select
 
@@ -29,11 +29,13 @@ if TYPE_CHECKING:
     from sqlalchemy import Connection, Engine
 
 __all__ = [
+    "Added",
     "ListError",
     "add",
     "changes",
     "create",
     "delete_list",
+    "known",
     "listed",
     "members",
     "read_import",
@@ -45,6 +47,17 @@ __all__ = [
 
 class ListError(UserDataError):
     """A custom list can't be used or changed as asked; the message says why."""
+
+
+class Added(NamedTuple):
+    """What putting apps in a custom list did."""
+
+    added: int
+    """The apps it put in."""
+    had: int
+    """The apps the list held already."""
+    created: bool
+    """Whether it created the list first."""
 
 
 _NAMING: Final = Naming(
@@ -67,6 +80,19 @@ def listed(engine: Engine) -> list[tuple[str, int]]:
     :return: Each list and its count of apps, by name.
     """
     return _NAMING.counted(engine, CustomListApp.custom_list)
+
+
+def known(engine: Engine, name: str) -> str:
+    """
+    Check that a custom list exists.
+
+    :param engine: The profile database.
+    :param name: The list.
+    :return: The name.
+    :raise ListError: When it doesn't, naming the lists there are.
+    """
+    with engine.connect() as connection:
+        return _NAMING.known(connection, name)
 
 
 def create(engine: Engine, name: str) -> str:
@@ -115,29 +141,43 @@ def delete_list(engine: Engine, name: str) -> int:
     return held or 0
 
 
-def add(engine: Engine, name: str, appids: Iterable[int]) -> int:
+# pylint: disable-next=redefined-outer-name  # add never calls create(); the keyword reads best
+def add(engine: Engine, name: str, appids: Iterable[int], *, create: bool = False) -> Added:
     """
     Put apps in a custom list.
 
     :param engine: The profile database.
     :param name: The list.
     :param appids: The apps, which no sync may have fetched yet.
-    :return: How many it put in: those already there aren't counted.
-    :raise ListError: When the list doesn't exist.
+    :param create: Create the list first when it doesn't exist; its name loses the spaces
+        around it.
+    :return: How many it put in, how many were there already, and whether it created the list.
+    :raise ListError: When the list doesn't exist and *create* is false.
+    :raise UserDataError: When *create* is true and the name is empty or holds a control
+        character.
     """
     wanted = set(appids)
+    if create:
+        name = _NAMING.clean(name)
     with writing(engine) as connection:
-        _NAMING.known(connection, name)
-        query = select(CustomListApp.appid).where(
-            CustomListApp.custom_list == name, CustomListApp.appid.in_(wanted)
-        )
-        adding = sorted(wanted - set(connection.scalars(query)))
+        created = create and name not in _NAMING.names(connection)
+        if created:
+            connection.execute(insert(CustomList).values(name=name))
+        else:
+            _NAMING.known(connection, name)
+        there: set[int] = set()
+        for chunk in itertools.batched(sorted(wanted), BATCH, strict=False):
+            query = select(CustomListApp.appid).where(
+                CustomListApp.custom_list == name, CustomListApp.appid.in_(chunk)
+            )
+            there.update(connection.scalars(query))
+        adding = sorted(wanted - there)
         if adding:
             connection.execute(
                 insert(CustomListApp),
                 [{"custom_list": name, "appid": appid} for appid in adding],
             )
-    return len(adding)
+    return Added(len(adding), len(wanted) - len(adding), created=created)
 
 
 def remove(engine: Engine, name: str, appids: Iterable[int]) -> int:
@@ -152,10 +192,14 @@ def remove(engine: Engine, name: str, appids: Iterable[int]) -> int:
     """
     with writing(engine) as connection:
         _NAMING.known(connection, name)
-        statement = delete(CustomListApp).where(
-            CustomListApp.custom_list == name, CustomListApp.appid.in_(set(appids))
+        return sum(
+            connection.execute(
+                delete(CustomListApp).where(
+                    CustomListApp.custom_list == name, CustomListApp.appid.in_(chunk)
+                )
+            ).rowcount
+            for chunk in itertools.batched(sorted(set(appids)), BATCH, strict=False)
         )
-        return connection.execute(statement).rowcount
 
 
 def members(engine: Engine, name: str) -> list[tuple[int, str | None]]:

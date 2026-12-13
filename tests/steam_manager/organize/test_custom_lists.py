@@ -1,7 +1,7 @@
 """Tests for the custom lists: named sets of apps, each kept until it is deleted."""
 
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 from sqlalchemy import insert
@@ -11,7 +11,7 @@ from steam_manager.db.schema.apps import App
 from steam_manager.export import Format, export
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.organize.common import Changes, ImportFileError
-from steam_manager.organize.custom_lists import ListError
+from steam_manager.organize.custom_lists import Added, ListError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -56,11 +56,52 @@ def test_adding_counts_only_the_apps_it_puts_in(engine: Engine) -> None:
     """Apps already in the list stay once, and only the others are counted."""
     custom_lists.create(engine, "Co-op")
 
-    assert custom_lists.add(engine, "Co-op", [620, 440]) == 2
-    assert custom_lists.add(engine, "Co-op", [620, 730, 730]) == 1
-    assert custom_lists.add(engine, "Co-op", [440]) == 0
+    assert custom_lists.add(engine, "Co-op", [620, 440]) == Added(2, 0, created=False)
+    assert custom_lists.add(engine, "Co-op", [620, 730, 730]) == Added(1, 1, created=False)
+    assert custom_lists.add(engine, "Co-op", [440]) == Added(0, 1, created=False)
 
     assert custom_lists.listed(engine) == [("Co-op", 3)]
+
+
+MANY: Final = range(1, 1201)
+"""More apps than one statement on the narrow engine can name."""
+
+
+def test_add_names_more_apps_than_a_statement_binds(engine: Engine, narrow_engine: Engine) -> None:
+    """Apps past what one statement can name go in the list all the same, and are counted."""
+    custom_lists.create(engine, "Co-op")
+
+    assert custom_lists.add(narrow_engine, "Co-op", MANY) == Added(1200, 0, created=False)
+    assert custom_lists.add(narrow_engine, "Co-op", MANY) == Added(0, 1200, created=False)
+
+
+def test_remove_names_more_apps_than_a_statement_binds(
+    engine: Engine, narrow_engine: Engine
+) -> None:
+    """Apps past what one statement can name come out of the list all the same, and are counted."""
+    custom_lists.create(engine, "Co-op")
+    custom_lists.add(engine, "Co-op", MANY)
+
+    assert custom_lists.remove(narrow_engine, "Co-op", MANY) == 1200
+
+    assert custom_lists.listed(engine) == [("Co-op", 0)]
+
+
+def test_add_creates_the_list_when_asked(engine: Engine) -> None:
+    """Asked to, adding to a list nobody has creates it, without its spaces."""
+    assert custom_lists.add(engine, " favs ", [620, 400], create=True) == Added(2, 0, created=True)
+
+    assert custom_lists.listed(engine) == [("favs", 2)]
+
+
+def test_known_names_the_lists_there_are(engine: Engine) -> None:
+    """A list that exists is known; one that doesn't is refused, naming those there are."""
+    custom_lists.create(engine, "Co-op")
+    custom_lists.create(engine, "Favorites")
+
+    assert custom_lists.known(engine, "Co-op") == "Co-op"
+    with pytest.raises(ListError, match=r'^no list "x"; the lists are: Co-op, Favorites$'):
+        custom_lists.known(engine, "x")
 
 
 def test_removing_counts_only_the_apps_it_takes_out(engine: Engine) -> None:
