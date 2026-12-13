@@ -1,6 +1,7 @@
 """Tests for profiles: their settings, their folders, and where those folders live."""
 
 import json
+import os
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import timedelta
@@ -232,6 +233,68 @@ def test_save_settings_is_atomic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
     assert read_settings(folder) == settings
     assert [path.name for path in folder.iterdir()] == [SETTINGS_FILE]
+
+
+def test_save_settings_waits_out_a_reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """On Windows, a page reading the file refuses its replace; the save tries again, and saves."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    real = Path.replace
+    tries: list[str] = []
+
+    def busy(path: Path, target: Path) -> Path:
+        tries.append(target.name)
+        if len(tries) < 3:
+            raise PermissionError(13, "Access is denied")
+        return real(path, target)
+
+    monkeypatch.setattr(Path, "replace", busy)
+    save_settings(folder, Settings(steamid=STEAMID, home_country="JP"))
+
+    assert tries == [SETTINGS_FILE] * 3
+    assert read_settings(folder).home_country == "JP"
+    assert [path.name for path in folder.iterdir()] == [SETTINGS_FILE]
+
+
+def test_save_settings_gives_up_on_a_file_held_too_long(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A replace refused for longer than its wait fails the save, and the old file stays whole."""
+    settings = Settings(steamid=STEAMID, home_country="BR")
+    folder = create_profile(tmp_path, settings)
+
+    def held(_path: Path, _target: Path) -> NoReturn:
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(Path, "replace", held)
+    monkeypatch.setattr("steam_manager.profiles.REPLACE_SECONDS", 0.05)
+    with pytest.raises(PermissionError):
+        save_settings(folder, Settings(steamid=STEAMID, home_country="JP"))
+
+    assert read_settings(folder) == settings
+    assert [path.name for path in folder.iterdir()] == [SETTINGS_FILE]
+
+
+def test_save_settings_syncs_the_file_before_it_replaces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The new file reaches the disk before it takes the old one's place."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    events: list[str] = []
+    real_sync, real_replace = os.fsync, Path.replace
+
+    def synced(descriptor: int) -> None:
+        events.append("fsync")
+        real_sync(descriptor)
+
+    def replaced(path: Path, target: Path) -> Path:
+        events.append("replace")
+        return real_replace(path, target)
+
+    monkeypatch.setattr(os, "fsync", synced)
+    monkeypatch.setattr(Path, "replace", replaced)
+    save_settings(folder, Settings(steamid=STEAMID, home_country="JP"))
+
+    assert events == ["fsync", "replace"]
 
 
 def test_list_profiles_of_a_missing_home_is_empty(tmp_path: Path) -> None:
