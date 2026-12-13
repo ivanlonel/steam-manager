@@ -6,6 +6,7 @@ rebinding; one that could change something is refused unless it comes from the s
 and every answer forbids scripts but the server's own, so text from a store can't run as one.
 """
 
+import logging
 import math
 import threading
 from contextlib import asynccontextmanager
@@ -86,6 +87,8 @@ __all__ = [
     "WebProfile",
     "make_web_app",
 ]
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 CONTENT_SECURITY_POLICY: Final = (
     "default-src 'self'; img-src 'self' https:; object-src 'none'; frame-ancestors 'none'"
@@ -323,21 +326,24 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     :param context: What the commands run with: the syncs the server starts run with it too,
         and its date dates a change to the user's own data.
     :return: The application, for uvicorn to serve. Its shutdown stops a running sync and waits
-        for it, as Ctrl-C stops the command's.
+        for it, as Ctrl-C stops the command's; so does ``app.state.stop_syncs()``, for a server
+        that ended without its shutdown.
     """
     served = {profile.settings.steamid: profile for profile in profiles}
     runs = Runs()
+    stop_syncs = partial(_stop_syncs, runs)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         yield
-        runs.stop_all()
+        stop_syncs()
 
     environment = Environment(
         loader=PackageLoader("steam_manager.web"), autoescape=True, undefined=StrictUndefined
     )
     environment.filters["apps"] = app_count
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.stop_syncs = stop_syncs
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS))
     app.middleware("http")(_guard)
     app.mount("/static", _Scripts(packages=[("steam_manager.web", "static")]), name="static")
@@ -874,6 +880,19 @@ def _setting(
     def delete_list(steamid: int, asked: _Named) -> Response:
         writer = _served(served, steamid).writer
         return _changed(partial(custom_lists.delete_list, writer, asked.name))
+
+
+def _stop_syncs(runs: Runs) -> None:
+    """
+    Stop the sync going on, if any, saying so first, and wait for it: a load under way ends first.
+
+    :param runs: The syncs.
+    """
+    running = runs.running()
+    if running is not None:
+        # Logged as a warning, which the console shows: the wait can take minutes.
+        _LOGGER.warning("Stopping the sync of %s: a load under way ends first", running)
+    runs.stop_all()
 
 
 def _syncing(

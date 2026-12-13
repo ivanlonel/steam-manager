@@ -1,11 +1,14 @@
 """Tests for the web command."""
 
+import asyncio
 import io
+import logging
 import socket
 import sqlite3
 import sys
+import threading
 import webbrowser
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
 from typing import TYPE_CHECKING, override
 
 import pytest
@@ -15,13 +18,18 @@ from fastapi.testclient import TestClient
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
+from steam_manager.cli import make_app
 from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE, SETTINGS_FILE
+from tests._fakes import MemoryStore
+from tests.steam_manager._steam import FakeSteam, fake_transport
 from tests.steam_manager.cli.conftest import GABEN, NOW, OTHER, add_profile
 from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
     from pathlib import Path
 
+    from steam_manager.transport import Transport
     from tests.steam_manager.cli.conftest import Run
 
 
@@ -290,3 +298,45 @@ def test_web_dates_changes_by_the_local_date(run: Run, home: Path, served: Serve
     with closing(sqlite3.connect(folder / DATABASE_FILE)) as connection:
         found = connection.execute("SELECT tracking_status_changed FROM tracked_app").fetchall()
     assert found == [(NOW.astimezone().date().isoformat(),)]
+
+
+def test_a_forced_exit_still_stops_the_sync(
+    home: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A second Ctrl-C skips the server's shutdown: the command still stops its sync, saying so."""
+    add_profile(home)
+    gate = threading.Event()
+
+    @asynccontextmanager
+    async def connect() -> AsyncGenerator[Transport]:
+        while not gate.is_set():  # noqa: ASYNC110  # the gate is set from the test's thread
+            await asyncio.sleep(0.01)
+        yield fake_transport(FakeSteam())
+
+    def run_server(self: uvicorn.Server, sockets: list[socket.socket] | None = None) -> None:
+        del sockets
+        served = self.config.app
+        assert isinstance(served, FastAPI)
+        # No `with`: the lifespan's shutdown never runs, as after a forced exit.
+        client = TestClient(served, base_url="http://127.0.0.1")
+        answer = client.post(
+            f"/p/{GABEN}/sync/run", json={}, headers={"Origin": "http://127.0.0.1"}
+        )
+        assert answer.status_code == 202
+
+    monkeypatch.setattr(uvicorn.Server, "run", run_server)
+    app = make_app(
+        environ={"STEAM_MANAGER_HOME": str(home)},
+        connect=connect,
+        now=lambda: NOW,
+        credentials=MemoryStore,
+        read_secret=lambda _prompt: "",
+    )
+    try:
+        with caplog.at_level(logging.WARNING, logger="steam_manager.web.app"):
+            assert app(("web", "--port", "0", "--no-browser"), result_action="return_value") == 0
+
+        assert not [each for each in threading.enumerate() if each.name.startswith("sync ")]
+        assert f"Stopping the sync of {GABEN}: a load under way ends first" in caplog.text
+    finally:
+        gate.set()

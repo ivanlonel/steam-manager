@@ -583,7 +583,11 @@ The builder's calls for part 3 (2026-12-13):
   `no sync is running for <steamid>`) cancels the run's task as Ctrl-C does: a load under way
   ends first, and what came is archived. The run then says
   `Stopped. What it fetched is archived; the next sync, or the next start of steam-manager web, loads it.`
-  The server's shutdown stops a running sync the same way and waits for its thread.
+  The server's shutdown stops a running sync the same way and waits for its thread, and so does
+  the `web` command once the server ends without its shutdown, as a second Ctrl-C ends it.
+  Either first logs the warning `Stopping the sync of <steamid>: a load under way ends first`,
+  which the console shows. A run's thread
+  is never a daemon, though the server's workers that start it are, so the process waits for it.
 - A run that raises, a bug, ends `failed`: the page says `The sync failed: <type>: <message>`,
   and the traceback goes to the server's log. The page never waits forever.
 - Routes: `GET /p/<steamid>/sync` serves the page. `POST …/sync/run` takes `steps` (none for
