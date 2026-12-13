@@ -174,33 +174,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-**Milestone 2, part 5 (pull requests #56–#59)**
-
-Milestone 3's part 3 touches the sync and `itad`, and owns this list.
-
-- `test_common.py`'s module docstring and `Context.today`'s docstring predate the `zone` field.
-- `voucher` is among `_DEAL`'s used fields though nothing stores it: a deal that needs a voucher,
-  should one ever come by default, passes unreported.
-- No archive-level test pins that two currencies keep the previous row, or that two appids naming
-  one game each get a row; both hold by construction.
-- The two-currencies error says "two" for three or more; the usage docs say "store" where the
-  columns say "shop".
-- A failing prices endpoint never stops the host: each lookup that succeeds resets the failure
-  streak, so an outage adds about 270 s of backoff per batch, as it does in IGDB's step. A
-  step-level stop after a few failed batches in a row would cover both.
-- `profile show` says "IsThereAnyDeal: unknown" with the reason when the setting is off and the
-  credential store fails.
-- No sync-level test pins that a failed `itad` batch is reported and the next batch still
-  archives.
-- `check_key` posts an empty list (HTTP 400, "didn't answer") if the lookup ever names no game
-  for app 620.
-- A repeated item id in a prices or historical-low answer silently replaces the first.
-- `igdb keep` sends the client ID in a header without refusing a non-ASCII one, as `itad keep`
-  now refuses its key (pre-existing).
-- IsThereAnyDeal answers HTTP 400 "Unknown Country" for `XK` and `ZZ`; AD, LI and TV answer 200
-  (probed 2026-12-12). Nobody has checked whether Steam uses `XK` (Kosovo) as a country: if it
-  does, every `itad` batch fails for a profile whose home country is `XK`.
-
 **Milestone 3, part 1 (pull requests #63–#65)**
 
 - Chrome asks for `/favicon.ico`, which answers 404: one console error on a first load.
