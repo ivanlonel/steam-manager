@@ -66,6 +66,17 @@ def test_what_opening_loaded_goes_to_standard_error(
     assert "Loaded" not in captured.out
 
 
+def test_export_shows_the_opening_as_a_part(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The open, which can load the whole archive, shows as a part before what it loaded."""
+    archived(home)
+
+    assert run("export", "app_tag") == 0
+
+    assert capsys.readouterr().err.splitlines()[0] == "opening: done"
+
+
 def test_the_format_follows_the_output_extension(
     run: Run, home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

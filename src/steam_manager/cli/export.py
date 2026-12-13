@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
 lazy from pathlib import Path  # cyclopts reads the annotations of a command
 
-from steam_manager.cli.common import fail
+from steam_manager.cli.common import fail, shown_opening
 from steam_manager.cli.output import load_summary
 from steam_manager.export import (
     Format,
@@ -146,7 +146,7 @@ def register(app: App, context: Context) -> None:
         if not isinstance(fmt, Format):
             return fail(fmt)
         folder = context.profile(profile)
-        with open_profile(folder) as opened:
+        with open_profile(folder, opening=shown_opening(context)) as opened:
             # Opening loads what the archive holds that's new; say what, apart from the rows.
             if opened.report != LoadReport():
                 print("\n".join(load_summary(opened.report)), file=sys.stderr)

@@ -84,6 +84,17 @@ def test_check_on_a_file_that_isnt_sqlite_fails_cleanly(
     assert error == f"error: can't read {path} as a SQLite database: file is not a database\n"
 
 
+def test_rebuild_shows_the_opening_as_a_part(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A rebuild, which loads the whole archive, shows that as a part, opening."""
+    add_profile(home)
+
+    assert run("rebuild") == 0
+
+    assert capsys.readouterr().err.splitlines() == ["opening: done"]
+
+
 def test_rebuild_loads_the_archive_again_and_summarizes(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

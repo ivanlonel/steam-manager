@@ -11,7 +11,7 @@ from cyclopts import Parameter, validators
 lazy import uvicorn
 
 from steam_manager.browse.grid import open_reader
-from steam_manager.cli.common import fail
+from steam_manager.cli.common import fail, shown_opening
 from steam_manager.cli.output import load_summary
 from steam_manager.db.engine import open_database
 from steam_manager.loader import LoadReport
@@ -20,6 +20,7 @@ lazy from steam_manager.web.app import WebProfile, make_web_app
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
+    from contextlib import AbstractContextManager
     from datetime import date
     from pathlib import Path
 
@@ -50,18 +51,21 @@ def _open_when_started(server: uvicorn.Server, url: str, stopped: threading.Even
         webbrowser.open(url)
 
 
-def _opened(home: Path, found: Iterable[Settings]) -> list[WebProfile]:
+def _opened(
+    home: Path, found: Iterable[Settings], opening: Callable[[], AbstractContextManager[object]]
+) -> list[WebProfile]:
     """
     Open each profile as other commands do, saying what it loaded, then read it from then on.
 
     :param home: The data folder.
     :param found: The profiles' settings.
+    :param opening: Shows each open as a part.
     :return: The profiles, each read through a read-only engine, and written through another.
     """
     profiles: list[WebProfile] = []
     for settings in found:
         folder = home / str(settings.steamid)
-        with open_profile(folder) as opened:
+        with open_profile(folder, opening=opening) as opened:
             if opened.report != LoadReport():
                 print("\n".join(load_summary(opened.report)))
         path = folder / DATABASE_FILE
@@ -143,7 +147,7 @@ def register(app: App, context: Context) -> None:
         except OSError:
             return fail(f"port {port} is taken: choose another with --port")
         with listening:
-            profiles = _opened(context.home, found)
+            profiles = _opened(context.home, found, shown_opening(context))
             try:
                 _serve(profiles, listening, browser=not no_browser, today=context.today)
             finally:

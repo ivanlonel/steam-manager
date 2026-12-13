@@ -77,6 +77,7 @@ def test_an_unknown_list_is_one_error(
     assert run("lists", "add", "Co-op", "620") == 1
 
     assert capsys.readouterr().err == (
+        "opening: done\n"
         "error: there are no lists yet: create one with steam-manager lists create\n"
     )
 
@@ -93,7 +94,7 @@ def test_deleting_a_list_with_apps_asks_first(
     monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
     assert run("lists", "delete", "Co-op") == 1
     assert capsys.readouterr().err == (
-        "error: deleting Co-op takes its 2 apps out of it; confirm with --yes\n"
+        "opening: done\nerror: deleting Co-op takes its 2 apps out of it; confirm with --yes\n"
     )
     monkeypatch.setattr("sys.stdin", Terminal("n\n"))
     assert run("lists", "delete", "Co-op") == 0
@@ -170,7 +171,9 @@ def test_import_asks_then_replaces(
 
     summary = "The file puts 1 app in a list and takes 1 app out; it creates the lists: Co-op.\n"
     assert kept == f"{summary}Replace the custom lists' apps? [y/N] Kept the custom lists.\n"
-    assert refused == "error: importing replaces every list's apps; confirm with --yes\n"
+    assert refused == (
+        "opening: done\nerror: importing replaces every list's apps; confirm with --yes\n"
+    )
     assert replaced == f"{summary}Replaced the custom lists' apps.\n"
     assert _lists(folder) == [("Co-op", 1), ("Favorites", 0)]
 
