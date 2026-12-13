@@ -1832,6 +1832,19 @@ def test_three_failed_itad_batches_end_the_step(
     assert steam.methods()[-1] == "appreviewhistogram"
 
 
+def test_a_batch_between_failed_itad_batches_starts_the_count_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only failed batches in a row end the step: one that succeeds starts the count again."""
+    monkeypatch.setattr("steam_manager.sync.ITAD_BATCH", 1)
+    steam = FakeSteam(wishlist=range(1, 6), followed=[], fail=failing("/lookup/", 1, 2, 4, 5))
+    with opened(tmp_path, itad=True) as profile:
+        report = run(profile, steam, steps=[Step.WISHLIST, Step.ITAD], itad=KEY)
+
+    assert sorted({batch[0] for batch in steam.itad_asked()}) == [1, 2, 3, 4, 5]
+    assert (len(report.failed), report.stopped) == (4, [])
+
+
 def test_a_failed_igdb_batch_is_reported_and_the_next_archived(
     profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
 ) -> None:
