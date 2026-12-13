@@ -826,3 +826,24 @@ def test_organize_ticked_rows_that_name_no_app(
         {"apps": 0, "message": "The ticked rows name no app."},
     )
     assert [name for name, _ in statuses.listed(profile.reader)] == STATUSES
+
+
+def test_organize_names_why_a_name_is_refused(client: TestClient) -> None:
+    """A name holding a control character is refused with the reason."""
+    assert organize(client, action="set-status", target="a\x1bb", appids=[620]) == (
+        400,
+        {"error": "a tracking status's name can't hold a control character, as 'a\\x1bb' does"},
+    )
+
+
+def test_organize_takes_any_other_name(client: TestClient, profile: WebProfile) -> None:
+    """A name holding a slash, a question mark, a percent sign or markup is kept as typed."""
+    name = "a/b?c%d<script>alert(1)</script>"
+
+    status, body = organize(client, action="add-to-list", target=name, appids=[620])
+
+    assert (status, body["lists"]) == (200, [name])
+    assert custom_lists.listed(profile.reader) == [(name, 1)]
+    page = client.get(f"/p/{STEAMID}/grid/v_games").text
+    assert "<script>alert(1)</script>" not in page
+    assert '<option value="a/b?c%d&lt;script&gt;alert(1)&lt;/script&gt;">' in page
