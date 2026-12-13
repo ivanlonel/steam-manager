@@ -3,6 +3,7 @@
 import os
 import sys
 import tempfile
+import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
@@ -44,6 +45,7 @@ __all__ = [
     "ARCHIVE_FILE",
     "DATABASE_FILE",
     "MAX_AGES",
+    "REPLACE_SECONDS",
     "SETTINGS_FILE",
     "OpenProfile",
     "Settings",
@@ -96,6 +98,11 @@ DATABASE_FILE: Final = "steam.sqlite"
 """A profile's database, inside its folder."""
 ARCHIVE_FILE: Final = "archive.sqlite"
 """A profile's raw archive, inside its folder."""
+REPLACE_SECONDS: Final = 1.0
+"""
+How long a settings save tries again to replace the file: on Windows, a page reading it at that
+moment refuses the replace.
+"""
 
 _APP: Final = "steam-manager"
 _COUNTRY_LENGTH: Final = 2
@@ -251,16 +258,29 @@ def save_settings(folder: Path, settings: Settings) -> None:
     """
     Replace a profile's settings all at once: a save that fails leaves the old file whole.
 
+    The new file reaches the disk before it takes the old one's place, which a reader holding the
+    old one can refuse for up to :data:`REPLACE_SECONDS`.
+
     :param folder: The profile's folder.
     :param settings: Its new settings.
     :raise OSError: When the new file can't be written or put in place; the old one stays.
     """
     handle, name = tempfile.mkstemp(prefix=f".{SETTINGS_FILE}.", dir=folder)
-    os.close(handle)
     written = Path(name)
     try:
-        written.write_bytes(settings.model_dump_json(indent=2).encode())
-        written.replace(folder / SETTINGS_FILE)
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(settings.model_dump_json(indent=2).encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+        deadline = time.monotonic() + REPLACE_SECONDS
+        while True:
+            try:
+                written.replace(folder / SETTINGS_FILE)
+                break
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.02)
     except BaseException:
         written.unlink(missing_ok=True)
         raise
