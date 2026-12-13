@@ -2,15 +2,20 @@
 
 # pylint: disable=too-many-lines  # one test module per source module, and the server is one
 
+import asyncio
+import io
 import json
 import re
 import sqlite3
 import sys
+import threading
+import time
+from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 from functools import partial
 from tempfile import SpooledTemporaryFile
-from typing import TYPE_CHECKING, Final, NoReturn, cast
+from typing import TYPE_CHECKING, Any, Final, NoReturn, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +24,7 @@ from sqlalchemy.exc import OperationalError
 
 from steam_manager.browse.app_page import STEAM_IMAGES
 from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
+from steam_manager.cli.sync import PlainProgress, run_sync
 from steam_manager.db.engine import BUSY, open_database
 from steam_manager.db.reports import reports
 from steam_manager.export import Format, export_rows
@@ -30,16 +36,23 @@ from steam_manager.profiles import (
     read_settings,
 )
 from steam_manager.steam.community import INDIVIDUAL_BASE
+from steam_manager.sync import Step
 from steam_manager.web import app as web_app
 from steam_manager.web.app import CONTENT_SECURITY_POLICY, WebProfile, make_web_app
+from steam_manager.web.syncs import STOPPED
+from tests._fakes import MemoryStore
 from tests.steam_manager._database import portal_profile
 from tests.steam_manager._locks import write_locked
+from tests.steam_manager._steam import FakeSteam, fake_transport
+from tests.steam_manager.cli.conftest import fake_context
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import AsyncGenerator, Generator, Mapping
     from pathlib import Path
 
+    from steam_manager.cli.common import Context
     from steam_manager.db.reports.scores import Report
+    from steam_manager.transport import Transport
 
 STEAMID: Final = INDIVIDUAL_BASE + 1234
 """The profile's SteamID64."""
@@ -47,6 +60,8 @@ LOCAL: Final = "http://127.0.0.1"
 """Where the server answers."""
 TODAY: Final = date(2026, 12, 13)
 """The day the server dates changes on."""
+NOON: Final = datetime(2026, 12, 13, 12, tzinfo=UTC)
+"""The time the server runs at, on :data:`TODAY` in any time zone but the farthest."""
 STATUSES: Final = ["backlog", "playing", "played", "dropped", "on-hold"]
 """The tracking statuses a profile starts with, in order."""
 _CONFIG: Final = re.compile(
@@ -73,6 +88,49 @@ def web_profile(home: Path, steamid: int = STEAMID, *, name: str | None = None) 
     return WebProfile(folder, read_settings(folder), open_reader(path), open_database(path))
 
 
+def web_context(home: Path) -> Context:
+    """
+    Make what the server runs with: a fake Steam, an empty credential store, at :data:`NOON`.
+
+    :param home: The data folder.
+    :return: The context.
+    """
+    return replace(fake_context(home, FakeSteam(), MemoryStore()), now=lambda: NOON)
+
+
+def gated_context(home: Path, gate: threading.Event) -> Context:
+    """
+    Make what the server runs with, its connection to Steam held until a gate opens.
+
+    :param home: The data folder.
+    :param gate: Opened when a sync may talk to Steam.
+    :return: The context.
+    """
+
+    @asynccontextmanager
+    async def connect() -> AsyncGenerator[Transport]:
+        while not gate.is_set():  # noqa: ASYNC110  # the gate is set from the test's thread
+            await asyncio.sleep(0.01)
+        yield fake_transport(FakeSteam())
+
+    return replace(web_context(home), connect=connect)
+
+
+def settled(client: TestClient, steamid: int = STEAMID) -> dict[str, Any]:
+    """
+    Ask for a profile's run until it isn't running, as the Sync page does.
+
+    :param client: The client.
+    :param steamid: The profile.
+    :return: The run's state once it ended, or ``idle``.
+    """
+    deadline = time.monotonic() + 30
+    while (state := client.get(f"/p/{steamid}/sync/progress").json())["state"] == "running":
+        assert time.monotonic() < deadline, "the run never ended"
+        time.sleep(0.02)
+    return cast("dict[str, Any]", state)
+
+
 def close(profile: WebProfile) -> None:
     """
     Dispose of a profile's engines.
@@ -97,14 +155,15 @@ def profile_fixture(tmp_path: Path) -> Generator[WebProfile]:
 
 
 @pytest.fixture(name="client")
-def client_fixture(profile: WebProfile) -> Generator[TestClient]:
+def client_fixture(profile: WebProfile, tmp_path: Path) -> Generator[TestClient]:
     """
     Serve the one profile.
 
     :param profile: The profile.
+    :param tmp_path: The data folder.
     :yield: A client of the server, at its own address.
     """
-    with TestClient(make_web_app([profile], today=lambda: TODAY), base_url=LOCAL) as client:
+    with TestClient(make_web_app([profile], web_context(tmp_path)), base_url=LOCAL) as client:
         yield client
 
 
@@ -132,7 +191,7 @@ def test_index_redirects_to_the_only_profile(client: TestClient) -> None:
 def test_index_lists_profiles(tmp_path: Path) -> None:
     """With several profiles, the index links each one."""
     profiles = [web_profile(tmp_path), web_profile(tmp_path, STEAMID + 1)]
-    with TestClient(make_web_app(profiles), base_url=LOCAL) as client:
+    with TestClient(make_web_app(profiles, web_context(tmp_path)), base_url=LOCAL) as client:
         answer = client.get("/")
     for profile in profiles:
         close(profile)
@@ -295,7 +354,7 @@ def test_store_text_reaches_the_grid_as_data(tmp_path: Path) -> None:
     """An app's name holding markup comes as JSON text, for the grid to show as text."""
     name = "<img src=x onerror=alert(1)>"
     profile = web_profile(tmp_path, name=name)
-    with TestClient(make_web_app([profile]), base_url=LOCAL) as client:
+    with TestClient(make_web_app([profile], web_context(tmp_path)), base_url=LOCAL) as client:
         answer = client.get(f"/p/{STEAMID}/rows/v_games", params={"where": "appid = 620"})
     close(profile)
 
@@ -310,7 +369,7 @@ def test_the_icon_is_no_content(client: TestClient) -> None:
     assert (answer.status_code, answer.content) == (204, b"")
 
 
-@pytest.mark.parametrize("path", ["grid/v_games", "app/620", "statuses-and-lists"])
+@pytest.mark.parametrize("path", ["grid/v_games", "app/620", "statuses-and-lists", "sync"])
 def test_pages_keep_their_live_regions_empty(client: TestClient, path: str) -> None:
     """A page's error and message are always there and empty, for a screen reader to follow."""
     page = client.get(f"/p/{STEAMID}/{path}").text
@@ -442,7 +501,7 @@ def test_app_page_shows_what_the_database_holds(client: TestClient) -> None:
 def test_app_page_escapes_store_text(tmp_path: Path) -> None:
     """Text a store sent shows as text on an app's page, never as markup."""
     profile = web_profile(tmp_path, name="<img src=x onerror=alert(1)>")
-    with TestClient(make_web_app([profile]), base_url=LOCAL) as client:
+    with TestClient(make_web_app([profile], web_context(tmp_path)), base_url=LOCAL) as client:
         page = client.get(f"/p/{STEAMID}/app/620").text
     close(profile)
 
@@ -613,7 +672,7 @@ def test_app_page_links_a_deal_only_on_the_web(tmp_path: Path, url: str, *, link
             ),
             {"url": url},
         )
-    with TestClient(make_web_app([profile]), base_url=LOCAL) as client:
+    with TestClient(make_web_app([profile], web_context(tmp_path)), base_url=LOCAL) as client:
         page = client.get(f"/p/{STEAMID}/app/620").text
     close(profile)
 
@@ -808,7 +867,7 @@ def test_organize_names_a_busy_database(tmp_path: Path) -> None:
         URL.create("sqlite", database=str(path)), connect_args={"timeout": 0.1}
     )
     busy = replace(profile, writer=waiting)
-    app = make_web_app([busy], today=lambda: TODAY)
+    app = make_web_app([busy], web_context(tmp_path))
     try:
         with TestClient(app, base_url=LOCAL) as client, write_locked(path):
             answer = organize(client, action="set-status", target="playing", appids=[620])
@@ -1011,6 +1070,7 @@ def test_statuses_and_lists_page_lists_them(client: TestClient, profile: WebProf
     assert '<script type="module" src="/static/forms.js"></script>' in page
     grid = client.get(f"/p/{STEAMID}/grid/v_games").text
     assert f'<a href="/p/{STEAMID}/statuses-and-lists">Statuses and lists</a>' in grid
+    assert f'<a href="/p/{STEAMID}/sync">Sync</a>' in grid
     assert client.get("/static/forms.js").status_code == 200
 
 
@@ -1131,7 +1191,7 @@ def test_set_routes_name_a_busy_database(tmp_path: Path) -> None:
     busy = replace(profile, writer=waiting)
     try:
         with (
-            TestClient(make_web_app([busy], today=lambda: TODAY), base_url=LOCAL) as client,
+            TestClient(make_web_app([busy], web_context(tmp_path)), base_url=LOCAL) as client,
             write_locked(path),
         ):
             assert changed(client, "statuses/add", name="finished") == (409, {"error": BUSY})
@@ -1189,9 +1249,9 @@ def test_app_page_of_an_app_not_organized(client: TestClient) -> None:
     assert [form["action"] for form in app_forms(page)] == ["set-status", "add-to-list"]
 
 
-@pytest.mark.parametrize("path", ["app/620", "statuses-and-lists"])
+@pytest.mark.parametrize("path", ["app/620", "statuses-and-lists", "sync"])
 def test_page_nav_links_the_profile_and_the_sets(client: TestClient, path: str) -> None:
-    """A page links the profile, as the grid does, and the Statuses and lists page."""
+    """A page links the profile, as the grid does, then the Statuses and lists and Sync pages."""
     page = client.get(f"/p/{STEAMID}/{path}").text
 
     nav = re.search(r'<nav aria-label="Profile">(.*?)</nav>', page, re.DOTALL)
@@ -1199,6 +1259,7 @@ def test_page_nav_links_the_profile_and_the_sets(client: TestClient, path: str) 
     assert re.findall(r'<a href="([^"]*)"[^>]*>([^<]*)</a>', nav.group(1)) == [
         ("/", str(STEAMID)),
         (f"/p/{STEAMID}/statuses-and-lists", "Statuses and lists"),
+        (f"/p/{STEAMID}/sync", "Sync"),
     ]
 
 
@@ -1267,3 +1328,146 @@ def test_app_page_ids_leave_the_grids_menu_alone(client: TestClient) -> None:
 
     assert 'id="organizing"' not in page
     assert 'id="organize"' not in page
+
+
+def test_a_sync_started_in_the_browser_ends_as_the_command_would(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """A started sync answers 202, then shows its parts, and its outcome is the command's."""
+    answer = client.post(
+        f"/p/{STEAMID}/sync/run", json={"steps": ["lookups"]}, headers={"Origin": LOCAL}
+    )
+
+    assert answer.status_code == 202
+    state = settled(client)
+    other = web_profile(tmp_path, STEAMID + 1)
+    close(other)
+    expected = asyncio.run(
+        run_sync(
+            web_context(tmp_path),
+            other.folder,
+            steps=[Step.LOOKUPS],
+            progress=PlainProgress(io.StringIO()),
+        )
+    )
+    assert (state["state"], state["what"], state["code"]) == ("ended", "sync", 0)
+    assert [part["name"] for part in state["parts"]] == ["opening", "lookups", "loading"]
+    assert all(part["ended"] for part in state["parts"])
+    assert (state["summary"], state["notes"]) == (expected.summary, expected.notes)
+
+
+def test_one_sync_at_a_time_whatever_the_profile(tmp_path: Path) -> None:
+    """While a sync runs, any start answers 409, naming the profile it runs on."""
+    first, second = web_profile(tmp_path), web_profile(tmp_path, STEAMID + 1)
+    gate = threading.Event()
+    app = make_web_app([first, second], gated_context(tmp_path, gate))
+    running = f"a sync is already running for {STEAMID}: wait for it to end, or stop it"
+    try:
+        with TestClient(app, base_url=LOCAL) as client:
+            sync = client.post(f"/p/{STEAMID}/sync/run", json={}, headers={"Origin": LOCAL})
+            assert (sync.status_code, sync.json()["state"]) == (202, "running")
+            for steamid in (STEAMID, STEAMID + 1):
+                for what in ("run", "catalog"):
+                    answer = client.post(
+                        f"/p/{steamid}/sync/{what}", json={}, headers={"Origin": LOCAL}
+                    )
+                    assert (answer.status_code, answer.json()) == (409, {"error": running})
+            gate.set()
+            assert settled(client)["state"] == "ended"
+            assert settled(client, STEAMID + 1)["state"] == "idle"
+    finally:
+        close(first)
+        close(second)
+
+
+def test_stop_ends_the_sync_stopped(tmp_path: Path) -> None:
+    """A stop answers 204 and the run ends stopped; a stop with nothing running answers 409."""
+    profile, gate = web_profile(tmp_path), threading.Event()
+    app = make_web_app([profile], gated_context(tmp_path, gate))
+    try:
+        with TestClient(app, base_url=LOCAL) as client:
+            client.post(f"/p/{STEAMID}/sync/run", json={}, headers={"Origin": LOCAL})
+
+            assert (
+                client.post(f"/p/{STEAMID}/sync/stop", headers={"Origin": LOCAL}).status_code
+                == 204
+            )
+
+            state = settled(client)
+            assert (state["state"], state["summary"]) == ("stopped", [STOPPED])
+            answer = client.post(f"/p/{STEAMID}/sync/stop", headers={"Origin": LOCAL})
+            assert (answer.status_code, answer.json()) == (
+                409,
+                {"error": f"no sync is running for {STEAMID}"},
+            )
+    finally:
+        close(profile)
+
+
+def test_stopping_the_server_stops_its_sync(tmp_path: Path) -> None:
+    """The server's shutdown stops a running sync and waits for its thread."""
+    profile, gate = web_profile(tmp_path), threading.Event()
+    app = make_web_app([profile], gated_context(tmp_path, gate))
+    try:
+        with TestClient(app, base_url=LOCAL) as client:
+            client.post(f"/p/{STEAMID}/sync/run", json={}, headers={"Origin": LOCAL})
+
+        assert not [each for each in threading.enumerate() if each.name.startswith("sync ")]
+        with TestClient(app, base_url=LOCAL) as client:
+            assert settled(client)["state"] == "stopped"
+    finally:
+        close(profile)
+
+
+def test_the_whole_catalog_needs_its_listing(client: TestClient) -> None:
+    """A full catalog fetch on a profile never listed ends with the command's error."""
+    answer = client.post(f"/p/{STEAMID}/sync/catalog", json={}, headers={"Origin": LOCAL})
+
+    assert answer.status_code == 202
+    state = settled(client)
+    assert (state["state"], state["what"], state["code"]) == ("ended", "catalog", 1)
+    assert state["notes"] == [
+        "error: the catalog isn't listed yet: run steam-manager sync catalog first"
+    ]
+
+
+def test_a_sync_the_profile_refuses_ends_with_the_commands_error(
+    client: TestClient, profile: WebProfile
+) -> None:
+    """Augmented Steam for every app, on a profile not opted in, fails as the command does."""
+    client.post(f"/p/{STEAMID}/sync/run", json={"augmented_all": True}, headers={"Origin": LOCAL})
+
+    state = settled(client)
+    assert (state["state"], state["code"], state["summary"]) == ("ended", 1, [])
+    asked = '"augmented_steam": true'
+    assert state["notes"] == [
+        f"error: the profile doesn't ask Augmented Steam: set {asked} in "
+        + str(profile.folder / SETTINGS_FILE)
+    ]
+
+
+def test_another_sites_page_cant_start_a_sync(client: TestClient) -> None:
+    """A start sent by another site's page is refused, and nothing runs."""
+    answer = client.post(
+        f"/p/{STEAMID}/sync/run", json={}, headers={"Origin": "https://evil.example"}
+    )
+
+    assert answer.status_code == 403
+    assert settled(client)["state"] == "idle"
+
+
+def test_the_sync_page_offers_every_step(client: TestClient) -> None:
+    """The Sync page offers each step in the sync's order, and runs the page's script."""
+    page = client.get(f"/p/{STEAMID}/sync").text
+
+    assert re.findall(r'name="steps" value="([^"]*)"', page) == [str(step) for step in Step]
+    assert '<script type="module" src="/static/sync.js"></script>' in page
+    assert f'data-base="/p/{STEAMID}"' in page
+
+
+def test_the_sync_page_of_an_unknown_profile_is_404(client: TestClient) -> None:
+    """A profile the server doesn't serve has no Sync page and no run to show or start."""
+    assert client.get(f"/p/{STEAMID + 1}/sync").status_code == 404
+    assert client.get(f"/p/{STEAMID + 1}/sync/progress").status_code == 404
+    answer = client.post(f"/p/{STEAMID + 1}/sync/run", json={}, headers={"Origin": LOCAL})
+    assert answer.status_code == 404

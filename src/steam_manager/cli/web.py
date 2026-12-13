@@ -21,7 +21,6 @@ lazy from steam_manager.web.app import WebProfile, make_web_app
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
     from contextlib import AbstractContextManager
-    from datetime import date
     from pathlib import Path
 
     from cyclopts import App
@@ -74,11 +73,7 @@ def _opened(
 
 
 def _serve(
-    profiles: Sequence[WebProfile],
-    listening: socket.socket,
-    *,
-    browser: bool,
-    today: Callable[[], date],
+    profiles: Sequence[WebProfile], listening: socket.socket, *, browser: bool, context: Context
 ) -> None:
     """
     Serve the profiles until Ctrl-C, opening the browser once the server answers.
@@ -86,10 +81,10 @@ def _serve(
     :param profiles: The profiles.
     :param listening: The socket to serve on, bound to this computer's address.
     :param browser: Whether to open the browser.
-    :param today: Tells the local date, which a change to the user's own data is dated by.
+    :param context: What the command runs with, and so the syncs the server starts.
     """
     url = f"http://{HOST}:{listening.getsockname()[1]}/"
-    app = make_web_app(profiles, today=today)
+    app = make_web_app(profiles, context)
     server = uvicorn.Server(uvicorn.Config(app, host=HOST, log_level="warning"))
     stopped = threading.Event()
     opener = threading.Thread(target=_open_when_started, args=(server, url, stopped), daemon=True)
@@ -123,7 +118,8 @@ def register(app: App, context: Context) -> None:
         Serve the profiles' tables and reports in the browser, on this computer alone.
 
         Each profile is opened first, which loads what its archive holds that's new; after
-        that, the server changes only your tracking statuses and custom lists. Ctrl-C stops it.
+        that, the server changes your tracking statuses and custom lists, and runs the syncs its
+        Sync page starts, one at a time. Ctrl-C stops it, and the sync it runs as the command's.
 
         :param port: The port to listen on.
         :param no_browser: Don't open the browser.
@@ -149,7 +145,7 @@ def register(app: App, context: Context) -> None:
         with listening:
             profiles = _opened(context.home, found, shown_opening(context))
             try:
-                _serve(profiles, listening, browser=not no_browser, today=context.today)
+                _serve(profiles, listening, browser=not no_browser, context=context)
             finally:
                 for profile in profiles:
                     profile.reader.dispose()

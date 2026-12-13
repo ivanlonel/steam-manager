@@ -8,8 +8,8 @@ and every answer forbids scripts but the server's own, so text from a store can'
 
 import math
 import threading
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import date
 from enum import StrEnum
 from functools import partial
 from tempfile import SpooledTemporaryFile
@@ -40,6 +40,7 @@ from steam_manager.browse.grid import (
     shown_columns,
 )
 from steam_manager.browse.sql import QueryError, and_condition, order_to_front
+from steam_manager.cli.sync import run_full_catalog, run_sync
 from steam_manager.db.engine import BUSY, is_busy
 from steam_manager.db.reports import reports
 from steam_manager.export import (
@@ -53,16 +54,29 @@ from steam_manager.export import (
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.organize.common import UserDataError, app_count, clean_name, unknown_apps
 from steam_manager.profiles import SettingsError, read_settings, save_settings
+from steam_manager.sync import Step
+from steam_manager.web.syncs import Runs
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import (
+        AsyncGenerator,
+        Awaitable,
+        Callable,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
+    from datetime import date
     from os import PathLike, stat_result
     from pathlib import Path
 
     from sqlalchemy import Engine
     from starlette.types import Scope
 
+    from steam_manager.cli.common import Context
     from steam_manager.profiles import Settings
+    from steam_manager.web.syncs import What, Work
 
 __all__ = [
     "CONTENT_SECURITY_POLICY",
@@ -177,6 +191,26 @@ class _Organizing(BaseModel):
     """For a grid's apps: change them, instead of asking first."""
 
 
+class _Syncing(BaseModel):
+    """A sync to start, as the command line names its steps and options."""
+
+    steps: list[Step] = []
+    """The steps to run, in their own order; all of them when none is named."""
+    force: bool = False
+    """Fetch fresh answers too."""
+    catalog_reviews: bool = False
+    """Fetch exact review totals for every app with enough reviews."""
+    augmented_all: bool = False
+    """Ask Augmented Steam about every stale account app, 18 s apart."""
+
+
+class _Fetching(BaseModel):
+    """A full catalog fetch to start."""
+
+    force: bool = False
+    """Fetch fresh full entries too."""
+
+
 class _Scripts(StaticFiles):
     """The static files, scripts typed as JavaScript whatever the system maps ``.js`` to."""
 
@@ -281,22 +315,29 @@ def _columns(profile: WebProfile, name: str) -> list[GridColumn]:
     return grid_columns(profile.reader, name, report=built.get(name))
 
 
-def make_web_app(
-    profiles: Sequence[WebProfile], *, today: Callable[[], date] = date.today
-) -> FastAPI:
+def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     """
     Build the web interface over some profiles.
 
     :param profiles: The profiles to show, each already opened.
-    :param today: Tells the local date, which a change to the user's own data is dated by.
-    :return: The application, for uvicorn to serve.
+    :param context: What the commands run with: the syncs the server starts run with it too,
+        and its date dates a change to the user's own data.
+    :return: The application, for uvicorn to serve. Its shutdown stops a running sync and waits
+        for it, as Ctrl-C stops the command's.
     """
     served = {profile.settings.steamid: profile for profile in profiles}
+    runs = Runs()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+        yield
+        runs.stop_all()
+
     environment = Environment(
         loader=PackageLoader("steam_manager.web"), autoescape=True, undefined=StrictUndefined
     )
     environment.filters["apps"] = app_count
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS))
     app.middleware("http")(_guard)
     app.mount("/static", _Scripts(packages=[("steam_manager.web", "static")]), name="static")
@@ -306,8 +347,9 @@ def make_web_app(
     _filtering(app, served)
     _downloading(app, served)
     _choosing(app, served)
-    _organizing(app, served, today)
-    _setting(app, served, templates, today)
+    _organizing(app, served, context.today)
+    _setting(app, served, templates, context.today)
+    _syncing(app, served, templates, context, runs)
     return app
 
 
@@ -832,3 +874,74 @@ def _setting(
     def delete_list(steamid: int, asked: _Named) -> Response:
         writer = _served(served, steamid).writer
         return _changed(partial(custom_lists.delete_list, writer, asked.name))
+
+
+def _syncing(
+    app: FastAPI,
+    served: Mapping[int, WebProfile],
+    templates: Jinja2Templates,
+    context: Context,
+    runs: Runs,
+) -> None:
+    """
+    Serve the Sync page, and start, show and stop the syncs it asks for, one at a time.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param templates: The pages' templates.
+    :param context: What the syncs run with.
+    :param runs: The syncs.
+    """
+
+    def started(steamid: int, what: What, work: Work) -> Response:
+        running = runs.start(steamid, what, work)
+        if running is not None:
+            message = f"a sync is already running for {running}: wait for it to end, or stop it"
+            return JSONResponse({"error": message}, status_code=409)
+        return JSONResponse(runs.state(steamid), status_code=202)
+
+    @app.get("/p/{steamid}/sync")
+    def sync_page(request: Request, steamid: int) -> Response:
+        profile = _served(served, steamid)
+        page = {"settings": profile.settings, "steps": [str(step) for step in Step]}
+        return templates.TemplateResponse(request, "sync.html", page)
+
+    @app.get("/p/{steamid}/sync/progress")
+    def progress(steamid: int) -> Response:
+        _served(served, steamid)
+        return JSONResponse(runs.state(steamid))
+
+    @app.post("/p/{steamid}/sync/run")
+    def sync(steamid: int, asked: _Syncing) -> Response:
+        folder = _served(served, steamid).folder
+        return started(
+            steamid,
+            "sync",
+            lambda progress: run_sync(
+                context,
+                folder,
+                steps=asked.steps,
+                force=asked.force,
+                catalog_reviews=asked.catalog_reviews,
+                augmented_all=asked.augmented_all,
+                progress=progress,
+            ),
+        )
+
+    @app.post("/p/{steamid}/sync/catalog")
+    def catalog(steamid: int, asked: _Fetching) -> Response:
+        folder = _served(served, steamid).folder
+        return started(
+            steamid,
+            "catalog",
+            lambda progress: run_full_catalog(
+                context, folder, force=asked.force, progress=progress
+            ),
+        )
+
+    @app.post("/p/{steamid}/sync/stop")
+    def stop(steamid: int) -> Response:
+        _served(served, steamid)
+        if not runs.stop(steamid):
+            return JSONResponse({"error": f"no sync is running for {steamid}"}, status_code=409)
+        return Response(status_code=204)
