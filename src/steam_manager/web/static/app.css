@@ -137,6 +137,20 @@ h1 {
   font-weight: normal;
 }
 
+.app .organize div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.25rem 0;
+}
+
+.app .organize form {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+}
+
 .app .rows {
   max-height: 24rem;
   overflow: auto;

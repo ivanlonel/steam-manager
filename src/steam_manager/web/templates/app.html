@@ -5,11 +5,20 @@
 {%- else -%}{{ value }}
 {%- endif -%}
 {%- endmacro %}
+{% macro organizing(action, key, label, target=none) -%}
+<form data-post="/p/{{ settings.steamid }}/organize" data-arrays="appids">
+          <input type="hidden" name="action" value="{{ action }}">
+          {% if target is not none %}<input type="hidden" name="target" value="{{ target }}">
+          {% endif %}<input type="hidden" name="appids" value="{{ appid }}">
+          {{ caller() }}<button data-key="{{ key }}">{{ label }}</button>
+        </form>
+{%- endmacro %}
 {% block title %}{{ name }} · steam-manager{% endblock %}
 {% block body %}
 <header>
-  <nav aria-label="Reports">
-    <a href="/p/{{ settings.steamid }}/grid/v_games">{{ settings.steamid }}</a> <span>({{ settings.home_country }})</span>
+  <nav aria-label="Profile">
+    <a href="/">{{ settings.steamid }}</a> <span>({{ settings.home_country }})</span>
+    <a href="/p/{{ settings.steamid }}/statuses-and-lists">Statuses and lists</a>
   </nav>
 </header>
 <main class="app">
@@ -18,6 +27,28 @@
     <a href="https://store.steampowered.com/app/{{ appid }}/">Store page</a>
     {% if deal %} · <a href="{{ deal }}">IsThereAnyDeal's best price</a>{% endif %}
   </p>
+  <section class="organize" aria-labelledby="organize">
+    <h2 id="organize">Organize</h2>
+    <p id="error" role="alert" hidden></p>
+    <p id="message" role="status" hidden></p>
+    <div>
+      <span>Tracking status: <strong>{{ status or "none" }}</strong></span>
+      {% call organizing("set-status", "set-status", "Set") %}<input name="target" list="statuses" aria-label="Tracking status to give it" required autocomplete="off" spellcheck="false">
+          {% endcall %}
+      {% if status %}{% call organizing("clear-status", "clear-status", "Clear") %}{% endcall %}{% endif %}
+    </div>
+    <div>
+      <span>Custom lists:{% if not lists %} <strong>none</strong>{% endif %}</span>
+      {% for list in lists %}
+      {% call organizing("remove-from-list", "take-out:" ~ list, "Take out", list) %}<strong>{{ list }}</strong>
+          {% endcall %}
+      {% endfor %}
+      {% call organizing("add-to-list", "add-to-list", "Add") %}<input name="target" list="lists" aria-label="Custom list to add it to" required autocomplete="off" spellcheck="false">
+          {% endcall %}
+    </div>
+    <datalist id="statuses">{% for each in statuses %}<option value="{{ each }}">{% endfor %}</datalist>
+    <datalist id="lists">{% for each in list_names %}<option value="{{ each }}">{% endfor %}</datalist>
+  </section>
   {% if images.header %}<img class="header" src="{{ images.header }}" alt="{{ name }}">{% endif %}
   {% if images.screenshots %}
   <div class="screenshots">
@@ -48,4 +79,5 @@
   </section>
   {% endfor %}
 </main>
+<script type="module" src="/static/forms.js"></script>
 {% endblock %}
