@@ -1,5 +1,7 @@
 """Tests for the web interface's pages and JSON."""
 
+# pylint: disable=too-many-lines  # one test module per source module, and the server is one
+
 import json
 import re
 import sys
@@ -724,6 +726,13 @@ def test_organize_names_a_busy_database(tmp_path: Path) -> None:
 
 NEW_ROUTES: Final = [
     (f"/p/{STEAMID}/organize", {"action": "set-status", "target": "playing", "appids": [620]}),
+    (f"/p/{STEAMID}/statuses/add", {"name": "finished"}),
+    (f"/p/{STEAMID}/statuses/rename", {"name": "on-hold", "new": "paused"}),
+    (f"/p/{STEAMID}/statuses/move", {"name": "played", "up": True}),
+    (f"/p/{STEAMID}/statuses/remove", {"name": "backlog", "to": ""}),
+    (f"/p/{STEAMID}/lists/create", {"name": "Later"}),
+    (f"/p/{STEAMID}/lists/rename", {"name": "Co-op", "new": "Later"}),
+    (f"/p/{STEAMID}/lists/delete", {"name": "Co-op"}),
 ]
 """Each route that changes what the user organized, with a request it would carry out."""
 
@@ -733,10 +742,14 @@ def test_new_routes_need_our_origin(
     client: TestClient, profile: WebProfile, url: str, body: dict[str, object]
 ) -> None:
     """Another site's page can't change what the user organized, whatever Origin it sends."""
+    custom_lists.create(profile.writer, "Co-op")
+
     assert client.post(url, json=body).status_code == 403
     evil = {"Origin": "https://evil.example"}
     assert client.post(url, json=body, headers=evil).status_code == 403
     assert tracked(profile) == []
+    assert [name for name, _ in statuses.listed(profile.reader)] == STATUSES
+    assert custom_lists.listed(profile.reader) == [("Co-op", 0)]
 
 
 def test_grid_offers_organizing_only_with_appids(client: TestClient) -> None:
@@ -847,3 +860,170 @@ def test_organize_takes_any_other_name(client: TestClient, profile: WebProfile) 
     page = client.get(f"/p/{STEAMID}/grid/v_games").text
     assert "<script>alert(1)</script>" not in page
     assert '<option value="a/b?c%d&lt;script&gt;alert(1)&lt;/script&gt;">' in page
+
+
+def changed(client: TestClient, path: str, **body: object) -> tuple[int, object]:
+    r"""
+    Change the statuses or lists, as the Statuses and lists page does.
+
+    :param client: The client.
+    :param path: The route, after the profile's address.
+    :param \*\*body: The request's JSON.
+    :return: The answer's status, and its JSON or ``None`` when it has none.
+    """
+    answer = client.post(f"/p/{STEAMID}/{path}", json=body, headers={"Origin": LOCAL})
+    return answer.status_code, answer.json() if answer.content else None
+
+
+def counted(page: str, section: str) -> list[tuple[str, str]]:
+    """
+    Read the names and counts a section of the Statuses and lists page shows.
+
+    :param page: The page.
+    :param section: The section's id.
+    :return: Each name and its count, in the page's order.
+    """
+    part = page.split(f'<section id="{section}">', 1)[1].split("</section>", 1)[0]
+    pattern = r'<span class="name">([^<]*)</span>\s*<span class="count">([^<]*)</span>'
+    return re.findall(pattern, part)
+
+
+def test_statuses_and_lists_page_lists_them(client: TestClient, profile: WebProfile) -> None:
+    """The page shows the statuses in order and the lists by name, each with its count of apps."""
+    statuses.give(profile.writer, "playing", [620, 400], TODAY)
+    custom_lists.add(profile.writer, "Co-op", [620], create=True)
+    custom_lists.create(profile.writer, "Later")
+
+    page = client.get(f"/p/{STEAMID}/statuses-and-lists").text
+
+    none = "0 apps"
+    assert counted(page, "statuses") == [
+        ("backlog", none),
+        ("playing", "2 apps"),
+        ("played", none),
+        ("dropped", none),
+        ("on-hold", none),
+    ]
+    assert counted(page, "lists") == [("Co-op", "1 app"), ("Later", none)]
+    assert 'data-key="up:backlog" disabled' in page
+    assert 'data-key="down:on-hold" disabled' in page
+    assert 'data-key="up:playing" disabled' not in page
+    assert 'aria-label="Move the apps of playing to" required' in page
+    assert "Move the apps of backlog to" not in page
+    assert 'data-confirm="Delete the list Co-op and its 1 app?"' in page
+    assert page.count("data-confirm=") == 1
+    assert '<script type="module" src="/static/forms.js"></script>' in page
+    grid = client.get(f"/p/{STEAMID}/grid/v_games").text
+    assert f'<a href="/p/{STEAMID}/statuses-and-lists">Statuses and lists</a>' in grid
+    assert client.get("/static/forms.js").status_code == 200
+
+
+def test_status_routes_change_the_statuses(client: TestClient, profile: WebProfile) -> None:
+    """Statuses are added, renamed, moved and removed, a removed one's apps moved, dated today."""
+    statuses.give(profile.writer, "played", [620], TODAY)
+
+    assert changed(client, "statuses/add", name=" finished ") == (204, None)
+    assert changed(client, "statuses/rename", name="on-hold", new="paused") == (204, None)
+    assert changed(client, "statuses/move", name="finished", up="true") == (204, None)
+    assert changed(client, "statuses/remove", name="played", to="dropped") == (204, None)
+    assert changed(client, "statuses/remove", name="backlog", to="") == (204, None)
+
+    assert statuses.listed(profile.reader) == [
+        ("playing", 0),
+        ("dropped", 1),
+        ("finished", 0),
+        ("paused", 0),
+    ]
+    assert tracked(profile) == [(620, "dropped", "2026-12-13")]
+
+
+def test_list_routes_change_the_lists(client: TestClient, profile: WebProfile) -> None:
+    """Lists are created, renamed with their apps, and deleted."""
+    custom_lists.add(profile.writer, "Co-op", [620], create=True)
+
+    assert changed(client, "lists/create", name=" Later ") == (204, None)
+    assert changed(client, "lists/rename", name="Co-op", new="Couch co-op") == (204, None)
+    assert custom_lists.listed(profile.reader) == [("Couch co-op", 1), ("Later", 0)]
+
+    assert changed(client, "lists/delete", name="Couch co-op") == (204, None)
+    assert custom_lists.listed(profile.reader) == [("Later", 0)]
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "error"),
+    [
+        ("statuses/add", {"name": "playing"}, 'there is already a status "playing"'),
+        (
+            "statuses/rename",
+            {"name": "nope", "new": "x"},
+            'no status "nope"; the statuses are: backlog, playing, played, dropped, on-hold',
+        ),
+        (
+            "statuses/add",
+            {"name": "a\x1bb"},
+            "a tracking status's name can't hold a control character, as 'a\\x1bb' does",
+        ),
+        ("statuses/move", {"name": "backlog", "up": True}, '"backlog" is already first'),
+        ("lists/create", {"name": "Co-op"}, 'there is already a list "Co-op"'),
+        ("lists/delete", {"name": "nope"}, 'no list "nope"; the lists are: Co-op'),
+        ("lists/rename", {"name": "Co-op", "new": " "}, "a custom list needs a name"),
+    ],
+)
+def test_set_routes_refuse_with_the_reason(
+    client: TestClient, profile: WebProfile, path: str, body: dict[str, object], error: str
+) -> None:
+    """A name taken, unknown, empty or holding a control character is refused with the reason."""
+    custom_lists.create(profile.writer, "Co-op")
+
+    assert changed(client, path, **body) == (400, {"error": error})
+    assert [name for name, _ in statuses.listed(profile.reader)] == STATUSES
+    assert custom_lists.listed(profile.reader) == [("Co-op", 0)]
+
+
+def test_removing_a_held_status_needs_another(client: TestClient, profile: WebProfile) -> None:
+    """A status apps have is removed only by moving them to another, and the refusal says so."""
+    statuses.give(profile.writer, "playing", [620], TODAY)
+
+    status, body = changed(client, "statuses/remove", name="playing", to="")
+
+    assert status == 400
+    assert isinstance(body, dict)
+    assert 'the status "playing"' in body["error"]
+    assert tracked(profile) == [(620, "playing", "2026-12-13")]
+
+
+def test_set_routes_take_any_name(client: TestClient, profile: WebProfile) -> None:
+    """A name holding a slash, a question mark, a percent sign or markup works, shown as text."""
+    odd = "a/b?c%"
+    marked = "<script>x</script>"
+
+    assert changed(client, "lists/create", name=odd) == (204, None)
+    assert changed(client, "statuses/add", name=marked) == (204, None)
+    page = client.get(f"/p/{STEAMID}/statuses-and-lists").text
+    assert counted(page, "lists") == [(odd, "0 apps")]
+    assert counted(page, "statuses")[-1] == ("&lt;script&gt;x&lt;/script&gt;", "0 apps")
+    assert marked not in page
+
+    assert changed(client, "lists/rename", name=odd, new=f"{odd}d") == (204, None)
+    assert changed(client, "lists/delete", name=f"{odd}d") == (204, None)
+    assert custom_lists.listed(profile.reader) == []
+
+
+def test_set_routes_name_a_busy_database(tmp_path: Path) -> None:
+    """While another program holds the write lock, a change to the statuses says so."""
+    profile = web_profile(tmp_path)
+    path = profile.folder / DATABASE_FILE
+    waiting = create_engine(
+        URL.create("sqlite", database=str(path)), connect_args={"timeout": 0.1}
+    )
+    busy = replace(profile, writer=waiting)
+    try:
+        with (
+            TestClient(make_web_app([busy], today=lambda: TODAY), base_url=LOCAL) as client,
+            write_locked(path),
+        ):
+            assert changed(client, "statuses/add", name="finished") == (409, {"error": BUSY})
+        assert [name for name, _ in statuses.listed(profile.reader)] == STATUSES
+    finally:
+        close(busy)
+        profile.writer.dispose()
