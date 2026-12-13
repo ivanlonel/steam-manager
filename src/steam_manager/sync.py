@@ -113,6 +113,11 @@ _LOGGER: Final = logging.getLogger(__name__)
 
 ARCHIVE_CHUNK: Final = 100
 """Answers asked one app at a time that are archived together, so a stop loses few."""
+FAILED_BATCHES: Final = 3
+"""
+Failed batches in a row that end the itad and igdb steps: each batch's requests are retried, and
+a host failing every one would otherwise add its backoff to each batch left.
+"""
 _NEVER: Final = datetime.min.replace(tzinfo=UTC)
 """When an answer never archived was fetched, for ordering: before any other."""
 
@@ -535,6 +540,24 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 raise
         self.report.load.merge(found)
 
+    def _counted(self, failed: int, source: str, part: Part, *, answered: bool) -> int:
+        """
+        Count a step's failed batches in a row, ending its part once there are too many.
+
+        :param failed: The failed batches in a row before it.
+        :param source: Who failed them, as the summary names it, such as ``IGDB``.
+        :param part: The step's progress, failed once the step ends.
+        :param answered: Whether the batch was answered.
+        :return: The failed batches in a row now: :data:`FAILED_BATCHES` ends the step.
+        """
+        if answered:
+            return 0
+        failed += 1
+        if failed == FAILED_BATCHES:
+            part.fail()
+            self.report.stopped.append(f"stopping {source}'s batches: {failed} failed in a row")
+        return failed
+
     async def _one(self, request: Awaitable[Answer | Sequence[Answer]]) -> bool:
         """
         Archive the answer of one request, or its answers, or report its failure.
@@ -939,10 +962,16 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         account = self._appids(select(App.appid).where(App.appid.in_(_ACCOUNT)))
         keys = self._stale(Kind.ITAD_APP, map(str, sorted(account)), home, source=ITAD)
         with self._part("itad", len(keys)) as part:
+            failed = 0
             try:
                 for batch in itertools.batched(map(int, keys), ITAD_BATCH, strict=False):
-                    await self._one(itad_apps(self._transport, key, batch, country=home))
+                    answered = await self._one(
+                        itad_apps(self._transport, key, batch, country=home)
+                    )
                     part.advance(len(batch))
+                    failed = self._counted(failed, "IsThereAnyDeal", part, answered=answered)
+                    if failed == FAILED_BATCHES:
+                        return
             except ItadRefusedError as error:
                 part.fail()
                 self.report.itad_refused = f"the key was refused (HTTP {error.status})"
@@ -998,16 +1027,22 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         :param keys: The stale apps.
         :param part: The step's progress.
         """
+        failed = 0
         for batch in itertools.batched(map(int, keys), IGDB_BATCH, strict=False):
+            answered = False
             try:
                 answers, failures = await igdb_apps(self._transport, app, token, batch)
             except RequestFailedError as error:
                 self._failed(error)
             else:
+                answered = True
                 self._add(answers)
                 for failure in failures:
                     self._failed(failure)
             part.advance(len(batch))
+            failed = self._counted(failed, "IGDB", part, answered=answered)
+            if failed == FAILED_BATCHES:
+                return
 
     async def augmented(self) -> None:
         """Start asking Augmented Steam about the stale account apps, in the background."""
