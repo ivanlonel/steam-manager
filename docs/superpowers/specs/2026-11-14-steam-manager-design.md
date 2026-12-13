@@ -1531,7 +1531,8 @@ The builder's calls (2026-11-28):
   While `augmented` waits out the server's hour, a part with no total says until when:
   `augmented: waiting for the server's hour, until <HH:MM> UTC`.
   An import tells its parts the same way: `Kaggle store items`, counting lines, with no total;
-  `Kaggle review totals`, counting the table's exact rows; then `loading`.
+  `Kaggle review totals`, counting the table's exact rows; then `loading`. The command line
+  shows `opening` before an import's parts, as it does before a sync's steps.
 
 ## Tooling
 
