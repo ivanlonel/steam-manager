@@ -194,6 +194,49 @@ def test_web_reports_a_taken_port(
     assert not served
 
 
+@pytest.mark.parametrize(("port", "limit"), [("70000", "<= 65535"), ("-1", ">= 0")])
+def test_web_refuses_a_port_out_of_range(  # pylint: disable=too-many-positional-arguments  # pytest passes them by name
+    run: Run,
+    home: Path,
+    served: Served,
+    capsys: pytest.CaptureFixture[str],
+    port: str,
+    limit: str,
+) -> None:
+    """A port no socket can take is refused with the range, before any profile opens."""
+    add_profile(home)
+
+    with pytest.raises(SystemExit):  # main ends a refused command line with 1
+        run("web", "--port", port)
+
+    captured = capsys.readouterr()
+    assert f"Must be {limit}." in captured.err
+    assert "Loaded" not in captured.out
+    assert not served
+
+
+def test_web_names_a_refused_port(
+    run: Run,
+    home: Path,
+    served: Served,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A port the system refuses this program, as a privileged one, isn't called taken."""
+    add_profile(home)
+
+    def refuse(*_args: object, **_kwargs: object) -> socket.socket:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(socket, "create_server", refuse)
+
+    assert run("web", "--port", "80") == 1
+
+    expected = "port 80 is refused to this program: choose another with --port"
+    assert expected in capsys.readouterr().err
+    assert not served
+
+
 def test_web_skips_a_broken_profile(
     run: Run, home: Path, served: Served, opened: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
