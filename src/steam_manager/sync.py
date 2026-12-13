@@ -272,13 +272,15 @@ def showing(progress: Progress, name: str, total: int | None) -> Generator[Part]
     :param name: The part's name.
     :param total: How much it has to do, or ``None``.
     :yield: The part; it ends with the block, however the block ends, failed when the block
-        raised an error.
+        raised an error or Ctrl-C stopped it midway. A cancellation doesn't fail it: a load
+        raises its cancellation only once it has ended.
     :raise Exception: What the block raised, once the part is marked failed.
+    :raise KeyboardInterrupt: When Ctrl-C stopped the block, once the part is marked failed.
     """
     part = progress.begin(name, total)
     try:
         yield part
-    except Exception:
+    except Exception, KeyboardInterrupt:
         part.fail()
         raise
     finally:
