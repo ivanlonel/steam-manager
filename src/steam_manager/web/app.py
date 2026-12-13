@@ -127,6 +127,40 @@ class OrganizeAction(StrEnum):
     """Take them out of a custom list."""
 
 
+class _Named(BaseModel):
+    """A tracking status or custom list to add, create or delete."""
+
+    name: str
+    """Its name, as typed or as the page lists it."""
+
+
+class _Renaming(BaseModel):
+    """A tracking status or custom list to rename."""
+
+    name: str
+    """Its name."""
+    new: str
+    """Its new name, as typed."""
+
+
+class _Moving(BaseModel):
+    """A tracking status to move one place."""
+
+    name: str
+    """Its name."""
+    up: bool
+    """Up, towards the first, or down, towards the last."""
+
+
+class _Removing(BaseModel):
+    """A tracking status to remove."""
+
+    name: str
+    """Its name."""
+    to: str = ""
+    """The status its apps move to; empty when no app has it."""
+
+
 class _Organizing(BaseModel):
     """What to organize: the apps, ticked or kept by a grid's filter, and what to do to them."""
 
@@ -261,6 +295,7 @@ def make_web_app(
     environment = Environment(
         loader=PackageLoader("steam_manager.web"), autoescape=True, undefined=StrictUndefined
     )
+    environment.filters["apps"] = app_count
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS))
     app.middleware("http")(_guard)
@@ -272,6 +307,7 @@ def make_web_app(
     _downloading(app, served)
     _choosing(app, served)
     _organizing(app, served, today)
+    _setting(app, served, templates, today)
     return app
 
 
@@ -706,3 +742,82 @@ def _not_fetched(profile: WebProfile, appids: Iterable[int]) -> str:
         return ""
     are, them = ("isn't", "it") if len(unknown) == 1 else ("aren't", "them")
     return f" {app_count(len(unknown))} {are} in the database yet: the next sync fetches {them}."
+
+
+def _changed(change: Callable[[], object]) -> Response:
+    """
+    Change the statuses or lists, answering what the page needs to know.
+
+    :param change: The change, which raises when it is refused.
+    :return: A 204, a 400 with the reason, or a 409 when another program holds the database.
+    :raise sqlalchemy.exc.OperationalError: When the database fails otherwise than being busy.
+    """
+    try:
+        change()
+    except UserDataError as error:
+        return _refused(error)
+    except OperationalError as error:
+        if not is_busy(error):
+            raise
+        return JSONResponse({"error": BUSY}, status_code=409)
+    return Response(status_code=204)
+
+
+def _setting(
+    app: FastAPI,
+    served: Mapping[int, WebProfile],
+    templates: Jinja2Templates,
+    today: Callable[[], date],
+) -> None:
+    """
+    Serve the Statuses and lists page, and the changes it asks for.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param templates: The pages' templates.
+    :param today: Tells the local date, which apps moved to another status are dated by.
+    """
+
+    @app.get("/p/{steamid}/statuses-and-lists")
+    def statuses_and_lists(request: Request, steamid: int) -> Response:
+        profile = _served(served, steamid)
+        context = {
+            "settings": profile.settings,
+            "statuses": statuses.listed(profile.reader),
+            "lists": custom_lists.listed(profile.reader),
+        }
+        return templates.TemplateResponse(request, "organize.html", context)
+
+    @app.post("/p/{steamid}/statuses/add")
+    def add_status(steamid: int, asked: _Named) -> Response:
+        return _changed(partial(statuses.add, _served(served, steamid).writer, asked.name))
+
+    @app.post("/p/{steamid}/statuses/rename")
+    def rename_status(steamid: int, asked: _Renaming) -> Response:
+        writer = _served(served, steamid).writer
+        return _changed(partial(statuses.rename, writer, asked.name, asked.new))
+
+    @app.post("/p/{steamid}/statuses/move")
+    def move_status(steamid: int, asked: _Moving) -> Response:
+        writer = _served(served, steamid).writer
+        return _changed(partial(statuses.move, writer, asked.name, up=asked.up))
+
+    @app.post("/p/{steamid}/statuses/remove")
+    def remove_status(steamid: int, asked: _Removing) -> Response:
+        writer = _served(served, steamid).writer
+        to = asked.to or None
+        return _changed(partial(statuses.remove, writer, asked.name, to=to, today=today()))
+
+    @app.post("/p/{steamid}/lists/create")
+    def create_list(steamid: int, asked: _Named) -> Response:
+        return _changed(partial(custom_lists.create, _served(served, steamid).writer, asked.name))
+
+    @app.post("/p/{steamid}/lists/rename")
+    def rename_list(steamid: int, asked: _Renaming) -> Response:
+        writer = _served(served, steamid).writer
+        return _changed(partial(custom_lists.rename, writer, asked.name, asked.new))
+
+    @app.post("/p/{steamid}/lists/delete")
+    def delete_list(steamid: int, asked: _Named) -> Response:
+        writer = _served(served, steamid).writer
+        return _changed(partial(custom_lists.delete_list, writer, asked.name))

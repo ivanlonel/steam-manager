@@ -5,6 +5,7 @@
 <header>
   <nav aria-label="Reports and tables">
     <a href="/">{{ settings.steamid }}</a> <span>({{ settings.home_country }})</span>
+    <a href="/p/{{ settings.steamid }}/statuses-and-lists">Statuses and lists</a>
     {% for report in report_names %}
     <a href="/p/{{ settings.steamid }}/grid/{{ report|urlencode }}"{% if report == name %} aria-current="page"{% endif %}>{{ report }}</a>
     {% endfor %}

@@ -164,3 +164,26 @@ h1 {
 .app .null {
   opacity: 0.5;
 }
+
+.sets li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.25rem 0;
+}
+
+.sets li form,
+.sets section > form {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.sets .name {
+  min-width: 8rem;
+  font-weight: bold;
+}
+
+.sets .count {
+  min-width: 5rem;
+}
