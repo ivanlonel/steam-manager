@@ -34,7 +34,6 @@ for (const form of document.querySelectorAll("form[data-post]")) {
       window.location.reload();
     } catch (failure) {
       error.textContent = failure.message;
-      error.hidden = false;
     }
   });
 }
@@ -47,7 +46,6 @@ sessionStorage.removeItem(MESSAGE);
 const used = key && document.querySelector(`[data-key="${CSS.escape(key)}"]`);
 const near = used?.disabled ? used.closest("li")?.querySelector("button:enabled") : used;
 (near || (section && document.getElementById(section)?.querySelector(CONTROL)))?.focus();
-if (said && message) {
+if (said) {
   message.textContent = said;
-  message.hidden = false;
 }

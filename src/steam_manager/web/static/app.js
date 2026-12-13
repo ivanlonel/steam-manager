@@ -19,14 +19,14 @@ let applying = false; // header filters are on their way into the filter box, th
 let refocus = null; // the Up or Down button a move came from, to focus in the new list
 let saving = Promise.resolve(); // the column choices, saved one after another
 
+// The error and the message stay in the page, empty when there is nothing to say, so that a
+// screen reader reads what fills them.
 function showError(text) {
   error.textContent = text;
-  error.hidden = !text;
 }
 
 function showMessage(text) {
   message.textContent = text;
-  message.hidden = !text;
 }
 
 // Enter applies the boxes, as in a one-line box; Shift+Enter starts a new line of the filter.

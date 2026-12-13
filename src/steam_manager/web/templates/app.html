@@ -29,8 +29,8 @@
   </p>
   <section class="organize" id="organizing" aria-labelledby="organize">
     <h2 id="organize">Organize</h2>
-    <p id="error" role="alert" hidden></p>
-    <p id="message" role="status" hidden></p>
+    <p id="error" role="alert"></p>
+    <p id="message" role="status"></p>
     <div>
       <span>Tracking status: <strong>{{ status or "none" }}</strong></span>
       {% call organizing("set-status", "set-status", "Set") %}<input name="target" list="statuses" aria-label="Tracking status to give it" required autocomplete="off" spellcheck="false">

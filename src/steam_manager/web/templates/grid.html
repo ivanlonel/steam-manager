@@ -67,8 +67,8 @@
   </div>
   <datalist id="statuses">{% for status in statuses %}<option value="{{ status }}">{% endfor %}</datalist>
   <datalist id="lists">{% for list in lists %}<option value="{{ list }}">{% endfor %}</datalist>
-  <p id="error" role="alert" hidden></p>
-  <p id="message" role="status" hidden></p>
+  <p id="error" role="alert"></p>
+  <p id="message" role="status"></p>
   <div id="grid"></div>
 </main>
 <script type="application/json" id="grid-config">{{ config|tojson }}</script>

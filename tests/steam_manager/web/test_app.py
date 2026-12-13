@@ -310,6 +310,15 @@ def test_the_icon_is_no_content(client: TestClient) -> None:
     assert (answer.status_code, answer.content) == (204, b"")
 
 
+@pytest.mark.parametrize("path", ["grid/v_games", "app/620", "statuses-and-lists"])
+def test_pages_keep_their_live_regions_empty(client: TestClient, path: str) -> None:
+    """A page's error and message are always there and empty, for a screen reader to follow."""
+    page = client.get(f"/p/{STEAMID}/{path}").text
+
+    assert '<p id="error" role="alert"></p>' in page
+    assert '<p id="message" role="status"></p>' in page
+
+
 def test_static_files_are_served(client: TestClient) -> None:
     """The grid's script and Tabulator come from the package."""
     assert client.get("/static/app.js").status_code == 200
