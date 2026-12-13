@@ -1,7 +1,8 @@
 // Every form[data-post] sends its fields to its address as JSON, then reloads the page, which
 // shows the change. The button used gets the focus back; when it is now disabled, another in its
 // row does, and when the change took its row away or renamed it, the first control of its
-// section does. A form with data-confirm asks first, and a refusal shows its reason.
+// section does. A form with data-confirm asks first, and a refusal shows its reason. The button
+// used stays disabled while its request runs: a double click on Down would move a status twice.
 import { sendJSON } from "./request.js";
 
 const FOCUS = "steam-manager:focus";
@@ -25,15 +26,26 @@ for (const form of document.querySelectorAll("form[data-post]")) {
     if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) {
       return;
     }
+    const button = event.submitter;
+    const body = fields(form, button); // before it is disabled, which would leave its value out
+    error.textContent = "";
+    message.textContent = "";
+    if (button) {
+      button.disabled = true;
+    }
     try {
-      const answer = await sendJSON("POST", form.dataset.post, fields(form, event.submitter));
+      const answer = await sendJSON("POST", form.dataset.post, body);
       const section = form.closest("section[id]")?.id ?? "";
-      const key = event.submitter?.dataset.key ?? "";
+      const key = button?.dataset.key ?? "";
       sessionStorage.setItem(FOCUS, JSON.stringify({ key, section }));
       sessionStorage.setItem(MESSAGE, answer?.message ?? "");
       window.location.reload();
     } catch (failure) {
       error.textContent = failure.message;
+      if (button) {
+        button.disabled = false;
+        button.focus();
+      }
     }
   });
 }
