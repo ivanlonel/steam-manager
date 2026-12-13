@@ -13,7 +13,7 @@ from steam_manager.credentials import (
     recall_itad_key,
     remember_itad_key,
 )
-from steam_manager.itad import ItadKey, ItadRefusedError, check_key
+from steam_manager.itad import ItadKey, ItadRefusedError, ItadUncheckedError, check_key
 from steam_manager.profiles import SETTINGS_FILE, read_settings
 from steam_manager.transport import FetchError
 
@@ -89,7 +89,7 @@ class _Itad:
         try:
             async with self._context.connect() as transport:
                 await check_key(transport, key)
-        except ItadRefusedError as error:
+        except (ItadRefusedError, ItadUncheckedError) as error:
             return f"{error}: nothing was kept"
         except FetchError as error:
             return f"IsThereAnyDeal didn't answer ({error}): nothing was kept"

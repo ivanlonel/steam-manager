@@ -36,6 +36,7 @@ __all__ = [
     "ItadNamed",
     "ItadPrices",
     "ItadRefusedError",
+    "ItadUncheckedError",
     "check_key",
     "itad_apps",
 ]
@@ -81,6 +82,10 @@ class ItadRefusedError(Exception):
         super().__init__(f"IsThereAnyDeal refused the API key (HTTP {status})")
         self.status: int = status
         """The answer's HTTP status."""
+
+
+class ItadUncheckedError(Exception):
+    """IsThereAnyDeal named no game for the app that checks a key, so nothing could check it."""
 
 
 class ItadAmount(SteamModel):
@@ -335,10 +340,14 @@ async def check_key(transport: Transport, key: ItadKey) -> None:
     :param transport: Sends the requests.
     :param key: The API key.
     :raise ItadRefusedError: When IsThereAnyDeal refuses the key.
+    :raise ItadUncheckedError: When the lookup names no game for Portal 2: no prices are asked.
     :raise RequestFailedError: When a request failed.
     """
     games = await _games(transport, key, [_CHECKED])
     known = [game for game in games.values() if game is not None]
+    if not known:  # an empty list would get HTTP 400, read as IsThereAnyDeal not answering
+        message = f"IsThereAnyDeal named no game for app {_CHECKED}, which checks the key"
+        raise ItadUncheckedError(message)
     await _items(transport, "games/prices/v3", key, known, None)
 
 
