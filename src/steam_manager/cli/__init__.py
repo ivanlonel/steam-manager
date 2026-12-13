@@ -2,7 +2,6 @@
 
 import getpass
 import os
-import sqlite3
 import sys
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -11,10 +10,8 @@ from typing import TYPE_CHECKING
 
 import keyring
 from cyclopts import App, CycloptsError, Parameter
-from sqlalchemy.exc import DatabaseError, OperationalError
 
 from steam_manager import __version__
-from steam_manager.archive import ArchiveLayoutError, ArchiveVersionError
 from steam_manager.cli import (
     database,
     export,
@@ -27,10 +24,8 @@ from steam_manager.cli import (
     tracking,
     web,
 )
-from steam_manager.cli.common import Context, ProfileChoiceError, fail
-from steam_manager.db.engine import BUSY, is_busy
-from steam_manager.db.user_schema import DatabaseVersionError
-from steam_manager.profiles import SettingsError, default_home
+from steam_manager.cli.common import Context, fail, reported
+from steam_manager.profiles import default_home
 from steam_manager.transport import Transport, make_client
 
 if TYPE_CHECKING:
@@ -143,24 +138,8 @@ def main() -> None:
         app(sys.argv[1:], exit_on_error=False)
     except CycloptsError:
         sys.exit(1)
-    except (
-        ProfileChoiceError,
-        ArchiveVersionError,
-        ArchiveLayoutError,
-        DatabaseVersionError,
-        SettingsError,
-    ) as error:
-        sys.exit(fail(str(error)))
-    except OperationalError as error:
-        if not is_busy(error):
+    except Exception as error:
+        message = reported(error)
+        if message is None:
             raise
-        # Never the error's own text: it holds the statement and its parameters.
-        sys.exit(fail(BUSY))
-    except DatabaseError as error:
-        # Exactly the driver's DatabaseError: a subclass, such as IntegrityError, is a bug.
-        exact = type(error.orig) is sqlite3.DatabaseError  # pylint: disable=unidiomatic-typecheck  # not a subclass
-        if not exact:
-            raise
-        # The driver's text alone, such as "file is not a database": the error's holds the SQL.
-        message = f"this profile's archive or database can't be read as SQLite ({error.orig})"
         sys.exit(fail(message))

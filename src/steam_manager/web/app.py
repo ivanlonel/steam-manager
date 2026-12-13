@@ -41,7 +41,8 @@ from steam_manager.browse.grid import (
     shown_columns,
 )
 from steam_manager.browse.sql import QueryError, and_condition, order_to_front
-from steam_manager.cli.sync import run_full_catalog, run_sync
+from steam_manager.cli.common import reported
+from steam_manager.cli.sync import SyncOutcome, run_full_catalog, run_sync
 from steam_manager.db.engine import BUSY, is_busy
 from steam_manager.db.reports import reports
 from steam_manager.export import (
@@ -77,6 +78,7 @@ if TYPE_CHECKING:
 
     from steam_manager.cli.common import Context
     from steam_manager.profiles import Settings
+    from steam_manager.sync import Progress
     from steam_manager.web.syncs import What, Work
 
 __all__ = [
@@ -895,6 +897,25 @@ def _stop_syncs(runs: Runs) -> None:
     runs.stop_all()
 
 
+async def _ending(work: Work, progress: Progress) -> SyncOutcome:
+    """
+    Run a sync's work, ending as its command does on an error any command can meet.
+
+    :param work: The work.
+    :param progress: Shows its parts.
+    :return: What the work returned; or, for an error any command can meet, such as a database
+        another program holds, code 1 and the command's ``error:`` line.
+    :raise Exception: The work's error, when it is a bug.
+    """
+    try:
+        return await work(progress)
+    except Exception as error:
+        message = reported(error)
+        if message is None:
+            raise
+        return SyncOutcome(1, [], [f"error: {message}"])
+
+
 def _syncing(
     app: FastAPI,
     served: Mapping[int, WebProfile],
@@ -913,7 +934,7 @@ def _syncing(
     """
 
     def started(steamid: int, what: What, work: Work) -> Response:
-        running = runs.start(steamid, what, work)
+        running = runs.start(steamid, what, partial(_ending, work))
         if running is not None:
             message = f"a sync is already running for {running}: wait for it to end, or stop it"
             return JSONResponse({"error": message}, status_code=409)
