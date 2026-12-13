@@ -320,6 +320,11 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
     :param templates: The pages' templates.
     """
 
+    @app.get("/favicon.ico")
+    def icon() -> Response:
+        # A browser asks for one on its first load: answered empty, not with a 404 it logs.
+        return Response(status_code=204)
+
     @app.get("/")
     def index(request: Request) -> Response:
         if len(served) == 1:

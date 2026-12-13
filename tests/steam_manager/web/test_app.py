@@ -279,6 +279,13 @@ def test_store_text_reaches_the_grid_as_data(tmp_path: Path) -> None:
     assert answer.json()["data"][0]["name"] == name
 
 
+def test_the_icon_is_no_content(client: TestClient) -> None:
+    """The icon a browser asks for answers empty, instead of a 404 in its console."""
+    answer = client.get("/favicon.ico")
+
+    assert (answer.status_code, answer.content) == (204, b"")
+
+
 def test_static_files_are_served(client: TestClient) -> None:
     """The grid's script and Tabulator come from the package."""
     assert client.get("/static/app.js").status_code == 200
