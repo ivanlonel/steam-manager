@@ -411,7 +411,15 @@ def test_column_filter(column: GridColumn, value: str, expected: str) -> None:
 
 @pytest.mark.parametrize(
     ("column", "value"),
-    [(COUNT, "abc"), (COUNT, "1 OR 1"), (COUNT, "nan"), (COUNT, ">= inf"), (OWNED, "maybe")],
+    [
+        (COUNT, "abc"),
+        (COUNT, "1 OR 1"),
+        (COUNT, "nan"),
+        (COUNT, ">= inf"),
+        (COUNT, "\u0663"),  # ARABIC-INDIC DIGIT THREE, which SQLite would read as a name
+        (COUNT, "\uff15"),  # FULLWIDTH DIGIT FIVE
+        (OWNED, "maybe"),
+    ],
 )
 def test_column_filter_refuses(column: GridColumn, value: str) -> None:
     """A value its column's kind can't take is refused, never passed on as SQL."""
