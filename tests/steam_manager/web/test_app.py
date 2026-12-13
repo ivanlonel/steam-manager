@@ -379,6 +379,20 @@ def test_columns_are_kept(client: TestClient, profile: WebProfile) -> None:
     assert not read_settings(profile.folder).columns
 
 
+def test_columns_over_broken_settings_are_refused(client: TestClient, profile: WebProfile) -> None:
+    """A choice saved over settings edited into something unreadable is refused; the file stays."""
+    path = profile.folder / SETTINGS_FILE
+    path.write_bytes(b"{not json")
+
+    answer = client.put(
+        f"/p/{STEAMID}/columns/v_games", json={"columns": ["name"]}, headers={"Origin": LOCAL}
+    )
+
+    assert answer.status_code == 400
+    assert str(path) in answer.json()["error"]
+    assert path.read_bytes() == b"{not json"
+
+
 def test_columns_put_needs_our_origin(client: TestClient, profile: WebProfile) -> None:
     """Another site's page can't change the columns a profile keeps."""
     url = f"/p/{STEAMID}/columns/v_games"

@@ -457,6 +457,48 @@ def test_list_values(lists: Engine) -> None:
     assert list_values(lists, "l", "genres") == ["Action", "Action RPG", "Casual", "Indie"]
 
 
+def made_reader(tmp_path: Path, *statements: str) -> Engine:
+    """
+    Make a database with some SQL, then open it read-only.
+
+    :param tmp_path: The folder.
+    :param statements: The SQL that makes it.
+    :return: Its reader, for the test to dispose of.
+    """
+    path = tmp_path / "made.sqlite"
+    made = create_engine(f"sqlite:///{path.as_posix()}")
+    with made.begin() as connection:
+        for statement in statements:
+            connection.exec_driver_sql(statement)
+    made.dispose()
+    return open_reader(path)
+
+
+def test_list_values_reports_sqlite_errors(tmp_path: Path) -> None:
+    """A list column holding something other than JSON fails with SQLite's own message."""
+    engine = made_reader(
+        tmp_path, "CREATE TABLE l (custom_lists TEXT)", "INSERT INTO l VALUES ('not json')"
+    )
+
+    with pytest.raises(QueryError, match="malformed JSON"):
+        list_values(engine, "l", "custom_lists")
+    engine.dispose()
+
+
+def test_list_values_stops_at_the_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Listing the names of a report that runs on is interrupted at its time limit."""
+    monkeypatch.setattr("steam_manager.browse.grid.QUERY_SECONDS", 0.2)
+    engine = made_reader(
+        tmp_path,
+        "CREATE VIEW endless AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c)"
+        " SELECT 'Action' AS genres FROM c",
+    )
+
+    with pytest.raises(QueryError, match=r"longer than 0\.2 s"):
+        list_values(engine, "endless", "genres")
+    engine.dispose()
+
+
 def test_list_values_refuses_a_column_the_grid_lacks(reader: Engine) -> None:
     """A list column's name on a grid without that column offers nothing, not the name as text."""
     with pytest.raises(QueryError, match="genres"):
