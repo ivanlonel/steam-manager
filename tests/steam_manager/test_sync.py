@@ -8,6 +8,7 @@ import itertools
 import json
 import logging
 import math
+import re
 import threading
 from collections import Counter
 from contextlib import contextmanager, suppress
@@ -1778,3 +1779,86 @@ def test_itad_answers_load_into_itad_app(tmp_path: Path) -> None:
             ).all()
     assert [tuple(row) for row in rows] == [(620, "BR", "Steam")]
     assert report.fetched[Kind.ITAD_APP] == 1
+
+
+def failing(path: str, *appids: int) -> Callable[[httpx2.Request], int | None]:
+    """
+    Fail the requests to *path* that name any of *appids*, with HTTP 500.
+
+    :param path: The endpoint's path, such as IGDB's ``/v4/external_games``.
+    :param appids: The apps whose batches fail.
+    :return: What a :class:`FakeSteam` takes as ``fail``.
+    """
+    named = {str(appid) for appid in appids}
+
+    def fail(request: httpx2.Request) -> int | None:
+        if not request.url.path.startswith(path):
+            return None
+        return (
+            500 if named & set(re.findall(r'"(?:app/)?(\d+)"', request.content.decode())) else None
+        )
+
+    return fail
+
+
+def test_a_failed_itad_batch_is_reported_and_the_next_archived(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A batch that fails is reported by its endpoint, and the next batch is still asked."""
+    monkeypatch.setattr("steam_manager.sync.ITAD_BATCH", 1)
+    steam = FakeSteam(wishlist=[440, 620], followed=[], fail=failing("/lookup/", 440))
+    with opened(tmp_path, itad=True) as profile:
+        report = run(profile, steam, steps=[Step.WISHLIST, Step.ITAD], itad=KEY)
+
+        kept = set(profile.archive.fetched_at(ITAD, Kind.ITAD_APP, country="BR"))
+    assert [line.split(" failed:")[0] for line in report.failed] == [
+        "POST https://api.isthereanydeal.com/lookup/id/shop/61/v1"
+    ]
+    assert (kept, report.stopped) == ({"620"}, [])
+
+
+def test_three_failed_itad_batches_end_the_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three failed batches in a row end the step, which says so; the later steps still run."""
+    monkeypatch.setattr("steam_manager.sync.ITAD_BATCH", 1)
+    steam = FakeSteam(wishlist=range(1, 6), followed=[], fail=failing("/lookup/", *range(1, 6)))
+    with opened(tmp_path, itad=True) as profile:
+        report = run(profile, steam, steps=[Step.WISHLIST, Step.ITAD, Step.REVIEWS], itad=KEY)
+
+    assert sorted({batch[0] for batch in steam.itad_asked()}) == [1, 2, 3]
+    assert len(report.failed) == 3
+    assert report.stopped == ["stopping IsThereAnyDeal's batches: 3 failed in a row"]
+    assert steam.methods()[-1] == "appreviewhistogram"
+
+
+def test_a_failed_igdb_batch_is_reported_and_the_next_archived(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A batch IGDB fails is reported by its endpoint, and the next batch is still asked."""
+    monkeypatch.setattr("steam_manager.sync.IGDB_BATCH", 1)
+    catalog(profile, [1, 2])
+    steam = FakeSteam(fail=failing("/v4/external_games", 1))
+
+    report = run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+
+    assert [line.split(" failed:")[0] for line in report.failed] == [
+        "POST https://api.igdb.com/v4/external_games"
+    ]
+    assert (igdb_keys(profile), report.stopped) == ({"2"}, [])
+
+
+def test_three_failed_igdb_batches_end_the_step(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three failed batches in a row end the step, which says so, and its token is ended."""
+    monkeypatch.setattr("steam_manager.sync.IGDB_BATCH", 1)
+    catalog(profile, range(1, 6))
+    steam = FakeSteam(fail=failing("/v4/external_games", *range(1, 6)))
+
+    report = run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+
+    assert sorted({batch[0] for batch in steam.igdb_asked()}) == [1, 2, 3]
+    assert len(report.failed) == 3
+    assert report.stopped == ["stopping IGDB's batches: 3 failed in a row"]
+    assert steam.methods()[-1] == "revoke"

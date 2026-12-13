@@ -1485,7 +1485,9 @@ The builder's calls (2026-11-28):
   stored, and ended once the step is done with it, a stopped host or another error included,
   though not on Ctrl-C, which ends the run at once (part 5, 2026-12-11); then asks 250 appids a batch, `api.igdb.com` paced at 0.25 s and `id.twitch.tv` at
   1 s. A batch that fails is reported by its endpoint and the next is asked; a run of failures
-  on the host ends the step, as in the other steps.
+  on the host ends the step, as in the other steps, and so do three failed batches in a row
+  (`FAILED_BATCHES`, milestone 3, part 3), with `stopping IGDB's batches: 3 failed in a row`
+  among the hosts that stopped.
 - **IsThereAnyDeal** (milestone 2, part 5; builder's calls, 2026-12-11): for a profile that turned
   `itad` on and keeps a key, every account app whose `itad_app` answer for the home country is
   stale. It runs after `apps` and before `igdb`, and asks 200 appids a batch,
@@ -1493,7 +1495,10 @@ The builder's calls (2026-11-28):
   their historical lows, three requests a batch. A refused key ends the step, the other steps
   run, and the summary's `IsThereAnyDeal: the key was refused (HTTP <status>); run steam-manager itad keep.` gives code 1; with the setting on and no key the credential store
   can give, the step is skipped with `IsThereAnyDeal: the profile has no IsThereAnyDeal key: run steam-manager itad keep.`, also code 1. A batch that fails is reported by its endpoint and the
-  next is asked; a run of failures on the host ends the step, as in the other steps.
+  next is asked; a run of failures on the host ends the step, as in the other steps, and so do
+  three failed batches in a row, with `stopping IsThereAnyDeal's batches: 3 failed in a row`
+  among the hosts that stopped: a home country IsThereAnyDeal doesn't know, such as `XK`
+  (HTTP 400, probed 2026-12-12), fails every batch.
 - **Maximum ages**, by default: store categories and tags 7 days; the wishlist and the
   followed apps 1 hour (one request each, so a sync run again within the hour, after an
   interruption, skips them); listings 7 days; full entries 1 day; current players 1 day; exact
