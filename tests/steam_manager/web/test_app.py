@@ -8,7 +8,8 @@ import sys
 from dataclasses import replace
 from datetime import date
 from functools import partial
-from typing import TYPE_CHECKING, Final, cast
+from tempfile import SpooledTemporaryFile
+from typing import TYPE_CHECKING, Final, NoReturn, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,7 +19,7 @@ from steam_manager.browse.app_page import STEAM_IMAGES
 from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
 from steam_manager.db.engine import BUSY, open_database
 from steam_manager.db.reports import reports
-from steam_manager.export import export_rows
+from steam_manager.export import Format, export_rows
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.profiles import (
     DATABASE_FILE,
@@ -508,6 +509,48 @@ def test_download_refuses_another_sites_navigation(client: TestClient, site: str
     )
 
     assert answer.status_code == 403
+
+
+def test_download_checks_its_extra_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A download looks for its format's extra once."""
+    checked: list[str] = []
+
+    def check(fmt: Format) -> None:
+        checked.append(fmt)
+
+    monkeypatch.setattr("steam_manager.export.check_extra", check)
+    monkeypatch.setattr("steam_manager.web.app.check_extra", check, raising=False)
+
+    answer = client.get(f"/p/{STEAMID}/download/v_games", params={"format": "csv"})
+
+    assert (answer.status_code, checked) == (200, ["csv"])
+
+
+def test_a_failed_download_closes_its_file(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A download that fails for a reason nobody expected closes the file it was writing."""
+    opened: list[SpooledTemporaryFile[bytes]] = []
+
+    def spooled(*, max_size: int) -> SpooledTemporaryFile[bytes]:
+        # pylint: disable-next=consider-using-with  # the route closes it
+        made: SpooledTemporaryFile[bytes] = SpooledTemporaryFile(max_size=max_size)  # noqa: SIM115  # as above
+        opened.append(made)
+        return made
+
+    def broken(*_args: object, **_kwargs: object) -> NoReturn:
+        message = "the writer broke"
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(web_app, "SpooledTemporaryFile", spooled)
+    monkeypatch.setattr(web_app, "export_rows", broken)
+
+    with pytest.raises(RuntimeError, match="the writer broke"):
+        client.get(f"/p/{STEAMID}/download/v_games", params={"format": "csv"})
+
+    assert [made.closed for made in opened] == [True]
 
 
 def test_download_stops_at_its_limit(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

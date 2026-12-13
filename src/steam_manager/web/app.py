@@ -46,7 +46,6 @@ from steam_manager.export import (
     Format,
     MissingExtraError,
     TooManyRowsError,
-    check_extra,
     declared_types,
     export_rows,
     exportable,
@@ -486,6 +485,9 @@ def _downloading(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
         except (QueryError, MissingExtraError, TooManyRowsError) as error:
             output.close()
             return _refused(error)
+        except BaseException:
+            output.close()
+            raise
         disposition = f"attachment; filename*=UTF-8''{quote(f'{name}.{fmt}')}"
         return StreamingResponse(
             _chunks(output),
@@ -524,7 +526,6 @@ def _write_rows(  # the grid, its format and output, then what it shows
     :raise steam_manager.export.TooManyRowsError: When Excel is asked for more rows than a sheet
         holds.
     """
-    check_extra(fmt)
     statement = select_text(name, columns=columns, where=where, order=order)
     with engine.connect() as connection:
         types = declared_types(connection, name)
