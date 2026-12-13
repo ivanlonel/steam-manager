@@ -1,6 +1,7 @@
 // Every form[data-post] sends its fields to its address as JSON, then reloads the page, which
-// shows the change; the button used gets the focus back, or another in its row when it can't.
-// A form with data-confirm asks first, and a refusal shows its reason.
+// shows the change. The button used gets the focus back; when it is now disabled, another in its
+// row does, and when the change took its row away or renamed it, the first control of its
+// section does. A form with data-confirm asks first, and a refusal shows its reason.
 import { sendJSON } from "./request.js";
 
 const FOCUS = "steam-manager:focus";
@@ -26,7 +27,9 @@ for (const form of document.querySelectorAll("form[data-post]")) {
     }
     try {
       const answer = await sendJSON("POST", form.dataset.post, fields(form, event.submitter));
-      sessionStorage.setItem(FOCUS, event.submitter?.dataset.key ?? "");
+      const section = form.closest("section[id]")?.id ?? "";
+      const key = event.submitter?.dataset.key ?? "";
+      sessionStorage.setItem(FOCUS, JSON.stringify({ key, section }));
       sessionStorage.setItem(MESSAGE, answer?.message ?? "");
       window.location.reload();
     } catch (failure) {
@@ -36,15 +39,14 @@ for (const form of document.querySelectorAll("form[data-post]")) {
   });
 }
 
-const key = sessionStorage.getItem(FOCUS);
+const CONTROL = "input:not([type=hidden]):enabled, select:enabled, button:enabled";
+const { key, section } = JSON.parse(sessionStorage.getItem(FOCUS) ?? "{}");
 const said = sessionStorage.getItem(MESSAGE);
 sessionStorage.removeItem(FOCUS);
 sessionStorage.removeItem(MESSAGE);
-if (key) {
-  const used = document.querySelector(`[data-key="${CSS.escape(key)}"]`);
-  const target = used?.disabled ? used.closest("li")?.querySelector("button:enabled") : used;
-  target?.focus();
-}
+const used = key && document.querySelector(`[data-key="${CSS.escape(key)}"]`);
+const near = used?.disabled ? used.closest("li")?.querySelector("button:enabled") : used;
+(near || (section && document.getElementById(section)?.querySelector(CONTROL)))?.focus();
 if (said && message) {
   message.textContent = said;
   message.hidden = false;

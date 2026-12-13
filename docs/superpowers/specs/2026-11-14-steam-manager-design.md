@@ -540,14 +540,16 @@ The builder's calls for part 2 (2026-12-13):
 - An app's page organizes its one app, at once, through the same route as ticked rows: its status
   set or cleared, and its lists, each a form.
 - The Statuses and lists page (`GET /p/<steamid>/statuses-and-lists`) changes the sets through
-  `POST` routes of their own, `/statuses/{add,rename,move,remove}` and
-  `/lists/{create,rename,delete}`, each a JSON body naming the status or list, which answer 204, or
+  `POST` routes of their own, `/p/<steamid>/statuses/{add,rename,move,remove}` and
+  `/p/<steamid>/lists/{create,rename,delete}`, each a JSON body naming the status or list, which answer 204, or
   400 with the reason, or 409 when busy. Removing a status apps have needs the status they move to;
   deleting a list that holds apps asks first, with the command's question. Moving a status up or
   down (`statuses.move`) is the browser's alone, until someone asks for a command: it swaps the
   status with the one beside it, in order, past any gap a removed status left.
 - The pages' forms post JSON through `forms.js` and then reload, the focus going back to the button
-  used, or to another in its row when that one is now disabled.
+  used, to another in its row when that one is now disabled, or to the first control of its
+  section when the change took its row away or renamed it. Each row's buttons name the status or
+  list they act on, for a screen reader.
 
 ### Later milestones
 
