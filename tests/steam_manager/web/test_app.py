@@ -1486,3 +1486,19 @@ def test_a_busy_profile_ends_the_sync_as_the_command_does(
 
     assert (state["state"], state["code"], state["summary"]) == ("ended", 1, [])
     assert state["notes"] == [f"error: {BUSY}"]
+
+
+def test_a_bug_in_a_sync_ends_it_failed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An error no command reports as one line is a bug: the run ends failed, with its reason."""
+
+    async def broken(*_args: object, **_kwargs: object) -> NoReturn:
+        raise ValueError("boom")  # noqa: EM101  # the test's own failure
+
+    monkeypatch.setattr(web_app, "run_sync", broken)
+    client.post(f"/p/{STEAMID}/sync/run", json={}, headers={"Origin": LOCAL})
+
+    state = settled(client)
+    assert (state["state"], state["code"]) == ("failed", None)
+    assert state["summary"] == ["The sync failed: ValueError: boom"]
