@@ -203,6 +203,7 @@ def test_read_page_keeps_colons_and_question_marks_in_strings(reader: Engine) ->
         "n = load_extension('x')",
         "n IN (SELECT 1) OR (SELECT 1 FROM t WHERE (n = 1)) -- )",
         "1) UNION SELECT n, r, b, s, 0 FROM t WHERE (1",
+        "1) UNION SELECT cid, 0, 0, name, 0 FROM pragma_table_info('t') WHERE (1",
     ],
 )
 def test_read_page_refuses_writes_and_escapes(path: Path, reader: Engine, where: str) -> None:
