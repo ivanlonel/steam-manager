@@ -39,7 +39,7 @@ from steam_manager.itad import ITAD, ItadKey
 from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
-from steam_manager.sync import Step, fetch_full_catalog, stale, sync
+from steam_manager.sync import Step, fetch_full_catalog, showing, stale, sync
 from steam_manager.transport import (
     MAX_RETRIES,
     MAX_RETRY_AFTER_SECONDS,
@@ -1862,3 +1862,27 @@ def test_three_failed_igdb_batches_end_the_step(
     assert len(report.failed) == 3
     assert report.stopped == ["stopping IGDB's batches: 3 failed in a row"]
     assert steam.methods()[-1] == "revoke"
+
+
+@pytest.mark.parametrize(
+    ("error", "events"),
+    [
+        (KeyboardInterrupt, ["begin opening: None", "fail", "end"]),
+        (asyncio.CancelledError, ["begin opening: None", "end"]),
+    ],
+    ids=["ctrl-c", "cancelled"],
+)
+def test_a_part_ctrl_c_stops_ends_failed(
+    error: type[BaseException], events: Sequence[str]
+) -> None:
+    """A part Ctrl-C stops midway ends failed; one a load's cancellation ends doesn't."""
+    recorder = Recorder()
+
+    def stopped() -> NoReturn:
+        with showing(recorder, "opening", None):
+            raise error
+
+    with pytest.raises(error):
+        stopped()
+
+    assert recorder.events == events
