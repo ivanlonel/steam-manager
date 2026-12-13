@@ -201,3 +201,28 @@ def test_stop_all_waits_for_the_run_to_end() -> None:
 def test_stop_all_without_a_run_does_nothing() -> None:
     """Stopping every run when none runs returns at once."""
     Runs().stop_all()
+
+
+def test_a_run_started_from_a_daemon_thread_isnt_one() -> None:
+    """A run started from a server's worker thread, a daemon, still holds the process open."""
+    runs, gate = Runs(), threading.Event()
+    starter = threading.Thread(target=runs.start, args=(1, "sync", gated(gate)), daemon=True)
+    starter.start()
+    starter.join()
+
+    [thread] = [each for each in threading.enumerate() if each.name == "sync 1"]
+    gate.set()
+    assert not thread.daemon
+    assert settled(runs, 1)["state"] == "ended"
+
+
+def test_running_names_the_profile_whose_run_goes_on() -> None:
+    """The run going on is named by its profile, and none once it ended."""
+    runs, gate = Runs(), threading.Event()
+    assert runs.running() is None
+    runs.start(1, "sync", gated(gate))
+
+    assert runs.running() == 1
+    gate.set()
+    settled(runs, 1)
+    assert runs.running() is None

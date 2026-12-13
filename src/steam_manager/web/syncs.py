@@ -197,8 +197,10 @@ class Runs:
                 return current.steamid
             run = _Run(steamid, what)
             # Not a daemon: the server's shutdown waits for it, so its answers reach the archive.
+            # Said outright: a thread is otherwise a daemon when the one starting it is, as the
+            # server's workers are.
             run.thread = threading.Thread(
-                target=self._run, args=(run, work), name=f"sync {steamid}"
+                target=self._run, args=(run, work), name=f"sync {steamid}", daemon=False
             )
             self._current = run
             self._last[steamid] = run
@@ -233,6 +235,16 @@ class Runs:
             state, reason = "failed", f"The sync failed: {type(error).__name__}: {error}"
         with self._lock:
             run.state, run.outcome, run.reason = state, outcome, reason
+
+    def running(self) -> int | None:
+        """
+        Name the profile whose run goes on.
+
+        :return: Its SteamID64, or ``None`` when no run goes on.
+        """
+        with self._lock:
+            run = self._current
+            return run.steamid if run is not None and run.state == "running" else None
 
     def state(self, steamid: int) -> RunState:
         """

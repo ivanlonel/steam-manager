@@ -98,6 +98,8 @@ def _serve(
         stopped.set()
         if opener.is_alive():
             opener.join()
+        # A second Ctrl-C ends the server without its shutdown, which stops a running sync.
+        app.state.stop_syncs()
 
 
 def register(app: App, context: Context) -> None:

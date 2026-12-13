@@ -213,7 +213,13 @@ a sync is already running for 76561197960287930: wait for it to end, or stop it
 Stopped. What it fetched is archived; the next sync, or the next start of steam-manager web, loads it.
 ```
 
-Ctrl-C on the server stops a running sync the same way, and waits for it.
+Ctrl-C on the server stops a running sync the same way, and waits for it, saying
+
+```text
+Stopping the sync of 76561197960287930: a load under way ends first
+```
+
+A second Ctrl-C ends the server at once, but the command still stops the sync and waits for it.
 
 ## Download
 
