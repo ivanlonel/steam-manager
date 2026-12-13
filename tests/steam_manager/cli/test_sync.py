@@ -498,6 +498,24 @@ def test_opening_the_profile_shows_as_a_part_before_the_steps(
     assert lines[1].startswith("lookups: ")
 
 
+def test_a_failing_open_ends_its_part_failed(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An open that fails ends its part failed, before the error reaches the user."""
+    add_profile(home)
+
+    def broken(*_args: object, **_kwargs: object) -> NoReturn:
+        message = "the load broke"
+        raise RuntimeError(message)
+
+    monkeypatch.setattr("steam_manager.profiles.load", broken)
+
+    with pytest.raises(RuntimeError, match="the load broke"):
+        run("sync", "lookups", steam=FakeSteam())
+
+    assert capsys.readouterr().err.splitlines() == ["opening: failed"]
+
+
 def test_a_terminal_gets_bars_and_a_pipe_lines() -> None:
     """The progress follows where the output goes."""
     assert isinstance(progress_for(Console(file=Terminal())), RichProgress)

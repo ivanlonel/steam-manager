@@ -11,6 +11,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import insert, select
 
+from steam_manager import profiles
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.db.engine import open_database
@@ -268,13 +269,25 @@ def test_opening_loads_what_was_archived(tmp_path: Path) -> None:
 def test_opening_shows_as_a_block_around_the_load(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The open's load runs inside its opening block, which has ended when the body runs."""
+    """The upgrade, load and views run in the opening block, which ends before the body runs."""
     folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
     events: list[str] = []
 
     def loading(archive: Archive, engine: Engine, *, countries: Sequence[str]) -> LoadReport:
         events.append("load")
         return load(archive, engine, countries=countries)
+
+    def noting(name: str) -> Callable[..., None]:
+        real = getattr(profiles, name)
+
+        def noted(*args: object, **kwargs: object) -> None:
+            events.append(name)
+            real(*args, **kwargs)
+
+        return noted
+
+    for name in ("upgrade_user_tables", "ensure_steam_schema", "create_views"):
+        monkeypatch.setattr(f"steam_manager.profiles.{name}", noting(name))
 
     @contextmanager
     def opening() -> Generator[None]:
@@ -287,7 +300,15 @@ def test_opening_shows_as_a_block_around_the_load(
     with open_profile(folder, opening=opening):
         events.append("body")
 
-    assert events == ["began", "load", "ended", "body"]
+    assert events == [
+        "began",
+        "upgrade_user_tables",
+        "ensure_steam_schema",
+        "load",
+        "create_views",
+        "ended",
+        "body",
+    ]
 
 
 def test_opening_to_rebuild_skips_the_load(
