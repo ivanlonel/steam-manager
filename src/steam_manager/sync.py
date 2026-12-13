@@ -375,6 +375,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         progress: Progress,
         augmented_all: bool = False,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        chosen: frozenset[int] | None = None,
     ) -> None:
         """
         Prepare a run.
@@ -387,6 +388,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         :param augmented_all: Whether the augmented step asks every stale app, paced to the
             server's limit, and the run waits for it.
         :param sleep: Waits out the server's hour.
+        :param chosen: The apps the per-app steps ask about instead of the account apps, or
+            ``None``.
         """
         self._profile = profile
         self._transport = transport
@@ -395,6 +398,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         self._progress = progress
         self._augmented_all = augmented_all
         self._sleep = sleep
+        self._chosen = chosen
         self._pending: list[Answer] = []
         self._unloaded = False
         self._rest_done = asyncio.Event()
@@ -785,11 +789,31 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         with self._profile.engine.connect() as connection:
             return set(connection.scalars(query))
 
+    def _account_apps(self, among: Select[int] | None = None) -> set[int]:
+        """
+        Read the apps the per-app steps ask about: the chosen apps, or else the account apps.
+
+        Chosen apps never reach SQL: thousands of them would pass SQLite's limit on bound values.
+
+        :param among: A query of the appids the apps must be among, or ``None`` for any.
+        :return: The apps.
+        """
+        if self._chosen is None:
+            return self._appids(
+                _ACCOUNT if among is None else among.where(App.appid.in_(_ACCOUNT))
+            )
+        return set(self._chosen) if among is None else self._appids(among) & self._chosen
+
     async def apps(self) -> None:
-        """Fetch full entries for the account apps and what they point at, and their figures."""
-        account = self._appids(_ACCOUNT)
+        """
+        Fetch full entries for the account apps and what they point at, and their figures.
+
+        Chosen apps get theirs alone: the apps they point at aren't asked.
+        """
+        account = self._account_apps()
         await self._entries(account, "full entries")
-        await self._entries(self._appids(_REFERENCES) - account, "referenced apps")
+        if self._chosen is None:
+            await self._entries(self._appids(_REFERENCES) - account, "referenced apps")
         keys = self._stale(Kind.CURRENT_PLAYERS, map(str, sorted(account)))
         requests = [partial(current_players, self._transport, int(key)) for key in keys]
         await self._ask_each("players", requests)
@@ -923,12 +947,14 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             )
             .order_by(AppReviewSummary.review_count.desc(), App.appid)
         )
-        if not catalog:
+        if not catalog and self._chosen is None:
             query = query.where(App.appid.in_(_ACCOUNT))
         with self._profile.engine.connect() as connection:
             # Keyed by the purchase type whose totals match the app's count: 1 if free, else 0.
             targets = {
-                f"{row.appid}:{1 if row.is_free else 0}": row for row in connection.execute(query)
+                f"{row.appid}:{1 if row.is_free else 0}": row
+                for row in connection.execute(query)
+                if self._chosen is None or row.appid in self._chosen
             }
         keys = self._stale(Kind.APP_REVIEWS, targets)
         with self._part("review totals", len(keys)) as part:
@@ -947,7 +973,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                     self._failed(error)
                 part.advance(1)
         language = self._profile.settings.language
-        keys = self._stale(Kind.REVIEW_HISTOGRAM, map(str, sorted(self._appids(_ACCOUNT))))
+        keys = self._stale(Kind.REVIEW_HISTOGRAM, map(str, sorted(self._account_apps())))
         requests = [
             partial(review_histogram, self._transport, int(key), language=language) for key in keys
         ]
@@ -962,7 +988,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         :param key: The profile's IsThereAnyDeal key.
         """
         home = self._profile.settings.home_country
-        account = self._appids(select(App.appid).where(App.appid.in_(_ACCOUNT)))
+        account = self._account_apps(select(App.appid))
         keys = self._stale(Kind.ITAD_APP, map(str, sorted(account)), home, source=ITAD)
         with self._part("itad", len(keys)) as part:
             failed = 0
@@ -984,19 +1010,24 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         Ask IGDB about every stale app in the catalog, in batches, with a token minted for it.
 
         Nothing is asked until a store's catalog is listed: the account's apps alone would tell
-        IGDB, and Twitch, which apps are the account's. The token is ended once the step is done.
+        IGDB, and Twitch, which apps are the account's. Chosen apps are asked whatever is listed:
+        the owner chose to tell IGDB which apps were chosen (2026-12-13). The token is ended once
+        the step is done.
 
         :param app: The profile's Twitch app.
         :raise FailureStreakError: When a host stopped, once the token is ended, as for any other
             error.
         """
         archive, countries = self._profile.archive, self._profile.settings.countries
-        # Only among a listed catalog's apps does IGDB learn nothing about the account.
-        listed = any(
-            archive.get(STEAM, Kind.LISTING, "", country) is not None for country in countries
-        )
-        self.report.igdb_unlisted = not listed
-        catalog = map(str, sorted(self._appids(select(App.appid)))) if listed else ()
+        if self._chosen is not None:
+            catalog: Iterable[str] = map(str, sorted(self._chosen))
+        else:
+            # Only among a listed catalog's apps does IGDB learn nothing about the account.
+            listed = any(
+                archive.get(STEAM, Kind.LISTING, "", country) is not None for country in countries
+            )
+            self.report.igdb_unlisted = not listed
+            catalog = map(str, sorted(self._appids(select(App.appid)))) if listed else ()
         keys = self._stale(Kind.IGDB_APP, catalog, source=IGDB)
         with self._part("igdb", len(keys)) as part:
             if not keys:
@@ -1056,7 +1087,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         keys = sorted(
             (
                 key
-                for key in map(str, sorted(self._appids(_ACCOUNT)))
+                for key in map(str, sorted(self._account_apps()))
                 if self._force or key not in fetched or now - fetched[key] >= max_age
             ),
             key=lambda key: fetched.get(key, _NEVER),
@@ -1143,7 +1174,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         await self._entries(listed, "full entries")
 
 
-async def sync(  # noqa: PLR0913  # one keyword per option and credential the command passes
+async def sync(  # noqa: PLR0913  # pylint: disable=too-many-locals  # one keyword per option and credential the command passes
     profile: OpenProfile,
     transport: Transport,
     *,
@@ -1157,6 +1188,7 @@ async def sync(  # noqa: PLR0913  # one keyword per option and credential the co
     access_token: str | None = None,
     igdb: TwitchApp | None = None,
     itad: ItadKey | None = None,
+    apps: Collection[int] | None = None,
 ) -> SyncReport:
     """
     Fetch what is stale, archiving it as it arrives and loading it after each step.
@@ -1180,6 +1212,10 @@ async def sync(  # noqa: PLR0913  # one keyword per option and credential the co
     :param igdb: The profile's Twitch app, which adds the ``igdb`` step; ``None`` leaves it out.
     :param itad: The profile's IsThereAnyDeal key, which adds the ``itad`` step when the profile
         turned it on; ``None`` leaves it out.
+    :param apps: Chosen apps, which the per-app steps (``apps``, ``augmented``, ``itad``,
+        ``igdb`` and ``reviews``) ask about instead of the account apps: ``apps`` asks no app
+        they point at, ``igdb`` asks them though no catalog is listed, and ``reviews`` gets
+        exact totals for them alone. ``None`` asks about the account apps.
     :return: What the sync fetched, what failed, what its loads found, why it stopped, and how
         many apps wait for Augmented Steam.
     """
@@ -1191,6 +1227,7 @@ async def sync(  # noqa: PLR0913  # one keyword per option and credential the co
         progress=progress,
         augmented_all=augmented_all,
         sleep=sleep,
+        chosen=None if apps is None else frozenset(apps),
     )
     signed_in: dict[Step, Callable[[], Awaitable[None]]] = (
         {}

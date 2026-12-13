@@ -1582,6 +1582,13 @@ The builder's calls (2026-11-28):
   answer costs a transaction of its own. A stop still archives what is waiting.
 - **Full catalog:** `catalog fetch --full` runs the country passes over every app with
   `is_listed` 1, and resumes through staleness.
+- **Chosen apps** (milestone 3, part 3; the owner's decisions of 2026-12-13): a sync given
+  chosen apps runs its per-app steps (`apps`, `augmented`, `itad`, `igdb`, `reviews`) on them
+  instead of the account apps. `apps` asks no app they point at; `igdb` asks them though no
+  catalog is listed, since the owner chose to tell IGDB which apps were chosen; `reviews` gets
+  exact totals for those of them above `EXACT_UP_TO` reviews. The caller names the steps and
+  forces them. The chosen apps never reach SQL as bound values: the steps intersect them with
+  what the database holds in Python, so thousands stay under SQLite's limit.
 - **Progress:** a sync tells a `Progress` what it does, a part at a time; parts may overlap,
   since `augmented` runs alongside the later steps. The command line draws it, leaving each
   finished bar above the open ones, and the library's default shows nothing. The parts, each
