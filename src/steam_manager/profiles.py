@@ -7,6 +7,7 @@ import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
 from operator import attrgetter
 from pathlib import Path
 from types import MappingProxyType
@@ -100,8 +101,8 @@ ARCHIVE_FILE: Final = "archive.sqlite"
 """A profile's raw archive, inside its folder."""
 REPLACE_SECONDS: Final = 1.0
 """
-How long a settings save tries again to replace the file: on Windows, a page reading it at that
-moment refuses the replace.
+How long a settings read or save tries again while Windows refuses it: a file being read can't be
+replaced, and one being replaced can't be read.
 """
 
 _APP: Final = "steam-manager"
@@ -254,6 +255,26 @@ def create_profile(home: Path, settings: Settings) -> Path:
     return folder
 
 
+def _waiting[T](attempt: Callable[[], T]) -> T:
+    """
+    Try a read or a replace of the settings file again while Windows refuses it.
+
+    On Windows, a file being read can't be replaced, and one being replaced can't be read.
+
+    :param attempt: The read or the replace.
+    :return: What it returns.
+    :raise PermissionError: When it is still refused after :data:`REPLACE_SECONDS`.
+    """
+    deadline = time.monotonic() + REPLACE_SECONDS
+    while True:
+        try:
+            return attempt()
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+
+
 def save_settings(folder: Path, settings: Settings) -> None:
     """
     Replace a profile's settings all at once: a save that fails leaves the old file whole.
@@ -272,15 +293,7 @@ def save_settings(folder: Path, settings: Settings) -> None:
             stream.write(settings.model_dump_json(indent=2).encode())
             stream.flush()
             os.fsync(stream.fileno())
-        deadline = time.monotonic() + REPLACE_SECONDS
-        while True:
-            try:
-                written.replace(folder / SETTINGS_FILE)
-                break
-            except PermissionError:
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(0.02)
+        _waiting(partial(written.replace, folder / SETTINGS_FILE))
     except BaseException:
         written.unlink(missing_ok=True)
         raise
@@ -292,7 +305,7 @@ class SettingsError(ValueError):
 
 def read_settings(folder: Path) -> Settings:
     """
-    Read a profile's settings.
+    Read a profile's settings, waiting out a save that replaces them.
 
     :param folder: The profile's folder.
     :return: Its settings.
@@ -301,7 +314,9 @@ def read_settings(folder: Path) -> Settings:
     """
     path = folder / SETTINGS_FILE
     try:
-        settings = Settings.model_validate_json(path.read_text(encoding="utf-8"))
+        settings = Settings.model_validate_json(
+            _waiting(partial(path.read_text, encoding="utf-8"))
+        )
     except UnicodeDecodeError:
         message = f"{path}: isn't UTF-8 text"
         raise SettingsError(message) from None

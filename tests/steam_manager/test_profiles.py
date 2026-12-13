@@ -255,6 +255,26 @@ def test_save_settings_waits_out_a_reader(tmp_path: Path, monkeypatch: pytest.Mo
     assert [path.name for path in folder.iterdir()] == [SETTINGS_FILE]
 
 
+def test_read_settings_waits_out_a_replace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On Windows, a save replacing the file refuses a read; the read tries again, and reads."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    real = Path.read_text
+    tries: list[str] = []
+
+    def replacing(path: Path, encoding: str) -> str:
+        tries.append(path.name)
+        if len(tries) < 3:
+            raise PermissionError(13, "Permission denied")
+        return real(path, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", replacing)
+
+    assert read_settings(folder).home_country == "BR"
+    assert tries == [SETTINGS_FILE] * 3
+
+
 def test_save_settings_gives_up_on_a_file_held_too_long(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
