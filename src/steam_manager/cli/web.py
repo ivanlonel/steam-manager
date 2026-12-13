@@ -119,7 +119,7 @@ def register(app: App, context: Context) -> None:
         Serve the profiles' tables and reports in the browser, on this computer alone.
 
         Each profile is opened first, which loads what its archive holds that's new; after
-        that, the server only reads. Ctrl-C stops it.
+        that, the server changes only your tracking statuses and custom lists. Ctrl-C stops it.
 
         :param port: The port to listen on.
         :param no_browser: Don't open the browser.

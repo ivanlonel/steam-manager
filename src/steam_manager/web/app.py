@@ -102,7 +102,7 @@ _LARGEST: Final = 2**63 - 1
 
 @dataclass(frozen=True, slots=True)
 class WebProfile:
-    """A profile the server shows, opened once, before serving, and read from then on."""
+    """A profile the server shows, opened once, before serving."""
 
     folder: Path
     """Its folder."""
