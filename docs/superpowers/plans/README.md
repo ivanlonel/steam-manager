@@ -95,7 +95,7 @@ The owner's order (2026-12-12):
 | Part | Stage                                                                                  | Pull request |
 | ---: | -------------------------------------------------------------------------------------- | ------------ |
 |    1 | Browsing: the server and the grid, header filters and the column chooser, the app page | #63–#65      |
-|    2 | Organizing apps from rows, in bulk on a selection or a search                          |              |
+|    2 | Organizing apps from rows, in bulk on a selection or a search                          | #66–#67      |
 |    3 | Syncs from the browser with progress, and syncing chosen apps on demand                |              |
 |    4 | Sign-in, keys and profiles in the browser                                              |              |
 |    5 | Charts                                                                                 |              |
@@ -169,11 +169,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 2, part 5 (pull requests #56–#59)**
 
-Milestone 3's part 2 touches `organize` and owns `Naming.error`; part 3 touches the sync and
-`itad`, and owns the rest of this list.
+Milestone 3's part 3 touches the sync and `itad`, and owns this list.
 
-- `Naming.error` is typed `type[ValueError]`; `type[UserDataError]` would keep a new naming error
-  from slipping past `refusing`.
 - `test_common.py`'s module docstring and `Context.today`'s docstring predate the `zone` field.
 - `voucher` is among `_DEAL`'s used fields though nothing stores it: a deal that needs a voucher,
   should one ever come by default, passes unreported.
@@ -202,24 +199,11 @@ Milestone 3's part 2 touches `organize` and owns `Naming.error`; part 3 touches 
 - Chrome asks for `/favicon.ico`, which answers 404: one console error on a first load.
 - The time limit can be overshot by one long step: `randomblob(30000000)` ran 2.4 s under a 0.2 s
   limit. Capping `SQLITE_LIMIT_LENGTH` inside `guarded` would bound it.
-- The page size returns to 50 on every Apply or header click; the address could carry it.
-- `app.js` reads every error answer as JSON, so a plain-text 403 or a 500 shows a JSON.parse
-  error instead of the reason.
-- `--port` takes 70000 or -1 and ends in an OverflowError traceback; a refused privileged port
-  reads "taken".
-- The grid's addresses (rows, filter, values, keep, download) aren't percent-encoded: a table the
-  user made named `app?x` would read `app`'s rows and save its columns under `app`.
-- `HOSTS` isn't in `__all__`; `set(shown)` is rebuilt per column; `reports()` is built twice
-  per grid page; the escape test has no `pragma_table_info` case.
+- `reports()` is built twice per grid page; the escape test has no `pragma_table_info` case.
 - `v_owned`'s `genres` holds bare ids (22, 30, 33, 34, 5) for some apps, which the genres
   dropdown lists beside the names: the report's genre join lacks a description for them.
 - `_NUMBER`'s `\d` takes Unicode digits (٣, ５), which reach SQLite as names: "no such column"
   instead of "takes a number". `re.ASCII` fixes it.
-- Column choices sent in quick succession can land out of order, an older one winning; a failed
-  save shows the status, not the reason; a network failure is an unhandled rejection. Chaining
-  the saves on one promise fixes all three.
-- A failing list of values (time limit, bad JSON) leaves the dropdown "Searching ..." with the
-  reason only in the console.
 - On Windows, a grid page reading `settings.json` while a save replaces it can fail the replace
   (access denied, 500); nothing is synced to disk before the replace.
 - `list_values` hitting SQLite's error or the time limit, and a save over a broken settings file,
@@ -227,19 +211,32 @@ Milestone 3's part 2 touches `organize` and owns `Naming.error`; part 3 touches 
 - An app's own row can show twice on its page: 48 apps on the owner's copy have
   `parent_appid = appid`, and 78 `app_related` rows name their own app. A parent's page shows each
   child's whole `app` row (333 children for the largest).
-- `app.js`'s comment "Keep the columns shown…" sits above `download`, not `keepColumns`.
-- Download sends the boxes' text as typed, not the filter applied: an edit not yet applied changes
-  the file but not the grid.
-- A download shows nothing while it runs, and a network or blob failure is an unhandled
-  rejection.
-- A table the user made with `%` in its name can't be downloaded: `decodeURIComponent` throws on
-  the address's last segment; the grid's config could carry the name.
-- An appid of 0 shows blank in the grid: Tabulator's link formatter skips a falsy value.
 - The download's temporary file is closed only on the three refusals it expects; any other error
   (pyarrow or xlsxwriter on a user's table) leaves it to the garbage collector.
 - `check_extra` runs twice per download; the header's address ends in `?t=None` when
-  `assets_last_modified` is NULL; `app.html`'s nav is labelled "Reports" but holds only the
-  profile's link, which opens `v_games` where the grid's opens `/`.
+  `assets_last_modified` is NULL.
+
+**Milestone 3, part 2 (pull requests #66–#67)**
+
+- Organizing shows nothing while it runs, and Apply stays enabled: a second click lands while the
+  first holds the write lock and can get the busy answer, which blames another program. Writing
+  the whole catalog took under a second on the owner's copy (224,725 apps, 2026-12-13), so it
+  rarely shows.
+- A double click on Up or Down sends two requests and moves the status two places: no form
+  disables its button while its request runs.
+- The commands' advice reaches the browser: removing from a list when none exists says "create one
+  with steam-manager lists create", and removing a status apps have without a target (a stale
+  count, or a crafted request) says "move them with --to <status>".
+- A stale success message stays beside a new error on the app page: `forms.js` clears `#message`
+  only on load.
+- `#message` and `#error` start hidden and are unhidden with their text: some screen readers
+  don't announce a live region that enters the tree already holding it.
+- The Statuses and lists page's SteamID opens the `v_games` grid, where the grid's and the app
+  page's open `/`.
+- No test pins: the organize route re-raising an `OperationalError` other than busy; escaping on
+  the app page's Organize section; `up="false"`; `statuses/remove` with an unknown `to`.
+- `.sets h2` and `.sets li` repeat `.app h2` and `.app .organize div` in `app.css`, and
+  `organize.html` would be easier to find as `statuses_and_lists.html`.
 
 ## The owner's to-dos
 
