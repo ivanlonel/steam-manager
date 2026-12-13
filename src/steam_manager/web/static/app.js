@@ -336,8 +336,22 @@ function fillNames(id, names) {
 }
 
 // Give the ticked rows' apps, or every app the applied filter keeps once the user agrees, a
-// tracking status or a custom list, or take it away; then show the page again.
-async function organize() {
+// tracking status or a custom list, or take it away; then show the page again. Apply stays
+// disabled meanwhile: a second click would wait on the first's write lock, and could be told
+// another program holds it.
+async function organize(button) {
+  button.disabled = true;
+  try {
+    await organizeApps();
+  } finally {
+    button.disabled = false;
+    if (document.activeElement === document.body) {
+      button.focus();
+    }
+  }
+}
+
+async function organizeApps() {
   const fields = organizer.elements;
   const asked = { action: fields.action.value, target: fields.target.value };
   showError("");
@@ -388,6 +402,6 @@ if (organizer) {
   });
   organizer.addEventListener("submit", (event) => {
     event.preventDefault();
-    organize();
+    organize(event.submitter);
   });
 }
