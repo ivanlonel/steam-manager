@@ -1458,7 +1458,10 @@ The builder's calls (2026-11-28):
   archived whole, so `is_listed` is right for every country.
 - **Apps:** full entries for the account apps, then for the apps they point at; then current
   players for the account apps, and one `appdetails` request per genre without a name,
-  skipping genres an app asked before also has.
+  skipping genres an app asked before also has. `appdetails` leaves out some genres the store
+  item lists, as the store page does (5, 6, 22, 30, 33 and 34 on the owner's copy, 2026-12-13),
+  so those stay unnamed, and a report's `genres` leaves a genre without a name out (milestone 3,
+  part 3).
 - **Reviews:** exact totals for the account apps above 100 reviews, or for every such app on
   request, the most reviewed first. Their staleness is read from the key of the purchase type
   the app's count matches: 1 if it is free, else 0. Then histograms for the account apps.

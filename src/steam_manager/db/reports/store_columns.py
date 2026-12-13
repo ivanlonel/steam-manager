@@ -422,15 +422,16 @@ def content_descriptors(app: type[App]) -> ColumnElement[Any]:
 
 def genres(app: type[App]) -> ColumnElement[Any]:
     """
-    Name an app's genres in Steam's order, an unnamed one by its id.
+    Name an app's genres in Steam's order, leaving out a genre without a name.
+
+    Steam's ``appdetails``, the one source of genre names, leaves out some genres the store item
+    lists, as the store page does: shown by their ids, they meant nothing.
 
     :param app: The app's alias.
     :return: The names, comma-separated.
     """
-    name = aggregate_order_by(
-        func.group_concat(func.coalesce(Genre.name, AppGenre.genreid), ", ", type_=Text),
-        AppGenre.position,
-    )
+    # group_concat skips a NULL, so a genre without a name drops out.
+    name = aggregate_order_by(func.group_concat(Genre.name, ", ", type_=Text), AppGenre.position)
     return (
         select(name)
         .select_from(join(AppGenre, Genre, AppGenre.genreid == Genre.genreid))

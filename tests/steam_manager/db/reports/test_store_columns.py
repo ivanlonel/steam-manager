@@ -8,6 +8,7 @@ from tests.steam_manager.db.reports._parity import report_view
 from tests.steam_manager.db.reports._samples import (
     AUGMENTED,
     AUGMENTED_COLUMNS,
+    FALLBACK_ONLY,
     FALLBACK_WITH_HOME_PRICE,
     FULL_GAME,
     IGDB,
@@ -146,3 +147,16 @@ def test_a_home_price_never_shows_on_an_app_another_store_described(
 
     assert row["unvailable_for_country_restriction"] == 1
     assert [row[column] for column in PRICE_COLUMNS] == [None] * len(PRICE_COLUMNS)
+
+
+def test_a_genre_steam_never_names_is_left_out(tmp_path: Path) -> None:
+    """A genre the store page doesn't show, so appdetails never names it, isn't shown by its id."""
+    sample: Sample = {
+        **FALLBACK_ONLY,
+        "genre": [*FALLBACK_ONLY["genre"], {"genreid": 34, "name": None}],
+        "app_genre": [*FALLBACK_ONLY["app_genre"], {"appid": 10, "genreid": 34, "position": 1}],
+    }
+
+    (row,) = report_view(tmp_path, "v_followed", sample).rows
+
+    assert row["genres"] == "Action"
