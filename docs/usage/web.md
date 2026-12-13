@@ -19,15 +19,22 @@ and can take a while after an upgrade. Then it prints
 Serving on http://127.0.0.1:8765/ (Ctrl-C stops it)
 ```
 
-and opens that address in your browser. `--port` chooses another port, and `--no-browser` leaves
-the browser closed. While it runs, it only reads the profiles: a sync can run beside it, and what
-the sync loads shows when you reload the page. A profile added while it runs shows after a
-restart.
+and opens that address in your browser. `--port` chooses another port, from 0 to 65535 (0
+lets the system choose), and `--no-browser` leaves the browser closed. While it runs, it changes
+only your tracking statuses and custom lists ([Organizing apps](#organizing-apps)): a sync can run
+beside it, and what the sync loads shows when you reload the page. A profile added while it runs
+shows after a restart.
 
 When the port is taken, as by another `steam-manager web`, it says so before opening anything:
 
 ```text
 error: port 8765 is taken: choose another with --port
+```
+
+and when the system keeps the port from this program, as some do with the ports below 1024:
+
+```text
+error: port 80 is refused to this program: choose another with --port
 ```
 
 ## The grid
@@ -114,6 +121,33 @@ Typed filters apply on Enter, or on leaving the box, never halfway through typin
 `settings.json`, under `columns`, and the grid opens with it next time. Hiding every column
 returns the grid to its default columns.
 
+## Organizing apps
+
+A grid whose rows name apps, by an `appid` column, has a column of boxes to tick and an
+**Organize** menu. It sets or clears an app's tracking status, and adds apps to a custom list or
+removes them ([Tracking statuses and custom lists](tracking.md)), for either:
+
+- **Ticked rows**: tick a row's box, or press Space on it. Each tick adds its row to the others,
+  and Shift+click on a box ticks or unticks every row from the last box clicked. Turning the page
+  clears the ticks. The change is made at once.
+- **Every row the filter keeps**: the rows WHERE keeps once applied, on every page. The server
+  counts their apps and asks first, such as
+  `Give the status playing to 12 apps, every one the filter keeps?`, and nothing changes until you
+  agree.
+
+**Name** offers the statuses, or the lists, there are. One nobody has yet is created on the way,
+and the answer says so: `Gave wishlisted to 3 apps. Created the status wishlisted.` The
+`tracking set` and `lists add` commands refuse such a name instead. A name loses the spaces around
+it, and one holding a control character is refused. An app no sync has fetched yet is counted,
+and the next sync fetches it. After a change, the grid shows its page again, with the new values.
+
+While a sync loads what it fetched, it holds the profile's database. A change waits up to five
+seconds for it, then changes nothing and says
+
+```text
+another program is writing this profile's files: try again once it ends
+```
+
 ## An app's page
 
 An appid in a grid, in `appid` or any column whose name ends in it, opens that app's page. It
@@ -148,5 +182,6 @@ A filter or an order runs only as a read of your own database:
 - Anything else SQLite refuses shows its own message, such as `no such column: nope`.
 
 The server answers only this computer. Another site's page can link to it, but can't have your
-browser fetch from it, frame it or run its queries: the server refuses such a request. Pages run no
+browser fetch from it, frame it, run its queries or organize your apps: the server refuses such a
+request. Pages run no
 script but the server's own, so text a store sent, such as a game's name, shows as text.

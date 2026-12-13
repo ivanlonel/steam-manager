@@ -435,10 +435,11 @@ The owner's decisions (the interview of 2026-12-12):
 The builder's calls (2026-12-12):
 
 - The command opens every profile first, as other commands do, which loads what each archive
-  holds that's new and writes the views, then serves them through read-only engines: the server
-  never writes, and holds no archive. A profile created while it runs shows after a restart.
-- It binds `127.0.0.1` itself, on port 8765 by default (`--port`; 0 lets the system choose), and
-  hands the socket to uvicorn: a taken port is refused, `port <port> is taken: choose another with --port`, before any profile opens. The browser opens once the server answers, unless
+  holds that's new and writes the views, then serves them through read-only engines. The server
+  writes only the user's own tables, through a second engine per profile (part 2), and holds no
+  archive. A profile created while it runs shows after a restart.
+- It binds `127.0.0.1` itself, on port 8765 by default (`--port`, from 0 to 65535; 0 lets the
+  system choose), and hands the socket to uvicorn: a taken port is refused, `port <port> is taken: choose another with --port`, and one the system keeps from the program, `port <port> is refused to this program: choose another with --port`, before any profile opens. The browser opens once the server answers, unless
   `--no-browser`. Without the extra, the command exits 1 with `the web interface needs the web extra: install steam-manager[web]`.
 - The grid shows values as stored: `price` in whole units and the `*_in_cents` columns in cents,
   IsThereAnyDeal's amounts as sent, dates as text, so what the user sees is what their SQL
@@ -503,6 +504,39 @@ The builder's calls (2026-12-12):
 - Tabulator 6.7.1's release files live under `web/static/vendor/tabulator/`, byte for byte, with
   their license and checksums; the hooks skip them, and updating them is a pull request of its
   own, by hand.
+
+The owner's decisions for part 2, organizing apps (2026-12-13):
+
+- A grid's rows are ticked in a column of their own, with Shift+click ranges; turning the page
+  clears the ticks. A separate choice acts on every row the grid's filter keeps.
+- A tracking status or custom list named for the first time is created on the way, in the
+  browser only: the commands still refuse it.
+- A change to every row the filter keeps says how many apps it changes and asks first; ticked rows
+  change at once.
+
+The builder's calls for part 2 (2026-12-13):
+
+- The server writes the user's own tables, and nothing else, through the functions the
+  `tracking` and `lists` commands call, each change one transaction that takes the write lock
+  first, dated by the local date. Reads stay on the read-only engine. A change that waits more than
+  SQLite's 5 s for a sync's load answers 409 with the commands' sentence,
+  `another program is writing this profile's files: try again once it ends`, and changes nothing.
+- `POST /p/<steamid>/organize` takes JSON: an action (`set-status`, `clear-status`, `add-to-list`,
+  `remove-from-list`), the status or list, and either the ticked appids or the grid's name and its
+  applied filter. Names travel in the body, never in an address, and lose the spaces around them; a
+  control character is refused, as the commands refuse it.
+- Every row the filter keeps means the distinct positive integer `appid` values the applied filter
+  keeps, what the grid shows, never text typed but not applied, found under the page's guard and
+  10 s limit. The filter runs once to ask and again to change, since a sync's load can change the
+  rows in between, and the answer to the second says what it changed. A grid without an `appid`
+  column offers no Organize menu, and a request naming one is refused.
+- Every write names at most 500 apps per statement, under SQLite's limit on bound values.
+- A tick adds its row to the others, and Shift+tick ticks or unticks the rows from the last box
+  clicked: neither of Tabulator's selection modes does both, so the grid routes clicks on rows
+  itself, and a click on a cell ticks nothing. After a change, the grid reloads its page and clears
+  the ticks.
+- Every address naming a grid is percent-encoded, so a table named with `?` or `/` loads, and the
+  page size survives Apply, in the address.
 
 ### Later milestones
 
