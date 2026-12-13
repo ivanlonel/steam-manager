@@ -160,7 +160,7 @@ prices and discounts of the offers its store page sells, such as the game alone 
 follow too. Every appid on the page links to that app's page too.
 
 Under the links, **Organize** shows the app's tracking status and custom lists. It sets the status
-or clears it, takes the app out of a list or adds it to one, at once. **Name** boxes offer the
+or clears it, takes the app out of a list or adds it to one, at once. Its boxes offer the
 statuses and the lists there are, and one nobody has yet is created on the way, as in a grid. The
 page shows the change once it reloads.
 

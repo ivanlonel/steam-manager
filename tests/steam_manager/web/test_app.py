@@ -1087,3 +1087,15 @@ def test_app_page_nav_links_the_profile_and_the_sets(client: TestClient) -> None
         ("/", str(STEAMID)),
         (f"/p/{STEAMID}/statuses-and-lists", "Statuses and lists"),
     ]
+
+
+def test_set_buttons_name_what_they_act_on(client: TestClient, profile: WebProfile) -> None:
+    """Each row's buttons name the status or list they act on, for a screen reader's list."""
+    custom_lists.add(profile.writer, "Co-op", [620], create=True)
+
+    page = client.get(f"/p/{STEAMID}/statuses-and-lists").text
+    app = client.get(f"/p/{STEAMID}/app/620").text
+
+    for label in ("Rename backlog", "Remove backlog", "Rename Co-op", "Delete Co-op"):
+        assert f'aria-label="{label}"' in page
+    assert 'aria-label="Take it out of Co-op"' in app

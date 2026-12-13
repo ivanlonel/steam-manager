@@ -5,12 +5,12 @@
 {%- else -%}{{ value }}
 {%- endif -%}
 {%- endmacro %}
-{% macro organizing(action, key, label, target=none) -%}
+{% macro organizing(action, key, label, target=none, named=none) -%}
 <form data-post="/p/{{ settings.steamid }}/organize" data-arrays="appids">
           <input type="hidden" name="action" value="{{ action }}">
           {% if target is not none %}<input type="hidden" name="target" value="{{ target }}">
           {% endif %}<input type="hidden" name="appids" value="{{ appid }}">
-          {{ caller() }}<button data-key="{{ key }}">{{ label }}</button>
+          {{ caller() }}<button{% if named %} aria-label="{{ named }}"{% endif %} data-key="{{ key }}">{{ label }}</button>
         </form>
 {%- endmacro %}
 {% block title %}{{ name }} · steam-manager{% endblock %}
@@ -27,7 +27,7 @@
     <a href="https://store.steampowered.com/app/{{ appid }}/">Store page</a>
     {% if deal %} · <a href="{{ deal }}">IsThereAnyDeal's best price</a>{% endif %}
   </p>
-  <section class="organize" aria-labelledby="organize">
+  <section class="organize" id="organizing" aria-labelledby="organize">
     <h2 id="organize">Organize</h2>
     <p id="error" role="alert" hidden></p>
     <p id="message" role="status" hidden></p>
@@ -40,7 +40,7 @@
     <div>
       <span>Custom lists:{% if not lists %} <strong>none</strong>{% endif %}</span>
       {% for list in lists %}
-      {% call organizing("remove-from-list", "take-out:" ~ list, "Take out", list) %}<strong>{{ list }}</strong>
+      {% call organizing("remove-from-list", "take-out:" ~ list, "Take out", list, "Take it out of " ~ list) %}<strong>{{ list }}</strong>
           {% endcall %}
       {% endfor %}
       {% call organizing("add-to-list", "add-to-list", "Add") %}<input name="target" list="lists" aria-label="Custom list to add it to" required autocomplete="off" spellcheck="false">

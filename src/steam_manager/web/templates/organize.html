@@ -25,7 +25,7 @@
         <form data-post="{{ base }}/statuses/rename">
           <input type="hidden" name="name" value="{{ status }}">
           <input name="new" aria-label="New name for {{ status }}" required autocomplete="off" spellcheck="false">
-          <button data-key="rename:{{ status }}">Rename</button>
+          <button aria-label="Rename {{ status }}" data-key="rename:{{ status }}">Rename</button>
         </form>
         <form data-post="{{ base }}/statuses/remove">
           <input type="hidden" name="name" value="{{ status }}">
@@ -35,7 +35,7 @@
             {% for other, _ in statuses if other != status %}<option value="{{ other }}">{{ other }}</option>{% endfor %}
           </select>
           {% endif %}
-          <button data-key="remove:{{ status }}">Remove</button>
+          <button aria-label="Remove {{ status }}" data-key="remove:{{ status }}">Remove</button>
         </form>
       </li>
       {% endfor %}
@@ -54,11 +54,11 @@
         <form data-post="{{ base }}/lists/rename">
           <input type="hidden" name="name" value="{{ list }}">
           <input name="new" aria-label="New name for {{ list }}" required autocomplete="off" spellcheck="false">
-          <button data-key="rename-list:{{ list }}">Rename</button>
+          <button aria-label="Rename {{ list }}" data-key="rename-list:{{ list }}">Rename</button>
         </form>
         <form data-post="{{ base }}/lists/delete"{% if count %} data-confirm="Delete the list {{ list }} and its {{ count|apps }}?"{% endif %}>
           <input type="hidden" name="name" value="{{ list }}">
-          <button data-key="delete-list:{{ list }}">Delete</button>
+          <button aria-label="Delete {{ list }}" data-key="delete-list:{{ list }}">Delete</button>
         </form>
       </li>
       {% endfor %}
