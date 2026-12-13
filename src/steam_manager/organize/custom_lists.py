@@ -37,6 +37,7 @@ __all__ = [
     "delete_list",
     "known",
     "listed",
+    "lists_of",
     "members",
     "read_import",
     "remove",
@@ -80,6 +81,19 @@ def listed(engine: Engine) -> list[tuple[str, int]]:
     :return: Each list and its count of apps, by name.
     """
     return _NAMING.counted(engine, CustomListApp.custom_list)
+
+
+def lists_of(engine: Engine, appid: int) -> list[str]:
+    """
+    Read the custom lists an app is in.
+
+    :param engine: The profile database.
+    :param appid: The app.
+    :return: The lists, by name.
+    """
+    query = select(CustomListApp.custom_list).where(CustomListApp.appid == appid)
+    with engine.connect() as connection:
+        return list(connection.scalars(query.order_by(CustomListApp.custom_list)))
 
 
 def known(engine: Engine, name: str) -> str:

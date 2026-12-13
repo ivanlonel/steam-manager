@@ -286,3 +286,13 @@ def test_a_tracked_export_imports_both(engine: Engine, tmp_path: Path) -> None:
 
     assert statuses.read_import(path) == {620: "playing"}
     assert custom_lists.read_import(path) == {"Co-op": frozenset({440, 620})}
+
+
+def test_lists_of_reads_an_apps_lists(engine: Engine) -> None:
+    """An app's custom lists read back by name; an app in none has none."""
+    custom_lists.add(engine, "b-list", [620], create=True)
+    custom_lists.add(engine, "A-list", [620, 440], create=True)
+    custom_lists.create(engine, "empty")
+
+    assert custom_lists.lists_of(engine, 620) == ["A-list", "b-list"]
+    assert not custom_lists.lists_of(engine, 730)

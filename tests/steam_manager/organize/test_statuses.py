@@ -376,3 +376,52 @@ def test_replacing_with_the_statuses_apps_have_changes_nothing(engine: Engine) -
     assert statuses.replace(engine, {620: "playing"}, TODAY) == Changes()
 
     assert _rows(engine) == [(620, "playing", "2026-11-30")]
+
+
+def test_status_of_reads_an_apps_status(engine: Engine) -> None:
+    """An app's tracking status reads back; an app without one reads as None."""
+    statuses.give(engine, "playing", [620], TODAY)
+
+    assert statuses.status_of(engine, 620) == "playing"
+    assert statuses.status_of(engine, 440) is None
+
+
+def _names(engine: Engine) -> list[str]:
+    """
+    Read the statuses' names.
+
+    :param engine: The database.
+    :return: The names, in order.
+    """
+    return [name for name, _ in statuses.listed(engine)]
+
+
+def test_move_swaps_a_status_with_its_neighbour(engine: Engine) -> None:
+    """A status moves one place up or down, past the one beside it, keeping its apps."""
+    statuses.give(engine, "played", [620], TODAY)
+
+    statuses.move(engine, "played", up=True)
+    assert statuses.listed(engine)[:3] == [("backlog", 0), ("played", 1), ("playing", 0)]
+
+    statuses.move(engine, "backlog", up=False)
+    assert _names(engine) == ["played", "backlog", "playing", "dropped", "on-hold"]
+
+
+def test_move_skips_the_place_a_removed_status_left(engine: Engine) -> None:
+    """A status moves past the one beside it even when one removed between them left a gap."""
+    statuses.remove(engine, "played", to=None, today=TODAY)
+
+    statuses.move(engine, "dropped", up=True)
+
+    assert _names(engine) == ["backlog", "dropped", "playing", "on-hold"]
+
+
+def test_move_refuses_past_either_end(engine: Engine) -> None:
+    """The first status can't move up, the last can't move down, and an unknown one can't move."""
+    with pytest.raises(StatusError, match=r'^"backlog" is already first$'):
+        statuses.move(engine, "backlog", up=True)
+    with pytest.raises(StatusError, match=r'^"on-hold" is already last$'):
+        statuses.move(engine, "on-hold", up=False)
+    with pytest.raises(StatusError, match=r'^no status "nope"'):
+        statuses.move(engine, "nope", up=True)
+    assert _names(engine) == DEFAULTS
