@@ -5,8 +5,9 @@ import threading
 import time
 import webbrowser
 from importlib import import_module
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Annotated, Final
 
+from cyclopts import Parameter, validators
 lazy import uvicorn
 
 from steam_manager.browse.grid import open_reader
@@ -98,7 +99,11 @@ def register(app: App, context: Context) -> None:
     """
 
     @app.command
-    def web(*, port: int = 8765, no_browser: bool = False) -> int:
+    def web(
+        *,
+        port: Annotated[int, Parameter(validator=validators.Number(gte=0, lte=65535))] = 8765,
+        no_browser: bool = False,
+    ) -> int:
         """
         Serve the profiles' tables and reports in the browser, on this computer alone.
 
@@ -122,6 +127,8 @@ def register(app: App, context: Context) -> None:
         try:
             # Bound here, not by uvicorn, so a taken port is refused before the profiles open.
             listening = socket.create_server((HOST, port))
+        except PermissionError:  # as a privileged port, or one the system reserves
+            return fail(f"port {port} is refused to this program: choose another with --port")
         except OSError:
             return fail(f"port {port} is taken: choose another with --port")
         with listening:
