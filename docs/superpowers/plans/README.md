@@ -111,6 +111,14 @@ everything the database holds about it, images from Steam's servers included; Do
 the grid shows; the web interface is an extra, `web`. Its plan is
 `2026-12-12-m3-part1-web-browse.md`.
 
+The owner's decisions of 2026-12-13, for part 2: rows are ticked in a column of their own, a range
+by shift-click, and changing the page clears the ticks; a separate choice acts on every row the
+filter keeps. A status or list the browser names that doesn't exist yet is created on the way, while
+the commands still refuse it. An app's page organizes its app, and a page of its own adds, renames,
+reorders and removes the statuses and lists. Acting on the rows the filter keeps says how many apps
+it changes and asks first; ticked rows change at once. Its plan is
+`2026-12-13-m3-part2-web-organize.md`.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
