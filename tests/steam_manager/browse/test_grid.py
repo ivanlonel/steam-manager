@@ -247,6 +247,17 @@ def test_read_page_stops_at_the_limit(reader: Engine) -> None:
     assert time.monotonic() - started < 5
 
 
+def test_read_page_caps_one_value_at_16_mib(reader: Engine) -> None:
+    """One value can't outgrow 16 MiB: built in one step, it would overshoot the time limit."""
+    big = "length(randomblob(30000000)) > 0"
+
+    with pytest.raises(QueryError, match="too big"):
+        page(reader, where=big)
+
+    with reader.connect() as connection:  # the cap goes with the guard
+        assert connection.exec_driver_sql(f"SELECT {big}").scalar_one() == 1
+
+
 def test_read_page_reports_sqlite_errors(reader: Engine) -> None:
     """SQLite's own message reaches the user."""
     with pytest.raises(QueryError, match="no such column: nope"):
