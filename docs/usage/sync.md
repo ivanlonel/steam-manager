@@ -109,8 +109,8 @@ Progress goes to standard error: on a terminal, a bar for each part with its cou
 left; when the output goes to a file or another program, one plain line per part as it ends,
 such as `wishlist: 1 of 1`.
 
-The first part, `opening`, opens the profile, which loads what the archive holds that the
-database doesn't. After an upgrade that changes the Steam tables, that is the whole archive, and
+Before the steps, a part named `opening` opens the profile, which loads what the archive holds
+that the database doesn't. After an upgrade that changes the Steam tables, that is the whole archive, and
 it takes minutes; its bar keeps moving until it ends.
 
 The summary goes to standard output, here of `steam-manager sync lookups wishlist followed`; a
