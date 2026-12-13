@@ -737,3 +737,35 @@ def test_new_routes_need_our_origin(
     evil = {"Origin": "https://evil.example"}
     assert client.post(url, json=body, headers=evil).status_code == 403
     assert tracked(profile) == []
+
+
+@pytest.mark.parametrize(("asked", "size"), [("100", 100), ("7", 50), ("", 50)])
+def test_grid_keeps_the_page_size(client: TestClient, asked: str, size: int) -> None:
+    """The page size the address carries is kept; one the pager doesn't offer reads as 50."""
+    query = f"?size={asked}" if asked else ""
+
+    config = grid_config(client.get(f"/p/{STEAMID}/grid/v_games{query}").text)
+
+    assert config["size"] == size
+
+
+def test_grid_addresses_are_encoded(client: TestClient, profile: WebProfile) -> None:
+    """A table the user named with a question mark is addressed whole, not cut at it."""
+    with profile.writer.begin() as connection:
+        connection.exec_driver_sql('CREATE TABLE "app?x" (appid INTEGER)')
+
+    config = grid_config(client.get(f"/p/{STEAMID}/grid/app%3Fx").text)
+
+    assert config["name"] == "app?x"
+    assert config["rows"] == f"/p/{STEAMID}/rows/app%3Fx"
+    assert config["download"] == f"/p/{STEAMID}/download/app%3Fx"
+    assert config["keep"] == f"/p/{STEAMID}/columns/app%3Fx"
+    assert client.get(str(config["rows"])).json()["last_row"] == 0
+
+
+def test_grid_loads_its_script_as_a_module(client: TestClient) -> None:
+    """The grid's script is a module, and the module it imports is served."""
+    page = client.get(f"/p/{STEAMID}/grid/v_games").text
+
+    assert '<script type="module" src="/static/app.js"></script>' in page
+    assert client.get("/static/request.js").status_code == 200

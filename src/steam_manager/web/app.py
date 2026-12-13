@@ -259,25 +259,36 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
         return templates.TemplateResponse(request, "index.html", {"profiles": settings})
 
     @app.get("/p/{steamid}/grid/{name}")
-    def grid(
-        request: Request, steamid: int, name: str, where: str = "", order: str = ""
+    def grid(  # pylint: disable=too-many-locals  # the page's query, then what the page shows
+        request: Request,
+        steamid: int,
+        name: str,
+        *,
+        where: str = "",
+        order: str = "",
+        size: int = 50,
     ) -> Response:
         profile = _served(served, steamid, name)
         names = exportable(profile.reader)
         columns = _columns(profile, name)
         shown = shown_columns(name, columns, read_settings(profile.folder).columns.get(name))
-        hidden = [column for column in columns if column.name not in set(shown)]
+        showing = set(shown)
+        hidden = [column for column in columns if column.name not in showing]
         kinds = {column.name: column.kind for column in columns}
+        # Whole, even holding "?" or "/": a table the user made may be named anything.
+        quoted = quote(name, safe="")
         config = {
-            "rows": f"/p/{steamid}/rows/{name}",
+            "name": name,
+            "rows": f"/p/{steamid}/rows/{quoted}",
             "reorder": f"/p/{steamid}/order",
-            "filter": f"/p/{steamid}/filter/{name}",
-            "values": f"/p/{steamid}/values/{name}",
-            "keep": f"/p/{steamid}/columns/{name}",
+            "filter": f"/p/{steamid}/filter/{quoted}",
+            "values": f"/p/{steamid}/values/{quoted}",
+            "keep": f"/p/{steamid}/columns/{quoted}",
             "app": f"/p/{steamid}/app",
-            "download": f"/p/{steamid}/download/{name}",
+            "download": f"/p/{steamid}/download/{quoted}",
             "where": where,
             "order": order,
+            "size": size if size in PAGE_SIZES else 50,
             "page_sizes": PAGE_SIZES,
             "columns": [
                 *({"name": column, "kind": kinds[column], "shown": True} for column in shown),
