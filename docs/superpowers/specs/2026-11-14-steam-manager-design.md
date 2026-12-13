@@ -535,7 +535,7 @@ The builder's calls for part 2 (2026-12-13):
   clicked: neither of Tabulator's selection modes does both, so the grid routes clicks on rows
   itself, and a click on a cell ticks nothing. After a change, the grid reloads its page and clears
   the ticks.
-- Every address naming a grid is percent-encoded, so a table named with `?` or `/` loads, and the
+- Every address naming a grid is percent-encoded, so a table named with `?` or `%` loads, and the
   page size survives Apply, in the address.
 
 ### Later milestones
