@@ -1084,6 +1084,17 @@ def test_removing_a_held_status_needs_another(client: TestClient, profile: WebPr
     assert tracked(profile) == [(620, "playing", "2026-12-13")]
 
 
+def test_refusals_leave_the_commands_advice_out(client: TestClient, profile: WebProfile) -> None:
+    """A refusal on a page names no command or option: the page has controls of its own."""
+    statuses.give(profile.writer, "playing", [620], TODAY)
+
+    held = changed(client, "statuses/remove", name="playing", to="")
+    none = organize(client, action="remove-from-list", target="Co-op", appids=[620])
+
+    assert held == (400, {"error": '1 app has the status "playing"'})
+    assert none == (400, {"error": "there are no lists yet"})
+
+
 def test_set_routes_take_any_name(client: TestClient, profile: WebProfile) -> None:
     """A name holding a slash, a question mark, a percent sign or markup works, shown as text."""
     odd = "a/b?c%"

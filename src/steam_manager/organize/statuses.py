@@ -58,7 +58,8 @@ _NAMING: Final = Naming(
     "tracking status",
     "status",
     "statuses",
-    "there are no statuses: add one with steam-manager tracking add-status",
+    "there are no statuses",
+    "add one with steam-manager tracking add-status",
 )
 
 
@@ -196,8 +197,8 @@ def remove(engine: Engine, name: str, *, to: str | None, today: date) -> int:
         held = connection.scalar(select(func.count()).where(TrackedApp.tracking_status == name))
         if held:
             apps = "1 app has" if held == 1 else f"{held} apps have"
-            message = f'{apps} the status "{name}": move them with --to <status>'
-            raise StatusError(message)
+            message = f'{apps} the status "{name}"'
+            raise StatusError(message, advice="move them with --to <status>")
         connection.execute(delete(TrackingStatus).where(TrackingStatus.name == name))
     return moved
 

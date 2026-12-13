@@ -91,11 +91,10 @@ def test_with_no_status_left_the_error_says_how_to_add_one(engine: Engine) -> No
     for name in DEFAULTS:
         statuses.remove(engine, name, to=None, today=TODAY)
 
-    with pytest.raises(
-        StatusError,
-        match=r"^there are no statuses: add one with steam-manager tracking add-status$",
-    ):
+    with pytest.raises(StatusError, match=r"^there are no statuses$") as error:
         statuses.give(engine, "playing", [620], TODAY)
+
+    assert error.value.advice == "add one with steam-manager tracking add-status"
 
 
 def test_give_names_more_apps_than_a_statement_binds(narrow_engine: Engine) -> None:
@@ -197,7 +196,8 @@ def test_removing_a_status_apps_have_is_refused(engine: Engine) -> None:
     with pytest.raises(StatusError, match=r'^1 app has the status "dropped"'):
         statuses.remove(engine, "dropped", to=None, today=TODAY)
 
-    assert str(error.value) == '2 apps have the status "on-hold": move them with --to <status>'
+    assert str(error.value) == '2 apps have the status "on-hold"'
+    assert error.value.advice == "move them with --to <status>"
     assert [name for name, _ in statuses.listed(engine)] == DEFAULTS
 
 

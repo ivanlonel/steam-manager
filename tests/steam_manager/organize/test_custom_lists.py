@@ -152,9 +152,8 @@ def test_an_unknown_list_names_the_lists(engine: Engine) -> None:
     with pytest.raises(ListError) as unknown:
         custom_lists.members(engine, "Co-op")
 
-    assert str(none_yet.value) == (
-        "there are no lists yet: create one with steam-manager lists create"
-    )
+    assert str(none_yet.value) == "there are no lists yet"
+    assert none_yet.value.advice == "create one with steam-manager lists create"
     assert str(unknown.value) == 'no list "Co-op"; the lists are: Backlog picks, Favorites'
     for change in (
         lambda: custom_lists.remove(engine, "Co-op", [620]),

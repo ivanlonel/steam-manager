@@ -179,7 +179,7 @@ def refusing[**P](command: Callable[P, int]) -> Callable[P, int]:
     (an unknown profile, status or list, a name taken, a file that can't be imported), a
     :class:`~steam_manager.profiles.SettingsError` or a
     :class:`~steam_manager.steam.store.NotAnAppError`. Any other ``ValueError``, such as a
-    loader's bug, stays a traceback.
+    loader's bug, stays a traceback. The line ends with the error's advice, when it has any.
 
     :param command: The command.
     :return: The command, returning 1 after the error line instead of raising.
@@ -189,7 +189,9 @@ def refusing[**P](command: Callable[P, int]) -> Callable[P, int]:
     def run(*args: P.args, **kwargs: P.kwargs) -> int:
         try:
             return command(*args, **kwargs)
-        except (UserDataError, SettingsError, NotAnAppError) as error:
+        except UserDataError as error:
+            return fail(f"{error}: {error.advice}" if error.advice else str(error))
+        except (SettingsError, NotAnAppError) as error:
             return fail(str(error))
 
     return run
