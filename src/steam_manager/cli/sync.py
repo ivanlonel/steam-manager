@@ -1,6 +1,7 @@
 """The commands that fill the archive, ``sync`` and ``catalog``, with a bar per part."""
 
 import sys
+from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Annotated, Final, override
 
 # cyclopts reads the annotations of a command.
@@ -49,7 +50,15 @@ if TYPE_CHECKING:
     from steam_manager.sync import SyncReport
     from steam_manager.transport import Transport
 
-__all__ = ["PlainProgress", "RichProgress", "progress_for", "register"]
+__all__ = [
+    "PlainProgress",
+    "RichProgress",
+    "SyncOutcome",
+    "progress_for",
+    "register",
+    "run_full_catalog",
+    "run_sync",
+]
 
 _LOADING: Final = "loading (Ctrl-C waits for the load to finish)"
 _OPENING: Final = "opening (Ctrl-C may wait for it to end; a second one stops it)"
@@ -302,15 +311,37 @@ def _no_itad_key(why: CredentialStoreError | None) -> str:
     return f"the profile has no IsThereAnyDeal key{tail}"
 
 
-def _finish(
+@dataclass(frozen=True, slots=True)
+class SyncOutcome:
+    """What a sync or a catalog fetch ended with, as its command prints it."""
+
+    code: int
+    """The exit code, as the command's docstring gives it."""
+    summary: list[str]
+    """The lines for standard output: what was fetched and loaded, and what kept failing."""
+    notes: list[str]
+    """The lines for standard error, each whole, such as ``error: …`` or ``warning: …``."""
+
+
+def _failed(message: str) -> SyncOutcome:
+    """
+    End a run before it fetched anything, with one error.
+
+    :param message: What went wrong.
+    :return: The outcome, code 1.
+    """
+    return SyncOutcome(1, [], [f"error: {message}"])
+
+
+def _outcome(
     report: SyncReport,
     empty: Sequence[str],
     sign_in: SignInError | CredentialStoreError | FetchError | None = None,
     igdb: CredentialStoreError | None = None,
     itad: str | None = None,
-) -> int:
+) -> SyncOutcome:
     """
-    Print what a sync did, after a warning per country that listed nothing.
+    Say what a sync did, after a warning per country that listed nothing.
 
     The ``IGDB:`` line, then the ``IsThereAnyDeal:`` line, come before the ``Sign-in:`` line,
     which ends the summary.
@@ -320,46 +351,230 @@ def _finish(
     :param sign_in: Why the profile's sign-in couldn't serve, or ``None``.
     :param igdb: Why the profile's Twitch app couldn't be read, or ``None``.
     :param itad: Why the profile, which asks IsThereAnyDeal, has no key it can read, or ``None``.
-    :return: The exit code: 1 when a host, or a step's batches, kept failing; when Twitch refused
-        the Twitch app, or a
-        working credential store couldn't give it; when IsThereAnyDeal refused the key, or a
-        profile asking it has none; or when a sign-in kept in a working credential store
-        couldn't serve, Steam's refusal and its failing to answer alike.
+    :return: The outcome. Its code is 1 when a host, or a step's batches, kept failing; when
+        Twitch refused the Twitch app, or a working credential store couldn't give it; when
+        IsThereAnyDeal refused the key, or a profile asking it has none; or when a sign-in kept
+        in a working credential store couldn't serve, Steam's refusal and its failing to answer
+        alike.
     """
-    for country in empty:
-        print(
-            f"warning: the {country} store lists no app; check its code "
-            "(the United Kingdom's is GB, not UK)",
-            file=sys.stderr,
-        )
-    print("\n".join(sync_summary(report)))
+    notes = [
+        f"warning: the {country} store lists no app; check its code "
+        "(the United Kingdom's is GB, not UK)"
+        for country in empty
+    ]
+    summary = list(sync_summary(report))
     code = 1 if report.stopped else 0
     if report.igdb_refused:
-        print(f"IGDB: {report.igdb_refused}; run steam-manager igdb keep.")
+        summary.append(f"IGDB: {report.igdb_refused}; run steam-manager igdb keep.")
         code = 1
     elif report.igdb_unlisted:
-        print("IGDB: the catalog isn't listed yet; run steam-manager sync catalog.")
+        summary.append("IGDB: the catalog isn't listed yet; run steam-manager sync catalog.")
     # With no store, no Twitch app can have been kept: IGDB is off, which is fine.
     elif igdb is not None and not isinstance(igdb, NoCredentialStoreError):
-        print(f"IGDB: {igdb}.")
+        summary.append(f"IGDB: {igdb}.")
         code = 1
     # The profile asked for prices, so even no store at all is a reason to say why none came.
     if report.itad_refused:
-        print(f"IsThereAnyDeal: {report.itad_refused}; run steam-manager itad keep.")
+        summary.append(f"IsThereAnyDeal: {report.itad_refused}; run steam-manager itad keep.")
         code = 1
     elif itad is not None:
-        print(f"IsThereAnyDeal: {itad}.")
+        summary.append(f"IsThereAnyDeal: {itad}.")
         code = 1
     # With no store, no sign-in can have been kept: a public profile's sync, which is fine.
     if isinstance(sign_in, NoCredentialStoreError):
-        print(f"Sign-in: {sign_in}.")
+        summary.append(f"Sign-in: {sign_in}.")
     elif isinstance(sign_in, (FetchError, CredentialStoreError)):  # signing in won't help yet
-        print(f"Sign-in: {sign_in}.")
+        summary.append(f"Sign-in: {sign_in}.")
         code = 1
     elif sign_in is not None:
-        print(f"Sign-in: {sign_in}; run steam-manager signin.")
+        summary.append(f"Sign-in: {sign_in}; run steam-manager signin.")
         code = 1
-    return code
+    return SyncOutcome(code, summary, notes)
+
+
+def _printed(outcome: SyncOutcome) -> int:
+    """
+    Print a run's outcome as its command does: the notes on standard error, then the summary.
+
+    :param outcome: The outcome.
+    :return: Its exit code.
+    """
+    for note in outcome.notes:
+        print(note, file=sys.stderr)
+    if outcome.summary:
+        print("\n".join(outcome.summary))
+    return outcome.code
+
+
+async def _access(
+    context: Context, transport: Transport, steamid: int, progress: Progress
+) -> tuple[str | None, SignInError | CredentialStoreError | FetchError | None]:
+    """
+    Get an access token from the profile's sign-in, renewing it if it renews.
+
+    :param context: What the run runs with.
+    :param transport: Sends the renewal.
+    :param steamid: The profile's SteamID64.
+    :param progress: Shows the renewal, a part named ``sign-in``.
+    :return: The token, or ``None``; and why the sign-in couldn't serve, or ``None`` when it
+        served or there is none.
+    """
+    try:
+        store = context.credentials()
+        token = await access_token(
+            transport,
+            store,
+            steamid,
+            now=context.now(),
+            renewing=lambda: showing(progress, "sign-in", None),
+        )
+    except (SignInError, CredentialStoreError, FetchError) as error:
+        return None, error
+    return token, None
+
+
+def _twitch_app(
+    context: Context, steamid: int
+) -> tuple[TwitchApp | None, CredentialStoreError | None]:
+    """
+    Read the profile's Twitch app, which turns the ``igdb`` step on.
+
+    :param context: What the run runs with.
+    :param steamid: The profile's SteamID64.
+    :return: The Twitch app, or ``None``; and why it couldn't be read, or ``None`` when it
+        was, or there is none.
+    """
+    try:
+        return recall_twitch_app(context.credentials(), steamid), None
+    except CredentialStoreError as error:
+        return None, error
+
+
+def _itad_key(
+    context: Context, folder: Path, steps: Sequence[Step]
+) -> tuple[ItadKey | None, str | None]:
+    """
+    Read the profile's IsThereAnyDeal key, when it asks IsThereAnyDeal and the step runs.
+
+    :param context: What the run runs with.
+    :param folder: The profile's folder.
+    :param steps: The steps named; all of them when none is.
+    :return: The key, or ``None``; and why the step can't run though it should, or ``None``.
+        The setting off is a reason only when the step is named.
+    """
+    settings = read_settings(folder)
+    if not settings.itad:
+        if Step.ITAD not in steps:
+            return None, None  # the store isn't read: the profile didn't ask for prices
+        return None, (
+            'the profile doesn\'t ask IsThereAnyDeal: set "itad": true in '
+            f"{folder / SETTINGS_FILE}"
+        )
+    if steps and Step.ITAD not in steps:
+        return None, None
+    try:
+        key = recall_itad_key(context.credentials(), settings.steamid)
+    except CredentialStoreError as error:
+        return None, _no_itad_key(error)
+    return key, None if key is not None else _no_itad_key(None)
+
+
+async def run_sync(  # pylint: disable=too-many-locals  # the command's options, then its run
+    context: Context,
+    folder: Path,
+    *,
+    steps: Sequence[Step] = (),
+    force: bool = False,
+    catalog_reviews: bool = False,
+    augmented_all: bool = False,
+    progress: Progress,
+) -> SyncOutcome:
+    """
+    Sync a profile as the ``sync`` command does, printing nothing: the outcome says it all.
+
+    :param context: What the run runs with.
+    :param folder: The profile's folder.
+    :param steps: The steps to run, in their own order; all of them when none is named.
+    :param force: Fetch fresh answers too.
+    :param catalog_reviews: Fetch exact review totals for every app with enough reviews.
+    :param augmented_all: Ask Augmented Steam about every stale account app, 18 s apart.
+    :param progress: Shows the parts as they run.
+    :return: What the run ended with; its code is the ``sync`` command's.
+    """
+    if augmented_all and steps:
+        steps = (*steps, Step.AUGMENTED)  # the flag names the step it paces
+    wants = Step.AUGMENTED in steps or augmented_all
+    if wants and not read_settings(folder).augmented_steam:
+        return _failed(
+            'the profile doesn\'t ask Augmented Steam: set "augmented_steam": true in '
+            f"{folder / SETTINGS_FILE}"
+        )
+    twitch_app, igdb = None, None
+    if not steps or Step.IGDB in steps:
+        # Read before the sign-in renews: naming igdb without a Twitch app sends nothing.
+        twitch_app, igdb = _twitch_app(context, read_settings(folder).steamid)
+        if Step.IGDB in steps and twitch_app is None:
+            return _failed(_no_twitch_app(igdb))
+    itad_key, itad = _itad_key(context, folder, steps)
+    if Step.ITAD in steps and itad is not None:
+        return _failed(itad)
+    async with context.connect() as transport:
+        token, sign_in = None, None
+        if not steps or _TOKENED & set(steps):
+            steamid = read_settings(folder).steamid
+            token, sign_in = await _access(context, transport, steamid, progress)
+        named = [str(step) for step in _SIGNED_IN if step in steps]
+        if (
+            named
+            and token is None
+            and (sign_in is None or isinstance(sign_in, NoCredentialStoreError))
+        ):
+            needs = "needs" if len(named) == 1 else "need"
+            why = f", and {sign_in}" if sign_in else ": run steam-manager signin"
+            return _failed(f"{' and '.join(named)} {needs} a sign-in{why}")
+        with open_profile(folder, opening=lambda: showing(progress, "opening", None)) as opened:
+            report = await sync_profile(
+                opened,
+                transport,
+                steps=steps or tuple(Step),
+                force=force,
+                catalog_reviews=catalog_reviews,
+                augmented_all=augmented_all,
+                now=context.now,
+                progress=progress,
+                access_token=token,
+                igdb=twitch_app,
+                itad=itad_key,
+            )
+            # Opening loaded what an interrupted sync archived: its findings are reported too.
+            report.load.merge(opened.report)
+            empty = _empty_listings(opened)
+    return _outcome(report, empty, sign_in, igdb, itad)
+
+
+async def run_full_catalog(
+    context: Context, folder: Path, *, force: bool = False, progress: Progress
+) -> SyncOutcome:
+    """
+    Fetch a full entry for every listed app, as ``catalog fetch --full`` does, printing nothing.
+
+    :param context: What the run runs with.
+    :param folder: The profile's folder.
+    :param force: Fetch fresh full entries too.
+    :param progress: Shows the parts as they run.
+    :return: What the run ended with: code 1 when the catalog isn't listed yet, or a host kept
+        failing.
+    """
+    with open_profile(folder, opening=lambda: showing(progress, "opening", None)) as opened:
+        archive, countries = opened.archive, opened.settings.countries
+        if all(archive.get(STEAM, Kind.LISTING, "", country) is None for country in countries):
+            return _failed("the catalog isn't listed yet: run steam-manager sync catalog first")
+        async with context.connect() as transport:
+            report = await fetch_full_catalog(
+                opened, transport, force=force, now=context.now, progress=progress
+            )
+        report.load.merge(opened.report)
+    return _outcome(report, ())
 
 
 class _Steam:
@@ -373,69 +588,6 @@ class _Steam:
         """
         self._context = context
 
-    async def _access(
-        self, transport: Transport, steamid: int, progress: Progress
-    ) -> tuple[str | None, SignInError | CredentialStoreError | FetchError | None]:
-        """
-        Get an access token from the profile's sign-in, renewing it if it renews.
-
-        :param transport: Sends the renewal.
-        :param steamid: The profile's SteamID64.
-        :param progress: Shows the renewal, a part named ``sign-in``.
-        :return: The token, or ``None``; and why the sign-in couldn't serve, or ``None`` when it
-            served or there is none.
-        """
-        try:
-            store = self._context.credentials()
-            token = await access_token(
-                transport,
-                store,
-                steamid,
-                now=self._context.now(),
-                renewing=lambda: showing(progress, "sign-in", None),
-            )
-        except (SignInError, CredentialStoreError, FetchError) as error:
-            return None, error
-        return token, None
-
-    def _twitch_app(self, steamid: int) -> tuple[TwitchApp | None, CredentialStoreError | None]:
-        """
-        Read the profile's Twitch app, which turns the ``igdb`` step on.
-
-        :param steamid: The profile's SteamID64.
-        :return: The Twitch app, or ``None``; and why it couldn't be read, or ``None`` when it
-            was, or there is none.
-        """
-        try:
-            return recall_twitch_app(self._context.credentials(), steamid), None
-        except CredentialStoreError as error:
-            return None, error
-
-    def _itad_key(self, folder: Path, steps: Sequence[Step]) -> tuple[ItadKey | None, str | None]:
-        """
-        Read the profile's IsThereAnyDeal key, when it asks IsThereAnyDeal and the step runs.
-
-        :param folder: The profile's folder.
-        :param steps: The steps named; all of them when none is.
-        :return: The key, or ``None``; and why the step can't run though it should, or ``None``.
-            The setting off is a reason only when the step is named.
-        """
-        settings = read_settings(folder)
-        if not settings.itad:
-            if Step.ITAD not in steps:
-                return None, None  # the store isn't read: the profile didn't ask for prices
-            return None, (
-                'the profile doesn\'t ask IsThereAnyDeal: set "itad": true in '
-                f"{folder / SETTINGS_FILE}"
-            )
-        if steps and Step.ITAD not in steps:
-            return None, None
-        try:
-            key = recall_itad_key(self._context.credentials(), settings.steamid)
-        except CredentialStoreError as error:
-            return None, _no_itad_key(error)
-        return key, None if key is not None else _no_itad_key(None)
-
     def _progress(self) -> Progress:
         """
         Make the progress of a run: bars on standard error when it is a terminal.
@@ -444,7 +596,7 @@ class _Steam:
         """
         return progress_for(Console(stderr=True, _environ=self._context.environ))
 
-    async def sync(  # pylint: disable=too-many-locals  # the command's options, then its run
+    async def sync(
         self,
         steps: Annotated[Sequence[Step], Parameter(show_default=False)] = (),
         *,
@@ -473,59 +625,16 @@ class _Steam:
             ``itad`` is named for a profile that doesn't ask IsThereAnyDeal, or when a profile
             that asks it has no key it can read, or its key was refused.
         """
-        folder = self._context.profile(profile)
-        if augmented_all and steps:
-            steps = (*steps, Step.AUGMENTED)  # the flag names the step it paces
-        wants = Step.AUGMENTED in steps or augmented_all
-        if wants and not read_settings(folder).augmented_steam:
-            return fail(
-                'the profile doesn\'t ask Augmented Steam: set "augmented_steam": true in '
-                f"{folder / SETTINGS_FILE}"
-            )
-        twitch_app, igdb = None, None
-        if not steps or Step.IGDB in steps:
-            # Read before the sign-in renews: naming igdb without a Twitch app sends nothing.
-            twitch_app, igdb = self._twitch_app(read_settings(folder).steamid)
-            if Step.IGDB in steps and twitch_app is None:
-                return fail(_no_twitch_app(igdb))
-        itad_key, itad = self._itad_key(folder, steps)
-        if Step.ITAD in steps and itad is not None:
-            return fail(itad)
-        progress = self._progress()
-        async with self._context.connect() as transport:
-            token, sign_in = None, None
-            if not steps or _TOKENED & set(steps):
-                steamid = read_settings(folder).steamid
-                token, sign_in = await self._access(transport, steamid, progress)
-            named = [str(step) for step in _SIGNED_IN if step in steps]
-            if (
-                named
-                and token is None
-                and (sign_in is None or isinstance(sign_in, NoCredentialStoreError))
-            ):
-                needs = "needs" if len(named) == 1 else "need"
-                why = f", and {sign_in}" if sign_in else ": run steam-manager signin"
-                return fail(f"{' and '.join(named)} {needs} a sign-in{why}")
-            with open_profile(
-                folder, opening=lambda: showing(progress, "opening", None)
-            ) as opened:
-                report = await sync_profile(
-                    opened,
-                    transport,
-                    steps=steps or tuple(Step),
-                    force=force,
-                    catalog_reviews=catalog_reviews,
-                    augmented_all=augmented_all,
-                    now=self._context.now,
-                    progress=progress,
-                    access_token=token,
-                    igdb=twitch_app,
-                    itad=itad_key,
-                )
-                # Opening loaded what an interrupted sync archived: its findings are reported too.
-                report.load.merge(opened.report)
-                empty = _empty_listings(opened)
-        return _finish(report, empty, sign_in, igdb, itad)
+        outcome = await run_sync(
+            self._context,
+            self._context.profile(profile),
+            steps=steps,
+            force=force,
+            catalog_reviews=catalog_reviews,
+            augmented_all=augmented_all,
+            progress=self._progress(),
+        )
+        return _printed(outcome)
 
     async def fetch(
         self, *, full: bool = False, profile: str | None = None, force: bool = False
@@ -545,18 +654,10 @@ class _Steam:
                 "catalog fetch asks Steam for every app the catalog lists, which takes hours: "
                 "confirm with --full (`steam-manager sync catalog` lists the catalog first)"
             )
-        folder = self._context.profile(profile)
-        progress = self._progress()
-        with open_profile(folder, opening=lambda: showing(progress, "opening", None)) as opened:
-            archive, countries = opened.archive, opened.settings.countries
-            if all(archive.get(STEAM, Kind.LISTING, "", country) is None for country in countries):
-                return fail("the catalog isn't listed yet: run steam-manager sync catalog first")
-            async with self._context.connect() as transport:
-                report = await fetch_full_catalog(
-                    opened, transport, force=force, now=self._context.now, progress=progress
-                )
-            report.load.merge(opened.report)
-        return _finish(report, ())
+        outcome = await run_full_catalog(
+            self._context, self._context.profile(profile), force=force, progress=self._progress()
+        )
+        return _printed(outcome)
 
     def import_(self, folder: Path, *, profile: str | None = None) -> int:
         """

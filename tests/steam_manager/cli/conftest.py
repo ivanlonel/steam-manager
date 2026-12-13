@@ -12,6 +12,7 @@ import pytest
 from keyring.backends.fail import Keyring as NoStore
 
 from steam_manager.cli import ask_secret, make_app
+from steam_manager.cli.common import Context
 from steam_manager.profiles import SETTINGS_FILE, Settings, create_profile, read_settings
 from tests._fakes import MemoryStore
 from tests.steam_manager._steam import FakeSteam, fake_transport, recorded
@@ -252,6 +253,30 @@ def run_fixture(home: Path, store: MemoryStore) -> Run:
         return code
 
     return run
+
+
+def fake_context(home: Path, steam: FakeSteam, store: Credentials) -> Context:
+    """
+    Build what the commands run with, as ``make_app`` does, against a fake Steam.
+
+    :param home: The data folder.
+    :param steam: What Steam answers.
+    :param store: The credential store.
+    :return: The context, at :data:`NOW`.
+    """
+
+    @asynccontextmanager
+    async def connect() -> AsyncGenerator[Transport]:
+        yield fake_transport(steam)
+
+    return Context(
+        home=home,
+        environ={"STEAM_MANAGER_HOME": str(home)},
+        connect=connect,
+        now=lambda: NOW,
+        credentials=lambda: store,
+        read_secret=lambda _prompt: "",
+    )
 
 
 def add_profile(home: Path, steamid: int = GABEN) -> Path:
