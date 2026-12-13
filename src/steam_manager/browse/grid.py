@@ -140,7 +140,7 @@ and one step building a bigger value, as ``randomblob(30000000)`` does, overshoo
 """
 _OPERATOR: Final = re.compile(r"\s*(<=|>=|<>|!=|=|<|>)\s*(.*)", re.DOTALL)
 """A header filter's value that starts with a comparison: the operator, then the operand."""
-_NUMBER: Final = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?")
+_NUMBER: Final = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", re.ASCII)
 """A number as SQLite reads one, and nothing else."""
 
 
