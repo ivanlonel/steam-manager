@@ -3,7 +3,8 @@
 Beside what it fetches from Steam, steam-manager keeps your own organization of your apps: a
 **tracking status** for an app, and **custom lists** of apps. Only your profile's database holds
 them: a sync never changes them, `rebuild` keeps them, and `profile remove` deletes them with
-the profile.
+the profile. The web interface gives them to a grid's rows too, ticked or every row a filter keeps
+([Organizing apps](web.md#organizing-apps)).
 
 ## Tracking statuses
 
