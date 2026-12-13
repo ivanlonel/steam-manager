@@ -9,6 +9,7 @@ from steam_manager.db.schema.apps import App
 from steam_manager.organize.common import (
     ImportFileError,
     UserDataError,
+    app_count,
     clean_name,
     read_csv,
     unknown_apps,
@@ -18,6 +19,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy import Engine
+
+
+def test_apps_counts_in_words() -> None:
+    """A count of apps reads as English does."""
+    assert [app_count(count) for count in (0, 1, 2)] == ["0 apps", "1 app", "2 apps"]
 
 
 def test_a_name_loses_its_surrounding_spaces() -> None:

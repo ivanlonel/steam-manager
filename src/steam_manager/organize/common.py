@@ -29,6 +29,7 @@ __all__ = [
     "ImportFileError",
     "Naming",
     "UserDataError",
+    "app_count",
     "appid_in",
     "bad_rows",
     "clean_name",
@@ -162,6 +163,16 @@ def read_csv(path: Path) -> CsvTable:
     return CsvTable(path, header, rows)
 
 
+def app_count(count: int) -> str:
+    """
+    Count apps in words.
+
+    :param count: How many.
+    :return: Such as ``1 app`` or ``2 apps``.
+    """
+    return f"{count} app{'' if count == 1 else 's'}"
+
+
 def appid_in(row: Mapping[str, str], line: int, problems: MutableSequence[str]) -> int | None:
     """
     Read a row's app from its ``appid`` cell, as a command reads one, noting a bad cell.
@@ -271,7 +282,7 @@ class Naming:  # pylint: disable=too-many-instance-attributes
     """Its column holding each one's name, its key."""
     order: InstrumentedAttribute[Any]
     """What orders them."""
-    error: type[ValueError]
+    error: type[UserDataError]
     """The error a wrong name raises."""
     kind: str
     """What one is, for a name left empty, such as ``tracking status``."""
@@ -307,7 +318,7 @@ class Naming:  # pylint: disable=too-many-instance-attributes
         :param connection: The profile database.
         :param name: The name, as typed.
         :return: The name.
-        :raise ValueError: When it doesn't, as :attr:`error`, naming the ones there are.
+        :raise UserDataError: When it doesn't, as :attr:`error`, naming the ones there are.
         """
         names = self.names(connection)
         if name in names:
@@ -323,7 +334,7 @@ class Naming:  # pylint: disable=too-many-instance-attributes
 
         :param connection: The profile database.
         :param name: The name.
-        :raise ValueError: When one has, as :attr:`error`.
+        :raise UserDataError: When one has, as :attr:`error`.
         """
         if name in self.names(connection):
             message = f'there is already a {self.short} "{name}"'
@@ -356,7 +367,7 @@ class Naming:  # pylint: disable=too-many-instance-attributes
         :param name: The name.
         :param new: The new name, as typed.
         :return: The new name, without the spaces around it.
-        :raise ValueError: When the name doesn't exist, or another has the new one, as
+        :raise UserDataError: When the name doesn't exist, or another has the new one, as
             :attr:`error`.
         """
         new = self.clean(new)

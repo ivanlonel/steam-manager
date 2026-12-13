@@ -31,7 +31,6 @@ __all__ = [
     "Connect",
     "Context",
     "ProfileChoiceError",
-    "app_count",
     "asked",
     "confirm",
     "fail",
@@ -121,16 +120,6 @@ def fail(message: str) -> int:
     """
     print(f"error: {message}", file=sys.stderr)
     return 1
-
-
-def app_count(count: int) -> str:
-    """
-    Count apps in words.
-
-    :param count: How many.
-    :return: Such as ``1 app`` or ``2 apps``.
-    """
-    return f"{count} app{'' if count == 1 else 's'}"
 
 
 def confirm(question: str) -> bool:

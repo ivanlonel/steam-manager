@@ -8,7 +8,6 @@ from cyclopts import App
 
 from steam_manager.cli.common import (
     NOT_FETCHED,
-    app_count,
     asked,
     fail,
     organizing,
@@ -17,6 +16,7 @@ from steam_manager.cli.common import (
     report_unknown,
 )
 from steam_manager.organize import custom_lists
+from steam_manager.organize.common import app_count
 from steam_manager.steam.store import appid_from
 
 if TYPE_CHECKING:
@@ -118,10 +118,9 @@ class _Lists:
         appids = [appid_from(app) for app in apps]
         with organizing(self._context, profile) as opened:
             added = custom_lists.add(opened.engine, name, appids)
-            there = len(set(appids)) - added
-            were = "was" if there == 1 else "were"
-            already = f"; {app_count(there)} {were} in it already" if there else ""
-            print(f"Added {app_count(added)} to {name}{already}.")
+            were = "was" if added.had == 1 else "were"
+            already = f"; {app_count(added.had)} {were} in it already" if added.had else ""
+            print(f"Added {app_count(added.added)} to {name}{already}.")
             report_unknown(opened.engine, appids)
         return 0
 
