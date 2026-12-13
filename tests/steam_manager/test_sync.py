@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Final, NoReturn
 
 import httpx2
 import pytest
-from sqlalchemy import func, insert, select
+from sqlalchemy import event, func, insert, select
 
 from steam_manager.answers import Answer, Kind
 from steam_manager.archive import Archive
@@ -1899,3 +1899,98 @@ def test_a_part_ctrl_c_stops_ends_failed(
         stopped()
 
     assert recorder.events == events
+
+
+def test_chosen_apps_alone_get_full_entries_and_players(tmp_path: Path) -> None:
+    """Chosen apps stand in for the account apps; no app they point at is asked either."""
+    steam = FakeSteam(wishlist=[620], followed=[])
+    with opened(tmp_path, ["BR"]) as profile:
+        run(profile, steam, steps={Step.WISHLIST})
+        steam.asked.clear()
+
+        run(profile, steam, steps={Step.APPS}, apps=[2778580])
+
+        players = archived(profile, Kind.CURRENT_PLAYERS)
+    # 2778580's parent game, 1245620, is left out.
+    assert steam.items_asked("BR") == [2778580]
+    assert players == {"2778580"}
+
+
+def test_chosen_apps_alone_get_review_totals_and_histograms(tmp_path: Path) -> None:
+    """Chosen apps above 100 reviews get exact totals, and histograms, and no account app does."""
+    steam = FakeSteam(wishlist=[620, 570], followed=[], reviews={570: (2_500_000, 314_930)})
+    with opened(tmp_path, ["BR"]) as profile:
+        run(profile, steam, steps={Step.WISHLIST, Step.APPS})
+        steam.asked.clear()
+
+        run(profile, steam, steps={Step.REVIEWS}, apps=[570])
+
+        histograms = archived(profile, Kind.REVIEW_HISTOGRAM)
+    assert reviews_asked(steam) == [(570, 1)]
+    assert histograms == {"570"}
+
+
+def test_chosen_apps_alone_go_to_itad(tmp_path: Path) -> None:
+    """IsThereAnyDeal is asked about the chosen apps, not the other account apps."""
+    steam = FakeSteam(wishlist=[620, 440], followed=[])
+    with opened(tmp_path, itad=True) as profile:
+        run(profile, steam, steps=[Step.WISHLIST])
+
+        run(profile, steam, steps=[Step.ITAD], itad=KEY, apps=[440])
+
+    assert steam.itad_asked() == [[440]]
+
+
+def test_chosen_apps_go_to_igdb_without_a_listing(profile: OpenProfile) -> None:
+    """IGDB is asked about chosen apps though no catalog is listed: the owner chose to tell it."""
+    catalog(profile, [620, 400], listed=False)
+    steam = FakeSteam()
+
+    report = run(profile, steam, steps=[Step.IGDB], igdb=TWITCH, apps=[620])
+
+    assert steam.igdb_asked() == [[620]]
+    assert not report.igdb_unlisted
+
+
+def test_chosen_apps_alone_go_to_augmented_steam(tmp_path: Path) -> None:
+    """Augmented Steam is asked about the chosen apps, not the other account apps."""
+    steam = FakeSteam(wishlist=[620, 400], followed=[])
+    with opened(tmp_path, augmented=True) as profile:
+        run(profile, steam, steps=[Step.WISHLIST])
+
+        run(profile, steam, steps=[Step.AUGMENTED], apps=[400])
+
+    assert steam.augmented_asked() == [400]
+
+
+def test_many_chosen_apps_stay_under_sqlites_limit(tmp_path: Path) -> None:
+    """1,200 chosen apps never reach a query whole: only the loader's own batches bind many."""
+    bound: list[int] = []
+    steam = FakeSteam(wishlist=[620], followed=[])
+    with opened(tmp_path, ["BR"], itad=True) as profile:
+
+        @event.listens_for(profile.engine, "before_cursor_execute")
+        def count(  # SQLAlchemy's signature for the event
+            _connection: object,
+            _cursor: object,
+            statement: str,
+            parameters: Sequence[object],
+            _context: object,
+            executemany: bool,  # noqa: FBT001  # passed by position
+        ) -> None:
+            if statement.lstrip().upper().startswith("SELECT") and not executemany:
+                bound.append(len(parameters))
+
+        run(
+            profile,
+            steam,
+            steps=[Step.APPS, Step.ITAD, Step.IGDB, Step.REVIEWS],
+            apps=range(1, 1201),
+            itad=KEY,
+            igdb=TWITCH,
+        )
+
+    assert bound
+    # The loader reads 500 keys at a time (LOAD_BATCH), some in two forms each.
+    assert max(bound) <= 2 * 500 + 2
+    assert len(steam.items_asked("BR")) == 1200
