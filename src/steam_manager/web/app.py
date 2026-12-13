@@ -278,7 +278,8 @@ def _columns(profile: WebProfile, name: str) -> list[GridColumn]:
     :param name: Its table or report, already checked.
     :return: The columns, in order.
     """
-    return grid_columns(profile.reader, name, home_country=profile.settings.home_country)
+    built = reports(home_country=profile.settings.home_country)
+    return grid_columns(profile.reader, name, report=built.get(name))
 
 
 def make_web_app(
@@ -344,7 +345,8 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
     ) -> Response:
         profile = _served(served, steamid, name)
         names = exportable(profile.reader)
-        columns = _columns(profile, name)
+        built = reports(home_country=profile.settings.home_country)
+        columns = grid_columns(profile.reader, name, report=built.get(name))
         shown = shown_columns(name, columns, read_settings(profile.folder).columns.get(name))
         showing = set(shown)
         hidden = [column for column in columns if column.name not in showing]
@@ -370,8 +372,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
                 *({"name": column.name, "kind": column.kind, "shown": False} for column in hidden),
             ],
         }
-        home = profile.settings.home_country
-        report_names = [report for report in reports(home_country=home) if report in names]
+        report_names = [report for report in built if report in names]
         context = {
             "settings": profile.settings,
             "name": name,

@@ -304,7 +304,7 @@ def test_select_text_quotes_and_places_the_fragments() -> None:
 
 def test_grid_columns_of_a_table(reader: Engine) -> None:
     """A table's columns take their kind from their declared type."""
-    assert grid_columns(reader, "t", home_country="BR") == [
+    assert grid_columns(reader, "t", report=None) == [
         GridColumn("n", ColumnKind.NUMBER),
         GridColumn("r", ColumnKind.NUMBER),
         GridColumn("b", ColumnKind.FLAG),
@@ -319,14 +319,17 @@ def test_grid_columns_of_the_reports(tmp_path: Path) -> None:
     with first_opened(path) as engine:
         create_views(engine, home_country="BR")
     reader = open_reader(path)
+    built = reports(home_country="BR")
 
     games = {
-        column.name: column.kind for column in grid_columns(reader, "v_games", home_country="BR")
+        column.name: column.kind
+        for column in grid_columns(reader, "v_games", report=built["v_games"])
     }
     owned = {
-        column.name: column.kind for column in grid_columns(reader, "v_owned", home_country="BR")
+        column.name: column.kind
+        for column in grid_columns(reader, "v_owned", report=built["v_owned"])
     }
-    app = {column.name: column.kind for column in grid_columns(reader, "app", home_country="BR")}
+    app = {column.name: column.kind for column in grid_columns(reader, "app", report=None)}
     reader.dispose()
 
     assert games["owned"] is ColumnKind.FLAG
