@@ -2,6 +2,7 @@
 
 # pylint: disable=too-many-lines  # one test module per source module; the sync has many cases
 
+import asyncio
 import io
 import json
 from datetime import timedelta
@@ -13,7 +14,13 @@ from rich.console import Console
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
-from steam_manager.cli.sync import PlainProgress, RichProgress, progress_for
+from steam_manager.cli.sync import (
+    PlainProgress,
+    RichProgress,
+    SyncOutcome,
+    progress_for,
+    run_sync,
+)
 from steam_manager.credentials import (
     IGDB_SERVICE,
     ITAD_SERVICE,
@@ -27,6 +34,7 @@ from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
 from steam_manager.kaggle import RAW_FILE
 from steam_manager.profiles import ARCHIVE_FILE
+from steam_manager.sync import Step
 from tests._fakes import FailingWrites, LockedServiceStore, MemoryStore
 from tests.steam_manager._kaggle import write_notebook
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad, sold
@@ -40,6 +48,7 @@ from tests.steam_manager.cli.conftest import (
     Auth,
     Terminal,
     add_profile,
+    fake_context,
     itad_on,
 )
 from tests.steam_manager.loader._archive import put, recorded
@@ -61,6 +70,29 @@ def test_sync_runs_the_steps_named(run: Run, home: Path) -> None:
     asked = set(steam.methods())
     assert {"GetWishlist", "GetItems"} <= asked
     assert not {"GetStoreCategories", "GetTagList", "Query", "appreviewhistogram"} & asked
+
+
+def test_run_sync_returns_its_summary_without_printing(
+    run: Run, home: Path, tmp_path: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A run prints nothing: its outcome holds the lines the command prints, and its code."""
+    add_profile(home)
+    assert run("sync", "lookups", steam=FakeSteam()) == 0
+    printed = capsys.readouterr().out.splitlines()
+    other = tmp_path / "other"
+    context = fake_context(other, FakeSteam(), store)
+
+    outcome = asyncio.run(
+        run_sync(
+            context,
+            add_profile(other),
+            steps=[Step.LOOKUPS],
+            progress=PlainProgress(io.StringIO()),
+        )
+    )
+
+    assert capsys.readouterr() == ("", "")
+    assert outcome == SyncOutcome(0, printed, [])
 
 
 def test_sync_exits_1_when_it_stopped(
