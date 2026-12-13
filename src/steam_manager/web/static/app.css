@@ -133,7 +133,8 @@ h1 {
   height: 9rem;
 }
 
-.app h2 {
+.app h2,
+.sets h2 {
   margin: 1.25rem 0 0.25rem;
   font-size: 1rem;
 }
@@ -142,7 +143,8 @@ h1 {
   font-weight: normal;
 }
 
-.app .organize div {
+.app .organize div,
+.sets li {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -150,7 +152,9 @@ h1 {
   margin: 0.25rem 0;
 }
 
-.app .organize form {
+.app .organize form,
+.sets li form,
+.sets section > form {
   display: inline-flex;
   gap: 0.25rem;
   align-items: center;
@@ -182,25 +186,6 @@ h1 {
 
 .app .null {
   opacity: 0.5;
-}
-
-.sets h2 {
-  margin: 1.25rem 0 0.25rem;
-  font-size: 1rem;
-}
-
-.sets li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  margin: 0.25rem 0;
-}
-
-.sets li form,
-.sets section > form {
-  display: inline-flex;
-  gap: 0.25rem;
 }
 
 .sets .name {
