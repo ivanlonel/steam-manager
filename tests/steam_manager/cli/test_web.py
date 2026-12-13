@@ -121,6 +121,19 @@ def test_web_serves_on_localhost(
     )
 
 
+def test_web_shows_each_opening_as_a_part(
+    run: Run, home: Path, served: Served, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each profile's open, which can load the whole archive, shows as a part before serving."""
+    add_profile(home)
+    add_profile(home, OTHER)
+
+    assert run("web", "--port", "0", "--no-browser") == 0
+
+    assert served
+    assert capsys.readouterr().err.splitlines() == ["opening: done", "opening: done"]
+
+
 class Piped(io.StringIO):
     """Standard output as a pipe holds it: only what was flushed has reached its reader."""
 

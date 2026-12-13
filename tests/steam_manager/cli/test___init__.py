@@ -261,6 +261,7 @@ def test_main_reports_a_database_from_a_newer_release(
     assert run_main(monkeypatch, home, "export", "app") == 1
 
     assert capsys.readouterr().err == (
+        "opening: failed\n"
         "error: the database was migrated by a newer release (revision 9999);"
         " upgrade steam-manager to open it\n"
     )

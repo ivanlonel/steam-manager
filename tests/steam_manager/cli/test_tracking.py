@@ -107,7 +107,8 @@ def test_set_refused_writes_nothing(
 
     assert run("tracking", "set", *tokens) == 1
 
-    assert capsys.readouterr().err == f"error: {error}\n"
+    # A status is checked once the profile is open; an app before.
+    assert capsys.readouterr().err.splitlines()[-1] == f"error: {error}"
     assert _tracked(folder) == []
 
 
@@ -202,7 +203,7 @@ def test_removing_a_status_apps_have_needs_to(
 
     assert run("tracking", "remove-status", "on-hold") == 1
     assert capsys.readouterr().err == (
-        'error: 1 app has the status "on-hold": move them with --to <status>\n'
+        'opening: done\nerror: 1 app has the status "on-hold": move them with --to <status>\n'
     )
     assert run("tracking", "remove-status", "on-hold", "--to", "dropped") == 0
 
@@ -267,7 +268,7 @@ def test_import_without_a_terminal_needs_yes(
 
     assert run("tracking", "import", path) == 1
     assert capsys.readouterr().err == (
-        "error: importing replaces every tracking status; confirm with --yes\n"
+        "opening: done\nerror: importing replaces every tracking status; confirm with --yes\n"
     )
     assert _tracked(folder) == []
     assert run("tracking", "import", path, "--yes") == 0

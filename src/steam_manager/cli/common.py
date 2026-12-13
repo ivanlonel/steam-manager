@@ -9,10 +9,14 @@ from typing import TYPE_CHECKING, Final
 lazy from collections.abc import Callable
 lazy from contextlib import AbstractAsyncContextManager
 
+lazy from rich.console import Console
+
 from steam_manager.organize.common import Changes, UserDataError, unknown_apps
 from steam_manager.profiles import SETTINGS_FILE, SettingsError, open_profile
 from steam_manager.steam.store import NotAnAppError
+lazy from steam_manager.cli.sync import progress_for
 lazy from steam_manager.credentials import Credentials
+lazy from steam_manager.sync import showing
 lazy from steam_manager.transport import Transport
 
 if TYPE_CHECKING:
@@ -38,6 +42,7 @@ __all__ = [
     "refusing",
     "replace_after_asking",
     "report_unknown",
+    "shown_opening",
     "typed",
 ]
 
@@ -201,7 +206,21 @@ def organizing(context: Context, profile: str | None) -> AbstractContextManager[
     :param profile: The profile's SteamID, or ``None`` for the only one.
     :return: The open profile, closed when its block ends.
     """
-    return open_profile(context.profile(profile), skip_load=True)
+    return open_profile(context.profile(profile), skip_load=True, opening=shown_opening(context))
+
+
+def shown_opening(context: Context) -> Callable[[], AbstractContextManager[object]]:
+    """
+    Show a profile's open on standard error, as a part named ``opening``.
+
+    After a release changes the Steam tables, the open loads the whole archive, which takes
+    minutes: without the part, the command would seem stuck.
+
+    :param context: What the command runs with.
+    :return: What :func:`~steam_manager.profiles.open_profile` takes as ``opening``.
+    """
+    progress = progress_for(Console(stderr=True, _environ=context.environ))
+    return lambda: showing(progress, "opening", None)
 
 
 def report_unknown(engine: Engine, appids: Iterable[int]) -> None:

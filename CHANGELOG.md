@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Command line: `sync`, `catalog fetch --full` and `catalog import` show opening the profile as a part, `opening`. After an upgrade, the open loads the whole archive, which takes minutes, and showed nothing: a sync seemed stuck after its `sign-in` bar.
+- Command line: `sync`, `catalog fetch --full`, `catalog import`, `rebuild`, `export`, `web` and the `tracking` and `lists` commands show opening the profile as a part, `opening`. After an upgrade, the open loads the whole archive, which takes minutes, and showed nothing: a sync seemed stuck after its `sign-in` bar. A part Ctrl-C stops ends failed instead of done.
 
 ## [0.2.0] - 2026-12-12
 
