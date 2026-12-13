@@ -112,6 +112,11 @@ h1 {
   white-space: pre-wrap;
 }
 
+#error:empty,
+#message:empty {
+  margin: 0;
+}
+
 .app img.header {
   display: block;
   max-width: 100%;
