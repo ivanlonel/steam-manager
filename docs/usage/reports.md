@@ -103,26 +103,26 @@ times, and a time nobody submitted is blank: many games IGDB knows have no times
 
 ### IsThereAnyDeal's prices
 
-The `itad_app` table holds, for each account app IsThereAnyDeal knows, its prices at the stores
+The `itad_app` table holds, for each account app IsThereAnyDeal knows, its prices at the shops
 IsThereAnyDeal follows, in the home country's currency ([IsThereAnyDeal's prices](itad.md) says
 how a sync asks for them). `v_games`, `v_wishlist`, `v_owned`,
 `v_followed`, `v_ignored` and `v_tracked` show them right after Steam's prices:
 
-| Column                         | What it holds                                                          |
-| ------------------------------ | ---------------------------------------------------------------------- |
-| `itad_currency`                | The currency of every amount below                                     |
-| `itad_best_price_amount_int`   | The lowest price now, at any store                                     |
-| `itad_best_regular_amount_int` | That store's price without its cut                                     |
-| `itad_best_cut`                | That store's cut, in percent                                           |
-| `itad_best_shop`               | The store; when several tie, the one with the lowest IsThereAnyDeal id |
-| `itad_best_url`                | The link to the deal, through IsThereAnyDeal                           |
-| `itad_low_price_amount_int`    | The lowest price ever, at any store                                    |
-| `itad_low_regular_amount_int`  | That store's price without its cut, then                               |
-| `itad_low_cut`                 | That store's cut then, in percent                                      |
-| `itad_low_shop`                | The store that sold it so                                              |
-| `itad_low_at`                  | When, as IsThereAnyDeal gives it                                       |
-| `itad_low_1y_amount_int`       | The lowest price in the last year                                      |
-| `itad_low_3m_amount_int`       | The lowest price in the last three months                              |
+| Column                         | What it holds                                                         |
+| ------------------------------ | --------------------------------------------------------------------- |
+| `itad_currency`                | The currency of every amount below                                    |
+| `itad_best_price_amount_int`   | The lowest price now, at any shop                                     |
+| `itad_best_regular_amount_int` | That shop's price without its cut                                     |
+| `itad_best_cut`                | That shop's cut, in percent                                           |
+| `itad_best_shop`               | The shop; when several tie, the one with the lowest IsThereAnyDeal id |
+| `itad_best_url`                | The link to the deal, through IsThereAnyDeal                          |
+| `itad_low_price_amount_int`    | The lowest price ever, at any shop                                    |
+| `itad_low_regular_amount_int`  | That shop's price without its cut, then                               |
+| `itad_low_cut`                 | That shop's cut then, in percent                                      |
+| `itad_low_shop`                | The shop that sold it so                                              |
+| `itad_low_at`                  | When, as IsThereAnyDeal gives it                                      |
+| `itad_low_1y_amount_int`       | The lowest price in the last year                                     |
+| `itad_low_3m_amount_int`       | The lowest price in the last three months                             |
 
 Amounts are whole numbers in the currency's smallest unit as IsThereAnyDeal counts it: cents
 for most currencies, so 1999 is 19.99, but whole yen, won and rupiah. Steam's `*_in_cents`
@@ -130,7 +130,7 @@ columns count hundredths in every currency, so in yen, won and rupiah the two di
 factor of 100. `price` in `v_games` is in whole units: IsThereAnyDeal's amounts are 100 times
 it, except in yen, won and rupiah, where the two match.
 
-An app IsThereAnyDeal doesn't know shows blanks in every column. One no store sells now shows
+An app IsThereAnyDeal doesn't know shows blanks in every column. One no shop sells now shows
 blank best and period columns, and one without a historical low, blank low columns. After the
 home country changes, the prices show blank until a sync asks them for the new country.
 

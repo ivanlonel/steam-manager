@@ -1,8 +1,8 @@
 # IsThereAnyDeal's prices
 
-[IsThereAnyDeal](https://isthereanydeal.com/) follows game prices at many stores, Steam among
+[IsThereAnyDeal](https://isthereanydeal.com/) follows game prices at many shops, Steam among
 them, and records each game's lowest. steam-manager can ask it, for each account app, the best
-price now at any store, the historical low with its store and date, and the lowest prices of the
+price now at any shop, the historical low with its shop and date, and the lowest prices of the
 last year and three months, in the home country's currency, and show them beside Steam's own
 price in the reports ([Reports](reports.md#isthereanydeals-prices)).
 
@@ -74,7 +74,7 @@ home country, 200 apps at a time, at most two requests a second, three requests 
 
 1. which IsThereAnyDeal game each appid is;
 1. the games' best prices now and their lows of the last year and three months;
-1. their historical lows, with the store and the date.
+1. their historical lows, with the shop and the date.
 
 IsThereAnyDeal gets the account apps' appids, the home country and the key, which travels in a
 request header, never in an address. After a change of home country, every app's prices are
@@ -102,8 +102,8 @@ reading the credential store.
 ## The figures
 
 The `itad_app` table holds one row for each account app IsThereAnyDeal knows, in the home
-country's currency: the best deal now (its store, price, regular price, cut and link), the
-historical low (its price, regular price, cut, store and date), and the lowest prices of the last
+country's currency: the best deal now (its shop, price, regular price, cut and link), the
+historical low (its price, regular price, cut, shop and date), and the lowest prices of the last
 year and three months. The reports show them right after Steam's price, and
 [Reports](reports.md#isthereanydeals-prices) explains their units. They are what IsThereAnyDeal
 said when a sync last asked: a sale that began since shows after the next sync.
