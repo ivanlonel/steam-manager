@@ -449,7 +449,7 @@ The builder's calls (2026-12-12):
   comments, unbalanced parentheses, or an unterminated string, quoted name or comment is refused
   with the reason; each runs on a line of its own inside parentheses; the connection is read-only
   (`mode=ro` and `PRAGMA query_only`); while it runs, SQLite's authorizer allows nothing but
-  reading, and a query still running after 10 s is stopped with `the query took longer than 10 s`. SQLite's own message reaches the user for any other error. A filter may still read any
+  reading, and a query still running after 10 s is stopped with `the query took longer than 10 s`. One value is capped at 16 MiB (`SQLITE_LIMIT_LENGTH`), refused with SQLite's `string or blob too big`, so a step that builds one, such as `randomblob`, can't run long past the limit; a step that only compares values, such as `instr` over two large ones, still can. The largest value on the owner's copy was 32 KB (2026-12-13). SQLite's own message reaches the user for any other error. A filter may still read any
   table of the same database: the user's own data, in their own browser.
 - A table or report name in an address reaches SQL only once the database is found to hold it,
   and every name is quoted.
@@ -479,12 +479,18 @@ The builder's calls (2026-12-12):
 - The column chooser: a Columns list shows, hides and orders the columns, as dragging a header
   does. Each change is kept in `settings.json`'s `columns`, by grid and only for grids the user
   changed: which columns show and their order, not their widths. An empty choice forgets the
-  grid's entry. The file is replaced through a temporary one in the same folder, so a save that
-  fails leaves the old one whole.
+  grid's entry. The file is replaced through a temporary one in the same folder, synced to disk
+  first, so a save that fails leaves the old one whole. On Windows a file being read can't be
+  replaced, and one being replaced can't be read, so a read or a save tries again for up to a
+  second (`REPLACE_SECONDS`).
 - The app page: every table of the Steam and user schemas that names an app, by an `appid`
   column or a foreign key to `app.appid`, gives a section of its rows naming the app, in key
   order, the app's own row first; a table naming apps in two columns gives one for each, so a
-  DLC's page shows the app listing it. A table keyed by an offer (`offer_price`,
+  DLC's page shows the app listing it. A row of the app's own, by its `appid`, shows only in
+  that column's section, though it names the app in another column too (48 apps on the owner's
+  copy are their own `parent_appid`). Another app's `app` row, such as a DLC naming its game in
+  `parent_appid`, shows only `appid`, `name` and `type`: its page has the rest, and a game's
+  page listed 333 children whole. A table keyed by an offer (`offer_price`,
   `offer_discount`, `offer_category`, `offer_content_descriptor`) gives a section of the rows of
   the offers the app's store page sells, which `app_offer` lists, so the page shows the app's
   prices. An app no table names answers 404. One row shows as names
@@ -1250,7 +1256,9 @@ The builder's calls:
   tools read the column as text. A column whose type can't be told is an error.
 - Each report is checked against the notebook's own view SQL (cell 7, run with no categories)
   on the same rows: the same columns in order after the owner's changes, and the same values
-  where the home store described the app.
+  where the home store described the app, but one: `genres` leaves out a genre without a name,
+  which the notebook showed by its id. Steam's `appdetails` never names some genres (see *Sync*),
+  and their ids meant nothing beside the names (builder's call, milestone 3, part 3).
 - A price shows only for an app the home store described, and only the home country's: the
   price joins on both, as the notebook's `v_games` showed Brazilian prices only. A bundle's
   price at home can belong to an offer that doesn't hold the app there, so an app another store

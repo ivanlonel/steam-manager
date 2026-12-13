@@ -155,7 +155,9 @@ shows the app's name, its header image and screenshots, which your browser loads
 image server, and links to its store page and to IsThereAnyDeal's best price when the database has
 one. Below them comes everything the database holds about the app, a section for each table that
 names it: one row as names and values, several as a table. A table naming apps in two columns,
-such as `app_dlc`, gives a section for each, so a DLC's page shows the game that lists it. The
+such as `app_dlc`, gives a section for each, so a DLC's page shows the game that lists it. In
+`app`, another app's row, such as a DLC naming this game as its parent, shows only its appid, name
+and type: its own page has the rest. The
 prices and discounts of the offers its store page sells, such as the game alone or a bundle,
 follow too. Every appid on the page links to that app's page too.
 
@@ -200,6 +202,7 @@ A filter or an order runs only as a read of your own database:
 - The database is opened read-only, and while your SQL runs SQLite refuses anything but reading,
   such as a write hidden in a subquery.
 - A query still running after 10 seconds is stopped: `the query took longer than 10 s`.
+- A value over 16 MiB is refused: `string or blob too big`. No column Steam fills comes near it.
 - Anything else SQLite refuses shows its own message, such as `no such column: nope`.
 
 The server answers only this computer. Another site's page can link to it, but can't have your
