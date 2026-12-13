@@ -791,3 +791,15 @@ def test_grid_loads_its_script_as_a_module(client: TestClient) -> None:
 
     assert '<script type="module" src="/static/app.js"></script>' in page
     assert client.get("/static/request.js").status_code == 200
+
+
+def test_scripts_are_served_as_javascript(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Scripts are typed as JavaScript even where the system maps .js to plain text."""
+    monkeypatch.setattr("starlette.responses.guess_type", lambda *_: ("text/plain", None))
+
+    for script in ("app.js", "request.js"):
+        answer = client.get(f"/static/{script}")
+        assert answer.headers["content-type"] == "text/javascript; charset=utf-8"
+    assert client.get("/static/app.css").headers["content-type"].startswith("text/plain")

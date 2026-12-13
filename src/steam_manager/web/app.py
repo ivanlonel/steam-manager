@@ -13,7 +13,7 @@ from datetime import date
 from enum import StrEnum
 from functools import partial
 from tempfile import SpooledTemporaryFile
-from typing import IO, TYPE_CHECKING, Annotated, Final
+from typing import IO, TYPE_CHECKING, Annotated, Final, override
 from urllib.parse import quote
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
@@ -57,9 +57,11 @@ from steam_manager.profiles import SettingsError, read_settings, save_settings
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
+    from os import PathLike, stat_result
     from pathlib import Path
 
     from sqlalchemy import Engine
+    from starlette.types import Scope
 
     from steam_manager.profiles import Settings
 
@@ -138,6 +140,35 @@ class _Organizing(BaseModel):
     """That grid's filter, as the grid applied it; empty for none."""
     apply: bool = False
     """For a grid's apps: change them, instead of asking first."""
+
+
+class _Scripts(StaticFiles):
+    """The static files, scripts typed as JavaScript whatever the system maps ``.js`` to."""
+
+    @override
+    def file_response(
+        self,
+        full_path: str | PathLike[str],
+        stat_result: stat_result,
+        scope: Scope,
+        status_code: int = 200,
+    ) -> Response:
+        """
+        Answer with a file, typing a script as JavaScript.
+
+        Starlette types a file as :mod:`mimetypes` does, which on Windows reads the registry: a
+        system mapping ``.js`` to plain text would keep the browser from running a module.
+
+        :param full_path: The file.
+        :param stat_result: Its size and times.
+        :param scope: The request.
+        :param status_code: The answer's status.
+        :return: The answer.
+        """
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        if str(full_path).endswith(".js"):
+            response.headers["content-type"] = "text/javascript; charset=utf-8"
+        return response
 
 
 async def _guard(
@@ -231,7 +262,7 @@ def make_web_app(
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS))
     app.middleware("http")(_guard)
-    app.mount("/static", StaticFiles(packages=[("steam_manager.web", "static")]), name="static")
+    app.mount("/static", _Scripts(packages=[("steam_manager.web", "static")]), name="static")
     templates = Jinja2Templates(env=environment)
     _browsing(app, served, templates)
     _showing_apps(app, served, templates)
