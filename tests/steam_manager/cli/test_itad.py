@@ -3,6 +3,7 @@
 import io
 from typing import TYPE_CHECKING, Final
 
+import httpx2
 import pytest
 
 from steam_manager.credentials import ITAD_SERVICE, recall_itad_key, remember_itad_key
@@ -69,6 +70,27 @@ def test_itad_keep_when_itad_doesnt_answer(
     assert capsys.readouterr().err == (
         "error: IsThereAnyDeal didn't answer (POST https://api.isthereanydeal.com/lookup/id/shop/"
         "61/v1 failed: HTTP 500 after 6 attempts): nothing was kept\n"
+    )
+
+
+def test_itad_keep_when_portal_2_has_no_game(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A lookup naming no game for the app that checks the key keeps nothing, and says why."""
+    add_profile(home)
+    steam = FakeSteam(
+        fail=lambda request: (
+            httpx2.Response(200, json={"app/620": None})
+            if request.url.path.startswith("/lookup/")
+            else None
+        )
+    )
+
+    assert run("itad", "keep", steam=steam, typed=UNSEEN) == 1
+
+    assert recall_itad_key(store, GABEN) is None
+    assert capsys.readouterr().err == (
+        "error: IsThereAnyDeal named no game for app 620, which checks the key: nothing was kept\n"
     )
 
 

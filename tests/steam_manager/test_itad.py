@@ -16,6 +16,7 @@ from steam_manager.itad import (
     ItadAppAnswer,
     ItadKey,
     ItadRefusedError,
+    ItadUncheckedError,
     check_key,
     itad_apps,
 )
@@ -336,6 +337,18 @@ def test_check_key_looks_up_portal_2_then_asks_its_prices() -> None:
         (LOOKUP, ["app/620"]),
         (PRICES, [game_of(620)]),
     ]
+
+
+def test_check_key_refuses_a_lookup_naming_no_game_for_portal_2() -> None:
+    """Without Portal 2's game, nothing checks the key: no prices are asked with an empty list."""
+    handler, requests = itad(lookup={"app/620": None})
+
+    with pytest.raises(
+        ItadUncheckedError, match="IsThereAnyDeal named no game for app 620, which checks the key"
+    ):
+        asyncio.run(check_key(transport_for(handler, FakeClock()), KEY))
+
+    assert [request.url.path for request in requests] == [LOOKUP]
 
 
 def test_check_key_raises_on_a_refused_key() -> None:
