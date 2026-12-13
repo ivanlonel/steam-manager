@@ -74,6 +74,30 @@ def test_igdb_keep_checks_then_keeps(
     assert capsys.readouterr().out == f"Twitch app's client ID: {KEPT}"
 
 
+@pytest.mark.parametrize("client_id", [f"\ufeff{CLIENT_ID}", "i\x00d\x00"])
+def test_igdb_keep_refuses_a_client_id_that_isnt_printable_ascii(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # pytest passes them by name
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    client_id: str,
+) -> None:
+    """A client ID with a byte order mark, or saved as UTF-16, is refused unasked."""
+    add_profile(home)
+    steam = FakeSteam()
+    typing(monkeypatch, f"{client_id}\n")
+
+    assert run("igdb", "keep", steam=steam, typed=UNSEEN) == 1
+
+    assert not steam.asked
+    assert recall_twitch_app(store, GABEN) is None
+    assert capsys.readouterr().err == (
+        "error: the client ID holds a character that isn't printable ASCII, as a file saved as "
+        "UTF-16 or with a byte order mark does: nothing was kept\n"
+    )
+
+
 def test_igdb_keep_keeps_before_ending_the_checking_token(
     run: Run, home: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

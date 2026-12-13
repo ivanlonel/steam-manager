@@ -83,6 +83,12 @@ class _Igdb:
         """
         if not (client_id := typed(CLIENT_ID)):
             return "no client ID was given"
+        # httpx2 sends headers as ASCII, and each IGDB request sends the client ID in one.
+        if not (client_id.isascii() and client_id.isprintable()):
+            return (
+                "the client ID holds a character that isn't printable ASCII, as a file saved as "
+                "UTF-16 or with a byte order mark does: nothing was kept"
+            )
         if not (secret := self._context.read_secret(CLIENT_SECRET).strip()):
             return "no client secret was given"
         app = TwitchApp(client_id, secret)
