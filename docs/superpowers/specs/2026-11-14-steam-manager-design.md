@@ -437,7 +437,8 @@ The builder's calls (2026-12-12):
 - The command opens every profile first, as other commands do, which loads what each archive
   holds that's new and writes the views, then serves them through read-only engines. The server
   writes only the user's own tables, through a second engine per profile (part 2), and holds no
-  archive. A profile created while it runs shows after a restart.
+  archive: a sync it runs (part 3) opens the profile, archive included, in the run's own thread,
+  and closes it when the run ends. A profile created while it runs shows after a restart.
 - It binds `127.0.0.1` itself, on port 8765 by default (`--port`, from 0 to 65535; 0 lets the
   system choose), and hands the socket to uvicorn: a taken port is refused, `port <port> is taken: choose another with --port`, and one the system keeps from the program, `port <port> is refused to this program: choose another with --port`, before any profile opens. The browser opens once the server answers, unless
   `--no-browser`. Without the extra, the command exits 1 with `the web interface needs the web extra: install steam-manager[web]`.
@@ -556,6 +557,46 @@ The builder's calls for part 2 (2026-12-13):
   used, to another in its row when that one is now disabled, or to the first control of its
   section when the change took its row away or renamed it. Each row's buttons name the status or
   list they act on, for a screen reader.
+
+The owner's decisions for part 3, syncs from the browser (2026-12-13):
+
+- The browser starts `sync`, with its steps and options (`--force`, `--catalog-reviews`,
+  `--augmented-all`), and `catalog fetch --full`, but not `catalog import`.
+- Syncing chosen apps on demand asks every source the profile uses about them, IGDB too, which
+  then learns which apps were chosen.
+- Chosen apps are always fetched again, whatever their answers' age.
+- Only the chosen apps are fetched, not the apps they reference (DLC, parent, demos).
+
+The builder's calls for part 3 (2026-12-13):
+
+- One run at a time in the whole server, whatever the profile: each run opens its own transport,
+  and two would double the requests to Steam's hosts. A start while one runs answers 409,
+  `a sync is already running for <steamid>: wait for it to end, or stop it`. A sync from the
+  command line isn't prevented, as before.
+- A run lives in the server, not in the page. It runs in a thread of its own with its own event
+  loop, so the server keeps answering through a load of minutes, and it runs `run_sync` or
+  `run_full_catalog`, as the commands do, with the command's context: it renews the sign-in and
+  reads the keys as `sync` does, while signing in and keeping keys stay commands. Closing or
+  reloading the page leaves the run going, and the Sync page shows it again. The server keeps
+  each profile's last run until the next one or a restart.
+- Stop (`POST /p/<steamid>/sync/stop`, which answers 204, or 409
+  `no sync is running for <steamid>`) cancels the run's task as Ctrl-C does: a load under way
+  ends first, and what came is archived. The run then says
+  `Stopped. What it fetched is archived; the next sync, or the next start of steam-manager web, loads it.`
+  The server's shutdown stops a running sync the same way and waits for its thread.
+- A run that raises, a bug, ends `failed`: the page says `The sync failed: <type>: <message>`,
+  and the traceback goes to the server's log. The page never waits forever.
+- Routes: `GET /p/<steamid>/sync` serves the page. `POST …/sync/run` takes `steps` (none for
+  every one), `force`, `catalog_reviews` and `augmented_all`; `POST …/sync/catalog` takes
+  `force`, and the page asks first, `Fetch a full entry for every app the catalog lists? It takes hours.`
+  Each start answers 202 with the run's state. `GET …/sync/progress` answers
+  `{"state": "idle"|"running"|"ended"|"stopped"|"failed", "what", "parts", "code", "summary", "notes"}`,
+  each part with its `name`, `done`, `total`, `failed` and `ended`. `code` is the command's exit
+  code once the run ended by itself, `summary` the lines the command prints to standard output,
+  and `notes` its `error:` and `warning:` lines, advice included. The page asks once a second
+  while a run goes on.
+- The page shows each part as a `<progress>`, without a value while its total is unknown, and its
+  count as the command's plain lines say it.
 
 ### Later milestones
 

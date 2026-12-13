@@ -21,9 +21,10 @@ Serving on http://127.0.0.1:8765/ (Ctrl-C stops it)
 
 and opens that address in your browser. `--port` chooses another port, from 0 to 65535 (0
 lets the system choose), and `--no-browser` leaves the browser closed. While it runs, it changes
-only your tracking statuses and custom lists ([Organizing apps](#organizing-apps)): a sync can run
-beside it, and what the sync loads shows when you reload the page. A profile added while it runs
-shows after a restart.
+your tracking statuses and custom lists ([Organizing apps](#organizing-apps)) and runs the syncs
+you start from its Sync page ([Syncing](#syncing)). A sync from the command line can run beside it
+too, and what a sync loads shows when you reload the page. A profile added while it runs shows
+after a restart.
 
 When the port is taken, as by another `steam-manager web`, it says so before opening anything:
 
@@ -181,6 +182,38 @@ commands do to the sets themselves ([Tracking statuses and custom lists](trackin
 
 A name taken, or one holding a control character, is refused with the reason, and a busy database
 gets the same answer as organizing apps.
+
+## Syncing
+
+**Sync**, linked from every page, runs what `steam-manager sync` and
+`steam-manager catalog fetch --full` run ([Syncing](sync.md)):
+
+- Tick the steps to run, or none for every one, and the options: **Fetch fresh answers too** is
+  `--force`, **Exact review totals for every app with enough reviews** is `--catalog-reviews`, and
+  **Ask Augmented Steam about every stale account app** is `--augmented-all`. **Start** starts it.
+- **Fetch the whole catalog** fetches a full entry for every app the catalog lists, after asking,
+  since it takes hours ([The whole catalog](sync.md#the-whole-catalog)). **Fetch fresh full entries
+  too** is its `--force`.
+
+While it runs, each part shows a bar and its count, as the command's do; a bar whose total isn't
+known yet moves without filling. Once it ends, the page shows what the command prints: the summary,
+then its errors and warnings. The sync renews the profile's sign-in and reads its keys as the
+command does; signing in ([Signing in](signin.md)) and keeping keys stay commands.
+
+The sync runs in the server: closing or reloading the page leaves it running, and the Sync page
+shows it again. One runs at a time, whatever the profile, so a second start says
+
+```text
+a sync is already running for 76561197960287930: wait for it to end, or stop it
+```
+
+**Stop** stops it as Ctrl-C stops the command: a load under way ends first, and the page says
+
+```text
+Stopped. What it fetched is archived; the next sync, or the next start of steam-manager web, loads it.
+```
+
+Ctrl-C on the server stops a running sync the same way, and waits for it.
 
 ## Download
 
