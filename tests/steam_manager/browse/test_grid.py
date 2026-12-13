@@ -26,6 +26,7 @@ from steam_manager.browse.grid import (
     GridColumn,
     Page,
     column_filter,
+    filtered_appids,
     grid_columns,
     guarded,
     list_values,
@@ -117,6 +118,29 @@ def lists_fixture(tmp_path: Path) -> Generator[Engine]:
             "INSERT INTO l VALUES (1, '[\"Co-op\", \"Later\"]', 'Action, Indie'),"
             " (2, '[\"Later\"]', 'Action'), (3, NULL, NULL), (4, '[]', 'Casual, Action RPG')"
         )
+    made.dispose()
+    engine = open_reader(path)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(name="apps")
+def apps_fixture(tmp_path: Path) -> Generator[Engine]:
+    """
+    Open, read-only, a database whose table ``a`` names apps, some twice, some by no appid.
+
+    :param tmp_path: The folder.
+    :yield: Its reader.
+    """
+    path = tmp_path / "apps.sqlite"
+    made = create_engine(f"sqlite:///{path.as_posix()}")
+    with made.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE a (appid, k INTEGER)")
+        connection.exec_driver_sql(
+            "INSERT INTO a VALUES (620, 1), (440, 2), (620, 3), (NULL, 4), (0, 5), (-5, 6),"
+            " ('x', 7), (730, 8)"
+        )
+        connection.exec_driver_sql("CREATE TABLE s (name TEXT)")
     made.dispose()
     engine = open_reader(path)
     yield engine
@@ -421,3 +445,47 @@ def test_list_values_refuses(lists: Engine, name: str, column: str) -> None:
     """Only a list column, of a table or report the database holds, offers values."""
     with pytest.raises(QueryError):
         list_values(lists, name, column)
+
+
+def test_filtered_appids_keeps_what_the_filter_keeps(apps: Engine) -> None:
+    """Each app the filter keeps comes once, in order, and only those."""
+    assert filtered_appids(apps, "a", where="k <= 3 OR k = 8") == [440, 620, 730]
+    assert filtered_appids(apps, "a", where="k = 2") == [440]
+
+
+def test_filtered_appids_skips_what_names_no_app(apps: Engine) -> None:
+    """NULL, zero, a negative number and text name no app, and are left out."""
+    assert filtered_appids(apps, "a", where="") == [440, 620, 730]
+    assert filtered_appids(apps, "a", where="k BETWEEN 4 AND 7") == []
+
+
+def test_filtered_appids_refuses_a_grid_without_appid(apps: Engine) -> None:
+    """A table or report with no appid column names no app to organize."""
+    with pytest.raises(QueryError, match=r"^s has no appid column$"):
+        filtered_appids(apps, "s", where="")
+
+
+def test_filtered_appids_refuses_unknown_names(apps: Engine) -> None:
+    """A name that is neither a table nor a view never reaches SQL."""
+    with pytest.raises(QueryError, match="no table or report"):
+        filtered_appids(apps, 'nope" --', where="")
+
+
+def test_filtered_appids_refuses_a_bad_filter(apps: Engine) -> None:
+    """A filter holding a second statement is refused before anything runs."""
+    with pytest.raises(FragmentError, match="the filter"):
+        filtered_appids(apps, "a", where="1; DROP TABLE a")
+
+
+def test_filtered_appids_stops_at_the_limit(apps: Engine) -> None:
+    """A filter that runs on is interrupted at its time limit, and says so."""
+    forever = (
+        "k IN (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c)"
+        " SELECT x FROM c WHERE x < 0)"
+    )
+    started = time.monotonic()
+
+    with pytest.raises(QueryError, match=r"longer than 0\.2 s"):
+        filtered_appids(apps, "a", where=forever, seconds=0.2)
+
+    assert time.monotonic() - started < 5

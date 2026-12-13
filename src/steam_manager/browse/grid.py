@@ -42,6 +42,7 @@ __all__ = [
     "GridColumn",
     "Page",
     "column_filter",
+    "filtered_appids",
     "grid_columns",
     "guarded",
     "list_values",
@@ -405,6 +406,36 @@ def read_page(  # the page's name, filter, order, place, size and time limit
             return Page(list(result.keys()), [tuple(row) for row in result], total)
         except DBAPIError as error:
             raise query_error(error, seconds) from error
+
+
+def filtered_appids(
+    engine: Engine, name: str, *, where: str, seconds: float = QUERY_SECONDS
+) -> list[int]:
+    """
+    Find the apps a table's or a report's rows name, among those the user's filter keeps.
+
+    :param engine: The profile database, opened with :func:`open_reader`.
+    :param name: The table or report.
+    :param where: The user's filter; empty for none.
+    :param seconds: How long the query may run.
+    :return: Each appid once, sorted; a value naming no app (NULL, text, or below 1) is left out.
+    :raise steam_manager.browse.sql.QueryError: When the name isn't a table or a report or has no
+        ``appid`` column, the filter is refused, SQLite refuses or fails the query, or it runs
+        past the time limit.
+    """
+    _check_name(engine, name)
+    with engine.connect() as connection:
+        if "appid" not in connection.execute(_COLUMNS, {"name": name}).scalars().all():
+            message = f"{name} has no appid column"
+            raise QueryError(message)
+    rows = select_text(name, columns=("appid",), where=where, order="")
+    query = f'SELECT DISTINCT "appid" FROM (\n{rows}\n)'  # noqa: S608  # checked, run read-only
+    with engine.connect() as connection, guarded(connection, seconds=seconds):
+        try:
+            found = connection.exec_driver_sql(query).scalars().all()
+        except DBAPIError as error:
+            raise query_error(error, seconds) from error
+    return sorted(value for value in found if isinstance(value, int) and value >= 1)
 
 
 def _literal(words: str) -> str:
