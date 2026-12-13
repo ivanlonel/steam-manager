@@ -16,7 +16,7 @@ from steam_manager.browse.app_page import STEAM_IMAGES
 from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
 from steam_manager.db.engine import BUSY, open_database
 from steam_manager.export import export_rows
-from steam_manager.organize import custom_lists
+from steam_manager.organize import custom_lists, statuses
 from steam_manager.profiles import (
     DATABASE_FILE,
     SETTINGS_FILE,
@@ -675,7 +675,7 @@ def test_organize_a_search_that_keeps_no_app(client: TestClient) -> None:
         ({"action": "set-status", "target": "a\x1bb", "appids": [620]}, 400),
         ({"action": "set-status", "target": "  ", "appids": [620]}, 400),
         ({"action": "remove-from-list", "target": "x", "appids": [620]}, 400),
-        ({"action": "clear-status", "appids": [0]}, 422),
+        ({"action": "clear-status", "appids": ["x"]}, 422),
         ({"action": "rename", "appids": [620]}, 422),
     ],
 )
@@ -803,3 +803,26 @@ def test_scripts_are_served_as_javascript(
         answer = client.get(f"/static/{script}")
         assert answer.headers["content-type"] == "text/javascript; charset=utf-8"
     assert client.get("/static/app.css").headers["content-type"].startswith("text/plain")
+
+
+@pytest.mark.parametrize("appids", [[620, 0, -1, 2**63], [620, 620]])
+def test_organize_skips_ticked_rows_that_name_no_app(
+    client: TestClient, profile: WebProfile, appids: list[int]
+) -> None:
+    """Ticked values no app can have, as a non-Steam game's 0, are skipped, as a search's are."""
+    status, body = organize(client, action="set-status", target="playing", appids=appids)
+
+    assert (status, body["apps"], body["message"]) == (200, 1, "Gave playing to 1 app.")
+    assert tracked(profile) == [(620, "playing", "2026-12-13")]
+
+
+@pytest.mark.parametrize("appids", [[], [0]])
+def test_organize_ticked_rows_that_name_no_app(
+    client: TestClient, profile: WebProfile, appids: list[int]
+) -> None:
+    """Ticked rows that name no app change nothing, and create nothing on the way."""
+    assert organize(client, action="set-status", target="fresh", appids=appids) == (
+        200,
+        {"apps": 0, "message": "The ticked rows name no app."},
+    )
+    assert [name for name, _ in statuses.listed(profile.reader)] == STATUSES

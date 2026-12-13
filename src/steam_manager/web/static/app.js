@@ -345,14 +345,13 @@ async function organize() {
   try {
     let answer;
     if (fields.scope.value === "ticked") {
-      const appids = table
-        .getSelectedData()
-        .map((row) => row.appid)
-        .filter((appid) => appid !== null && appid !== undefined);
-      if (!appids.length) {
+      const ticked = table.getSelectedData();
+      if (!ticked.length) {
         showError("tick the rows to organize first");
         return;
       }
+      // Only whole numbers can be apps; the server skips those no app has, such as 0.
+      const appids = ticked.map((row) => row.appid).filter(Number.isInteger);
       answer = await sendJSON("POST", config.organize, { ...asked, appids });
     } else {
       const search = { ...asked, grid: config.name, where: config.where };
