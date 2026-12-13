@@ -172,51 +172,9 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 ## Deferred minors
 
-Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
-
-**Milestone 3, part 1 (pull requests #63–#65)**
-
-- Chrome asks for `/favicon.ico`, which answers 404: one console error on a first load.
-- The time limit can be overshot by one long step: `randomblob(30000000)` ran 2.4 s under a 0.2 s
-  limit. Capping `SQLITE_LIMIT_LENGTH` inside `guarded` would bound it.
-- `reports()` is built twice per grid page; the escape test has no `pragma_table_info` case.
-- `v_owned`'s `genres` holds bare ids (22, 30, 33, 34, 5) for some apps, which the genres
-  dropdown lists beside the names: the report's genre join lacks a description for them.
-- `_NUMBER`'s `\d` takes Unicode digits (٣, ５), which reach SQLite as names: "no such column"
-  instead of "takes a number". `re.ASCII` fixes it.
-- On Windows, a grid page reading `settings.json` while a save replaces it can fail the replace
-  (access denied, 500); nothing is synced to disk before the replace.
-- `list_values` hitting SQLite's error or the time limit, and a save over a broken settings file,
-  have no test.
-- An app's own row can show twice on its page: 48 apps on the owner's copy have
-  `parent_appid = appid`, and 78 `app_related` rows name their own app. A parent's page shows each
-  child's whole `app` row (333 children for the largest).
-- The download's temporary file is closed only on the three refusals it expects; any other error
-  (pyarrow or xlsxwriter on a user's table) leaves it to the garbage collector.
-- `check_extra` runs twice per download; the header's address ends in `?t=None` when
-  `assets_last_modified` is NULL.
-
-**Milestone 3, part 2 (pull requests #66–#67)**
-
-- Organizing shows nothing while it runs, and Apply stays enabled: a second click lands while the
-  first holds the write lock and can get the busy answer, which blames another program. Writing
-  the whole catalog took under a second on the owner's copy (224,725 apps, 2026-12-13), so it
-  rarely shows.
-- A double click on Up or Down sends two requests and moves the status two places: no form
-  disables its button while its request runs.
-- The commands' advice reaches the browser: removing from a list when none exists says "create one
-  with steam-manager lists create", and removing a status apps have without a target (a stale
-  count, or a crafted request) says "move them with --to <status>".
-- A stale success message stays beside a new error on the app page: `forms.js` clears `#message`
-  only on load.
-- `#message` and `#error` start hidden and are unhidden with their text: some screen readers
-  don't announce a live region that enters the tree already holding it.
-- The Statuses and lists page's SteamID opens the `v_games` grid, where the grid's and the app
-  page's open `/`.
-- No test pins: the organize route re-raising an `OperationalError` other than busy; escaping on
-  the app page's Organize section; `up="false"`; `statuses/remove` with an unknown `to`.
-- `.sets h2` and `.sets li` repeat `.app h2` and `.app .organize div` in `app.css`, and
-  `organize.html` would be easier to find as `statuses_and_lists.html`.
+Polish the reviews found and the owner chose not to fix yet, by the stage that found them. None
+now: milestone 3, part 3 fixed or dropped those of milestone 2, part 5 and milestone 3, parts 1
+and 2.
 
 ## The owner's to-dos
 
