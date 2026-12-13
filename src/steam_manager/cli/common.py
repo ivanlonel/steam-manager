@@ -1,6 +1,7 @@
 """What every command shares: the environment it runs in, and choosing the profile it works on."""
 
 import functools
+import sqlite3
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
@@ -9,8 +10,12 @@ from typing import TYPE_CHECKING, Final
 lazy from collections.abc import Callable
 lazy from contextlib import AbstractAsyncContextManager
 
+from sqlalchemy.exc import DatabaseError, OperationalError
 lazy from rich.console import Console
 
+from steam_manager.archive import ArchiveLayoutError, ArchiveVersionError
+from steam_manager.db.engine import BUSY, is_busy
+from steam_manager.db.user_schema import DatabaseVersionError
 from steam_manager.organize.common import Changes, UserDataError, unknown_apps
 from steam_manager.profiles import SETTINGS_FILE, SettingsError, open_profile
 from steam_manager.steam.store import NotAnAppError
@@ -42,6 +47,7 @@ __all__ = [
     "refusing",
     "replace_after_asking",
     "report_unknown",
+    "reported",
     "shown_opening",
     "typed",
 ]
@@ -114,6 +120,34 @@ class Context:
         :return: The date in :attr:`zone`, or on this computer's clock when it is ``None``.
         """
         return self.now().astimezone(self.zone).date()
+
+
+def reported(error: Exception) -> str | None:
+    """
+    Say an error any command can meet, such as a profile it can't choose, as its one line.
+
+    :param error: The error.
+    :return: What went wrong, for an ``error:`` line, or ``None`` for a bug, to be seen whole:
+        a database failure other than another program's lock, or SQLite refusing a statement,
+        as an integrity error does, rather than a file that isn't SQLite.
+    """
+    named = (
+        ProfileChoiceError,
+        ArchiveVersionError,
+        ArchiveLayoutError,
+        DatabaseVersionError,
+        SettingsError,
+    )
+    if isinstance(error, named):
+        return str(error)
+    if isinstance(error, OperationalError):
+        # Never the error's own text: it holds the statement and its parameters.
+        return BUSY if is_busy(error) else None
+    # Exactly the driver's DatabaseError: a subclass, such as IntegrityError, is a bug.
+    if isinstance(error, DatabaseError) and type(error.orig) is sqlite3.DatabaseError:  # pylint: disable=unidiomatic-typecheck  # not a subclass
+        # The driver's text alone, such as "file is not a database": the error's holds the SQL.
+        return f"this profile's archive or database can't be read as SQLite ({error.orig})"
+    return None
 
 
 def fail(message: str) -> int:

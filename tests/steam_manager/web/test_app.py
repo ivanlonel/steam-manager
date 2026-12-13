@@ -1471,3 +1471,18 @@ def test_the_sync_page_of_an_unknown_profile_is_404(client: TestClient) -> None:
     assert client.get(f"/p/{STEAMID + 1}/sync/progress").status_code == 404
     answer = client.post(f"/p/{STEAMID + 1}/sync/run", json={}, headers={"Origin": LOCAL})
     assert answer.status_code == 404
+
+
+def test_a_busy_profile_ends_the_sync_as_the_command_does(
+    client: TestClient, profile: WebProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A database another program holds ends the run with the command's error, not as a bug."""
+    monkeypatch.setattr("steam_manager.db.engine.WAL_WAIT", 0.1)
+    with write_locked(profile.folder / DATABASE_FILE):
+        client.post(
+            f"/p/{STEAMID}/sync/run", json={"steps": ["lookups"]}, headers={"Origin": LOCAL}
+        )
+        state = settled(client)
+
+    assert (state["state"], state["code"], state["summary"]) == ("ended", 1, [])
+    assert state["notes"] == [f"error: {BUSY}"]

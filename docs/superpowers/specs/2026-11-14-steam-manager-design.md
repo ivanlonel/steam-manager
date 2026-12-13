@@ -588,8 +588,11 @@ The builder's calls for part 3 (2026-12-13):
   Either first logs the warning `Stopping the sync of <steamid>: a load under way ends first`,
   which the console shows. A run's thread
   is never a daemon, though the server's workers that start it are, so the process waits for it.
-- A run that raises, a bug, ends `failed`: the page says `The sync failed: <type>: <message>`,
-  and the traceback goes to the server's log. The page never waits forever.
+- An error any command can meet ends a run as it ends the command: code 1 and its `error:`
+  line, such as `another program is writing this profile's files: try again once it ends` while a
+  sync from the command line loads, never the database's own text, which holds the SQL. Another
+  error, a bug, ends the run `failed`: the page says `The sync failed: <type>: <message>`, and the
+  traceback goes to the server's log. The page never waits forever.
 - Routes: `GET /p/<steamid>/sync` serves the page. `POST …/sync/run` takes `steps` (none for
   every one), `force`, `catalog_reviews` and `augmented_all`; `POST …/sync/catalog` takes
   `force`, and the page asks first, `Fetch a full entry for every app the catalog lists? It takes hours.`
