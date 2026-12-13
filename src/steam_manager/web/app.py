@@ -286,6 +286,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "keep": f"/p/{steamid}/columns/{quoted}",
             "app": f"/p/{steamid}/app",
             "download": f"/p/{steamid}/download/{quoted}",
+            "organize": f"/p/{steamid}/organize" if "appid" in kinds else None,
             "where": where,
             "order": order,
             "size": size if size in PAGE_SIZES else 50,
@@ -305,6 +306,8 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "report_names": report_names,
             "table_names": [table for table in names if table not in report_names],
             "formats": list(Format),
+            "statuses": [each for each, _ in statuses.listed(profile.reader)],
+            "lists": [each for each, _ in custom_lists.listed(profile.reader)],
             "config": config,
         }
         return templates.TemplateResponse(request, "grid.html", context)

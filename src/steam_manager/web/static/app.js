@@ -2,7 +2,8 @@
 // the ORDER BY are the boxes' SQL. A header click asks the server to move its column to the front
 // of the ORDER BY, and a header filter asks it for its SQL, joined to the filter's by AND; either
 // then applies the boxes. The Columns list shows, hides and orders the columns, kept in the
-// profile.
+// profile. Organize gives the ticked rows' apps, or those of every row the filter keeps, a
+// tracking status or a custom list.
 import { getJSON, reason, sendJSON } from "./request.js";
 
 const config = JSON.parse(document.getElementById("grid-config").textContent);
@@ -13,6 +14,7 @@ const sizeBox = document.getElementById("size");
 const error = document.getElementById("error");
 const message = document.getElementById("message");
 const chooser = document.getElementById("columns");
+const organizer = document.getElementById("organizing");
 let applying = false; // header filters are on their way into the filter box, then the page
 let refocus = null; // the Up or Down button a move came from, to focus in the new list
 let saving = Promise.resolve(); // the column choices, saved one after another
@@ -126,6 +128,22 @@ function appLink(cell) {
   return link;
 }
 
+// Rows are ticked in a column of their own when they name apps; see tickRows for how.
+const ticks = config.organize
+  ? {
+      selectableRows: true,
+      selectableRowsRangeMode: "click",
+      rowHeader: {
+        formatter: "rowSelection",
+        titleFormatter: "rowSelection",
+        headerSort: false,
+        resizable: false,
+        hozAlign: "center",
+        width: 40,
+      },
+    }
+  : {};
+
 const table = new Tabulator("#grid", {
   nestedFieldSeparator: false, // a column such as vr_support.vrhmd is one name
   layout: "fitDataStretch",
@@ -140,6 +158,7 @@ const table = new Tabulator("#grid", {
   ajaxRequestFunc: rows,
   filterMode: "remote", // the header filters become SQL in the box; Tabulator filters nothing
   movableColumns: true,
+  ...ticks,
   columns: config.columns.map((column) => ({
     title: column.name,
     field: column.name,
@@ -154,9 +173,43 @@ const table = new Tabulator("#grid", {
   })),
 });
 
-// The data columns, in order.
+// The data columns, in order, leaving out the tick column, which has no field.
 function dataColumns() {
   return table.getColumns().filter((column) => column.getField());
+}
+
+// A tick adds its row to the others, and Shift+tick does the same to every row from the last box
+// clicked, ticking or unticking them as the box goes. Tabulator's click mode would keep the
+// clicked row alone; stopping the click here keeps its handlers out, and its change handler then
+// ticks the box's own row. A click elsewhere on a row ticks nothing.
+let anchor = null;
+function tickRows(event) {
+  if (!event.target.closest(".tabulator-row")) {
+    return;
+  }
+  event.stopPropagation();
+  const box = event.target;
+  if (!box.matches('input[type="checkbox"]')) {
+    return;
+  }
+  const rows = table.getRows("active");
+  const row = rows.find((each) => each.getElement().contains(box));
+  const from = rows.indexOf(anchor);
+  if (event.shiftKey && from >= 0) {
+    const to = rows.indexOf(row);
+    const range = rows.slice(Math.min(from, to), Math.max(from, to) + 1);
+    const others = range.filter((each) => each !== row);
+    if (box.checked) {
+      table.selectRow(others);
+    } else {
+      table.deselectRow(others);
+    }
+  }
+  anchor = row;
+}
+
+if (config.organize) {
+  document.getElementById("grid").addEventListener("click", tickRows, true);
 }
 
 function shownFields() {
@@ -271,3 +324,71 @@ table.on("columnMoved", () => {
 table.on("pageSizeChanged", (size) => {
   sizeBox.value = size;
 });
+
+function fillNames(id, names) {
+  document.getElementById(id).replaceChildren(
+    ...names.map((name) => {
+      const option = document.createElement("option");
+      option.value = name;
+      return option;
+    }),
+  );
+}
+
+// Give the ticked rows' apps, or every app the applied filter keeps once the user agrees, a
+// tracking status or a custom list, or take it away; then show the page again.
+async function organize() {
+  const fields = organizer.elements;
+  const asked = { action: fields.action.value, target: fields.target.value };
+  showError("");
+  showMessage("");
+  try {
+    let answer;
+    if (fields.scope.value === "ticked") {
+      const appids = table
+        .getSelectedData()
+        .map((row) => row.appid)
+        .filter((appid) => appid !== null && appid !== undefined);
+      if (!appids.length) {
+        showError("tick the rows to organize first");
+        return;
+      }
+      answer = await sendJSON("POST", config.organize, { ...asked, appids });
+    } else {
+      const search = { ...asked, grid: config.name, where: config.where };
+      answer = await sendJSON("POST", config.organize, search);
+      if (answer.question) {
+        if (!window.confirm(answer.question)) {
+          return;
+        }
+        answer = await sendJSON("POST", config.organize, { ...search, apply: true });
+      }
+    }
+    showMessage(answer.message);
+    if (answer.statuses) fillNames("statuses", answer.statuses);
+    if (answer.lists) fillNames("lists", answer.lists);
+    table.deselectRow();
+    table.setPage(table.getPage());
+  } catch (failure) {
+    showError(failure.message);
+  }
+}
+
+if (organizer) {
+  const ticked = document.getElementById("ticked");
+  const { action, target } = organizer.elements;
+  // Clearing a status names none; the others offer the statuses or the lists to choose from.
+  const followAction = () => {
+    target.disabled = action.value === "clear-status";
+    target.setAttribute("list", action.value.endsWith("-status") ? "statuses" : "lists");
+  };
+  action.addEventListener("change", followAction);
+  followAction();
+  table.on("rowSelectionChanged", (data) => {
+    ticked.value = String(data.length);
+  });
+  organizer.addEventListener("submit", (event) => {
+    event.preventDefault();
+    organize();
+  });
+}
