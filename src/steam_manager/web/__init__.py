@@ -4,7 +4,7 @@ The web interface: the profiles' tables and reports in the browser, on this comp
 It needs the ``web`` extra: FastAPI, Jinja2 and uvicorn.
 """
 
-from steam_manager.web import app
+from steam_manager.web import app, syncs
 
 # The submodules are listed so the docs give each a page.
-__all__ = ["app"]
+__all__ = ["app", "syncs"]
