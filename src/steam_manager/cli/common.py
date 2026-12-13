@@ -104,9 +104,9 @@ class Context:
 
     def today(self) -> date:
         """
-        Tell the day on this computer's clock, as the user's own data records a change.
+        Tell the day in :attr:`zone`, as the user's own data records a change.
 
-        :return: The local date.
+        :return: The date in :attr:`zone`, or on this computer's clock when it is ``None``.
         """
         return self.now().astimezone(self.zone).date()
 
