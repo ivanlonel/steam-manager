@@ -1258,6 +1258,38 @@ def test_a_malformed_itad_answer_keeps_the_row(archive: Archive, engine: Engine)
     assert itad_prices(engine) == [(620, "BR", 999)]
 
 
+def test_an_itad_answer_in_two_currencies_keeps_the_row(archive: Archive, engine: Engine) -> None:
+    """Prices in two currencies make the answer malformed, and the app keeps its last good row."""
+
+    def euros(answer: dict[str, object]) -> None:
+        found = answer["prices"]
+        assert isinstance(found, dict)
+        found["deals"][0]["price"]["currency"] = "EUR"
+
+    name = "../itad/itad_app-620.json"
+    put(archive, Kind.ITAD_APP, "620", "BR", recorded(name), source=ITAD)
+    load(archive, engine, countries=COUNTRIES)
+    later = changed(name, euros)
+    put(archive, Kind.ITAD_APP, "620", "BR", later, at=AT + timedelta(hours=1), source=ITAD)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert [(problem.kind, problem.key) for problem in report.malformed] == [("itad_app", "620")]
+    assert itad_prices(engine) == [(620, "BR", 999)]
+
+
+def test_two_apps_naming_one_game_each_get_a_row(archive: Archive, engine: Engine) -> None:
+    """Two appids IsThereAnyDeal names one game for, as a game sold twice, each get a row."""
+    for appid in ("620", "621"):
+        put(
+            archive, Kind.ITAD_APP, appid, "BR", recorded("../itad/itad_app-620.json"), source=ITAD
+        )
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert itad_prices(engine) == [(620, "BR", 999), (621, "BR", 999)]
+
+
 def wishlisted(engine: Engine) -> list[tuple[int, int]]:
     """
     Read the wishlist in its order.
