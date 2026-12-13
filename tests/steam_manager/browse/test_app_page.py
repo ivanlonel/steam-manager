@@ -126,6 +126,71 @@ def test_app_sections_reach_the_apps_offers(reader: Engine) -> None:
     assert ("offer_app", None) not in found
 
 
+def changed(tmp_path: Path, *statements: str) -> Engine:
+    """
+    Load Portal 2, change its database, then open it read-only.
+
+    :param tmp_path: The data folder.
+    :param statements: The SQL that changes it.
+    :return: The database's reader, for the test to dispose of.
+    """
+    folder = portal_profile(tmp_path, INDIVIDUAL_BASE + 1234)
+    with open_profile(folder) as profile, profile.engine.begin() as connection:
+        for statement in statements:
+            connection.execute(text(statement))
+    return open_reader(folder / DATABASE_FILE)
+
+
+def test_app_images_leave_out_a_missing_modified_time(tmp_path: Path) -> None:
+    """A header whose modified time the store didn't send is addressed without one."""
+    engine = changed(tmp_path, "UPDATE app SET assets_last_modified = NULL WHERE appid = 620")
+
+    images = app_images(app_sections(engine, PORTAL_2))
+    engine.dispose()
+
+    assert images.header is not None
+    assert images.header.endswith("/header.jpg")
+
+
+def test_app_sections_show_the_apps_own_row_once(tmp_path: Path) -> None:
+    """An app naming itself, as its own parent or its own related app, shows that row once."""
+    engine = changed(
+        tmp_path,
+        "UPDATE app SET parent_appid = 620 WHERE appid = 620",
+        "INSERT INTO app_related (appid, kind, related_appid) VALUES (620, 'engine', 620)",
+    )
+
+    found = {
+        (section.table, section.column): section for section in app_sections(engine, PORTAL_2)
+    }
+    engine.dispose()
+
+    own = [("app", "appid"), ("app_related", "appid")]
+    again = [("app", "parent_appid"), ("app_related", "related_appid")]
+    assert all(PORTAL_2 in [record["appid"] for record in rows(found[key])] for key in own)
+    assert not [
+        key
+        for key in again
+        if key in found
+        for record in rows(found[key])
+        if record["appid"] == PORTAL_2
+    ]
+
+
+def test_app_sections_show_another_apps_row_briefly(tmp_path: Path) -> None:
+    """A child's row on its parent's page shows its appid, name and type, not its whole row."""
+    engine = changed(tmp_path, "UPDATE app SET parent_appid = 620 WHERE appid = 323180")
+
+    found = {
+        (section.table, section.column): section for section in app_sections(engine, PORTAL_2)
+    }
+    engine.dispose()
+
+    children = found["app", "parent_appid"]
+    assert children.columns == ["appid", "name", "type"]
+    assert [record["appid"] for record in rows(children)] == [DLC]
+
+
 def test_app_images_use_the_assets_owner(tmp_path: Path) -> None:
     """An app whose store assets belong to another app finds its header in that app's folder."""
     folder = portal_profile(tmp_path, INDIVIDUAL_BASE + 1234)

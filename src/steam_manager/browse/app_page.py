@@ -94,6 +94,11 @@ def _naming() -> tuple[tuple[Table, str | None], ...]:
 
 _OWN: Final = (SteamBase.metadata.tables["app"], "appid")
 """The app's own row."""
+_BRIEF: Final = ("appid", "name", "type")
+"""
+The columns another app's row shows where it names the app, as a child names its parent: its
+whole row is on its own page, and a parent can have hundreds of children.
+"""
 _APP_OFFER: Final = SteamBase.metadata.tables["app_offer"]
 """The offers each app's store page sells."""
 _NAMING: Final = _naming()
@@ -108,20 +113,28 @@ def app_sections(engine: Engine, appid: int) -> list[Section]:
     :param appid: The app.
     :return: A section per table and column naming the app, and per table keyed by the offers
         its store page sells, empty ones left out; the app's own row first when the database has
-        it.
+        it. A row naming the app in two columns shows once, in its ``appid`` section, and an
+        ``app`` row naming it in another column shows only its appid, name and type.
     """
     offers = select(_APP_OFFER.c.kind, _APP_OFFER.c.id).where(_APP_OFFER.c.appid == appid)
     sections: list[Section] = []
     with engine.connect() as connection:
         for table, column in _NAMING:
             naming: ColumnElement[bool]
+            brief = False
             if column is None:
                 naming = tuple_(table.c.kind, table.c.id).in_(offers)
             else:
                 naming = table.c[column] == appid
-            query = select(table).where(naming)
+                if column != "appid" and "appid" in table.c:
+                    # A row naming the app twice, as its own parent, shows in its first section.
+                    naming &= table.c.appid != appid
+                    brief = table is _OWN[0]
+            chosen = [table.c[name] for name in _BRIEF] if brief else list(table.c)
+            query = select(*chosen).where(naming)
             result = connection.execute(query.order_by(*table.primary_key.columns))
-            if rows := [tuple(row) for row in result]:
+            rows: list[tuple[object, ...]] = [tuple(row) for row in result]
+            if rows:
                 sections.append(Section(table.name, column, list(result.keys()), rows))
     return sections
 
@@ -155,7 +168,9 @@ def app_images(sections: Sequence[Section]) -> AppImages:
     if own and "header" in files:
         owner = own[0]["assets_appid"] or own[0]["appid"]
         modified = own[0]["assets_last_modified"]
-        header = f"{STEAM_IMAGES}steam/apps/{owner}/{files['header']}?t={modified}"
+        header = f"{STEAM_IMAGES}steam/apps/{owner}/{files['header']}"
+        if modified is not None:
+            header += f"?t={modified}"
     screenshots = [
         Screenshot(f"{STEAM_IMAGES}{record['filename']}", alt if isinstance(alt, str) else None)
         for record in _records(sections, "app_screenshot")
