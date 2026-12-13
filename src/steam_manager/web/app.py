@@ -797,7 +797,7 @@ def _setting(
             "statuses": statuses.listed(profile.reader),
             "lists": custom_lists.listed(profile.reader),
         }
-        return templates.TemplateResponse(request, "organize.html", context)
+        return templates.TemplateResponse(request, "statuses_and_lists.html", context)
 
     @app.post("/p/{steamid}/statuses/add")
     def add_status(steamid: int, asked: _Named) -> Response:
