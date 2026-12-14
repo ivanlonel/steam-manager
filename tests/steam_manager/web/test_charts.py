@@ -128,6 +128,14 @@ def test_chart_page_of_an_unknown_grid_is_404(client: TestClient) -> None:
         ({"kind": "bar", "x": "n"}, "60 rows; the first 50 values; 10 more not shown"),
         ({"kind": "line", "x": "day"}, "60 rows; 10 left out: no date in day"),
         (
+            {"kind": "bar", "x": "label", "measure": "avg", "y": "m"},
+            "60 rows; 5 left out: no number in m; the 50 largest bars; 10 more not shown",
+        ),
+        (
+            {"kind": "line", "x": "day", "measure": "sum", "y": "m"},
+            "60 rows; 10 left out: no date in day or no number in m",
+        ),
+        (
             {"kind": "scatter", "x": "n", "y": "m"},
             (
                 "60 rows; 5 left out: no number in n or m;"
@@ -208,3 +216,4 @@ def test_a_scatter_point_names_its_app(client: TestClient) -> None:
     assert config["points"] == [{"x": 33.99, "y": 393082.0, "appid": 620, "name": "Portal 2"}]
     assert config["app"] == f"/p/{STEAMID}/app"
     assert 'aria-label="Scatter chart: review_count by price"' in page
+    assert f'<td><a href="/p/{STEAMID}/app/620">Portal 2</a></td>' in page

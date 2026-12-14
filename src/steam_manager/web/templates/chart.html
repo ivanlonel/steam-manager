@@ -73,7 +73,8 @@
       {% if chart.points %}
       <tr><th>name</th><th>{{ ask.x }}</th><th>{{ ask.y }}</th></tr>
       {% for point in chart.points %}
-      <tr><td>{{ point.name if point.name is not none else point.appid if point.appid is not none else "" }}</td><td>{{ point.x }}</td><td>{{ point.y }}</td></tr>
+      {% set named = point.name if point.name is not none else point.appid if point.appid is not none else "" %}
+      <tr><td>{% if config.app and point.appid is not none %}<a href="{{ config.app }}/{{ point.appid }}">{{ named }}</a>{% else %}{{ named }}{% endif %}</td><td>{{ point.x }}</td><td>{{ point.y }}</td></tr>
       {% endfor %}
       {% else %}
       <tr><th>{{ config.x }}</th><th>{{ config.y }}</th></tr>

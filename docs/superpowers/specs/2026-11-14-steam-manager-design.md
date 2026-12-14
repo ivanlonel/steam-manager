@@ -753,18 +753,21 @@ The builder's calls for part 5 (2026-12-14):
 - Bar: the rows grouped by x's value. A list column counts each of its names (a JSON list through
   `json_each`, `genres` split on `, `); an empty list and a blank value count under `(blank)`. A
   flag shows `yes` and `no`, blank counting as no, as its header filter reads it. The measure is
-  the count of rows, or the sum or average of a number column y. The 50 largest bars show,
+  the count of rows, or the sum or average of a number column y, whose rows holding no number
+  are left out of it and counted. The 50 largest bars show,
   largest first, ties by label; a number x keeps its own order, ascending, blank last, and shows
   its first 50 values.
 - Histogram: a number x in about `bins` bins of a round width, 1, 2 or 5 times a power of 10, at
   least 1 when every value is an integer, from the minimum rounded down to that width. A bin holds
   its lower bound but not its upper one; empty bins show 0; a blank, or text in the column, is left
   out and counted.
-- Line: x's dates by year or month. Text is read by SQLite's `date()`, an integer as Unix time; a
-  value that is no date is left out and counted. Every period from the first to the last shows, an
+- Line: x's dates by year or month. Text that begins as a date (`YYYY-MM-DD`) is read by SQLite's
+  `date()`, an integer as Unix time; anything else, such as digits alone, which `date()` would
+  read as a Julian day, or a date before the year 1, is no date, left out and counted, as is a row
+  with no number to measure. Every period from the first to the last shows, an
   empty one as 0 for a count or a sum and blank for an average, at most 1,200 of them: a longer
   span is refused, such as
-  `the dates span 12,265 months; a line chart shows at most 1,200: chart them by year, or filter them`.
+  `the dates span 12,265 months, from 1000-01 to 2022-01; a line chart shows at most 1,200: chart them by year, or filter them`.
   A list or flag x is refused.
 - Scatter: one point per row whose x and y are both numbers, the first 5,000 in the grid's order,
   so the ORDER BY box chooses which show. A point's tooltip names its row, and a click opens its

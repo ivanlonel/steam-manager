@@ -59,6 +59,8 @@ BLANK: Final = "(blank)"
 """The label of a bar counting the rows with no value, or an empty list."""
 _DASH: Final = "\N{EN DASH}"
 """What joins a bin's bounds in its label."""
+_ISO_DATE: Final = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*"
+"""How text a line chart reads as a date begins, as a GLOB pattern."""
 _NUMBERS: Final = "('integer', 'real')"
 """The storage classes a number column's value is placed by; text in it is left out."""
 
@@ -296,6 +298,19 @@ def _check(ask: ChartAsk, kinds: Mapping[str, ColumnKind], name: str) -> None:
                 _numeric(ask.y, kinds, f"{noun} needs one")
 
 
+def _measured_y(ask: ChartAsk) -> str:
+    """
+    Write the measured column of the grid's rows, as ``g``, a value that is no number as NULL.
+
+    SQLite's ``sum`` and ``avg`` would read text as 0.
+
+    :param ask: The chart.
+    :return: The expression.
+    """
+    y = f"g.{quote_name(ask.y)}"
+    return f"CASE WHEN typeof({y}) IN {_NUMBERS} THEN {y} END"
+
+
 def _measured(ask: ChartAsk) -> str:
     """
     Write what a bar or a period measures, over the grid's rows as ``g``.
@@ -305,24 +320,25 @@ def _measured(ask: ChartAsk) -> str:
     """
     if ask.measure is Measure.COUNT:
         return "count(*)"
-    return f"{ask.measure}(g.{quote_name(ask.y)})"
+    return f"{ask.measure}({_measured_y(ask)})"
 
 
 def _json_array(column: str, separator: str) -> str:
     """
     Write a column of names joined by a separator as a JSON array, for ``json_each``.
 
+    ``json_quote`` escapes the names first; no escape it writes holds the separator.
+
     :param column: The column, quoted.
     :param separator: What joins its names.
-    :return: The expression; NULL for a NULL column.
+    :return: The expression; ``[null]`` for a NULL column, which counts as blank.
     """
-    escaped = f"""replace(replace({column}, '\', '\\'), '"', '\"')"""
-    return f"""'["' || replace({escaped}, '{separator}', '","') || '"]'"""
+    return f"""'[' || replace(json_quote({column}), '{separator}', '","') || ']'"""
 
 
 def _bars(
     connection: Connection, base: str, ask: ChartAsk, kind: ColumnKind
-) -> tuple[list[str], list[float | None], int]:
+) -> tuple[list[str], list[float | None], int, int]:
     """
     Group the rows by a column's values, one bar each, as many as a chart shows.
 
@@ -330,7 +346,8 @@ def _bars(
     :param base: The grid's rows the filter keeps.
     :param ask: The chart.
     :param kind: What the column holds.
-    :return: The labels, what each measures, and the bars not shown.
+    :return: The labels, what each measures, the bars not shown, and the rows with no number to
+        measure.
     """
     x = f"g.{quote_name(ask.x)}"
     joined = ""
@@ -355,7 +372,13 @@ def _bars(
     )
     found = connection.exec_driver_sql(query, (MOST_BARS,)).all()
     total = found[0][2] if found else 0
-    return [_label(row[0]) for row in found], [row[1] for row in found], total - len(found)
+    left_out = 0
+    if ask.measure is not Measure.COUNT:
+        left_out = connection.exec_driver_sql(
+            f"SELECT count(*) FROM (\n{base}\n) AS g WHERE {_measured_y(ask)} IS NULL"  # noqa: S608  # checked, run read-only
+        ).scalar_one()
+    labels = [_label(row[0]) for row in found]
+    return labels, [row[1] for row in found], total - len(found), left_out
 
 
 def _histogram(  # pylint: disable=too-many-locals  # the bounds, the step and the labels
@@ -420,7 +443,8 @@ def _periods(first: str, last: str, by: Period) -> list[str]:
     if (count := end - start + 1) > MOST_PERIODS:
         what = "chart them by year, or filter them" if by is Period.MONTH else "filter them"
         message = (
-            f"the dates span {count:,} {by}s; a line chart shows at most {MOST_PERIODS:,}: {what}"
+            f"the dates span {count:,} {by}s, from {first} to {last};"
+            f" a line chart shows at most {MOST_PERIODS:,}: {what}"
         )
         raise QueryError(message)
     if by is Period.YEAR:
@@ -434,25 +458,32 @@ def _line(
     """
     Measure a date column's rows by year or month, every period from the first to the last.
 
-    Text is read as a date, an integer as Unix time; anything else is no date.
+    Text is a date when it begins as one, ``YYYY-MM-DD``, and an integer is Unix time: SQLite
+    reads digits alone as a Julian day and a time alone as 2000-01-01. Anything else, or a date
+    before the year 1, is no date.
 
     :param connection: The guarded connection.
     :param base: The grid's rows the filter keeps.
     :param ask: The chart.
-    :return: The periods, what each measures, and the rows dated.
+    :return: The periods, what each measures, and the rows placed: dated, and with a number when
+        the measure takes one.
     """
     x = f"g.{quote_name(ask.x)}"
     dated = (
-        f"CASE typeof({x}) WHEN 'text' THEN date({x})"
-        f" WHEN 'integer' THEN date({x}, 'unixepoch') END"
+        f"CASE WHEN typeof({x}) = 'text' AND {x} GLOB '{_ISO_DATE}' THEN date({x})"
+        f" WHEN typeof({x}) = 'integer' THEN date({x}, 'unixepoch') END"
     )
     form = "%Y" if ask.by is Period.YEAR else "%Y-%m"
+    placed = "count(*)" if ask.measure is Measure.COUNT else f"count({_measured_y(ask)})"
     query = (
-        f"SELECT strftime('{form}', {dated}), {_measured(ask)}, count(*)"  # noqa: S608  # checked, run read-only
+        f"SELECT strftime('{form}', {dated}), {_measured(ask)}, {placed}"  # noqa: S608  # checked, run read-only
         f" FROM (\n{base}\n) AS g GROUP BY 1 ORDER BY 1"
     )
-    found = {period: (value, count) for period, value, count in connection.exec_driver_sql(query)}
-    found.pop(None, None)
+    found = {
+        period: (value, count)
+        for period, value, count in connection.exec_driver_sql(query)
+        if period is not None and not period.startswith("-")  # before the year 1
+    }
     if not found:
         return [], [], 0
     periods = _periods(min(found), max(found), ask.by)
@@ -541,8 +572,8 @@ def read_chart(  # pylint: disable=too-many-locals  # each kind's figures, kept 
                 points, placed = _scatter(connection, name, ask, kinds, where=where, order=order)
                 return Chart([], [], points, rows, rows - placed, placed - len(points))
             if ask.kind is ChartKind.BAR:
-                labels, values, more = _bars(connection, base, ask, kinds[ask.x])
-                return Chart(labels, values, [], rows, 0, more)
+                labels, values, more, left_out = _bars(connection, base, ask, kinds[ask.x])
+                return Chart(labels, values, [], rows, left_out, more)
             draw = _histogram if ask.kind is ChartKind.HISTOGRAM else _line
             labels, values, placed = draw(connection, base, ask)
             return Chart(labels, values, [], rows, rows - placed, 0)

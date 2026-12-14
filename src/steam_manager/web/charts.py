@@ -88,6 +88,27 @@ def _described(ask: ChartAsk) -> str:
     return f"{_KIND_NAMES[ask.kind]}: {_measured(ask)} by {_across(ask)}"
 
 
+def _missing(ask: ChartAsk) -> str:
+    """
+    Say what a row a chart leaves out lacks.
+
+    :param ask: The chart.
+    :return: Such as ``no date in steam_release_date``.
+    """
+    measured = f"no number in {ask.y}"
+    match ask.kind:
+        case ChartKind.SCATTER:
+            return f"no number in {ask.x} or {ask.y}"
+        case ChartKind.HISTOGRAM:
+            return f"no number in {ask.x}"
+        case ChartKind.LINE if ask.measure is not Measure.COUNT:
+            return f"no date in {ask.x} or {measured}"
+        case ChartKind.LINE:
+            return f"no date in {ask.x}"
+        case _:  # a bar leaves out only the rows with no number to measure
+            return measured
+
+
 def _caption(drawn: Chart, ask: ChartAsk, kinds: Mapping[str, ColumnKind]) -> str:
     """
     Say what a chart counts, and what it leaves out or doesn't show.
@@ -99,11 +120,7 @@ def _caption(drawn: Chart, ask: ChartAsk, kinds: Mapping[str, ColumnKind]) -> st
     """
     parts = [f"{drawn.rows:,} row{'' if drawn.rows == 1 else 's'}"]
     if drawn.left_out:
-        missing = {
-            ChartKind.LINE: f"no date in {ask.x}",
-            ChartKind.SCATTER: f"no number in {ask.x} or {ask.y}",
-        }.get(ask.kind, f"no number in {ask.x}")
-        parts.append(f"{drawn.left_out:,} left out: {missing}")
+        parts.append(f"{drawn.left_out:,} left out: {_missing(ask)}")
     if drawn.more:
         if ask.kind is ChartKind.SCATTER:
             shown = f"the first {MOST_POINTS:,} points in the grid's order"

@@ -204,13 +204,71 @@ def test_line_average_leaves_empty_periods_blank(reader: Engine) -> None:
     assert drawn.values == [3.0, None, 1.0]
 
 
+def test_bar_reads_genres_holding_quotes_and_backslashes(tmp_path: Path) -> None:
+    """A genre holding a quote or a backslash is a name of its own, not malformed JSON."""
+    engine = made_reader(
+        tmp_path, TABLE, ROWS, r"""INSERT INTO t (genres) VALUES ('Say "Hi", C:\Games')"""
+    )
+    drawn = chart(engine, ChartAsk(ChartKind.BAR, "genres"))
+    engine.dispose()
+
+    assert (drawn.labels, drawn.values) == (
+        ["Indie", "(blank)", "Action", "C:\\Games", 'Say "Hi"'],
+        [3, 1, 1, 1, 1],
+    )
+
+
+def test_bar_measures_leave_out_text_in_a_number_column(tmp_path: Path) -> None:
+    """Text in the measured column is no number: left out of an average, and counted."""
+    engine = made_reader(
+        tmp_path, TABLE, ROWS, "INSERT INTO t (kind, n) VALUES ('game', 'n/a'), ('game', '')"
+    )
+    drawn = chart(engine, ChartAsk(ChartKind.BAR, "kind", "n", Measure.AVERAGE))
+    engine.dispose()
+
+    assert dict(zip(drawn.labels, drawn.values, strict=True))["game"] == 2.0
+    assert (drawn.rows, drawn.left_out) == (6, 3)
+
+
+def test_line_measures_leave_out_text_in_a_number_column(tmp_path: Path) -> None:
+    """A dated row whose measured column holds text is left out of the average, and counted."""
+    engine = made_reader(
+        tmp_path, TABLE, ROWS, "INSERT INTO t (day, n) VALUES ('2020-06-01', 'n/a')"
+    )
+    drawn = chart(engine, ChartAsk(ChartKind.LINE, "day", "n", Measure.AVERAGE))
+    engine.dispose()
+
+    assert (drawn.labels, drawn.values) == (["2020", "2021", "2022"], [3.0, None, 1.0])
+    assert drawn.left_out == 3
+
+
+def test_line_leaves_out_what_is_no_date(tmp_path: Path) -> None:
+    """Digits alone, a time alone, and a Unix time before the year 1 are no dates: left out."""
+    engine = made_reader(
+        tmp_path,
+        TABLE,
+        ROWS,
+        "INSERT INTO t (day, stamp) VALUES ('2020', NULL), ('12:00', NULL), (NULL, -62167219201)",
+    )
+    by_day = chart(engine, ChartAsk(ChartKind.LINE, "day"))
+    by_stamp = chart(engine, ChartAsk(ChartKind.LINE, "stamp", by=Period.MONTH))
+    engine.dispose()
+
+    assert (by_day.labels, by_day.values, by_day.left_out) == (
+        ["2020", "2021", "2022"],
+        [1, 0, 1],
+        5,
+    )
+    assert (by_stamp.labels, by_stamp.values, by_stamp.left_out) == (["2020-01"], [1], 6)
+
+
 def test_line_refuses_too_many_periods(tmp_path: Path) -> None:
     """A span of more months than a line shows is refused, saying what to do instead."""
     engine = made_reader(tmp_path, TABLE, ROWS, "INSERT INTO t (day) VALUES ('1000-01-01')")
     columns = grid_columns(engine, "t", report=None)
     message = (
-        "the dates span 12,265 months; a line chart shows at most 1,200: chart them by year,"
-        " or filter them"
+        "the dates span 12,265 months, from 1000-01 to 2022-01; a line chart shows at most 1,200:"
+        " chart them by year, or filter them"
     )
 
     with pytest.raises(QueryError, match=message):

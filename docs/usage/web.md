@@ -132,14 +132,15 @@ and draws the rows they keep. Choose a **Kind** and a column, **X**, then **Appl
 - A **bar chart** groups the rows by X's value, one bar each. A list column, such as `genres` or
   `custom_lists`, counts each of its names, so a row counts once under each; a blank value or an
   empty list counts under `(blank)`. A flag shows `yes` and `no`. **Measure** counts the rows, or
-  sums or averages a number column, **Y**. The 50 largest bars show, largest first; a number X
+  sums or averages a number column, **Y**, leaving out the rows whose Y holds no number. The 50 largest bars show, largest first; a number X
   shows its first 50 values in order.
 - A **histogram** counts a number column's values in about **Bins** bins (10, 20 or 50) of a round
   width, such as 5 or 0.2.
 - A **line** measures a date column by year or month (**By**): every period from the first date to
-  the last, an empty one as 0, or as a gap for an average. A date column holds text, such as
-  `2011-04-19`, or a Unix time. A line spans at most 1,200 periods: a stray date, such as one in the
-  year 1000, is refused with what to do, which is to chart by year or filter it out.
+  the last, an empty one as 0, or as a gap for an average. A date column holds text that begins
+  as a date, such as `2011-04-19`, or a Unix time. A line spans at most 1,200 periods: a stray date, such as one in the
+  year 1000, is refused with the first and last period and what to do, which is to chart by year
+  or filter it out.
 - A **scatter chart** places each row by two number columns, X across and Y up. It shows the first
   5,000 rows in the ORDER BY box's order, so the order chooses which show. Hovering a point names
   its row, and clicking it opens its app's page.
