@@ -1,7 +1,5 @@
 """The ``profile`` commands: add, list, show and remove the profiles in the data folder."""
 
-import asyncio
-import shutil
 from typing import TYPE_CHECKING, Annotated
 lazy from collections.abc import Sequence  # cyclopts reads the annotations of a command
 
@@ -10,23 +8,17 @@ from pydantic import ValidationError
 
 from steam_manager.actions.profiles import (
     NO_ITAD_KEY,
+    ProfileChangeError,
+    add_profile,
     igdb_line,
     invalid,
     itad_line,
+    remove_profile,
     sign_in_line,
 )
 from steam_manager.cli.common import asked, fail
-from steam_manager.cli.signin import sign_out
-from steam_manager.credentials import (
-    CredentialStoreError,
-    NoCredentialStoreError,
-    forget_itad_key,
-    forget_twitch_app,
-)
-from steam_manager.profiles import Settings, create_profile, list_profiles, read_settings
-from steam_manager.steam.community import INDIVIDUAL_BASE, ProfileNotFoundError, resolve_steamid
-from steam_manager.steam.signin import SignInError
-from steam_manager.transport import FetchError
+from steam_manager.profiles import Settings, list_profiles, read_settings
+from steam_manager.steam.community import INDIVIDUAL_BASE
 
 if TYPE_CHECKING:
     from steam_manager.actions.context import Context
@@ -84,15 +76,9 @@ class _Profiles:
         except ValidationError as error:
             return fail(invalid(error))
         try:
-            async with self._context.connect() as transport:
-                steamid = await resolve_steamid(transport, account)
-            folder = create_profile(
-                self._context.home, settings.model_copy(update={"steamid": steamid})
-            )
-        except (ProfileNotFoundError, FetchError) as error:
+            folder = await add_profile(self._context, account, settings)
+        except ProfileChangeError as error:
             return fail(str(error))
-        except FileExistsError as error:
-            return fail(f"the account has a profile already: {error.filename}")
         print(folder)
         return 0
 
@@ -133,7 +119,7 @@ class _Profiles:
         print(sign_in_line(store, settings.steamid, self._context.now()))
         return 0
 
-    def remove(self, *, profile: str | None = None, yes: bool = False) -> int:
+    async def remove(self, *, profile: str | None = None, yes: bool = False) -> int:
         """
         Remove a profile, its archive and its database with its tracking statuses and custom lists.
 
@@ -158,23 +144,9 @@ class _Profiles:
             print(f"Kept {folder}.")
             return 0
         try:
-            # Named by its folder, whose settings may be what is broken.
-            asyncio.run(sign_out(self._context, int(folder.name)))
-            forget_twitch_app(self._context.credentials(), int(folder.name))
-            forget_itad_key(self._context.credentials(), int(folder.name))
-        except NoCredentialStoreError:
-            pass  # nowhere to keep a sign-in, a Twitch app or a key, so none to end
-        except (CredentialStoreError, SignInError, FetchError) as error:
-            return fail(f"{error}; {folder} was kept")
-        # Moved aside first: on Windows a file a SQL tool holds open makes the move fail before
-        # anything is deleted, instead of leaving half a profile.
-        doomed = folder.with_name(f".{folder.name}.removing")
-        try:
-            folder.rename(doomed)
-        except OSError as error:
-            reason = error.strerror or error
-            return fail(f"can't remove {folder}: {reason}; close what has its files open")
-        shutil.rmtree(doomed)
+            await remove_profile(self._context, folder)
+        except ProfileChangeError as error:
+            return fail(str(error))
         print(f"Removed {folder}.")
         return 0
 
