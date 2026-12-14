@@ -274,6 +274,8 @@ def test_an_unchanged_home_country_saves_while_another_program_writes(tmp_path: 
         ("settings", ["secret-1"]),
         ("settings", {"home_country": ["secret-1"]}),
         ("organize", {"action": "clear-status", "appids": "secret-1"}),
+        ("igdb/keep", {"client_id": ["secret-1"], "client_secret": "secret-1"}),
+        ("itad/keep", {"key": ["secret-1"]}),
     ],
 )
 def test_a_body_the_server_cant_read_answers_400_without_its_input(

@@ -1,4 +1,4 @@
-"""Tests for ending a profile's sign-in, which the commands and the server share."""
+"""Tests for signing a profile in and out, the work the commands and the server share."""
 
 import asyncio
 from datetime import timedelta
