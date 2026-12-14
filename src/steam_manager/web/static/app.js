@@ -373,9 +373,7 @@ async function sendChosen(url, asked) {
   if (!answer.question) {
     return answer;
   }
-  return window.confirm(answer.question)
-    ? sendJSON("POST", url, { ...asked, apply: true })
-    : null;
+  return window.confirm(answer.question) ? sendJSON("POST", url, { ...asked, apply: true }) : null;
 }
 
 // Give the chosen apps a tracking status or a custom list, or take it away; then show the page

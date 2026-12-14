@@ -219,7 +219,6 @@ The web interface:
 - A refused key, or a refused pasted token, stays in its password box: `forms.js` reloads only on
   success.
 - `request.js`'s `Array.isArray(body.detail)` branch read FastAPI's 422 and is dead.
-- `forms.js`' second comment line runs past 99 characters.
 - The sign-in's `_settle` reads, then writes, under its lock, but beginnings, tokens and
   sign-outs write without it: a beginning in that microsecond window is undone.
 - A sync started while a sign-out runs can renew and keep a token the sign-out then forgets,

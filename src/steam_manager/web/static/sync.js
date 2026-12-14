@@ -10,7 +10,11 @@ const stop = document.getElementById("stop");
 const starts = document.querySelectorAll("#start button, #catalog button");
 let timer; // the one poll to come: a new one replaces it
 let stopping = false; // a stop was asked, and the run hasn't ended yet
-const WHAT = { sync: "The sync", catalog: "The full catalog fetch", apps: "The sync of chosen apps" };
+const WHAT = {
+  sync: "The sync",
+  catalog: "The full catalog fetch",
+  apps: "The sync of chosen apps",
+};
 const SAID = {
   idle: () => "No sync has run since the server started.",
   running: (what) => `${what} is running.`,
