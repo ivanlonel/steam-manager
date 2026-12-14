@@ -31,6 +31,7 @@ from steam_manager.profiles import (
     DATABASE_FILE,
     SETTINGS_FILE,
     Settings,
+    SettingsError,
     read_settings,
     save_settings,
 )
@@ -640,14 +641,24 @@ def test_a_readded_profile_shows_no_run_of_the_removed_one(
     assert state["state"] == "idle"
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        RuntimeError("the database needs SQLite 3.44 or newer"),
+        SettingsError("can't read the settings: the file is in use"),
+    ],
+)
 def test_an_addition_whose_open_fails_leaves_no_folder(
-    profile: WebProfile, tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+    profile: WebProfile,
+    tmp_path: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
 ) -> None:
     """A new profile that can't be opened is deleted, so the same addition can be tried again."""
-    too_old = "the database needs SQLite 3.44 or newer"
 
     def failing(_folder: Path) -> NoReturn:
-        raise RuntimeError(too_old)
+        raise error
 
     account = f"https://steamcommunity.com/profiles/{GABEN}/"
     with serving(profile, tmp_path, store) as client:
@@ -657,7 +668,7 @@ def test_an_addition_whose_open_fails_leaves_no_folder(
         monkeypatch.undo()
         again = added(client, account)
 
-    assert failed == (500, {"error": f"can't open the new profile: {too_old}"})
+    assert failed == (500, {"error": f"can't open the new profile: {error}"})
     assert not left
     assert again == (200, {"go": f"/p/{GABEN}/profile"})
 
