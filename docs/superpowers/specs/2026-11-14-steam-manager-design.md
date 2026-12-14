@@ -679,7 +679,9 @@ The builder's calls for part 4 (2026-12-14):
   signs out, forgets both keys and deletes the folder, then answers `{"go": "/"}`. The server
   first stops serving the profile and closes its connections, which on Windows would hold its
   files; when the removal fails, as `profile remove` does, it serves the profile again and
-  answers 400 with the command's message. While the profile's sync runs, it answers 409,
+  answers 400 with the command's message. The folder is moved aside before the sign-out, so files
+  another program holds change nothing, the sign-in and keys included; a sign-out or credential
+  store that fails puts it back. While the profile's sync runs, it answers 409,
   `a sync is running for <steamid>: wait for it to end, or stop it`. Additions and removals
   run one at a time.
 - Closing: the server's shutdown, and the command after a second Ctrl-C, stop a running sync and

@@ -31,6 +31,7 @@ from steam_manager.steam.community import INDIVIDUAL_BASE
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager.cli.conftest import GABEN, Auth, fake_context
 from tests.steam_manager.cli.conftest import add_profile as profile_for_gaben
+from tests.steam_manager.test_credentials import LockedStore
 
 if TYPE_CHECKING:
     from tests._fakes import MemoryStore
@@ -88,8 +89,13 @@ def test_remove_profile_signs_out_forgets_and_deletes(home: Path, store: MemoryS
 def test_a_held_folder_keeps_the_profile(
     home: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A folder another program holds open stays whole, and the error says what to close."""
+    """A folder another program holds stays whole, signed in, with its keys; the error says why."""
     folder = profile_for_gaben(home)
+    auth = Auth()
+    sign_in = SignIn(auth.refresh, renewable=True)
+    remember(store, GABEN, sign_in)
+    remember_twitch_app(store, GABEN, TwitchApp("secret-id", "secret-client"))
+    remember_itad_key(store, GABEN, ItadKey("secret-itad"))
 
     def in_use(self: Path, _target: Path) -> Path:
         raise PermissionError(13, "The process cannot access the file", str(self))
@@ -97,9 +103,25 @@ def test_a_held_folder_keeps_the_profile(
     monkeypatch.setattr(Path, "rename", in_use)
 
     with pytest.raises(ProfileChangeError) as caught:
-        asyncio.run(remove_profile(fake_context(home, FakeSteam(), store), folder))
+        asyncio.run(remove_profile(fake_context(home, FakeSteam(fail=auth), store), folder))
 
     assert str(caught.value) == (
         f"can't remove {folder}: The process cannot access the file; close what has its files open"
     )
+    assert (folder / SETTINGS_FILE).exists()
+    assert not auth.revoked
+    assert recall(store, GABEN) == sign_in
+    assert recall_twitch_app(store, GABEN) == TwitchApp("secret-id", "secret-client")
+    assert recall_itad_key(store, GABEN) == ItadKey("secret-itad")
+
+
+def test_a_failed_sign_out_puts_the_folder_back(home: Path) -> None:
+    """A credential store that fails keeps the profile where it was, and the error says so."""
+    folder = profile_for_gaben(home)
+
+    with pytest.raises(ProfileChangeError) as caught:
+        asyncio.run(remove_profile(fake_context(home, FakeSteam(), LockedStore()), folder))
+
+    assert str(caught.value).endswith(f"; {folder} was kept")
+    assert [path.name for path in home.iterdir()] == [folder.name]
     assert (folder / SETTINGS_FILE).exists()
