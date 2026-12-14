@@ -8,6 +8,13 @@ lazy from collections.abc import Sequence  # cyclopts reads the annotations of a
 from cyclopts import App, Parameter
 from pydantic import ValidationError
 
+from steam_manager.actions.profiles import (
+    NO_ITAD_KEY,
+    igdb_line,
+    invalid,
+    itad_line,
+    sign_in_line,
+)
 from steam_manager.cli.common import asked, fail
 from steam_manager.cli.signin import sign_out
 from steam_manager.credentials import (
@@ -15,94 +22,16 @@ from steam_manager.credentials import (
     NoCredentialStoreError,
     forget_itad_key,
     forget_twitch_app,
-    recall,
-    recall_itad_key,
-    recall_twitch_app,
 )
 from steam_manager.profiles import Settings, create_profile, list_profiles, read_settings
 from steam_manager.steam.community import INDIVIDUAL_BASE, ProfileNotFoundError, resolve_steamid
-from steam_manager.steam.signin import SignInError, token_claims
+from steam_manager.steam.signin import SignInError
 from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
-    from datetime import datetime
-
     from steam_manager.actions.context import Context
-    from steam_manager.credentials import Credentials
 
 __all__ = ["commands"]
-
-
-def _invalid(error: ValidationError) -> str:
-    """
-    Say which settings are wrong and why.
-
-    :param error: The validation error.
-    :return: Each failure's setting and message, such as ``home_country: Value error, …``.
-    """
-    return "; ".join(
-        f"{'.'.join(map(str, failure['loc']))}: {failure['msg']}"
-        for failure in error.errors(include_url=False, include_context=False, include_input=False)
-    )
-
-
-def _signed_in(store: Credentials, steamid: int, now: datetime) -> str:
-    """
-    Say whether a profile is signed in, and until when.
-
-    :param store: The credential store.
-    :param steamid: The profile's SteamID64.
-    :param now: The current time, in UTC.
-    :return: The line ``profile show`` prints.
-    """
-    try:
-        sign_in = recall(store, steamid)
-    except CredentialStoreError as error:
-        return f"Signed in: unknown, {error}"
-    if sign_in is None:
-        return "Signed in: no"
-    try:
-        expires = token_claims(sign_in.token).expires
-    except SignInError as error:
-        return f"Signed in: unknown, {error}"
-    if not sign_in.renewable and expires <= now:
-        return f"Signed in: no, the pasted token expired at {expires:%Y-%m-%d %H:%M} UTC"
-    return f"Signed in: until {expires:%Y-%m-%d %H:%M} UTC"
-
-
-def _igdb(store: Credentials, steamid: int) -> str:
-    """
-    Say whether a profile asks IGDB: whether it keeps a Twitch app.
-
-    :param store: The credential store.
-    :param steamid: The profile's SteamID64.
-    :return: The line ``profile show`` prints.
-    """
-    try:
-        app = recall_twitch_app(store, steamid)
-    except CredentialStoreError as error:
-        return f"IGDB: unknown, {error}"
-    return "IGDB: off" if app is None else "IGDB: on"
-
-
-def _itad(store: Credentials, settings: Settings) -> str:
-    """
-    Say whether a profile asks IsThereAnyDeal: whether the setting is on, and a key is kept.
-
-    :param store: The credential store.
-    :param settings: The profile's settings.
-    :return: The line ``profile show`` prints.
-    """
-    try:
-        key = recall_itad_key(store, settings.steamid)
-    except CredentialStoreError as error:
-        # Off, the profile asks nothing, whether a key is kept or not.
-        return "IsThereAnyDeal: off" if not settings.itad else f"IsThereAnyDeal: unknown, {error}"
-    if not settings.itad:
-        return "IsThereAnyDeal: off" if key is None else "IsThereAnyDeal: off, a key is kept"
-    if key is None:
-        return "IsThereAnyDeal: on, but no key is kept: run steam-manager itad keep"
-    return "IsThereAnyDeal: on"
 
 
 class _Profiles:
@@ -153,7 +82,7 @@ class _Profiles:
                 itad=itad,
             )
         except ValidationError as error:
-            return fail(_invalid(error))
+            return fail(invalid(error))
         try:
             async with self._context.connect() as transport:
                 steamid = await resolve_steamid(transport, account)
@@ -198,9 +127,10 @@ class _Profiles:
         print(folder)
         print(settings.model_dump_json(indent=2))
         store = self._context.credentials()
-        print(_igdb(store, settings.steamid))
-        print(_itad(store, settings))
-        print(_signed_in(store, settings.steamid, self._context.now()))
+        print(igdb_line(store, settings.steamid))
+        itad = itad_line(store, settings)
+        print(f"{itad}: run steam-manager itad keep" if itad == NO_ITAD_KEY else itad)
+        print(sign_in_line(store, settings.steamid, self._context.now()))
         return 0
 
     def remove(self, *, profile: str | None = None, yes: bool = False) -> int:
