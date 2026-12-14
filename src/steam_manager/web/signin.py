@@ -142,17 +142,6 @@ class _SignIns:
         served_profile(self._served, steamid)
         return running_refusal(self._runs, steamid)
 
-    def _failed(self, steamid: int, error: Exception) -> Response:
-        """
-        Drop the profile's waiting sign-in, and say why.
-
-        :param steamid: The profile's SteamID64.
-        :param error: Why it failed.
-        :return: A 400 with the reason.
-        """
-        self._pending.pop(steamid, None)
-        return refused(error)
-
     def _waiting(self, steamid: int) -> _Pending | Response:
         """
         Find the sign-in that waits for the profile's owner.
@@ -165,18 +154,18 @@ class _SignIns:
             return JSONResponse({"error": message}, status_code=409)
         return sign_in
 
-    def _asking_code(self, steamid: int) -> tuple[PasswordChallenge, Guard] | Response:
+    def _asking_code(self, steamid: int) -> tuple[_Pending, PasswordChallenge, Guard] | Response:
         """
         Find the password sign-in that waits for a Steam Guard code.
 
         :param steamid: The profile's SteamID64.
-        :return: Its challenge and the kind of code, or a 409 when none waits for one.
+        :return: It, its challenge and the kind of code, or a 409 when none waits for one.
         """
         if isinstance(sign_in := self._waiting(steamid), Response):
             return sign_in
         if not isinstance(sign_in.challenge, PasswordChallenge) or sign_in.guard is None:
             return JSONResponse({"error": "this sign-in asks for no code"}, status_code=409)
-        return sign_in.challenge, sign_in.guard
+        return sign_in, sign_in.challenge, sign_in.guard
 
     def _ready(self, steamid: int) -> None:
         """
@@ -208,7 +197,7 @@ class _SignIns:
         try:
             challenge = asyncio.run(begin())
         except _FAILURES as error:
-            return self._failed(steamid, error)
+            return refused(error)  # set nothing; a newer beginning meanwhile still waits
         self._pending[steamid] = _Pending(challenge)
         return JSONResponse({"state": "scan", "interval": challenge.interval})
 
@@ -261,7 +250,7 @@ class _SignIns:
         try:
             challenge, guard, approval = asyncio.run(begin())
         except _FAILURES as error:
-            return self._failed(steamid, error)
+            return refused(error)  # set nothing; a newer beginning meanwhile still waits
         self._pending[steamid] = _Pending(challenge, guard)
         return _begun(challenge, guard, approval)
 
@@ -277,7 +266,7 @@ class _SignIns:
             return refusal
         if isinstance(asked := self._asking_code(steamid), Response):
             return asked
-        challenge, guard = asked
+        found, challenge, guard = asked
         if not (typed := body.code.strip().upper()):
             return refused(SignInError("no code was given"))
 
@@ -288,7 +277,8 @@ class _SignIns:
         try:
             accepted = asyncio.run(submit())
         except _FAILURES as error:
-            return self._failed(steamid, error)
+            self._settle(steamid, found, None)  # this one ended; a newer one goes on
+            return refused(error)
         if not accepted:
             return JSONResponse({"error": _REFUSED_CODE}, status_code=400)
         return Response(status_code=204)
@@ -396,9 +386,9 @@ def signin_routes(
     """
     Add the routes the Profile page signs its profile in and out through.
 
-    Each talks to Steam once, through its own connection. The sign-in that waits for its owner
-    stays in this server's memory, by profile, never a token; a new beginning replaces it, and an
-    error or the end drops it.
+    Each talks to Steam through connections of its own; a poll asks once. The sign-in that waits
+    for its owner stays in this server's memory, by profile, never a token; a new beginning
+    replaces it, and an error or the end drops it, unless a newer beginning replaced it already.
 
     :param app: The application.
     :param served: The profiles, by SteamID64.
