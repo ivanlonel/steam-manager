@@ -2,7 +2,8 @@
 // shows the change, or opens the address its answer names in go, else its data-go, instead.
 // The button used gets the focus back; when it is now disabled, another in its row does, and
 // when the change took its row away or renamed it, the first control of its section does. A
-// form with data-confirm asks first, and a refusal shows its reason. The button used stays
+// form with data-confirm asks first, and a refusal shows its reason and empties the form's
+// password fields. An answer's message shows on the page that opens next. The button used stays
 // disabled while its request runs: a double click on Down would move a status twice.
 import { sendJSON } from "./request.js";
 
@@ -37,6 +38,7 @@ for (const form of document.querySelectorAll("form[data-post]")) {
     try {
       const answer = await sendJSON("POST", form.dataset.post, body);
       const go = answer?.go ?? form.dataset.go;
+      sessionStorage.setItem(MESSAGE, answer?.message ?? "");
       if (go) {
         window.location.assign(go);
         return;
@@ -44,10 +46,12 @@ for (const form of document.querySelectorAll("form[data-post]")) {
       const section = form.closest("section[id]")?.id ?? "";
       const key = button?.dataset.key ?? "";
       sessionStorage.setItem(FOCUS, JSON.stringify({ key, section }));
-      sessionStorage.setItem(MESSAGE, answer?.message ?? "");
       window.location.reload();
     } catch (failure) {
       error.textContent = failure.message;
+      for (const secret of form.querySelectorAll("input[type=password]")) {
+        secret.value = ""; // the page keeps no key or token it was refused
+      }
       if (button) {
         button.disabled = false;
         button.focus();
