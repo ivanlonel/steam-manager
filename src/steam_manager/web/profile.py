@@ -1,15 +1,18 @@
 """The Profile page: a profile's folder, sign-in and keys, and the form that saves its settings."""
 
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Annotated, Final
 
 from fastapi import Body, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy.exc import OperationalError
 
+from steam_manager.actions.keys import KeyRefusedError, keep_itad_key, keep_twitch_app
 from steam_manager.actions.profiles import igdb_line, invalid, itad_line, sign_in_line
+from steam_manager.credentials import CredentialStoreError, forget_itad_key, forget_twitch_app
 from steam_manager.db.engine import BUSY, is_busy
 from steam_manager.db.reports import create_views
 from steam_manager.profiles import (
@@ -32,14 +35,44 @@ if TYPE_CHECKING:
     from steam_manager.actions.context import Context
     from steam_manager.web.common import WebProfile
 
-__all__ = ["MAX_AGE", "SAVED", "form_settings", "profile_routes"]
+__all__ = [
+    "KEPT_TWITCH_APP",
+    "MAX_AGE",
+    "SAVED",
+    "TURN_OFF",
+    "TURN_ON",
+    "form_settings",
+    "profile_routes",
+]
 
 MAX_AGE: Final = "max_age:"
 """What names a maximum age's field before its kind, as in ``max_age:store_item``."""
 SAVED: Final = "Saved the settings."
 """What a save says."""
+KEPT_TWITCH_APP: Final = "Kept the Twitch app: each sync asks IGDB about every app in the catalog."
+"""What keeping a Twitch app says."""
+TURN_ON: Final = " Turn IsThereAnyDeal on in the settings to have each sync ask for prices."
+"""What keeping an IsThereAnyDeal key adds while the profile doesn't ask IsThereAnyDeal."""
+TURN_OFF: Final = " Turn IsThereAnyDeal off too, or each sync ends with an error asking for one."
+"""What forgetting the key adds while the profile asks IsThereAnyDeal."""
 _DURATION: Final = TypeAdapter(timedelta)
 """Writes a maximum age as ISO 8601, as the settings file holds it."""
+
+
+class _TwitchApp(BaseModel):
+    """A Twitch app to keep, as the IGDB section sends it."""
+
+    client_id: str
+    """Its client ID."""
+    secret: str
+    """Its client secret."""
+
+
+class _ItadKey(BaseModel):
+    """An IsThereAnyDeal key to keep, as the IsThereAnyDeal section sends it."""
+
+    key: str
+    """The key."""
 
 
 def form_settings(fields: Mapping[str, str], base: Settings) -> Settings:
@@ -112,11 +145,6 @@ def profile_routes(
         profile = served_profile(served, steamid)
         settings = profile.settings
         store = context.credentials()
-        lines = [
-            sign_in_line(store, steamid, context.now()),
-            igdb_line(store, steamid),
-            itad_line(store, settings),
-        ]
         ages = [
             (kind, _iso(settings.max_ages.get(kind)), _iso(default))
             for kind, default in MAX_AGES.items()
@@ -127,7 +155,9 @@ def profile_routes(
             {
                 "settings": settings,
                 "folder": profile.folder,
-                "lines": lines,
+                "sign_in": sign_in_line(store, steamid, context.now()),
+                "igdb": igdb_line(store, steamid),
+                "itad": itad_line(store, settings),
                 "languages": sorted(API_LANGUAGES),
                 "ages": ages,
             },
@@ -152,3 +182,60 @@ def profile_routes(
             save_settings(profile.folder, settings)
             served[steamid] = replace(profile, settings=settings)
         return JSONResponse({"message": SAVED})
+
+    _keys(app, served, context)
+
+
+def _keys(app: FastAPI, served: Mapping[int, WebProfile], context: Context) -> None:
+    """
+    Add the routes that keep and forget a profile's Twitch app and IsThereAnyDeal key.
+
+    Each key is checked by its service before it is kept, as the commands check it, and only
+    the credential store holds it: no answer, and no page after, shows it.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param context: What the server runs with: the credential store, and the connection.
+    """
+
+    @app.post("/p/{steamid}/igdb/keep")
+    def keep_igdb(steamid: int, asked: _TwitchApp) -> Response:
+        served_profile(served, steamid)
+        try:
+            asyncio.run(keep_twitch_app(context, steamid, asked.client_id, asked.secret))
+        except (KeyRefusedError, CredentialStoreError) as error:
+            return refused(error)
+        return JSONResponse({"message": KEPT_TWITCH_APP})
+
+    @app.post("/p/{steamid}/igdb/forget")
+    def forget_igdb(steamid: int) -> Response:
+        served_profile(served, steamid)
+        try:
+            forgot = forget_twitch_app(context.credentials(), steamid)
+        except CredentialStoreError as error:
+            return refused(error)
+        return JSONResponse(
+            {"message": "Forgot the Twitch app." if forgot else "No Twitch app was kept."}
+        )
+
+    @app.post("/p/{steamid}/itad/keep")
+    def keep_itad(steamid: int, asked: _ItadKey) -> Response:
+        profile = served_profile(served, steamid)
+        try:
+            asyncio.run(keep_itad_key(context, steamid, asked.key))
+        except (KeyRefusedError, CredentialStoreError) as error:
+            return refused(error)
+        hint = "" if profile.settings.itad else TURN_ON
+        return JSONResponse({"message": f"Kept the IsThereAnyDeal key.{hint}"})
+
+    @app.post("/p/{steamid}/itad/forget")
+    def forget_itad(steamid: int) -> Response:
+        profile = served_profile(served, steamid)
+        try:
+            forgot = forget_itad_key(context.credentials(), steamid)
+        except CredentialStoreError as error:
+            return refused(error)
+        if not forgot:
+            return JSONResponse({"message": "No IsThereAnyDeal key was kept."})
+        hint = TURN_OFF if profile.settings.itad else ""
+        return JSONResponse({"message": f"Forgot the IsThereAnyDeal key.{hint}"})

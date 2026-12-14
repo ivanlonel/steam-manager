@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set base = "/p/" ~ settings.steamid %}
 {% block title %}Profile · steam-manager{% endblock %}
 {% block body %}
 <header>
@@ -11,15 +12,11 @@
   <section id="status" aria-labelledby="status-title">
     <h2 id="status-title">{{ settings.steamid }}</h2>
     <p>{{ folder }}</p>
-    <ul>
-      {% for line in lines %}
-      <li>{{ line }}</li>
-      {% endfor %}
-    </ul>
+    <p>{{ sign_in }}</p>
   </section>
   <section id="settings" aria-labelledby="settings-title">
     <h2 id="settings-title">Settings</h2>
-    <form data-post="/p/{{ settings.steamid }}/settings">
+    <form data-post="{{ base }}/settings">
       <label>Home country, whose prices the reports show <input name="home_country" value="{{ settings.home_country }}" size="2" required></label>
       <label>Fallback countries, asked in order for the apps the earlier ones don't sell <input name="fallback_countries" value="{{ settings.fallback_countries|join(", ") }}"></label>
       <label>Language of Steam's answers <select name="language">
@@ -42,6 +39,31 @@
         </table>
       </details>
       <button>Save</button>
+    </form>
+  </section>
+  <section id="igdb" aria-labelledby="igdb-title">
+    <h2 id="igdb-title">IGDB</h2>
+    <p>{{ igdb }}</p>
+    <p>With a Twitch app of your own, each sync asks IGDB for the time to beat every app in the catalog. Twitch checks its client ID and secret, which are then kept in the system's credential store, nowhere else.</p>
+    <form data-post="{{ base }}/igdb/keep">
+      <label>Client ID <input name="client_id" autocomplete="off" required></label>
+      <label>Client secret <input type="password" name="secret" autocomplete="off" required></label>
+      <button>Keep</button>
+    </form>
+    <form data-post="{{ base }}/igdb/forget" data-confirm="Forget the Twitch app? Each sync then stops asking IGDB.">
+      <button>Forget</button>
+    </form>
+  </section>
+  <section id="itad" aria-labelledby="itad-title">
+    <h2 id="itad-title">IsThereAnyDeal</h2>
+    <p>{{ itad }}</p>
+    <p>With IsThereAnyDeal on in the settings, each sync asks it for the account apps' prices at other stores, with your API key. IsThereAnyDeal checks it, and it is then kept in the system's credential store, nowhere else.</p>
+    <form data-post="{{ base }}/itad/keep">
+      <label>API key <input type="password" name="key" autocomplete="off" required></label>
+      <button>Keep</button>
+    </form>
+    <form data-post="{{ base }}/itad/forget" data-confirm="Forget the IsThereAnyDeal key? Each sync then stops asking IsThereAnyDeal.">
+      <button>Forget</button>
     </form>
   </section>
 </main>
