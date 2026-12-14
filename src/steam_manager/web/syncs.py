@@ -56,6 +56,11 @@ class RunState(TypedDict):
     """The lines the command prints, or why the run stopped or failed."""
     notes: list[str]
     """The command's ``error:`` and ``warning:`` lines."""
+    running: str | None
+    """
+    The SteamID64 of the profile whose run goes on, whichever profile this is, or ``None``; as
+    text, since a JavaScript number rounds it.
+    """
 
 
 class _RecordedPart(Part):
@@ -258,9 +263,23 @@ class Runs:
         :return: Its state.
         """
         with self._lock:
+            current = self._current
+            running = (
+                str(current.steamid)
+                if current is not None and current.state == "running"
+                else None
+            )
             run = self._last.get(steamid)
             if run is None:
-                return RunState(state="idle", what=None, parts=[], code=None, summary=[], notes=[])
+                return RunState(
+                    state="idle",
+                    what=None,
+                    parts=[],
+                    code=None,
+                    summary=[],
+                    notes=[],
+                    running=running,
+                )
             outcome = run.outcome
             if run.state == "stopped":
                 summary = [STOPPED]
@@ -275,6 +294,7 @@ class Runs:
                 code=outcome.code if outcome else None,
                 summary=summary,
                 notes=list(outcome.notes) if outcome else [],
+                running=running,
             )
 
     def stop(self, steamid: int) -> bool:
