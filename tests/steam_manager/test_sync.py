@@ -1936,6 +1936,21 @@ def test_three_failed_igdb_batches_end_the_step(
     assert steam.methods()[-1] == "revoke"
 
 
+def test_igdb_batches_answered_full_end_no_streak(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A batch whose every app came back full was answered: IGDB works, so no streak ends it."""
+    monkeypatch.setattr("steam_manager.sync.IGDB_BATCH", 1)
+    monkeypatch.setattr("steam_manager.igdb.IGDB_LIMIT", 0)  # every answer is full
+    catalog(profile, range(1, 6))
+    steam = FakeSteam()
+
+    report = run(profile, steam, steps=[Step.IGDB], igdb=TWITCH)
+
+    assert sorted({batch[0] for batch in steam.igdb_asked()}) == [1, 2, 3, 4, 5]
+    assert (len(report.failed), report.stopped) == (5, [])
+
+
 @pytest.mark.parametrize(
     ("error", "events"),
     [
