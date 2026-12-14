@@ -1902,18 +1902,22 @@ def test_a_part_ctrl_c_stops_ends_failed(
 
 
 def test_chosen_apps_alone_get_full_entries_and_players(tmp_path: Path) -> None:
-    """Chosen apps stand in for the account apps; no app they point at is asked either."""
-    steam = FakeSteam(wishlist=[620], followed=[])
+    """Chosen apps stand in for the account apps, and no app the account's point at is asked."""
+    steam = FakeSteam(wishlist=[2778580], followed=[])
     with opened(tmp_path, ["BR"]) as profile:
-        run(profile, steam, steps={Step.WISHLIST})
+        run(profile, steam, steps={Step.WISHLIST, Step.APPS})
         steam.asked.clear()
 
-        run(profile, steam, steps={Step.APPS}, apps=[2778580])
+        run(profile, steam, steps={Step.APPS}, apps=[620], force=True)
 
-        players = archived(profile, Kind.CURRENT_PLAYERS)
-    # 2778580's parent game, 1245620, is left out.
-    assert steam.items_asked("BR") == [2778580]
-    assert players == {"2778580"}
+    players = [
+        params["appid"]
+        for path, params in steam.asked
+        if path == "/ISteamUserStats/GetNumberOfCurrentPlayers/v1/"
+    ]
+    # The account's 2778580 and its parent game, 1245620, which a forced sync asks again, aren't.
+    assert steam.items_asked("BR") == [620]
+    assert players == ["620"]
 
 
 def test_chosen_apps_alone_get_review_totals_and_histograms(tmp_path: Path) -> None:
