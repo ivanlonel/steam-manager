@@ -201,6 +201,20 @@ part 4's first two pull requests fixed part 3's.
   `test_web_dates_changes_by_the_local_date`, which sends requests after the command closed its
   engines.
 
+**Milestone 3, part 5**
+
+- A poll's `keep` can land after a sign-out, a removal or Cancel: the holds keep syncs out, not
+  each other, so an approval at that moment leaves a token working at Steam. A per-profile lock
+  for the routes that change a sign-in, refusing with 409 while taken, would close it.
+- Only the sign-out's hold has a test: removing `changing_profile` from the removal or another
+  sign-in route passes the suite. `test_every_write_of_a_waiting_sign_in_holds_the_lock` asserts
+  no status and no write, and runs neither `code` nor `poll`.
+- A removal holds the server-wide `saving` lock across Steam's revoke, so every profile's settings
+  saves and column choices wait for it.
+- While a sign-in polls, a sync started in another tab is refused or accepted by timing;
+  `docs/usage/web.md` could say so.
+- The CHANGELOG's sign-in entry doesn't mention Cancel.
+
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository
