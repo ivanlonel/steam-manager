@@ -923,6 +923,57 @@ def test_app_genres_asks_the_store_that_described_the_app(tmp_path: Path) -> Non
     assert [params["cc"] for path, params in steam.asked if path == "/api/appdetails"] == ["US"]
 
 
+def _genres_asked(steam: FakeSteam) -> list[str]:
+    """
+    List the apps asked for genre names, in order.
+
+    :param steam: The fake Steam.
+    :return: Each request's appid.
+    """
+    return [params["appids"] for path, params in steam.asked if path == "/api/appdetails"]
+
+
+def _unnamed_genre() -> FakeSteam:
+    """
+    Make a Steam whose app 2 has genre 37, which its genres answer leaves unnamed.
+
+    :return: The fake Steam.
+    """
+    info = {(2, "BR"): sold(2, extra_details={"links_and_info": {"genreids": [37]}})}
+    return FakeSteam(wishlist=[2], followed=[], items=info)
+
+
+def test_a_genre_asked_before_is_not_asked_again(tmp_path: Path) -> None:
+    """A holder whose answer named no genre isn't asked again: Steam never names that genre."""
+    steam = _unnamed_genre()
+    with opened(tmp_path, ["BR"]) as profile:
+        run(profile, steam, steps={Step.WISHLIST, Step.APPS})
+        first = _genres_asked(steam)
+        run(profile, steam, steps={Step.WISHLIST, Step.APPS})
+
+    assert first == ["2"]
+    assert _genres_asked(steam) == ["2"]
+
+
+def test_force_asks_genre_names_again(tmp_path: Path) -> None:
+    """A forced sync asks a genre's holder again, as it fetches every other answer again."""
+    steam = _unnamed_genre()
+    with opened(tmp_path, ["BR"]) as profile:
+        run(profile, steam, steps={Step.WISHLIST, Step.APPS})
+        run(profile, steam, steps={Step.WISHLIST, Step.APPS}, force=True)
+
+    assert _genres_asked(steam) == ["2", "2"]
+
+
+def test_chosen_apps_ask_no_genre_names(tmp_path: Path) -> None:
+    """A sync of chosen apps asks no genre's holder, which may be another app."""
+    steam = _unnamed_genre()
+    with opened(tmp_path, ["BR"]) as profile:
+        run(profile, steam, steps=[Step.APPS], apps=[2], force=True)
+
+    assert _genres_asked(steam) == []
+
+
 def reviews_asked(steam: FakeSteam) -> list[tuple[int, int]]:
     """
     List the exact review totals asked, in order.
