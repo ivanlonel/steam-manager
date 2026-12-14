@@ -6,13 +6,13 @@ import threading
 import time
 from typing import TYPE_CHECKING, Final
 
+import pytest
+
 from steam_manager.cli.sync import SyncOutcome
 from steam_manager.web.syncs import STOPPED, RecordedProgress, Runs
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
-
-    import pytest
 
     from steam_manager.sync import Progress
     from steam_manager.web.syncs import RunState
@@ -182,6 +182,25 @@ def test_a_run_that_raises_ends_failed(caplog: pytest.LogCaptureFixture) -> None
     assert (state["state"], state["code"]) == ("failed", None)
     assert state["summary"] == ["The sync failed: ValueError: boom"]
     assert "ValueError: boom" in caplog.text
+    assert runs.start(1, "sync", gated(gate)) is None
+    assert settled(runs, 1)["state"] == "ended"
+
+
+@pytest.mark.filterwarnings(
+    "ignore::pytest.PytestUnhandledThreadExceptionWarning"  # the SystemExit ends its thread
+)
+def test_a_run_that_exits_ends_failed_and_frees_the_next_start() -> None:
+    """A SystemExit in the work, which no ``except Exception`` sees, still ends the run failed."""
+
+    async def exiting(_progress: Progress) -> SyncOutcome:
+        raise SystemExit(3)
+
+    runs, gate = Runs(), threading.Event()
+    gate.set()
+    assert runs.start(1, "sync", exiting) is None
+    state = settled(runs, 1)
+
+    assert (state["state"], state["summary"]) == ("failed", ["The sync failed: SystemExit"])
     assert runs.start(1, "sync", gated(gate)) is None
     assert settled(runs, 1)["state"] == "ended"
 
