@@ -9,6 +9,9 @@ on its own ([Syncing](sync.md#signed-in)).
 A sign-in belongs to a profile, and is kept in the system's credential store (Windows Credential
 Manager, the macOS Keychain, or the Secret Service on Linux), never in the profile's folder.
 
+The web interface signs a profile in and out the same ways, from its page
+([Signing in](web.md#signing-in)).
+
 ## By QR code
 
 ```text

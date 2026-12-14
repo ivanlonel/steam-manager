@@ -189,7 +189,8 @@ gets the same answer as organizing apps.
 
 **Profile**, linked from every page, shows the profile's folder and the lines
 `steam-manager profile show` prints about its sign-in, IGDB and IsThereAnyDeal
-([Profiles](profiles.md)). Below them, it changes what `profile add` set and keeps the keys:
+([Profiles](profiles.md)). It signs the profile in and out ([Signing in](#signing-in)). Below,
+it changes what `profile add` set and keeps the keys:
 
 - **Settings** holds the home country, the fallback countries, separated by commas or spaces, the
   language, and whether each sync asks Augmented Steam and IsThereAnyDeal. Under **Maximum ages**,
@@ -228,6 +229,26 @@ gets the same answer as organizing apps.
 
 A key or secret goes to the credential store alone: no answer or page shows it once sent. A sync that runs meanwhile goes on with the keys and settings it
 read when it started.
+
+## Signing in
+
+The **Sign-in** section of a profile's page signs it in as `steam-manager signin` does
+([Signing in](signin.md)), and keeps the sign-in in the system's credential store:
+
+- **Sign in with a QR code** shows a code to scan with the Steam Mobile App (Steam Guard, then
+  the QR icon) and approve. Steam renews the code every 20 seconds or so, and the page shows each
+  new one. Once approved, the page says `Signed in; the sign-in is kept in the system's credential store.`
+- **Sign in with the password** takes the account name and password, then the Steam Guard code
+  Steam asks for, from the email or the mobile app. When Steam also takes an approval in the app
+  or by the email's link, **Approved instead** waits for it; when it takes only an approval, the
+  page says where and waits. The password box is emptied once sent, and a mistyped password keeps
+  the sign-in the profile had.
+- **Paste a token** takes the value of the `steamLoginSecure` cookie, as `signin --token` does
+  ([By pasting a token](signin.md#by-pasting-a-token)). It lasts at most a day and isn't renewed.
+- **Sign out** ends the sign-in at Steam and forgets it, after asking.
+
+A new sign-in ends the one before, at the moment the command ends it. While the profile's sync
+runs, signing in or out is refused: wait for the run to end, or stop it.
 
 ## Profiles
 
