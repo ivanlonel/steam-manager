@@ -406,25 +406,25 @@ def open_profile(
         on the user's own data does while a sync runs. Steam tables no load has filled yet, such
         as those a new release recreated, are loaded all the same, or the database would hold no
         app; and a rebuild asked for is never skipped.
-    :param opening: Gives the block the open's work runs in, as a progress shows it: after a
-        release changes the Steam tables, it loads the whole archive, which takes minutes.
+    :param opening: Gives the block a load or rebuild runs in, as a progress shows it: after a
+        release changes the Steam tables, the open loads the whole archive, which takes minutes.
+        An open that skips the load enters no block, so a quick command shows no part.
     :yield: The open profile.
     """
     settings = read_settings(folder)
     with Archive(folder / ARCHIVE_FILE) as archive:
         engine = open_database(folder / DATABASE_FILE)
         try:
-            with opening():
-                upgrade_user_tables(engine)
-                ensure_steam_schema(engine)
-                report = (
-                    LoadReport()
-                    if skip_load and not rebuild_all and _loaded_before(engine)
-                    else (rebuild if rebuild_all else load)(
+            upgrade_user_tables(engine)
+            ensure_steam_schema(engine)
+            if skip_load and not rebuild_all and _loaded_before(engine):
+                report = LoadReport()
+            else:
+                with opening():
+                    report = (rebuild if rebuild_all else load)(
                         archive, engine, countries=settings.countries
                     )
-                )
-                create_views(engine, home_country=settings.home_country)
+            create_views(engine, home_country=settings.home_country)
             yield OpenProfile(folder, settings, archive, engine, report)
         finally:
             engine.dispose()

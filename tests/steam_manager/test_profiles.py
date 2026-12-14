@@ -352,7 +352,7 @@ def test_opening_loads_what_was_archived(tmp_path: Path) -> None:
 def test_opening_shows_as_a_block_around_the_load(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The upgrade, load and views run in the opening block, which ends before the body runs."""
+    """The load runs in the opening block, after the upgrade and before the views and the body."""
     folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
     events: list[str] = []
 
@@ -384,14 +384,32 @@ def test_opening_shows_as_a_block_around_the_load(
         events.append("body")
 
     assert events == [
-        "began",
         "upgrade_user_tables",
         "ensure_steam_schema",
+        "began",
         "load",
-        "create_views",
         "ended",
+        "create_views",
         "body",
     ]
+
+
+def test_opening_without_a_load_shows_no_block(tmp_path: Path) -> None:
+    """An open that skips the load, as a command on the user's own data does, shows nothing."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    with open_profile(folder):
+        pass
+    began: list[str] = []
+
+    @contextmanager
+    def opening() -> Generator[None]:
+        began.append("began")
+        yield
+
+    with open_profile(folder, skip_load=True, opening=opening):
+        pass
+
+    assert not began
 
 
 def test_opening_to_rebuild_skips_the_load(
