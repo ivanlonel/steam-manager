@@ -918,6 +918,17 @@ def test_grid_offers_organizing_only_with_appids(client: TestClient) -> None:
     assert 'id="organize"' not in page
 
 
+def test_grid_offers_syncing_only_with_appids(client: TestClient) -> None:
+    """A grid whose rows name apps offers to sync them, then the Sync page; one without doesn't."""
+    page = client.get(f"/p/{STEAMID}/grid/v_games").text
+    assert grid_config(page)["sync"] == f"/p/{STEAMID}/sync"
+    assert 'id="sync-apps"' in page
+
+    page = client.get(f"/p/{STEAMID}/grid/tracking_status").text
+    assert grid_config(page)["sync"] is None
+    assert 'id="sync-apps"' not in page
+
+
 def test_grid_lists_the_statuses_and_lists(client: TestClient, profile: WebProfile) -> None:
     """The grid offers every tracking status, in order, and every custom list to choose from."""
     custom_lists.create(profile.writer, "Co-op")
@@ -1239,6 +1250,21 @@ def test_app_page_organizes_its_app(client: TestClient, profile: WebProfile) -> 
     sent = {**forms[0], "target": "played", "appids": [620]}
     assert organize(client, **sent)[0] == 200
     assert tracked(profile) == [(620, "played", "2026-12-13")]
+
+
+def test_app_page_syncs_its_app(client: TestClient) -> None:
+    """An app's page offers to sync the app alone, then to go to the Sync page."""
+    page = client.get(f"/p/{STEAMID}/app/620").text
+
+    form = re.search(
+        r'<form data-post="([^"]*)" data-go="([^"]*)" data-arrays="appids">(.*?)</form>',
+        page,
+        re.DOTALL,
+    )
+    assert form is not None
+    assert (form[1], form[2]) == (f"/p/{STEAMID}/sync/apps", f"/p/{STEAMID}/sync")
+    assert '<input type="hidden" name="appids" value="620">' in form[3]
+    assert "Sync this app</button>" in form[3]
 
 
 def test_app_page_of_an_app_not_organized(client: TestClient) -> None:

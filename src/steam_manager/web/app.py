@@ -420,6 +420,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "app": f"/p/{steamid}/app",
             "download": f"/p/{steamid}/download/{quoted}",
             "organize": f"/p/{steamid}/organize" if "appid" in kinds else None,
+            "sync": f"/p/{steamid}/sync" if "appid" in kinds else None,
             "where": where,
             "order": order,
             "size": size if size in PAGE_SIZES else 50,
