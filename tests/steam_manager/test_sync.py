@@ -956,6 +956,18 @@ def test_a_genre_asked_before_is_not_asked_again(tmp_path: Path) -> None:
     assert _genres_asked(steam) == ["2"]
 
 
+def test_a_holder_is_asked_again_once_its_answer_is_a_month_old(tmp_path: Path) -> None:
+    """A holder's answer covers its genres for 30 days: it may have gained a named one since."""
+    steam = _unnamed_genre()
+    with opened(tmp_path, ["BR"]) as profile:
+        run(profile, steam, steps={Step.WISHLIST, Step.APPS})
+        for days in (29, 31):
+            later = datetime.now(UTC) + timedelta(days=days)
+            run(profile, steam, steps={Step.WISHLIST, Step.APPS}, now=lambda later=later: later)
+
+    assert _genres_asked(steam) == ["2", "2"]  # at first, and at 31 days, not at 29
+
+
 def test_force_asks_genre_names_again(tmp_path: Path) -> None:
     """A forced sync asks a genre's holder again, as it fetches every other answer again."""
     steam = _unnamed_genre()
