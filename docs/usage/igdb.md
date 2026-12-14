@@ -51,6 +51,9 @@ error: Twitch refused the client ID and secret (HTTP 403): nothing was kept
 Keeping a Twitch app again replaces the one the profile had. `steam-manager profile show` says
 `IGDB: on` while the profile keeps one. Neither command prints the client ID or the secret.
 
+The web interface's Profile page keeps and forgets the Twitch app too
+([A profile's page](web.md#a-profiles-page)).
+
 ## What a sync asks
 
 Each sync's `igdb` step runs after `apps` ([Syncing](sync.md#steps)) and asks IGDB about every

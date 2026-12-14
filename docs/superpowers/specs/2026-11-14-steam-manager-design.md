@@ -436,8 +436,9 @@ The builder's calls (2026-12-12):
 
 - The command opens every profile first, as other commands do, which loads what each archive
   holds that's new and writes the views, then serves them through read-only engines. The server
-  writes only the user's own tables, through a second engine per profile (part 2), and holds no
-  archive: a sync it runs (part 3) opens the profile, archive included, in the run's own thread,
+  writes only the user's own tables, through a second engine per profile (part 2), and, from the
+  Profile page (part 4), the views for a new home country, `settings.json` and the credential
+  store. It holds no archive: a sync it runs (part 3) opens the profile, archive included, in the run's own thread,
   and closes it when the run ends. A profile created while it runs shows after a restart.
 - It binds `127.0.0.1` itself, on port 8765 by default (`--port`, from 0 to 65535; 0 lets the
   system choose), and hands the socket to uvicorn: a taken port is refused, `port <port> is taken: choose another with --port`, and one the system keeps from the program, `port <port> is refused to this program: choose another with --port`, before any profile opens. The browser opens once the server answers, unless
@@ -576,7 +577,7 @@ The builder's calls for part 3 (2026-12-13):
 - A run lives in the server, not in the page. It runs in a thread of its own with its own event
   loop, so the server keeps answering through a load of minutes, and it runs `run_sync` or
   `run_full_catalog`, as the commands do, with the command's context: it renews the sign-in and
-  reads the keys as `sync` does, while signing in and keeping keys stay commands. Closing or
+  reads the keys as `sync` does. Closing or
   reloading the page leaves the run going, and the Sync page shows it again. The server keeps
   each profile's last run until the next one or a restart.
 - Stop (`POST /p/<steamid>/sync/stop`, which answers 204, or 409
@@ -616,6 +617,51 @@ The builder's calls for part 3 (2026-12-13):
   per-app steps, forced, and renews no sign-in, since none of those steps needs one. The grid offers
   a Sync menu wherever it offers Organize, and an app's page a *Sync this app* button; each opens
   the Sync page once the run starts. Chosen apps from the command line wait until someone asks.
+
+The owner's decisions for part 4, sign-in, keys and profiles in the browser (2026-12-14):
+
+- Sign-in: the browser offers the three ways `signin` has, the QR code, the account name and
+  password with Steam Guard, and a pasted token, and signs out.
+- Keys: the browser keeps and forgets both the Twitch app and the IsThereAnyDeal key, each
+  checked by its service first, as the commands do, and turns the `itad` setting on and off.
+- Profiles: the browser adds a profile, served at once, edits a profile's settings (countries,
+  language, the opt-ins, the maximum ages) and removes one, asking first; and `steam-manager web`
+  starts with no profile, offering to add the first.
+
+The builder's calls for part 4 (2026-12-14):
+
+- A Profile page, `GET /p/<steamid>/profile`, which every page's profile nav links, shows the
+  profile's folder and the lines `profile show` prints for the sign-in, IGDB and IsThereAnyDeal,
+  without the command a line advises: the page holds what it would run. Its forms post JSON and
+  each answers `{"message": …}`, which the page shows once it reloads, or `{"error": …}`.
+- Settings (`POST …/settings`): one form, of the home country, the fallback countries (typed,
+  separated by commas or spaces), the language (a list of Steam's codes), Augmented Steam and
+  IsThereAnyDeal (boxes, ticked meaning on), and a maximum age per kind as an ISO 8601 duration,
+  empty for the default, which the box shows as its placeholder. `Settings` validates it, and a
+  refusal (400) names each field as `profile add` does, such as
+  `home_country: Value error, a country is two letters, such as BR, not 'B'`; nothing is saved.
+  The save first writes the views for the home country it saves, through the profile's writer:
+  while another program holds the database, it answers 409 with organizing's message and saves
+  nothing. Saves and the column chooser share one lock, since both rewrite `settings.json`, and
+  the server serves the new settings at once. It answers `Saved the settings.`
+- Keys: `POST …/igdb/keep` takes `client_id` and `secret`, `POST …/itad/keep` takes `key`, and
+  each checks them as its command does, with its refusals, such as
+  `IsThereAnyDeal refused the API key (HTTP 403): nothing was kept` (400). They answer
+  `Kept the Twitch app: each sync asks IGDB about every app in the catalog.` and
+  `Kept the IsThereAnyDeal key.`, followed, while the profile doesn't ask IsThereAnyDeal, by
+  ` Turn IsThereAnyDeal on in the settings to have each sync ask for prices.` `POST …/igdb/forget`
+  and `…/itad/forget` answer `Forgot the Twitch app.` or `No Twitch app was kept.`, and
+  `Forgot the IsThereAnyDeal key.` or `No IsThereAnyDeal key was kept.`, the first followed, while
+  the profile asks IsThereAnyDeal, by
+  ` Turn IsThereAnyDeal off too, or each sync ends with an error asking for one.` Each *Forget*
+  asks first. Without a credential store, each answers the command's error. Keys and settings
+  are not refused while the profile's sync runs: the sync read them when it started.
+- Secrets: no password, code, token, client secret or key in an answer, a log line, an error or
+  the page after it was sent. FastAPI answers a body it can't read with 422 and its input; the
+  server answers 400 instead, its `error` naming each field's place and problem, never its
+  input. Secret fields are `type=password` with `autocomplete="off"`.
+- The Sync page, once a run ends with code 1, shows a link under the summary,
+  *Sign-in, keys and settings are on the Profile page.*; the summary keeps the command's lines.
 
 ### Later milestones
 
