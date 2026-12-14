@@ -229,17 +229,21 @@ class Runs:
                 raise asyncio.CancelledError
             return await work(run.progress)
 
-        state: Literal["ended", "stopped", "failed"] = "ended"
-        outcome, reason = None, None
+        # Failed until told otherwise: a handler that raises, wording a broken error, keeps it.
+        state: Literal["ended", "stopped", "failed"] = "failed"
+        outcome: SyncOutcome | None = None
+        reason: str | None = "The sync failed"
         try:
             outcome = asyncio.run(main())
+            state, reason = "ended", None
         except asyncio.CancelledError:
-            state = "stopped"
+            state, reason = "stopped", None
         except Exception as error:  # a bug: the page says so, the log shows it
             _LOGGER.exception("the sync of %s failed", run.steamid)
-            state, reason = "failed", f"The sync failed: {type(error).__name__}: {error}"
+            reason = f"The sync failed: {type(error).__name__}: {error}"
         except BaseException as error:  # SystemExit, say: it ends the thread, as it would
-            state, reason = "failed", f"The sync failed: {type(error).__name__}"
+            _LOGGER.exception("the sync of %s failed", run.steamid)
+            reason = f"The sync failed: {type(error).__name__}"
             raise
         finally:  # whatever ended it, the run isn't running, and the next may start
             with self._lock:

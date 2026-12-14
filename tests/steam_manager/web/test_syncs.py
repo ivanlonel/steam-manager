@@ -4,7 +4,7 @@ import asyncio
 import logging
 import threading
 import time
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NoReturn, override
 
 import pytest
 
@@ -207,6 +207,53 @@ def test_a_run_that_exits_ends_failed_and_frees_the_next_start() -> None:
     assert (state["state"], state["summary"]) == ("failed", ["The sync failed: SystemExit"])
     assert runs.start(1, "sync", gated(gate)) is None
     assert settled(runs, 1)["state"] == "ended"
+
+
+class _Untellable(Exception):  # noqa: N818  # an error, named for what it can't do
+    """An error whose message can't be told: its ``__str__`` raises."""
+
+    @override
+    def __str__(self) -> NoReturn:
+        """
+        Fail to say what went wrong.
+
+        :raise RuntimeError: Always.
+        """
+        raise RuntimeError
+
+
+@pytest.mark.filterwarnings(
+    "ignore::pytest.PytestUnhandledThreadExceptionWarning"  # the handler's error ends its thread
+)
+def test_a_run_whose_error_cant_be_told_ends_failed() -> None:
+    """A run whose error breaks the handler that words it still ends failed, saying so."""
+
+    async def untellable(_progress: Progress) -> SyncOutcome:
+        raise _Untellable
+
+    runs = Runs()
+    assert runs.start(1, "sync", untellable) is None
+    state = settled(runs, 1)
+
+    assert (state["state"], state["summary"]) == ("failed", ["The sync failed"])
+
+
+@pytest.mark.filterwarnings(
+    "ignore::pytest.PytestUnhandledThreadExceptionWarning"  # the SystemExit ends its thread
+)
+def test_a_run_that_exits_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    """A SystemExit in the work is logged with its traceback, as any other failure is."""
+
+    async def exiting(_progress: Progress) -> SyncOutcome:
+        raise SystemExit(3)
+
+    runs = Runs()
+    with caplog.at_level(logging.ERROR, logger="steam_manager.web.syncs"):
+        assert runs.start(1, "sync", exiting) is None
+        settled(runs, 1)
+
+    assert "the sync of 1 failed" in caplog.text
+    assert "SystemExit: 3" in caplog.text
 
 
 def test_every_profiles_state_names_the_run_going_on() -> None:
