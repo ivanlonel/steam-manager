@@ -2,7 +2,7 @@
 
 import json
 import threading
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, NoReturn
@@ -35,7 +35,7 @@ from steam_manager.profiles import (
     save_settings,
 )
 from steam_manager.web.app import make_web_app
-from steam_manager.web.common import WebProfile
+from steam_manager.web.common import WebProfile, changing_profile
 from tests._fakes import MemoryStore
 from tests.steam_manager._locks import write_locked
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad
@@ -54,7 +54,11 @@ from tests.steam_manager.web.conftest import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Generator, Mapping
+
+    from fastapi.responses import JSONResponse
+
+    from steam_manager.web.syncs import Runs
 
 
 SAVED: Final = "Saved the settings."
@@ -672,6 +676,36 @@ def test_a_save_racing_a_removal_serves_nothing(
 
     assert saved == (200, {"message": SAVED})
     assert removals[0][0] == 200
+    assert page.status_code == 404
+
+
+def test_a_save_after_a_removal_serves_nothing(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A save sent as a removal begins waits for it, then finds no profile to save."""
+    real = changing_profile
+    saves: list[tuple[int, dict[str, Any]]] = []
+    clients: list[TestClient] = []
+
+    @contextmanager
+    def racing(runs: Runs, steamid: int) -> Generator[JSONResponse | None]:
+        saver = threading.Thread(target=lambda: saves.append(save(clients[0], FORM)))
+        saver.start()
+        saver.join(0.5)  # it waits for the removal, as it must
+        threads.append(saver)
+        with real(runs, steamid) as refusal:
+            yield refusal
+
+    threads: list[threading.Thread] = []
+    monkeypatch.setattr("steam_manager.web.profile.changing_profile", racing)
+    with serving(profile, tmp_path, store) as client:
+        clients.append(client)
+        answer = removed(client)
+        threads[0].join()
+        page = client.get(f"/p/{STEAMID}/profile")
+
+    assert answer[0] == 200
+    assert saves[0][0] == 404
     assert page.status_code == 404
 
 
