@@ -9,12 +9,10 @@ import re
 import sqlite3
 import sys
 import threading
-import time
-from contextlib import asynccontextmanager
 from dataclasses import replace
 from functools import partial
 from tempfile import SpooledTemporaryFile
-from typing import TYPE_CHECKING, Any, Final, NoReturn, cast
+from typing import TYPE_CHECKING, Final, NoReturn, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -41,25 +39,25 @@ from steam_manager.web.app import CONTENT_SECURITY_POLICY, make_web_app
 from steam_manager.web.syncs import STOPPED
 from tests._fakes import MemoryStore
 from tests.steam_manager._locks import write_locked
-from tests.steam_manager._steam import FakeSteam, fake_transport
+from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager.cli.conftest import fake_context
 from tests.steam_manager.web.conftest import (
     LOCAL,
     NOON,
     STEAMID,
     TODAY,
+    gated_context,
+    settled,
     waiting_writer,
     web_context,
     web_profile,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Mapping
+    from collections.abc import Mapping
     from pathlib import Path
 
-    from steam_manager.actions.context import Context
     from steam_manager.db.reports.scores import Report
-    from steam_manager.transport import Transport
     from steam_manager.web.common import WebProfile
 
 STATUSES: Final = ["backlog", "playing", "played", "dropped", "on-hold"]
@@ -67,39 +65,6 @@ STATUSES: Final = ["backlog", "playing", "played", "dropped", "on-hold"]
 _CONFIG: Final = re.compile(
     r'<script type="application/json" id="grid-config">(.*?)</script>', re.DOTALL
 )
-
-
-def gated_context(home: Path, gate: threading.Event) -> Context:
-    """
-    Make what the server runs with, its connection to Steam held until a gate opens.
-
-    :param home: The data folder.
-    :param gate: Opened when a sync may talk to Steam.
-    :return: The context.
-    """
-
-    @asynccontextmanager
-    async def connect() -> AsyncGenerator[Transport]:
-        while not gate.is_set():  # noqa: ASYNC110  # the gate is set from the test's thread
-            await asyncio.sleep(0.01)
-        yield fake_transport(FakeSteam())
-
-    return replace(web_context(home), connect=connect)
-
-
-def settled(client: TestClient, steamid: int = STEAMID) -> dict[str, Any]:
-    """
-    Ask for a profile's run until it isn't running, as the Sync page does.
-
-    :param client: The client.
-    :param steamid: The profile.
-    :return: The run's state once it ended, or ``idle``.
-    """
-    deadline = time.monotonic() + 30
-    while (state := client.get(f"/p/{steamid}/sync/progress").json())["state"] == "running":
-        assert time.monotonic() < deadline, "the run never ended"
-        time.sleep(0.02)
-    return cast("dict[str, Any]", state)
 
 
 def grid_config(page: str) -> dict[str, object]:
@@ -1220,7 +1185,7 @@ def test_page_nav_links_the_profile_and_the_sets(client: TestClient, path: str) 
     nav = re.search(r'<nav aria-label="Profile">(.*?)</nav>', page, re.DOTALL)
     assert nav is not None
     assert re.findall(r'<a href="([^"]*)"[^>]*>([^<]*)</a>', nav.group(1)) == [
-        ("/", str(STEAMID)),
+        ("/profiles", str(STEAMID)),
         (f"/p/{STEAMID}/profile", "Profile"),
         (f"/p/{STEAMID}/statuses-and-lists", "Statuses and lists"),
         (f"/p/{STEAMID}/sync", "Sync"),

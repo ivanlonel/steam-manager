@@ -96,8 +96,9 @@ def _serve(
         stopped.set()
         if opener.is_alive():
             opener.join()
-        # A second Ctrl-C ends the server without its shutdown, which stops a running sync.
-        app.state.stop_syncs()
+        # A second Ctrl-C ends the server without its shutdown, which stops a running sync. This
+        # also closes every profile it serves, those it added included.
+        app.state.close()
 
 
 def register(app: App, context: Context) -> None:
@@ -134,8 +135,6 @@ def register(app: App, context: Context) -> None:
         found, errors = list_profiles(context.home)
         for error in errors:
             fail(str(error))
-        if not found:
-            return fail("no profile yet: add one with `steam-manager profile add`")
         try:
             # Bound here, not by uvicorn, so a taken port is refused before the profiles open.
             listening = socket.create_server((HOST, port))
@@ -145,9 +144,5 @@ def register(app: App, context: Context) -> None:
             return fail(f"port {port} is taken: choose another with --port")
         with listening:
             profiles = _opened(context.home, found, shown_opening(context))
-            try:
-                _serve(profiles, listening, browser=not no_browser, context=context)
-            finally:
-                for profile in profiles:
-                    profile.close()
+            _serve(profiles, listening, browser=not no_browser, context=context)
         return 0

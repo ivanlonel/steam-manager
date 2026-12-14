@@ -18,8 +18,9 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
 
     from steam_manager.profiles import Settings
+    from steam_manager.web.syncs import Runs
 
-__all__ = ["WebProfile", "refused", "served_profile"]
+__all__ = ["WebProfile", "refused", "running_refusal", "served_profile"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,3 +83,17 @@ def served_profile(
     if name is not None and name not in exportable(profile.reader):
         raise HTTPException(404, f"no table or report {name!r}")
     return profile
+
+
+def running_refusal(runs: Runs, steamid: int) -> JSONResponse | None:
+    """
+    Refuse a change the profile's running sync would meet, such as removing the profile.
+
+    :param runs: The syncs.
+    :param steamid: The profile's SteamID64.
+    :return: A 409 naming the profile while its sync runs, otherwise ``None``.
+    """
+    if runs.running() != steamid:
+        return None
+    message = f"a sync is running for {steamid}: wait for it to end, or stop it"
+    return JSONResponse({"error": message}, status_code=409)

@@ -1,12 +1,16 @@
 """What the web interface's tests share: a profile with Portal 2, and a server showing it."""
 
+import asyncio
+import time
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import URL, create_engine, text
+from sqlalchemy import URL, Engine, create_engine, text
+from sqlalchemy.pool import QueuePool
 
 from steam_manager.profiles import DATABASE_FILE, open_profile, read_settings
 from steam_manager.steam.community import INDIVIDUAL_BASE
@@ -14,14 +18,16 @@ from steam_manager.web.app import make_web_app
 from steam_manager.web.common import WebProfile
 from tests._fakes import MemoryStore
 from tests.steam_manager._database import portal_profile
-from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager._steam import FakeSteam, fake_transport
 from tests.steam_manager.cli.conftest import fake_context
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    import threading
+    from collections.abc import AsyncGenerator, Generator
     from pathlib import Path
 
     from steam_manager.actions.context import Context
+    from steam_manager.transport import Transport
 
 STEAMID: Final = INDIVIDUAL_BASE + 1234
 """The profile's SteamID64."""
@@ -99,3 +105,47 @@ def client_fixture(profile: WebProfile, tmp_path: Path) -> Generator[TestClient]
     """
     with TestClient(make_web_app([profile], web_context(tmp_path)), base_url=LOCAL) as client:
         yield client
+
+
+def gated_context(home: Path, gate: threading.Event) -> Context:
+    """
+    Make what the server runs with, its connection to Steam held until a gate opens.
+
+    :param home: The data folder.
+    :param gate: Opened when a sync may talk to Steam.
+    :return: The context.
+    """
+
+    @asynccontextmanager
+    async def connect() -> AsyncGenerator[Transport]:
+        while not gate.is_set():  # noqa: ASYNC110  # the gate is set from the test's thread
+            await asyncio.sleep(0.01)
+        yield fake_transport(FakeSteam())
+
+    return replace(web_context(home), connect=connect)
+
+
+def settled(client: TestClient, steamid: int = STEAMID) -> dict[str, Any]:
+    """
+    Ask for a profile's run until it isn't running, as the Sync page does.
+
+    :param client: The client.
+    :param steamid: The profile.
+    :return: The run's state once it ended, or ``idle``.
+    """
+    deadline = time.monotonic() + 30
+    while (state := client.get(f"/p/{steamid}/sync/progress").json())["state"] == "running":
+        assert time.monotonic() < deadline, "the run never ended"
+        time.sleep(0.02)
+    return cast("dict[str, Any]", state)
+
+
+def idle(engine: Engine) -> int:
+    """
+    Count the connections an engine keeps open while nothing uses them.
+
+    :param engine: The engine, over a SQLite file.
+    :return: The count.
+    """
+    assert isinstance(engine.pool, QueuePool)
+    return engine.pool.checkedin()

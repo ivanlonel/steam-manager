@@ -1,9 +1,11 @@
 """Tests for the Profile page: a profile's folder, settings, sign-in and keys."""
 
 import json
+import threading
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import httpx2
@@ -14,8 +16,11 @@ from sqlalchemy.schema import CreateView
 
 from steam_manager.answers import Kind
 from steam_manager.credentials import (
+    SignIn,
+    recall,
     recall_itad_key,
     recall_twitch_app,
+    remember,
     remember_itad_key,
     remember_twitch_app,
 )
@@ -31,14 +36,18 @@ from steam_manager.profiles import (
     save_settings,
 )
 from steam_manager.web.app import make_web_app
+from steam_manager.web.common import WebProfile
 from tests._fakes import MemoryStore
 from tests.steam_manager._locks import write_locked
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad
-from tests.steam_manager.cli.conftest import NO_STORE, fake_context
+from tests.steam_manager.cli.conftest import GABEN, NO_STORE, Auth, fake_context
 from tests.steam_manager.web.conftest import (
     LOCAL,
     NOON,
     STEAMID,
+    gated_context,
+    idle,
+    settled,
     waiting_writer,
     web_context,
     web_profile,
@@ -46,12 +55,10 @@ from tests.steam_manager.web.conftest import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
-    from pathlib import Path
 
     from httpx2 import Response
 
     from steam_manager.credentials import Credentials
-    from steam_manager.web.common import WebProfile
 
 SAVED: Final = "Saved the settings."
 """What a settings save says."""
@@ -295,11 +302,15 @@ def serving(
     :param home: The data folder.
     :param store: The credential store.
     :param steam: What the services answer; all is well when ``None``.
-    :yield: A client of the server, at its own address.
+    :yield: A client of the server, at its own address; the server is closed afterwards.
     """
     context = replace(fake_context(home, steam or FakeSteam(), store), now=lambda: NOON)
-    with TestClient(make_web_app([profile], context), base_url=LOCAL) as client:
-        yield client
+    app = make_web_app([profile], context)
+    try:
+        with TestClient(app, base_url=LOCAL) as client:
+            yield client
+    finally:
+        app.state.close()
 
 
 def sent(client: TestClient, path: str, body: Mapping[str, object] | None = None) -> Response:
@@ -470,3 +481,210 @@ def test_profile_page_keeps_and_forgets_keys(client: TestClient) -> None:
     ) in page
     assert '<input type="password" name="secret" autocomplete="off" required>' in page
     assert '<input type="password" name="key" autocomplete="off" required>' in page
+
+
+ADD: Final = {"home_country": "US", "fallback_countries": "", "language": "english"}
+"""The Profiles page's form, but for the account."""
+RUNNING: Final = f"a sync is running for {STEAMID}: wait for it to end, or stop it"
+"""What a removal says while the profile's sync runs."""
+
+
+def added(client: TestClient, account: str, **fields: str) -> tuple[int, dict[str, Any]]:
+    """
+    Add a profile, as the Profiles page does.
+
+    :param client: The client.
+    :param account: The account, as typed.
+    :param fields: The settings fields to change from :data:`ADD`'s.
+    :return: The answer's status and JSON.
+    """
+    body = {"account": account} | ADD | fields
+    answer = client.post("/profiles/add", json=body, headers={"Origin": LOCAL})
+    return answer.status_code, answer.json()
+
+
+def removed(client: TestClient) -> tuple[int, dict[str, Any]]:
+    """
+    Remove the profile, as its Profile page does once the user agrees.
+
+    :param client: The client.
+    :return: The answer's status and JSON.
+    """
+    answer = client.post(f"/p/{STEAMID}/remove", json={}, headers={"Origin": LOCAL})
+    return answer.status_code, answer.json()
+
+
+def test_index_with_no_profile_offers_add(tmp_path: Path) -> None:
+    """With no profile, the first page says so and offers to add one."""
+    app = make_web_app([], web_context(tmp_path))
+    with TestClient(app, base_url=LOCAL) as client:
+        page = client.get("/")
+
+    assert page.status_code == 200
+    assert "No profile yet" in page.text
+    assert '<form data-post="/profiles/add">' in page.text
+
+
+def test_profiles_page_lists_and_offers_add(client: TestClient) -> None:
+    """Each profile links its grid and its Profile page, beside its home country; then Add."""
+    page = client.get("/profiles").text
+
+    assert f'<a href="/p/{STEAMID}/grid/v_games">{STEAMID}</a> (BR)' in page
+    assert f'<a href="/p/{STEAMID}/profile">Profile</a>' in page
+    assert '<form data-post="/profiles/add">' in page
+    assert '<input name="account" required>' in page
+    assert '<input name="fallback_countries" value="US">' in page
+    assert '<option value="english" selected>english</option>' in page
+
+
+def test_the_grids_profile_links_the_profiles_page(client: TestClient) -> None:
+    """The grid's SteamID leads to the Profiles page, where another profile is added."""
+    page = client.get(f"/p/{STEAMID}/grid/v_games").text
+
+    assert f'<a href="/profiles">{STEAMID}</a>' in page
+
+
+def test_add_serves_the_new_profile_at_once(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> None:
+    """An added profile is served at once, beside the others, and its Profile page opens."""
+    with serving(profile, tmp_path, store) as client:
+        answer = added(client, f"https://steamcommunity.com/profiles/{GABEN}/")
+        grid = client.get(f"/p/{GABEN}/grid/v_games")
+        index = client.get("/").text
+
+    assert answer == (200, {"go": f"/p/{GABEN}/profile"})
+    assert grid.status_code == 200
+    assert f'<a href="/p/{STEAMID}/grid/v_games">' in index
+    assert f'<a href="/p/{GABEN}/grid/v_games">' in index
+    assert read_settings(tmp_path / str(GABEN)).home_country == "US"
+
+
+def test_add_refuses_invalid_settings_before_any_request(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> None:
+    """Settings that can't be kept are refused before Steam is asked about the account."""
+    steam = FakeSteam()
+    with serving(profile, tmp_path, store, steam) as client:
+        status, answer = added(client, str(GABEN), home_country="B")
+
+    assert status == 400
+    assert answer["error"].startswith("home_country: Value error")
+    assert steam.methods() == []
+    assert not (tmp_path / str(GABEN)).exists()
+
+
+def test_add_refuses_an_unknown_account(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> None:
+    """Text that names no Steam profile is refused, saying so."""
+    with serving(profile, tmp_path, store) as client:
+        answer = added(client, "not a profile")
+
+    assert answer == (400, {"error": "no Steam profile matches 'not a profile'"})
+
+
+def test_adding_twice_says_it_exists(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> None:
+    """An account that has a profile keeps it, and the answer says where it is."""
+    with serving(profile, tmp_path, store) as client:
+        answer = added(client, str(STEAMID))
+
+    assert answer == (400, {"error": f"the account has a profile already: {profile.folder}"})
+
+
+def test_remove_stops_serving_and_deletes(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> None:
+    """A removed profile is signed out, its keys forgotten, its folder deleted, and not served."""
+    auth = Auth(account=STEAMID)
+    remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+    remember_twitch_app(store, STEAMID, TwitchApp(CLIENT_ID, UNSEEN))
+    remember_itad_key(store, STEAMID, ItadKey(KEY))
+    with serving(profile, tmp_path, store, FakeSteam(fail=auth)) as client:
+        answer = removed(client)
+        grid = client.get(f"/p/{STEAMID}/grid/v_games")
+        index = client.get("/").text
+
+    assert answer == (200, {"go": "/"})
+    assert grid.status_code == 404
+    assert "No profile yet" in index
+    assert not profile.folder.exists()
+    assert auth.revoked == [auth.refresh]
+    assert recall(store, STEAMID) is None
+    assert recall_twitch_app(store, STEAMID) is None
+    assert recall_itad_key(store, STEAMID) is None
+
+
+def test_remove_while_its_sync_runs_answers_409(tmp_path: Path) -> None:
+    """While the profile's sync runs, a removal is refused, and the run goes on."""
+    profile = web_profile(tmp_path)
+    gate = threading.Event()
+    app = make_web_app([profile], gated_context(tmp_path, gate))
+    try:
+        with TestClient(app, base_url=LOCAL) as client:
+            sync = client.post(
+                f"/p/{STEAMID}/sync/run", json={"steps": ["lookups"]}, headers={"Origin": LOCAL}
+            )
+            answer = removed(client)
+            gate.set()
+            state = settled(client)
+    finally:
+        gate.set()
+        app.state.close()
+
+    assert sync.status_code == 202
+    assert answer == (409, {"error": RUNNING})
+    assert (profile.folder / SETTINGS_FILE).exists()
+    assert (state["state"], state["code"]) == ("ended", 0)
+
+
+def test_a_removal_that_fails_keeps_serving(
+    client: TestClient, profile: WebProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder another program holds is kept and served; the server let go of its own first."""
+    assert client.get(f"/p/{STEAMID}/grid/v_games").status_code == 200
+    held: list[int] = []
+
+    def in_use(self: Path, _target: Path) -> Path:
+        held.extend(idle(engine) for engine in (profile.reader, profile.writer))
+        raise PermissionError(13, "The process cannot access the file", str(self))
+
+    monkeypatch.setattr(Path, "rename", in_use)
+
+    answer = removed(client)
+
+    reason = "The process cannot access the file; close what has its files open"
+    assert answer == (400, {"error": f"can't remove {profile.folder}: {reason}"})
+    assert held == [0, 0]
+    assert client.get(f"/p/{STEAMID}/grid/v_games").status_code == 200
+
+
+def test_close_releases_added_profiles(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Closing the server closes the profiles it added, as well as those it began with."""
+    closed: list[Path] = []
+    close = WebProfile.close
+
+    def recording(self: WebProfile) -> None:
+        closed.append(self.folder)
+        close(self)
+
+    monkeypatch.setattr(WebProfile, "close", recording)
+    with serving(profile, tmp_path, store) as client:
+        assert added(client, str(GABEN))[0] == 200
+
+    assert sorted(closed) == sorted([profile.folder, tmp_path / str(GABEN)])
+
+
+def test_profile_page_removes_after_asking(client: TestClient, profile: WebProfile) -> None:
+    """Remove asks first, with the command's question."""
+    page = client.get(f"/p/{STEAMID}/profile").text
+
+    question = (
+        f"Remove {profile.folder}, its archive, its database and its tracking statuses and custom"
+        " lists?"
+    )
+    assert f'<form data-post="/p/{STEAMID}/remove" data-confirm="{question}">' in page

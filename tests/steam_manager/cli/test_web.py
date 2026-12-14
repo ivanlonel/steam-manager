@@ -90,14 +90,14 @@ def test_web_needs_the_extra(
     assert "install steam-manager[web]" in capsys.readouterr().err
 
 
-def test_web_without_profiles(
-    run: Run, served: Served, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """With no profile there is nothing to serve."""
-    assert run("web") == 1
+def test_web_without_profiles_serves_the_add_form(run: Run, served: Served) -> None:
+    """With no profile the server still starts, its first page offering to add one."""
+    assert run("web", "--port", "0", "--no-browser") == 0
 
-    assert "no profile yet" in capsys.readouterr().err
-    assert not served
+    [(server, _)] = served
+    assert isinstance(server.config.app, FastAPI)
+    page = TestClient(server.config.app, base_url="http://127.0.0.1").get("/")
+    assert '<form data-post="/profiles/add">' in page.text
 
 
 def test_web_serves_on_localhost(

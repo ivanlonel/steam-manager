@@ -7,28 +7,14 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.pool import QueuePool
 
 from steam_manager.profiles import SettingsError, read_settings
 from steam_manager.web.common import WebProfile, refused, served_profile
 from tests.steam_manager._database import portal_profile
-from tests.steam_manager.web.conftest import STEAMID
+from tests.steam_manager.web.conftest import STEAMID, idle
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from sqlalchemy import Engine
-
-
-def idle(engine: Engine) -> int:
-    """
-    Count the connections an engine keeps open while nothing uses them.
-
-    :param engine: The engine, over a SQLite file.
-    :return: The count.
-    """
-    assert isinstance(engine.pool, QueuePool)
-    return engine.pool.checkedin()
 
 
 def test_a_profile_opens_a_reader_and_a_writer(tmp_path: Path) -> None:

@@ -1,5 +1,5 @@
 // Every form[data-post] sends its fields to its address as JSON, then reloads the page, which
-// shows the change, or opens its data-go address instead. The button used gets the focus back;
+// shows the change, or opens the address its answer names in go, else its data-go, instead. The button used gets the focus back;
 // when it is now disabled, another in its row does, and when the change took its row away or
 // renamed it, the first control of its section does. A form with data-confirm asks first, and a
 // refusal shows its reason. The button used stays disabled while its request runs: a double
@@ -36,8 +36,9 @@ for (const form of document.querySelectorAll("form[data-post]")) {
     }
     try {
       const answer = await sendJSON("POST", form.dataset.post, body);
-      if (form.dataset.go) {
-        window.location.assign(form.dataset.go);
+      const go = answer?.go ?? form.dataset.go;
+      if (go) {
+        window.location.assign(go);
         return;
       }
       const section = form.closest("section[id]")?.id ?? "";

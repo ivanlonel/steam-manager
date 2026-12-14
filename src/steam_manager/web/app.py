@@ -58,6 +58,7 @@ from steam_manager.export import (
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.organize.common import UserDataError, app_count, clean_name, unknown_apps
 from steam_manager.profiles import SettingsError, read_settings, save_settings
+from steam_manager.steam.store import API_LANGUAGES
 from steam_manager.sync import Step
 from steam_manager.web.common import WebProfile, refused, served_profile
 from steam_manager.web.profile import profile_routes
@@ -310,25 +311,30 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     :param context: What the commands run with: the syncs the server starts run with it too,
         and its date dates a change to the user's own data.
     :return: The application, for uvicorn to serve. Its shutdown stops a running sync and waits
-        for it, as Ctrl-C stops the command's; so does ``app.state.stop_syncs()``, for a server
-        that ended without its shutdown.
+        for it, as Ctrl-C stops the command's; so does ``app.state.close()``, for a server
+        that ended without its shutdown, which then closes every profile it serves, those it
+        added included.
     """
     served = {profile.settings.steamid: profile for profile in profiles}
     runs = Runs()
     saving = threading.Lock()  # two saves of a settings file at once would each drop the other's
-    stop_syncs = partial(_stop_syncs, runs)
+
+    def close() -> None:
+        _stop_syncs(runs)
+        for profile in list(served.values()):
+            profile.close()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         yield
-        stop_syncs()
+        _stop_syncs(runs)
 
     environment = Environment(
         loader=PackageLoader("steam_manager.web"), autoescape=True, undefined=StrictUndefined
     )
     environment.filters["apps"] = app_count
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-    app.state.stop_syncs = stop_syncs
+    app.state.close = close
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS))
     app.middleware("http")(_guard)
     app.exception_handler(RequestValidationError)(_unreadable)
@@ -343,7 +349,9 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     _setting(app, served, templates, context.today)
     _syncing(app, served, templates, context, runs)
     _syncing_apps(app, served, context, runs)
-    profile_routes(app, served=served, templates=templates, context=context, saving=saving)
+    profile_routes(
+        app, served=served, templates=templates, context=context, saving=saving, runs=runs
+    )
     return app
 
 
@@ -365,8 +373,14 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
     def index(request: Request) -> Response:
         if len(served) == 1:
             return RedirectResponse(f"/p/{next(iter(served))}/grid/{_FIRST_PAGE}")
-        settings = [profile.settings for profile in served.values()]
-        return templates.TemplateResponse(request, "index.html", {"profiles": settings})
+        return listing(request)
+
+    @app.get("/profiles")
+    def listing(request: Request) -> Response:
+        # Copied first: a profile added or removed meanwhile changes the mapping's size.
+        settings = [profile.settings for profile in list(served.values())]
+        page = {"profiles": settings, "languages": sorted(API_LANGUAGES)}
+        return templates.TemplateResponse(request, "profiles.html", page)
 
     @app.get("/p/{steamid}/grid/{name}")
     def grid(  # pylint: disable=too-many-locals  # the page's query, then what the page shows
