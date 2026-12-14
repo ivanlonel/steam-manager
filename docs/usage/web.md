@@ -201,13 +201,15 @@ then its errors and warnings. The sync renews the profile's sign-in and reads it
 command does; signing in ([Signing in](signin.md)) and keeping keys stay commands.
 
 The sync runs in the server: closing or reloading the page leaves it running, and the Sync page
-shows it again. One runs at a time, whatever the profile, so a second start says
+shows it again. One runs at a time, whatever the profile: another profile's Sync page says
+`A sync is running for 76561197960287930.` until it ends, and a second start says
 
 ```text
 a sync is already running for 76561197960287930: wait for it to end, or stop it
 ```
 
-**Stop** stops it as Ctrl-C stops the command: a load under way ends first, and the page says
+**Stop** stops it as Ctrl-C stops the command: a load under way ends first, the button reads
+**Stopping…** meanwhile, and the page says
 
 ```text
 Stopped. What it fetched is archived; the next sync, or the next start of steam-manager web, loads it.
