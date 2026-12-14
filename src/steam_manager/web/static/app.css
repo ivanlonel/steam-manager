@@ -1,6 +1,13 @@
 :root {
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
+  --series: #257de0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --series: #338ced;
+  }
 }
 
 body {
@@ -64,9 +71,27 @@ h1 {
   font-family: ui-monospace, monospace;
 }
 
-#query button {
+#query button,
+#query select {
   grid-column: 2;
   justify-self: start;
+}
+
+#query .field {
+  display: contents;
+}
+
+#query .field[hidden] {
+  display: none;
+}
+
+.charting figure {
+  margin: 0 0 0.5rem;
+}
+
+.charting .chart {
+  position: relative;
+  height: 60vh;
 }
 
 .menus {
@@ -119,7 +144,8 @@ h1 {
   margin-block-end: 0.5rem;
 }
 
-#error {
+#error,
+.refusal {
   color: #c00;
   white-space: pre-wrap;
 }
@@ -178,13 +204,16 @@ h1 {
   overflow: auto;
 }
 
-.app table {
+.app table,
+.charting table {
   border-collapse: collapse;
   font-size: 0.85rem;
 }
 
 .app th,
-.app td {
+.app td,
+.charting th,
+.charting td {
   padding: 0.15rem 0.5rem;
   border: 1px solid #8884;
   text-align: left;

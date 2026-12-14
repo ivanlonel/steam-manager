@@ -16,7 +16,7 @@ from enum import StrEnum
 from functools import partial
 from tempfile import SpooledTemporaryFile
 from typing import IO, TYPE_CHECKING, Annotated, Final, override
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -60,6 +60,7 @@ from steam_manager.organize.common import UserDataError, app_count, clean_name, 
 from steam_manager.profiles import SettingsError, read_settings, save_settings
 from steam_manager.steam.store import API_LANGUAGES
 from steam_manager.sync import Step
+from steam_manager.web.charts import chart_routes
 from steam_manager.web.common import WebProfile, refused, served_profile
 from steam_manager.web.profile import profile_routes
 from steam_manager.web.signin import signin_routes
@@ -354,6 +355,7 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
         app, served=served, templates=templates, context=context, saving=saving, runs=runs
     )
     signin_routes(app, served=served, context=context, runs=runs)
+    chart_routes(app, served=served, templates=templates)
     return app
 
 
@@ -435,6 +437,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "formats": list(Format),
             "statuses": [each for each, _ in statuses.listed(profile.reader)],
             "lists": [each for each, _ in custom_lists.listed(profile.reader)],
+            "chart": f"/p/{steamid}/chart/{quoted}?{urlencode({'where': where, 'order': order})}",
             "config": config,
         }
         return templates.TemplateResponse(request, "grid.html", context)
