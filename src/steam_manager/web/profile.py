@@ -266,7 +266,7 @@ def _changing(
                 with open_profile(folder):
                     pass  # creates its database and writes the views, as the command's open does
                 profile = WebProfile.open(folder, read_settings(folder))
-            except (OSError, RuntimeError, SQLAlchemyError) as error:
+            except (OSError, RuntimeError, SettingsError, SQLAlchemyError) as error:
                 shutil.rmtree(folder, ignore_errors=True)  # else a retry says it exists
                 failed = f"can't open the new profile: {error}"
                 return JSONResponse({"error": failed}, status_code=500)
