@@ -98,7 +98,7 @@ The owner's order (2026-12-12):
 |    2 | Organizing apps from rows, in bulk on a selection or a search                          | #66–#67               |
 |    3 | Syncs from the browser with progress, and syncing chosen apps on demand                | #70–#73               |
 |    4 | Sign-in, keys and profiles in the browser                                              | #74–#75, #81–#82, #85 |
-|    5 | Charts                                                                                 |                       |
+|    5 | Charts                                                                                 | #87–#88               |
 
 The owner's decisions of 2026-12-12: the browser is for browsing and filtering the reports,
 organizing apps, running syncs, sign-in, keys and profiles, charts, and syncing chosen apps on
