@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from steam_manager.cli.sync import SyncOutcome
+from steam_manager.actions.sync import SyncOutcome
 from steam_manager.web.syncs import STOPPED, RecordedProgress, Runs
 
 if TYPE_CHECKING:

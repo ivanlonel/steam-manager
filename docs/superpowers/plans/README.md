@@ -182,17 +182,7 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 Milestone 3, part 3 fixed or dropped those of milestone 2, part 5 and milestone 3, parts 1 and 2;
-part 4's first pull request fixed twenty of part 3's, and its second takes the other three.
-
-**Milestone 3, part 3**
-
-- `cli/common.py` lazily imports `progress_for` from the `cli/sync.py` command module: the
-  progress classes could move to `cli/output.py`, and `_Steam._progress` repeats
-  `shown_opening`'s console setup.
-- `run_sync` and `run_full_catalog` list no `:raise:` for the errors they let through (rule 6),
-  such as `SettingsError` and a busy `OperationalError`.
-- `web/app.py` and `web/syncs.py` import `run_sync` and `SyncOutcome` from the `cli` package and
-  take its `Context`: move them to a module outside `cli/`.
+part 4's first two pull requests fixed part 3's. None is owed now.
 
 ## The owner's to-dos
 

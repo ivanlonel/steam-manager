@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from cyclopts import App
     from sqlalchemy import Engine
 
-    from steam_manager.cli.common import Context
+    from steam_manager.actions.context import Context
 
 __all__ = ["register"]
 

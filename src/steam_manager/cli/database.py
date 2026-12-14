@@ -24,8 +24,8 @@ if TYPE_CHECKING:
     from datetime import datetime, timedelta
     from pathlib import Path
 
+    from steam_manager.actions.context import Context
     from steam_manager.archive import Stamp
-    from steam_manager.cli.common import Context
 
 __all__ = ["register"]
 

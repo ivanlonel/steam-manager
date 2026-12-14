@@ -21,7 +21,7 @@ from steam_manager.transport import FetchError
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from steam_manager.cli.common import Context
+    from steam_manager.actions.context import Context
 
 __all__ = ["CLIENT_ID", "CLIENT_SECRET", "register"]
 

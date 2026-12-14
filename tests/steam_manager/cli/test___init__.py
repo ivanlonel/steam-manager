@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, NoReturn
 import pytest
 from sqlalchemy.exc import IntegrityError, OperationalError
 
+from steam_manager.actions.context import PROFILE_ENV
 from steam_manager.archive import ARCHIVE_VERSION, Archive
 from steam_manager.cli import ask_secret, connect_to_steam, main
-from steam_manager.cli.common import PROFILE_ENV
 from steam_manager.db.engine import open_database
 from steam_manager.db.steam_schema import ensure_steam_schema
 from steam_manager.db.user_schema import upgrade_user_tables

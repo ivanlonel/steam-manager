@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, NoReturn, override
 import keyring.errors
 import pytest
 
-from steam_manager.cli.common import ProfileChoiceError
+from steam_manager.actions.context import ProfileChoiceError
 from steam_manager.credentials import (
     IGDB_SERVICE,
     ITAD_SERVICE,

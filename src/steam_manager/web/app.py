@@ -28,6 +28,8 @@ from jinja2 import Environment, PackageLoader, StrictUndefined
 from pydantic import BaseModel
 from sqlalchemy.exc import DBAPIError, OperationalError
 
+from steam_manager.actions.context import reported
+from steam_manager.actions.sync import SyncOutcome, run_full_catalog, run_sync
 from steam_manager.browse.app_page import app_images, app_sections
 from steam_manager.browse.grid import (
     PAGE_SIZES,
@@ -43,8 +45,6 @@ from steam_manager.browse.grid import (
     shown_columns,
 )
 from steam_manager.browse.sql import QueryError, and_condition, order_to_front
-from steam_manager.cli.common import reported
-from steam_manager.cli.sync import SyncOutcome, run_full_catalog, run_sync
 from steam_manager.db.engine import BUSY, is_busy
 from steam_manager.db.reports import reports
 from steam_manager.export import (
@@ -78,7 +78,7 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
     from starlette.types import Scope
 
-    from steam_manager.cli.common import Context
+    from steam_manager.actions.context import Context
     from steam_manager.profiles import Settings
     from steam_manager.sync import Progress
     from steam_manager.web.syncs import What, Work

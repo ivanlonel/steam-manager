@@ -12,6 +12,7 @@ import keyring
 from cyclopts import App, CycloptsError, Parameter
 
 from steam_manager import __version__
+from steam_manager.actions.context import Context, reported
 from steam_manager.cli import (
     database,
     export,
@@ -24,14 +25,14 @@ from steam_manager.cli import (
     tracking,
     web,
 )
-from steam_manager.cli.common import Context, fail, reported
+from steam_manager.cli.common import fail
 from steam_manager.profiles import default_home
 from steam_manager.transport import Transport, make_client
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Mapping
 
-    from steam_manager.cli.common import Connect
+    from steam_manager.actions.context import Connect
     from steam_manager.credentials import Credentials
 
 # The submodules are listed so the docs give each a page.
@@ -46,6 +47,7 @@ __all__ = [
     "lists",
     "main",
     "make_app",
+    "output",
     "profile",
     "signin",
     "sync",

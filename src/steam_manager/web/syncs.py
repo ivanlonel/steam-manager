@@ -8,7 +8,7 @@ from typing import Final, Literal, TypedDict, override
 lazy from collections.abc import Callable, Coroutine  # the docs read the type aliases
 
 from steam_manager.sync import Part, Progress
-lazy from steam_manager.cli.sync import SyncOutcome
+lazy from steam_manager.actions.sync import SyncOutcome
 
 __all__ = ["STOPPED", "PartState", "RecordedProgress", "RunState", "Runs", "What", "Work"]
 
