@@ -64,6 +64,10 @@ Until a sync has listed a store's catalog (the `catalog` step, which a plain
 apps alone, and with them, through the client ID, which apps are yours. The summary then ends
 `IGDB: the catalog isn't listed yet; run steam-manager sync catalog.`
 
+A sync of chosen apps, which the browser starts, is the exception: it asks IGDB about the chosen
+apps even before a catalog is listed, so IGDB, and Twitch, learn which apps you chose
+([Syncing chosen apps](web.md#syncing-chosen-apps)).
+
 First the step asks Twitch for a token, which the sync holds in memory alone and never keeps,
 and ends once the step is done with it; a step with nothing stale asks for none. `igdb keep`
 ends the token it checked the Twitch app with too. When Twitch refuses the Twitch app, the step ends, the
