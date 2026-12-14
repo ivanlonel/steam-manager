@@ -233,8 +233,12 @@ class Runs:
         except Exception as error:  # a bug: the page says so, the log shows it
             _LOGGER.exception("the sync of %s failed", run.steamid)
             state, reason = "failed", f"The sync failed: {type(error).__name__}: {error}"
-        with self._lock:
-            run.state, run.outcome, run.reason = state, outcome, reason
+        except BaseException as error:  # SystemExit, say: it ends the thread, as it would
+            state, reason = "failed", f"The sync failed: {type(error).__name__}"
+            raise
+        finally:  # whatever ended it, the run isn't running, and the next may start
+            with self._lock:
+                run.state, run.outcome, run.reason = state, outcome, reason
 
     def running(self) -> int | None:
         """
