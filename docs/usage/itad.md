@@ -51,6 +51,9 @@ error: IsThereAnyDeal refused the API key (HTTP 403): nothing was kept
 
 Keeping a key again replaces the one the profile had. Neither command prints the key.
 
+The web interface's Profile page keeps and forgets the key too, and turns IsThereAnyDeal on and
+off ([A profile's page](web.md#a-profiles-page)).
+
 ## Turning it on
 
 Each request tells IsThereAnyDeal, under your key, which apps your account cares about, so a

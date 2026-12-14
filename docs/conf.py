@@ -39,7 +39,7 @@ nitpicky: Final[bool] = True
 nitpick_ignore_regex: Final[list[tuple[str, str]]] = [
     ("py:class", r"httpx2\..*"),
     # FastAPI and Starlette document themselves with MkDocs, which publishes no inventory.
-    ("py:class", r"(fastapi|starlette)\..*"),
+    ("py:(class|exc)", r"(fastapi|starlette)\..*"),
     ("py:class", r"_(orm|schema)\..*"),
 ]
 # SQLAlchemy builds each mapped class's __init__ inside sqlalchemy.orm.instrumentation, whose

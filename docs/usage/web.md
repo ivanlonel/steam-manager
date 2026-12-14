@@ -21,8 +21,9 @@ Serving on http://127.0.0.1:8765/ (Ctrl-C stops it)
 
 and opens that address in your browser. `--port` chooses another port, from 0 to 65535 (0
 lets the system choose), and `--no-browser` leaves the browser closed. While it runs, it changes
-your tracking statuses and custom lists ([Organizing apps](#organizing-apps)) and runs the syncs
-you start from its Sync page ([Syncing](#syncing)). A sync from the command line can run beside it
+your tracking statuses and custom lists ([Organizing apps](#organizing-apps)), keeps each profile's
+settings and keys ([A profile's page](#a-profiles-page)), and runs the syncs you start from its
+Sync page ([Syncing](#syncing)). A sync from the command line can run beside it
 too, and what a sync loads shows when you reload the page. A profile added while it runs shows
 after a restart.
 
@@ -183,6 +184,43 @@ commands do to the sets themselves ([Tracking statuses and custom lists](trackin
 A name taken, or one holding a control character, is refused with the reason, and a busy database
 gets the same answer as organizing apps.
 
+## A profile's page
+
+**Profile**, linked from every page, shows the profile's folder and the lines
+`steam-manager profile show` prints about its sign-in, IGDB and IsThereAnyDeal
+([Profiles](profiles.md)). Below them, it changes what `profile add` set and keeps the keys:
+
+- **Settings** holds the home country, the fallback countries, separated by commas or spaces, the
+  language, and whether each sync asks Augmented Steam and IsThereAnyDeal. Under **Maximum ages**,
+  each kind of answer takes how long it stays fresh as an ISO 8601 duration, such as `PT12H` for
+  12 hours; an empty box takes the default, which it shows. **Save** checks every box as
+  `profile add` checks its options, and when one is wrong saves nothing and names it:
+
+  ```text
+  home_country: Value error, a country is two letters, such as BR, not 'B'
+  ```
+
+  A new home country changes the reports' prices and currency at once. While a sync loads, it
+  gets the same answer as organizing apps and is not saved.
+
+- **IGDB** keeps the profile's Twitch app ([IGDB's time to beat](igdb.md)): **Keep** asks Twitch to
+  check the client ID and secret, as `igdb keep` does, then keeps them in the system's credential
+  store. **Forget** forgets them, after asking.
+
+- **IsThereAnyDeal** keeps the profile's key the same way ([IsThereAnyDeal's prices](itad.md)).
+  While IsThereAnyDeal is off in the settings, keeping a key says
+
+  ```text
+  Kept the IsThereAnyDeal key. Turn IsThereAnyDeal on in the settings to have each sync ask for prices.
+  ```
+
+  and forgetting it while IsThereAnyDeal is on says to turn it off too, or each sync ends with an
+  error asking for one.
+
+A key or secret goes to the credential store alone: no answer or page shows it once sent, and the
+browser doesn't offer to save it. A sync that runs meanwhile goes on with the keys and settings it
+read when it started.
+
 ## Syncing
 
 **Sync**, linked from every page, runs what `steam-manager sync` and
@@ -197,8 +235,10 @@ gets the same answer as organizing apps.
 
 While it runs, each part shows a bar and its count, as the command's do; a bar whose total isn't
 known yet moves without filling. Once it ends, the page shows what the command prints: the summary,
-then its errors and warnings. The sync renews the profile's sign-in and reads its keys as the
-command does; signing in ([Signing in](signin.md)) and keeping keys stay commands.
+then its errors and warnings, and, when one of them made it end with code 1, a link to the
+profile's page, where the sign-in, keys and settings are ([A profile's page](#a-profiles-page)).
+The sync renews the profile's sign-in and reads its keys as the command does; signing in stays a
+command ([Signing in](signin.md)).
 
 The sync runs in the server: closing or reloading the page leaves it running, and the Sync page
 shows it again. One runs at a time, whatever the profile: another profile's Sync page says
