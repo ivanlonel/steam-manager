@@ -604,6 +604,14 @@ The builder's calls for part 3 (2026-12-13):
   while a run goes on.
 - The page shows each part as a `<progress>`, without a value while its total is unknown, and its
   count as the command's plain lines say it.
+- Chosen apps (`POST …/sync/apps`) are named as organizing names them: `appids` for ticked rows,
+  or `grid` and `where` for every row a filter keeps. No app answers
+  `{"apps": 0, "message": …}`; a search asks first,
+  `Sync <n apps>, every one the filter keeps? It asks every source the profile uses about each again.`,
+  and starts once sent again with `apply`. The run, `what` `apps`, is `run_sync` with the
+  per-app steps, forced, and renews no sign-in, since none of those steps needs one. The grid offers
+  a Sync menu wherever it offers Organize, and an app's page a *Sync this app* button; each opens
+  the Sync page once the run starts. Chosen apps from the command line wait until someone asks.
 
 ### Later milestones
 

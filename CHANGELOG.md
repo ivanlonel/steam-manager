@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Web interface: a grid whose rows name apps has boxes to tick and an Organize menu, which sets or clears the tracking status and adds to or removes from a custom list, for the ticked rows or, once asked, every row the filter keeps. A status or list named for the first time is created on the way.
 - Web interface: an app's page shows its tracking status and custom lists and changes them, and a Statuses and lists page adds, renames and removes the tracking statuses, moves one up or down, and creates, renames and deletes the custom lists.
 - Web interface: a Sync page starts a sync, with the command's steps and options, or a full catalog fetch, shows each part's progress while it runs, and stops it. One runs at a time, in the server, so closing the page leaves it running; Ctrl-C on the server stops it as it stops the command.
+- Web interface: an app's page syncs that app, and a grid's Sync menu syncs the ticked rows or, once asked, every row the filter keeps. Every source the profile asks is asked about the chosen apps again, and about no other app.
 
 ### Changed
 

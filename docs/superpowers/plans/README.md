@@ -96,7 +96,7 @@ The owner's order (2026-12-12):
 | ---: | -------------------------------------------------------------------------------------- | ------------ |
 |    1 | Browsing: the server and the grid, header filters and the column chooser, the app page | #63–#65      |
 |    2 | Organizing apps from rows, in bulk on a selection or a search                          | #66–#67      |
-|    3 | Syncs from the browser with progress, and syncing chosen apps on demand                |              |
+|    3 | Syncs from the browser with progress, and syncing chosen apps on demand                | #70–#73      |
 |    4 | Sign-in, keys and profiles in the browser                                              |              |
 |    5 | Charts                                                                                 |              |
 
@@ -172,9 +172,40 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 ## Deferred minors
 
-Polish the reviews found and the owner chose not to fix yet, by the stage that found them. None
-now: milestone 3, part 3 fixed or dropped those of milestone 2, part 5 and milestone 3, parts 1
-and 2.
+Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
+Milestone 3, part 3 fixed or dropped those of milestone 2, part 5 and milestone 3, parts 1 and 2.
+
+**Milestone 3, part 3**
+
+- The `tracking` and `lists` commands show the `opening` part on every run (a bar on a terminal,
+  `opening: done` on a pipe), though most of their opens skip the load: look at it in a real
+  terminal.
+- `test_set_refused_writes_nothing` checks only standard error's last line: parametrize the
+  expected prefix instead.
+- No test pins that an IGDB batch whose single-app answers failed whole counts as answered for the
+  streak of failed batches.
+- `cli/common.py` lazily imports `progress_for` from the `cli/sync.py` command module: the
+  progress classes could move to `cli/output.py`, and `_Steam._progress` repeats
+  `shown_opening`'s console setup.
+- `_genres` asks the same holder app about the same unnamed genre on every `apps` step (5
+  requests on the owner's copy, a chosen app's sync included), though its answer never names it.
+- `guarded`'s docstring says no step outlasts the limit; `instr` or `replace` over two large
+  values still can (the spec says so).
+- The settings read and save wait a second on every `PermissionError`, so a read-only
+  `settings.json` waits for nothing: gate the wait on Windows.
+- `Section.columns` reads "The table's columns", but a brief section holds three.
+- Stop gives no feedback while a load finishes, and `show()` enables Stop again, so each further
+  click adds a polling loop (`sync.js`): keep one timer and a stopping state.
+- The Sync page's progress bars have no accessible name: give each the part's name as its
+  `aria-label`.
+- A `BaseException` other than `Exception` or `CancelledError` leaves a run `running` for good
+  (`_run` in `web/syncs.py`): record `failed` in a `finally`.
+- Another profile's Sync page says no sync has run while one runs on another profile: name the
+  running profile in the progress JSON.
+- `run_sync` and `run_full_catalog` list no `:raise:` for the errors they let through (rule 6),
+  such as `SettingsError` and a busy `OperationalError`.
+- `web/app.py` and `web/syncs.py` import `run_sync` and `SyncOutcome` from the `cli` package and
+  take its `Context`: move them to a module outside `cli/`.
 
 ## The owner's to-dos
 
