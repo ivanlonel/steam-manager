@@ -121,6 +121,52 @@ def test_chart_page_of_an_unknown_grid_is_404(client: TestClient) -> None:
     assert client.get("/p/1/chart/v_games").status_code == 404
 
 
+@pytest.mark.parametrize(
+    ("params", "caption"),
+    [
+        ({"kind": "bar", "x": "label"}, "60 rows; the 50 largest bars; 10 more not shown"),
+        ({"kind": "bar", "x": "n"}, "60 rows; the first 50 values; 10 more not shown"),
+        ({"kind": "line", "x": "day"}, "60 rows; 10 left out: no date in day"),
+        (
+            {"kind": "scatter", "x": "n", "y": "m"},
+            (
+                "60 rows; 5 left out: no number in n or m;"
+                " the first 2 points in the grid's order; 53 more not shown"
+            ),
+        ),
+    ],
+)
+def test_chart_caption_says_what_is_not_shown(
+    client: TestClient,
+    profile: WebProfile,
+    monkeypatch: pytest.MonkeyPatch,
+    params: dict[str, str],
+    caption: str,
+) -> None:
+    """The caption counts the rows with nothing to place, and the bars or points not shown."""
+    monkeypatch.setattr("steam_manager.browse.chart.MOST_POINTS", 2)
+    monkeypatch.setattr("steam_manager.web.charts.MOST_POINTS", 2)
+    with profile.writer.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE many (label TEXT, n INTEGER, m REAL, day TEXT)")
+        connection.exec_driver_sql(
+            "WITH RECURSIVE i(v) AS (SELECT 0 UNION ALL SELECT v + 1 FROM i WHERE v < 59)"
+            " INSERT INTO many SELECT 'L' || v, v, IIF(v < 5, NULL, v / 2.0),"
+            " IIF(v < 10, NULL, '2020-01-01') FROM i"
+        )
+
+    page = client.get(f"/p/{STEAMID}/chart/many", params=params).text
+
+    assert found_text(_CAPTION, page) == caption
+
+
+def test_chart_page_names_what_a_line_measures(client: TestClient) -> None:
+    """A line chart's label names its measure, its column and its period."""
+    params = {"kind": "line", "x": "steam_release_date", "measure": "avg", "y": "price"}
+    page = client.get(CHART, params=params).text
+
+    assert 'aria-label="Line chart: average of price by year of steam_release_date"' in page
+
+
 def test_chart_page_escapes_its_labels(client: TestClient, profile: WebProfile) -> None:
     """A value holding markup reaches the script as data and the table as text, never as markup."""
     with profile.writer.begin() as connection:
