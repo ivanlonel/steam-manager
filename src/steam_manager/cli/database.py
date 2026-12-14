@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING, Final
 from cyclopts import App
 from sqlalchemy.exc import DatabaseError
 
+from steam_manager.actions.summaries import load_summary
 from steam_manager.archive import Archive
 from steam_manager.cli.common import fail, shown_opening
-from steam_manager.cli.output import load_summary
 from steam_manager.db.engine import is_busy, open_database
 from steam_manager.loader.write import ForeignKeyViolationError, check_foreign_keys
 from steam_manager.profiles import (

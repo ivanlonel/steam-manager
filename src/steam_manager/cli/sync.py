@@ -21,9 +21,9 @@ from rich.progress import (
 )
 from rich.progress import Progress as Bars
 
+from steam_manager.actions.summaries import import_summary, sync_summary
 from steam_manager.answers import Kind
 from steam_manager.cli.common import fail
-from steam_manager.cli.output import import_summary, sync_summary
 from steam_manager.credentials import (
     CredentialStoreError,
     DamagedItadKeyError,
