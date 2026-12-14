@@ -5,7 +5,7 @@ Each action takes the commands' :class:`~steam_manager.actions.context.Context` 
 ended, so a command prints it and the server answers with it.
 """
 
-from steam_manager.actions import context, keys, profiles, summaries, sync
+from steam_manager.actions import context, keys, profiles, signin, summaries, sync
 
 # The submodules are listed so the docs give each a page.
-__all__ = ["context", "keys", "profiles", "summaries", "sync"]
+__all__ = ["context", "keys", "profiles", "signin", "summaries", "sync"]

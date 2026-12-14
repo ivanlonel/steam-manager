@@ -1,24 +1,44 @@
-"""What the commands and the server say about a profile: its sign-in, its keys, its settings."""
+"""Adding and removing profiles, and what the commands and the server say about one."""
 
+import asyncio
+import shutil
 from typing import TYPE_CHECKING, Final
+lazy from pathlib import Path  # the docs read the annotations
 
+from steam_manager.actions.signin import sign_out
 from steam_manager.credentials import (
     CredentialStoreError,
+    NoCredentialStoreError,
+    forget_itad_key,
+    forget_twitch_app,
     recall,
     recall_itad_key,
     recall_twitch_app,
 )
+from steam_manager.profiles import create_profile
+from steam_manager.steam.community import ProfileNotFoundError, resolve_steamid
 from steam_manager.steam.signin import SignInError, token_claims
+from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
     from datetime import datetime
 
     from pydantic import ValidationError
 
+    from steam_manager.actions.context import Context
     from steam_manager.credentials import Credentials
     from steam_manager.profiles import Settings
 
-__all__ = ["NO_ITAD_KEY", "igdb_line", "invalid", "itad_line", "sign_in_line"]
+__all__ = [
+    "NO_ITAD_KEY",
+    "ProfileChangeError",
+    "add_profile",
+    "igdb_line",
+    "invalid",
+    "itad_line",
+    "remove_profile",
+    "sign_in_line",
+]
 
 NO_ITAD_KEY: Final = "IsThereAnyDeal: on, but no key is kept"
 """What :func:`itad_line` says of a profile that asks IsThereAnyDeal without a key to ask with."""
@@ -94,3 +114,60 @@ def itad_line(store: Credentials, settings: Settings) -> str:
     if key is None:
         return NO_ITAD_KEY
     return "IsThereAnyDeal: on"
+
+
+class ProfileChangeError(Exception):
+    """Adding or removing a profile failed; the message says why, and what was kept."""
+
+
+async def add_profile(context: Context, account: str, settings: Settings) -> Path:
+    """
+    Add a profile for a Steam account, whose profile must be public.
+
+    :param context: What the command or the server runs with.
+    :param account: The account's SteamID64, its profile URL, or the name its custom URL ends in.
+    :param settings: The profile's settings, already checked: their SteamID is the account's.
+    :return: The new profile's folder.
+    :raise ProfileChangeError: When the account isn't found, Steam doesn't answer, or the account
+        has a profile already.
+    """
+    try:
+        async with context.connect() as transport:
+            steamid = await resolve_steamid(transport, account)
+        return create_profile(context.home, settings.model_copy(update={"steamid": steamid}))
+    except (ProfileNotFoundError, FetchError) as error:
+        raise ProfileChangeError(str(error)) from error
+    except FileExistsError as error:
+        message = f"the account has a profile already: {error.filename}"
+        raise ProfileChangeError(message) from error
+
+
+async def remove_profile(context: Context, folder: Path) -> None:
+    """
+    Remove a profile: sign it out, forget its Twitch app and IsThereAnyDeal key, delete its folder.
+
+    :param context: What the command or the server runs with.
+    :param folder: The profile's folder.
+    :raise ProfileChangeError: When the sign-out or the credential store fails, or another program
+        holds the folder's files; the profile is kept.
+    """
+    steamid = int(folder.name)  # named by its folder, whose settings may be what is broken
+    try:
+        await sign_out(context, steamid)
+        forget_twitch_app(context.credentials(), steamid)
+        forget_itad_key(context.credentials(), steamid)
+    except NoCredentialStoreError:
+        pass  # nowhere to keep a sign-in, a Twitch app or a key, so none to end
+    except (CredentialStoreError, SignInError, FetchError) as error:
+        message = f"{error}; {folder} was kept"
+        raise ProfileChangeError(message) from error
+    # Moved aside first: on Windows a file a SQL tool holds open makes the move fail before
+    # anything is deleted, instead of leaving half a profile.
+    doomed = folder.with_name(f".{folder.name}.removing")
+    try:
+        await asyncio.to_thread(folder.rename, doomed)
+    except OSError as error:
+        reason = error.strerror or error
+        message = f"can't remove {folder}: {reason}; close what has its files open"
+        raise ProfileChangeError(message) from error
+    await asyncio.to_thread(shutil.rmtree, doomed)
