@@ -207,11 +207,8 @@ def nice_step(span: float, bins: int, *, whole: bool) -> float:
     if raw <= 0:
         return 1
     power = math.floor(math.log10(raw))
-    step: float = 1
-    for mantissa in (1, 2, 5, 10):
-        step = mantissa * 10**power if power >= 0 else mantissa / 10**-power
-        if step >= raw:
-            break
+    steps = (m * 10**power if power >= 0 else m / 10**-power for m in (1, 2, 5, 10))
+    step: float = next(each for each in steps if each >= raw)  # 10 x 10**power always is
     return max(step, 1) if whole else step
 
 
@@ -529,14 +526,11 @@ def read_chart(  # pylint: disable=too-many-locals  # each kind's figures, kept 
     :param order: The user's ORDER BY, without the keywords; it chooses a scatter chart's points.
     :param seconds: How long the chart's queries may run together.
     :return: The chart.
-    :raise steam_manager.browse.sql.QueryError: When the grid has no columns, its columns can't
-        draw the chart, a fragment is refused, a line's dates span too many periods, SQLite
+    :raise steam_manager.browse.sql.QueryError: When its columns can't draw the chart, a fragment
+        is refused, a line's dates span too many periods, SQLite
         refuses or fails a query, or they run past the time limit; the message says which.
     """
     kinds = {column.name: column.kind for column in columns}
-    if not kinds:
-        message = f"no table or report {name!r}"
-        raise QueryError(message)
     _check(ask, kinds, name)
     check_fragment(order, what="the order")
     base = select_text(name, columns=(), where=where, order="")
