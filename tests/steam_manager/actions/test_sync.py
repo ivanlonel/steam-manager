@@ -13,8 +13,8 @@ from steam_manager.cli.output import PlainProgress
 from steam_manager.credentials import SignIn, remember
 from steam_manager.profiles import DATABASE_FILE
 from steam_manager.sync import Step
+from tests.steam_manager._accounts import ACCESS, GABEN, Auth, add_profile, fake_context
 from tests.steam_manager._steam import FakeSteam
-from tests.steam_manager.cli.conftest import ACCESS, GABEN, Auth, add_profile, fake_context
 
 if TYPE_CHECKING:
     from pathlib import Path

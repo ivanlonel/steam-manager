@@ -38,9 +38,9 @@ from steam_manager.web import app as web_app
 from steam_manager.web.app import CONTENT_SECURITY_POLICY, make_web_app
 from steam_manager.web.syncs import STOPPED
 from tests._fakes import MemoryStore
+from tests.steam_manager._accounts import fake_context
 from tests.steam_manager._locks import write_locked
 from tests.steam_manager._steam import FakeSteam
-from tests.steam_manager.cli.conftest import fake_context
 from tests.steam_manager.web.conftest import (
     LOCAL,
     NOON,

@@ -8,8 +8,9 @@ import pytest
 
 from steam_manager.credentials import ITAD_SERVICE, recall_itad_key, remember_itad_key
 from steam_manager.itad import ItadKey
+from tests.steam_manager._accounts import GABEN, NO_STORE, add_profile
 from tests.steam_manager._steam import FakeSteam, refused_by_itad
-from tests.steam_manager.cli.conftest import GABEN, NO_STORE, add_profile, itad_on, piped_app
+from tests.steam_manager.cli.conftest import itad_on, piped_app
 
 if TYPE_CHECKING:
     from pathlib import Path

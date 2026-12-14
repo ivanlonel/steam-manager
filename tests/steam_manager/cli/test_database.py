@@ -9,7 +9,7 @@ from steam_manager.actions.summaries import HEALTHY
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE, open_profile
-from tests.steam_manager.cli.conftest import NOW, add_profile
+from tests.steam_manager._accounts import NOW, add_profile
 from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:

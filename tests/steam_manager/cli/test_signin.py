@@ -12,9 +12,7 @@ from rich.console import Console
 from steam_manager.cli.signin import code_display, code_lines
 from steam_manager.credentials import SERVICE, SignIn, recall, remember
 from tests._fakes import FailingWrites, MemoryStore
-from tests.steam_manager._steam import FakeSteam
-from tests.steam_manager._tokens import fake_token
-from tests.steam_manager.cli.conftest import (
+from tests.steam_manager._accounts import (
     ACCESS,
     GABEN,
     NO_STORE,
@@ -22,9 +20,11 @@ from tests.steam_manager.cli.conftest import (
     OTHER,
     REPLACEMENT,
     Auth,
-    Terminal,
     add_profile,
 )
+from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager._tokens import fake_token
+from tests.steam_manager.cli.conftest import Terminal
 
 if TYPE_CHECKING:
     from pathlib import Path

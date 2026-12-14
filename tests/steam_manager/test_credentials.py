@@ -36,9 +36,9 @@ from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
 from steam_manager.steam.signin import SignInError
 from tests._fakes import FailingWrites, FakeClock, MemoryStore, transport_for
+from tests.steam_manager._accounts import ACCESS, REPLACEMENT, Auth
 from tests.steam_manager._steam import FakeSteam, fake_transport
 from tests.steam_manager._tokens import fake_token
-from tests.steam_manager.cli.conftest import ACCESS, REPLACEMENT, Auth
 
 NO_STORE: Final = NoStore()  # type: ignore[no-untyped-call]  # keyring leaves __init__ bare
 """What ``keyring.get_keyring()`` gives on a system without a credential store."""

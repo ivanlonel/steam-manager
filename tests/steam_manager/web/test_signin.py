@@ -9,9 +9,9 @@ from steam_manager.actions.signin import CODE, SCAN, SIGNED_IN
 from steam_manager.credentials import SignIn, recall, remember
 from steam_manager.steam.signin import Guard
 from steam_manager.web.signin import signin_routes
+from tests.steam_manager._accounts import Auth
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager._tokens import fake_token
-from tests.steam_manager.cli.conftest import Auth
 from tests.steam_manager.test_credentials import LockedStore
 from tests.steam_manager.web.conftest import (
     NOON,

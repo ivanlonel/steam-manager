@@ -27,18 +27,10 @@ from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
 from steam_manager.profiles import SETTINGS_FILE
 from tests._fakes import LockedServiceStore, MemoryStore
+from tests.steam_manager._accounts import GABEN, NO_STORE, NOW, OTHER, Auth, add_profile
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager._tokens import fake_token
-from tests.steam_manager.cli.conftest import (
-    GABEN,
-    NO_STORE,
-    NOW,
-    OTHER,
-    Auth,
-    Terminal,
-    add_profile,
-    itad_on,
-)
+from tests.steam_manager.cli.conftest import Terminal, itad_on
 
 if TYPE_CHECKING:
     from tests.steam_manager.cli.conftest import Run

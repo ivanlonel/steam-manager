@@ -10,8 +10,9 @@ from steam_manager.db.schema.apps import App
 from steam_manager.organize import statuses
 from steam_manager.organize.statuses import Tracked
 from steam_manager.profiles import DATABASE_FILE
+from tests.steam_manager._accounts import NOW, add_profile
 from tests.steam_manager._database import first_opened
-from tests.steam_manager.cli.conftest import NOW, Terminal, add_profile
+from tests.steam_manager.cli.conftest import Terminal
 
 if TYPE_CHECKING:
     from pathlib import Path

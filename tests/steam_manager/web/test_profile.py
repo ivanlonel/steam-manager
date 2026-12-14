@@ -37,9 +37,9 @@ from steam_manager.profiles import (
 from steam_manager.web.app import make_web_app
 from steam_manager.web.common import WebProfile, changing_profile
 from tests._fakes import MemoryStore
+from tests.steam_manager._accounts import GABEN, NO_STORE, Auth
 from tests.steam_manager._locks import write_locked
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad
-from tests.steam_manager.cli.conftest import GABEN, NO_STORE, Auth
 from tests.steam_manager.web.conftest import (
     LOCAL,
     STEAMID,

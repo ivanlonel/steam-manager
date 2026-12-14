@@ -28,9 +28,9 @@ from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
 from steam_manager.profiles import SETTINGS_FILE, Settings, read_settings
 from steam_manager.steam.community import INDIVIDUAL_BASE
+from tests.steam_manager._accounts import GABEN, Auth, fake_context
+from tests.steam_manager._accounts import add_profile as profile_for_gaben
 from tests.steam_manager._steam import FakeSteam
-from tests.steam_manager.cli.conftest import GABEN, Auth, fake_context
-from tests.steam_manager.cli.conftest import add_profile as profile_for_gaben
 from tests.steam_manager.test_credentials import LockedStore
 
 if TYPE_CHECKING:

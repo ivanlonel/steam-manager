@@ -5,8 +5,9 @@ from typing import TYPE_CHECKING
 
 from steam_manager.organize import custom_lists
 from steam_manager.profiles import DATABASE_FILE
+from tests.steam_manager._accounts import add_profile
 from tests.steam_manager._database import first_opened
-from tests.steam_manager.cli.conftest import Terminal, add_profile
+from tests.steam_manager.cli.conftest import Terminal
 
 if TYPE_CHECKING:
     from pathlib import Path
