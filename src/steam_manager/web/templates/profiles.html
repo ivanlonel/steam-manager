@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Profiles · steam-manager{% endblock %}
+{% block body %}
+<main class="profiles">
+  <h1>steam-manager</h1>
+  <p id="error" role="alert"></p>
+  <p id="message" role="status"></p>
+  <section id="profiles" aria-labelledby="profiles-title">
+    <h2 id="profiles-title">Profiles</h2>
+    {% if profiles %}
+    <ul>
+      {% for profile in profiles %}
+      <li><a href="/p/{{ profile.steamid }}/grid/v_games">{{ profile.steamid }}</a> ({{ profile.home_country }}) <a href="/p/{{ profile.steamid }}/profile">Profile</a></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p>No profile yet: add one below.</p>
+    {% endif %}
+  </section>
+  <section id="add" aria-labelledby="add-title">
+    <h2 id="add-title">Add a profile</h2>
+    <p>For a Steam account whose profile is public. Steam is asked which account it is, then the profile's folder is made, empty until its first sync.</p>
+    <form data-post="/profiles/add">
+      <label>Account: its SteamID64, its profile URL, or the name its custom URL ends in <input name="account" required></label>
+      <label>Home country, whose prices the reports show <input name="home_country" size="2" required></label>
+      <label>Fallback countries, asked in order for the apps the earlier ones don't sell <input name="fallback_countries" value="US"></label>
+      <label>Language of Steam's answers <select name="language">
+        {% for code in languages %}
+        <option value="{{ code }}"{% if code == "english" %} selected{% endif %}>{{ code }}</option>
+        {% endfor %}
+      </select></label>
+      <label><input type="checkbox" name="augmented_steam"> Ask Augmented Steam's server, in each sync, for HowLongToBeat's times and other figures about the account apps, which tells it their ids</label>
+      <label><input type="checkbox" name="itad"> Ask IsThereAnyDeal, in each sync, for the account apps' prices at other stores, with the profile's key</label>
+      <button>Add</button>
+    </form>
+  </section>
+</main>
+<script type="module" src="/static/forms.js"></script>
+{% endblock %}

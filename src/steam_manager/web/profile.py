@@ -1,6 +1,7 @@
 """The Profile page: a profile's folder, sign-in and keys, and the form that saves its settings."""
 
 import asyncio
+import threading
 from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Annotated, Final
@@ -11,7 +12,15 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy.exc import OperationalError
 
 from steam_manager.actions.keys import KeyRefusedError, keep_itad_key, keep_twitch_app
-from steam_manager.actions.profiles import igdb_line, invalid, itad_line, sign_in_line
+from steam_manager.actions.profiles import (
+    ProfileChangeError,
+    add_profile,
+    igdb_line,
+    invalid,
+    itad_line,
+    remove_profile,
+    sign_in_line,
+)
 from steam_manager.credentials import CredentialStoreError, forget_itad_key, forget_twitch_app
 from steam_manager.db.engine import BUSY, is_busy
 from steam_manager.db.reports import create_views
@@ -20,21 +29,22 @@ from steam_manager.profiles import (
     SETTINGS_FILE,
     Settings,
     SettingsError,
+    open_profile,
     read_settings,
     save_settings,
 )
+from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.store import API_LANGUAGES
-from steam_manager.web.common import refused, served_profile
+from steam_manager.web.common import WebProfile, refused, running_refusal, served_profile
 
 if TYPE_CHECKING:
-    import threading
     from collections.abc import Mapping, MutableMapping
 
     from fastapi import FastAPI
     from fastapi.templating import Jinja2Templates
 
     from steam_manager.actions.context import Context
-    from steam_manager.web.common import WebProfile
+    from steam_manager.web.syncs import Runs
 
 __all__ = [
     "KEPT_TWITCH_APP",
@@ -58,6 +68,8 @@ TURN_OFF: Final = " Turn IsThereAnyDeal off too, or each sync ends with an error
 """What forgetting the key adds while the profile asks IsThereAnyDeal."""
 _DURATION: Final = TypeAdapter(timedelta)
 """Writes a maximum age as ISO 8601, as the settings file holds it."""
+_STAND_IN: Final = INDIVIDUAL_BASE + 1
+"""The SteamID an addition's settings are checked with, before the account's is known."""
 
 
 class _TwitchApp(BaseModel):
@@ -130,15 +142,19 @@ def profile_routes(
     templates: Jinja2Templates,
     context: Context,
     saving: threading.Lock,
+    runs: Runs,
 ) -> None:
     """
-    Add the Profile page, and the route its settings form sends to.
+    Add the Profile page, and the routes its forms and the Profiles page's send to.
 
     :param app: The application.
-    :param served: The profiles, by SteamID64; a save serves the profile with its new settings.
+    :param served: The profiles, by SteamID64; a save serves the profile with its new settings,
+        an addition serves a new profile, and a removal stops serving one.
     :param templates: The pages' templates.
-    :param context: What the server runs with: the credential store, and the time.
+    :param context: What the server runs with: the credential store, the connection, and the
+        time.
     :param saving: Held while the profile's settings file is rewritten.
+    :param runs: The syncs, which a profile's removal waits for.
     """
 
     @app.get("/p/{steamid}/profile")
@@ -192,6 +208,7 @@ def profile_routes(
         return JSONResponse({"message": SAVED})
 
     _keys(app, served, context)
+    _changing(app, served, context, runs)
 
 
 def _restore_views(profile: WebProfile, home_country: str) -> None:
@@ -208,6 +225,55 @@ def _restore_views(profile: WebProfile, home_country: str) -> None:
     except OperationalError as error:
         if not is_busy(error):
             raise
+
+
+def _changing(
+    app: FastAPI, served: MutableMapping[int, WebProfile], context: Context, runs: Runs
+) -> None:
+    """
+    Add the routes that add a profile, served at once, and remove one, once its sync ends.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param context: What the server runs with: the data folder, the credential store, and the
+        connection.
+    :param runs: The syncs.
+    """
+    changing = threading.Lock()  # one addition or removal at a time: each changes `served`
+
+    @app.post("/profiles/add")
+    def add(fields: Annotated[dict[str, str], Body()]) -> Response:
+        try:
+            # Checked before the lookup, with a stand-in SteamID, so a typo costs no request.
+            settings = form_settings(fields, Settings(steamid=_STAND_IN, home_country="US"))
+        except SettingsError as error:
+            return refused(error)
+        with changing:
+            try:
+                folder = asyncio.run(add_profile(context, fields.get("account", ""), settings))
+            except ProfileChangeError as error:
+                return refused(error)
+            with open_profile(folder):
+                pass  # creates its database and writes the views, as the command's open does
+            profile = WebProfile.open(folder, read_settings(folder))
+            served[profile.settings.steamid] = profile
+        return JSONResponse({"go": f"/p/{profile.settings.steamid}/profile"})
+
+    @app.post("/p/{steamid}/remove")
+    def remove(steamid: int) -> Response:
+        with changing:
+            profile = served_profile(served, steamid)
+            if (refusal := running_refusal(runs, steamid)) is not None:
+                return refusal
+            # Its files let go of first: on Windows the server's own connections would hold them.
+            del served[steamid]
+            profile.close()
+            try:
+                asyncio.run(remove_profile(context, profile.folder))
+            except ProfileChangeError as error:
+                served[steamid] = profile  # its engines connect again as they are used
+                return refused(error)
+        return JSONResponse({"go": "/"})
 
 
 def _keys(app: FastAPI, served: Mapping[int, WebProfile], context: Context) -> None:
