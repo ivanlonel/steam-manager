@@ -17,13 +17,13 @@
         <span class="name">{{ status }}</span> <span class="count">{{ count|apps }}</span>
         <form data-post="{{ base }}/statuses/move">
           <input type="hidden" name="name" value="{{ status }}">
-          <button name="up" value="true" aria-label="Move {{ status }} up" data-key="up:{{ status }}"{% if loop.first %} disabled{% endif %}>Up</button>
-          <button name="up" value="false" aria-label="Move {{ status }} down" data-key="down:{{ status }}"{% if loop.last %} disabled{% endif %}>Down</button>
+          <button type="submit" name="up" value="true" aria-label="Move {{ status }} up" data-key="up:{{ status }}"{% if loop.first %} disabled{% endif %}>Up</button>
+          <button type="submit" name="up" value="false" aria-label="Move {{ status }} down" data-key="down:{{ status }}"{% if loop.last %} disabled{% endif %}>Down</button>
         </form>
         <form data-post="{{ base }}/statuses/rename">
           <input type="hidden" name="name" value="{{ status }}">
           <input name="new" aria-label="New name for {{ status }}" required autocomplete="off" spellcheck="false">
-          <button aria-label="Rename {{ status }}" data-key="rename:{{ status }}">Rename</button>
+          <button type="submit" aria-label="Rename {{ status }}" data-key="rename:{{ status }}">Rename</button>
         </form>
         <form data-post="{{ base }}/statuses/remove">
           <input type="hidden" name="name" value="{{ status }}">
@@ -33,14 +33,14 @@
             {% for other, _ in statuses if other != status %}<option value="{{ other }}">{{ other }}</option>{% endfor %}
           </select>
           {% endif %}
-          <button aria-label="Remove {{ status }}" data-key="remove:{{ status }}">Remove</button>
+          <button type="submit" aria-label="Remove {{ status }}" data-key="remove:{{ status }}">Remove</button>
         </form>
       </li>
       {% endfor %}
     </ol>
     <form data-post="{{ base }}/statuses/add">
       <label>Add a status <input name="name" required autocomplete="off" spellcheck="false"></label>
-      <button data-key="add-status">Add</button>
+      <button type="submit" data-key="add-status">Add</button>
     </form>
   </section>
   <section id="lists">
@@ -52,18 +52,18 @@
         <form data-post="{{ base }}/lists/rename">
           <input type="hidden" name="name" value="{{ list }}">
           <input name="new" aria-label="New name for {{ list }}" required autocomplete="off" spellcheck="false">
-          <button aria-label="Rename {{ list }}" data-key="rename-list:{{ list }}">Rename</button>
+          <button type="submit" aria-label="Rename {{ list }}" data-key="rename-list:{{ list }}">Rename</button>
         </form>
         <form data-post="{{ base }}/lists/delete"{% if count %} data-confirm="Delete the list {{ list }} and its {{ count|apps }}?"{% endif %}>
           <input type="hidden" name="name" value="{{ list }}">
-          <button aria-label="Delete {{ list }}" data-key="delete-list:{{ list }}">Delete</button>
+          <button type="submit" aria-label="Delete {{ list }}" data-key="delete-list:{{ list }}">Delete</button>
         </form>
       </li>
       {% endfor %}
     </ul>
     <form data-post="{{ base }}/lists/create">
       <label>Create a list <input name="name" required autocomplete="off" spellcheck="false"></label>
-      <button data-key="create-list">Create</button>
+      <button type="submit" data-key="create-list">Create</button>
     </form>
   </section>
 </main>

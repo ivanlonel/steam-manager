@@ -266,3 +266,21 @@ repos:
           - rust-just==1.59.0  # sync-with-uv
         pass_filenames: false
         files: ^justfile$
+
+      - id: djlint
+        name: djLint
+        # Lint only: the templates keep the layout they were written with.
+        entry: djlint --lint
+        language: python
+        additional_dependencies:
+          - djlint==1.54.8  # sync-with-uv
+          # Its engines, pinned so they too change only with uv.lock.
+          - click==8.5.1  # sync-with-uv
+          - cssbeautifier==2.0.3  # sync-with-uv
+          - editorconfig==0.17.1  # sync-with-uv
+          - jsbeautifier==2.0.3  # sync-with-uv
+          - json5==0.17.3  # sync-with-uv
+          - pathspec==1.1.1  # sync-with-uv
+          - pyyaml==6.0.4  # sync-with-uv
+          - regex==2026.12.10  # sync-with-uv
+        files: ^src/steam_manager/web/templates/.*\.html$
