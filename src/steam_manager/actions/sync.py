@@ -274,6 +274,7 @@ async def run_sync(  # pylint: disable=too-many-locals  # the command's options,
     :return: What the run ended with; its code is the ``sync`` command's.
     :raise SettingsError: When the profile's settings can't be read.
     :raise sqlalchemy.exc.OperationalError: When another program holds the profile's files.
+    :raise sqlalchemy.exc.DatabaseError: When the profile's archive or database isn't SQLite.
     :raise DatabaseVersionError: When a newer release migrated the profile's database.
     :raise ArchiveVersionError: When a newer release wrote the profile's archive.
     :raise ArchiveLayoutError: When the profile's archive holds tables an archive doesn't.
@@ -348,6 +349,7 @@ async def run_full_catalog(
         failing.
     :raise SettingsError: When the profile's settings can't be read.
     :raise sqlalchemy.exc.OperationalError: When another program holds the profile's files.
+    :raise sqlalchemy.exc.DatabaseError: When the profile's archive or database isn't SQLite.
     :raise DatabaseVersionError: When a newer release migrated the profile's database.
     :raise ArchiveVersionError: When a newer release wrote the profile's archive.
     :raise ArchiveLayoutError: When the profile's archive holds tables an archive doesn't.
