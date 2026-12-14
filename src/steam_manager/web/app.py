@@ -185,7 +185,10 @@ class _Chosen(BaseModel):
     """Chosen apps: ticked, or kept by a grid's filter."""
 
     appids: list[int] | None = None
-    """The apps ticked, or ``None`` for those a grid's filter keeps; one no app has is skipped."""
+    """
+    The apps ticked, or ``None`` for those a grid's filter keeps. Organizing skips one no app
+    has; a sync still asks the sources about it.
+    """
     grid: str | None = None
     """The table or report whose filter keeps the apps, or ``None`` for ticked apps."""
     where: str = ""

@@ -1,8 +1,9 @@
 // Every form[data-post] sends its fields to its address as JSON, then reloads the page, which
-// shows the change, or opens its data-go address instead. The button used gets the focus back; when it is now disabled, another in its
-// row does, and when the change took its row away or renamed it, the first control of its
-// section does. A form with data-confirm asks first, and a refusal shows its reason. The button
-// used stays disabled while its request runs: a double click on Down would move a status twice.
+// shows the change, or opens its data-go address instead. The button used gets the focus back;
+// when it is now disabled, another in its row does, and when the change took its row away or
+// renamed it, the first control of its section does. A form with data-confirm asks first, and a
+// refusal shows its reason. The button used stays disabled while its request runs: a double
+// click on Down would move a status twice.
 import { sendJSON } from "./request.js";
 
 const FOCUS = "steam-manager:focus";
