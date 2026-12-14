@@ -1016,9 +1016,30 @@ def _started(runs: Runs, steamid: int, what: What, work: Work) -> Response:
     """
     running = runs.start(steamid, what, partial(_ending, work))
     if running is not None:
-        message = f"a sync is already running for {running}: wait for it to end, or stop it"
-        return JSONResponse({"error": message}, status_code=409)
+        return _already_running(running)
     return JSONResponse(runs.state(steamid), status_code=202)
+
+
+def _running_refusal(runs: Runs) -> JSONResponse | None:
+    """
+    Refuse a start while a run goes on, before any work to prepare it.
+
+    :param runs: The syncs.
+    :return: The 409 naming the profile whose run goes on, or ``None`` when none does.
+    """
+    running = runs.running()
+    return None if running is None else _already_running(running)
+
+
+def _already_running(steamid: int) -> JSONResponse:
+    """
+    Say a start waits for the run going on.
+
+    :param steamid: The SteamID64 of the profile whose run goes on.
+    :return: The 409.
+    """
+    message = f"a sync is already running for {steamid}: wait for it to end, or stop it"
+    return JSONResponse({"error": message}, status_code=409)
 
 
 def _syncing_apps(
@@ -1036,6 +1057,8 @@ def _syncing_apps(
     @app.post("/p/{steamid}/sync/apps")
     def sync_apps(steamid: int, asked: _Chosen) -> Response:
         profile = _served(served, steamid, asked.grid)
+        if (refusal := _running_refusal(runs)) is not None:
+            return refusal  # before the filter's question, which a start couldn't follow
         try:
             appids, none = _chosen_appids(profile, asked)
         except (UserDataError, QueryError) as error:

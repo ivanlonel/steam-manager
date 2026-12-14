@@ -1393,9 +1393,14 @@ def test_one_sync_at_a_time_whatever_the_profile(tmp_path: Path) -> None:
             sync = client.post(f"/p/{STEAMID}/sync/run", json={}, headers={"Origin": LOCAL})
             assert (sync.status_code, sync.json()["state"]) == (202, "running")
             for steamid in (STEAMID, STEAMID + 1):
-                for what in ("run", "catalog"):
+                for what, body in (
+                    ("run", {}),
+                    ("catalog", {}),
+                    # Refused before the filter is read, which would ask first or count none.
+                    ("apps", {"grid": "app"}),
+                ):
                     answer = client.post(
-                        f"/p/{steamid}/sync/{what}", json={}, headers={"Origin": LOCAL}
+                        f"/p/{steamid}/sync/{what}", json=body, headers={"Origin": LOCAL}
                     )
                     assert (answer.status_code, answer.json()) == (409, {"error": running})
             gate.set()
