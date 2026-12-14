@@ -126,6 +126,14 @@ apps first and asking; it fetches only the chosen apps, not the apps they point 
 starts a sync, with its steps and options, and the full catalog fetch, not an import. Its plan is
 `2026-12-13-m3-part3-web-sync.md`.
 
+The owner's decisions of 2026-12-14, for part 4: the browser signs a profile in by all three ways
+(the QR code, the account name and password with Steam Guard, a pasted token) and out; it keeps and
+forgets both the Twitch app and the IsThereAnyDeal key, each checked by its service first, and turns
+the `itad` setting on and off; it adds a profile, served at once, edits a profile's settings
+(countries, language, the opt-ins, the maximum ages), and removes one, asking first; and `web`
+starts with no profile, offering to add the first. Its plan is
+`2026-12-14-m3-part4-web-profiles.md`.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
