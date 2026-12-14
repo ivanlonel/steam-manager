@@ -1,11 +1,21 @@
 """Tests for how a command shows the parts of its run: bars on a terminal, lines on a pipe."""
 
 import io
+import sys
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from rich.console import Console
 
-from steam_manager.cli.output import PlainProgress, RichProgress, progress_for
-from tests.steam_manager.cli.conftest import Terminal
+from steam_manager.cli.output import PlainProgress, RichProgress, progress_for, stderr_progress
+from tests._fakes import MemoryStore
+from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager.cli.conftest import Terminal, fake_context
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
 
 
 def test_the_loading_part_says_ctrl_c_waits() -> None:
@@ -155,3 +165,16 @@ def test_forced_color_on_a_pipe_still_gets_lines() -> None:
     console = Console(file=io.StringIO(), _environ={"FORCE_COLOR": "1"})
 
     assert isinstance(progress_for(console), PlainProgress)
+
+
+def test_stderr_progress_reads_the_contexts_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The context's environment, not the process's, decides whether standard error gets bars."""
+    monkeypatch.setattr(sys, "stderr", Terminal())
+    context = fake_context(tmp_path, FakeSteam(), MemoryStore())
+
+    assert isinstance(stderr_progress(context), RichProgress)
+    assert isinstance(
+        stderr_progress(replace(context, environ={"TTY_COMPATIBLE": "0"})), PlainProgress
+    )
