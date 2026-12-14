@@ -36,7 +36,10 @@ class Section:
     column: str | None
     """The column naming the app; ``None`` for a table keyed by the offers its store page sells."""
     columns: list[str]
-    """The table's columns, in order."""
+    """
+    The columns shown, in order: the table's, or ``appid``, ``name`` and ``type`` for a brief
+    section of another app's ``app`` row.
+    """
     rows: list[tuple[object, ...]]
     """The rows naming the app, in the table's key order."""
 

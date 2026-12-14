@@ -232,7 +232,9 @@ def guarded(connection: Connection, *, seconds: float | None) -> Generator[None]
     """
     Run the user's SQL with SQLite allowing nothing but reading, and stopping it in time.
 
-    One value may hold at most 16 MiB meanwhile, so that no single step outlasts the limit.
+    One value may hold at most 16 MiB meanwhile, so that no step building one, such as
+    ``randomblob``, outlasts the limit; a step that only compares values, such as ``instr`` over
+    two large ones, still can.
 
     :param connection: The connection the SQL runs on.
     :param seconds: How long it may run before it is interrupted; ``None`` for as long as it takes.
