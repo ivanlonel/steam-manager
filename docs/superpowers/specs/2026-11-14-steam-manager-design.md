@@ -597,15 +597,19 @@ The builder's calls for part 3 (2026-12-13):
   every one), `force`, `catalog_reviews` and `augmented_all`; `POST …/sync/catalog` takes
   `force`, and the page asks first, `Fetch a full entry for every app the catalog lists? It takes hours.`
   Each start answers 202 with the run's state. `GET …/sync/progress` answers
-  `{"state": "idle"|"running"|"ended"|"stopped"|"failed", "what", "parts", "code", "summary", "notes"}`,
+  `{"state": "idle"|"running"|"ended"|"stopped"|"failed", "what", "parts", "code", "summary", "notes", "running"}`,
   each part with its `name`, `done`, `total`, `failed` and `ended`. `code` is the command's exit
   code once the run ended by itself, `summary` the lines the command prints to standard output,
-  and `notes` its `error:` and `warning:` lines, advice included. The page asks once a second
-  while a run goes on.
-- The page shows each part as a `<progress>`, without a value while its total is unknown, and its
-  count as the command's plain lines say it.
+  and `notes` its `error:` and `warning:` lines, advice included. `running` is the SteamID64 of
+  the profile whose run goes on, whichever profile asked, as text (a JavaScript number rounds
+  it), or `null`. The page asks once a second while a run goes on, with one timer; while another
+  profile's run goes on, it says `A sync is running for <steamid>.` and its starts wait. After
+  *Stop*, the button reads *Stopping…* until the run ends (milestone 3, part 4).
+- The page shows each part as a `<progress>` named by the part (`aria-label`), without a value
+  while its total is unknown, and its count as the command's plain lines say it.
 - Chosen apps (`POST …/sync/apps`) are named as organizing names them: `appids` for ticked rows,
-  or `grid` and `where` for every row a filter keeps. No app answers
+  or `grid` and `where` for every row a filter keeps. While a run goes on, the start answers 409
+  before the filter is read. No app answers
   `{"apps": 0, "message": …}`; a search asks first,
   `Sync <n apps>, every one the filter keeps? It asks every source the profile uses about each again.`,
   and starts once sent again with `apply`. The run, `what` `apps`, is `run_sync` with the

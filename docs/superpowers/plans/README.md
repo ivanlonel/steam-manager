@@ -181,57 +181,18 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
-Milestone 3, part 3 fixed or dropped those of milestone 2, part 5 and milestone 3, parts 1 and 2.
+Milestone 3, part 3 fixed or dropped those of milestone 2, part 5 and milestone 3, parts 1 and 2;
+part 4's first pull request fixed twenty of part 3's, and its second takes the other three.
 
 **Milestone 3, part 3**
 
-- The `tracking` and `lists` commands show the `opening` part on every run (a bar on a terminal,
-  `opening: done` on a pipe), though most of their opens skip the load: look at it in a real
-  terminal.
-- `test_set_refused_writes_nothing` checks only standard error's last line: parametrize the
-  expected prefix instead.
-- No test pins that an IGDB batch whose single-app answers failed whole counts as answered for the
-  streak of failed batches.
 - `cli/common.py` lazily imports `progress_for` from the `cli/sync.py` command module: the
   progress classes could move to `cli/output.py`, and `_Steam._progress` repeats
   `shown_opening`'s console setup.
-- `_genres` asks the same holder app about the same unnamed genre on every `apps` step (5
-  requests on the owner's copy, a chosen app's sync included), though its answer never names it.
-- `guarded`'s docstring says no step outlasts the limit; `instr` or `replace` over two large
-  values still can (the spec says so).
-- The settings read and save wait a second on every `PermissionError`, so a read-only
-  `settings.json` waits for nothing: gate the wait on Windows.
-- `Section.columns` reads "The table's columns", but a brief section holds three.
-- Stop gives no feedback while a load finishes, and `show()` enables Stop again, so each further
-  click adds a polling loop (`sync.js`): keep one timer and a stopping state.
-- The Sync page's progress bars have no accessible name: give each the part's name as its
-  `aria-label`.
-- A `BaseException` other than `Exception` or `CancelledError` leaves a run `running` for good
-  (`_run` in `web/syncs.py`): record `failed` in a `finally`.
-- Another profile's Sync page says no sync has run while one runs on another profile: name the
-  running profile in the progress JSON.
 - `run_sync` and `run_full_catalog` list no `:raise:` for the errors they let through (rule 6),
   such as `SettingsError` and a busy `OperationalError`.
 - `web/app.py` and `web/syncs.py` import `run_sync` and `SyncOutcome` from the `cli` package and
   take its `Context`: move them to a module outside `cli/`.
-- The CHANGELOG and `run_sync`'s docstring say a sync of chosen apps asks about no other app, but
-  `_genres` still asks a few apps that hold an unnamed genre.
-- `_Chosen.appids`' docstring says an appid no app has is skipped: true when organizing, but a sync
-  still asks Steam, Augmented Steam and IGDB about it.
-- `sync.py` still says "account apps" where chosen apps stand in: the `augmented` and `itad` step
-  descriptions, the `reviews` step's `catalog` parameter (ignored with chosen apps), and the
-  `itad()` and `augmented()` docstrings.
-- No test pins the 409 of `/sync/apps`: add `apps` to the loop of
-  `test_one_sync_at_a_time_whatever_the_profile`.
-- When Augmented Steam's hour cuts a large set of chosen apps short, the summary says the stale apps
-  wait for the next sync, but a whole sync asks only the account apps.
-- The app page's *Sync this app* writes a refusal, such as the 409, into the Organize section's
-  error line.
-- A search asks "Sync <n apps>…?" before checking whether a run is going, so the user can agree and
-  then get the 409.
-- `forms.js`'s second line runs to 137 characters: wrap it at 99.
-- `test_many_chosen_apps_stay_under_sqlites_limit` writes `2 * 500 + 2`: import `LOAD_BATCH`. It
-  counts `SELECT`s alone, so it would miss a `DELETE` that bound the chosen apps (none does).
 
 ## The owner's to-dos
 
