@@ -203,7 +203,7 @@ def test_removing_a_status_apps_have_needs_to(
 
     assert run("tracking", "remove-status", "on-hold") == 1
     assert capsys.readouterr().err == (
-        'opening: done\nerror: 1 app has the status "on-hold": move them with --to <status>\n'
+        'error: 1 app has the status "on-hold": move them with --to <status>\n'
     )
     assert run("tracking", "remove-status", "on-hold", "--to", "dropped") == 0
 
