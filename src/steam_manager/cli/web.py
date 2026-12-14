@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING, Annotated, Final
 from cyclopts import Parameter, validators
 lazy import uvicorn
 
+from steam_manager.actions.summaries import load_summary
 from steam_manager.browse.grid import open_reader
 from steam_manager.cli.common import fail, shown_opening
-from steam_manager.cli.output import load_summary
 from steam_manager.db.engine import open_database
 from steam_manager.loader import LoadReport
 from steam_manager.profiles import DATABASE_FILE, list_profiles, open_profile

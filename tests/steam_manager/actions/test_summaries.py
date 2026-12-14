@@ -4,7 +4,7 @@ from collections import Counter
 
 import pytest
 
-from steam_manager.cli.output import HEALTHY, import_summary, load_summary, sync_summary
+from steam_manager.actions.summaries import HEALTHY, import_summary, load_summary, sync_summary
 from steam_manager.kaggle import ImportReport
 from steam_manager.loader import LoadReport, Malformed
 from steam_manager.sync import SyncReport

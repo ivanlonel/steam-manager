@@ -10,8 +10,8 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
 lazy from pathlib import Path  # cyclopts reads the annotations of a command
 
+from steam_manager.actions.summaries import load_summary
 from steam_manager.cli.common import fail, shown_opening
-from steam_manager.cli.output import load_summary
 from steam_manager.export import (
     Format,
     MissingExtraError,
