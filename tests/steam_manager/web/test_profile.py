@@ -1,16 +1,28 @@
 """Tests for the Profile page: a profile's folder, settings, sign-in and keys."""
 
+import json
+from contextlib import contextmanager
+from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.schema import CreateView
 
 from steam_manager.answers import Kind
+from steam_manager.credentials import (
+    recall_itad_key,
+    recall_twitch_app,
+    remember_itad_key,
+    remember_twitch_app,
+)
 from steam_manager.db.engine import BUSY
 from steam_manager.db.reports import reports
+from steam_manager.igdb import TwitchApp
+from steam_manager.itad import ItadKey
 from steam_manager.profiles import (
     DATABASE_FILE,
     SETTINGS_FILE,
@@ -19,9 +31,13 @@ from steam_manager.profiles import (
     save_settings,
 )
 from steam_manager.web.app import make_web_app
+from tests._fakes import MemoryStore
 from tests.steam_manager._locks import write_locked
+from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad
+from tests.steam_manager.cli.conftest import NO_STORE, fake_context
 from tests.steam_manager.web.conftest import (
     LOCAL,
+    NOON,
     STEAMID,
     waiting_writer,
     web_context,
@@ -29,9 +45,12 @@ from tests.steam_manager.web.conftest import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Generator, Mapping
     from pathlib import Path
 
+    from httpx2 import Response
+
+    from steam_manager.credentials import Credentials
     from steam_manager.web.common import WebProfile
 
 SAVED: Final = "Saved the settings."
@@ -71,7 +90,7 @@ def test_profile_page_shows_settings_and_status(client: TestClient, profile: Web
 
     assert str(profile.folder) in page
     for line in ("Signed in: no", "IGDB: off", "IsThereAnyDeal: off"):
-        assert f"<li>{line}</li>" in page
+        assert f"<p>{line}</p>" in page
     assert 'name="home_country" value="BR"' in page
     assert 'name="fallback_countries" value="US"' in page
     assert '<option value="english" selected>' in page
@@ -190,3 +209,205 @@ def test_a_body_the_server_cant_read_answers_400_without_its_input(
     assert answer.status_code == 400
     assert answer.json()["error"].startswith("body")
     assert "secret-1" not in answer.text
+
+
+CLIENT_ID: Final = "secret-id-7f3a"
+"""A Twitch app's client ID."""
+UNSEEN: Final = "secret-client-9b1c"
+"""Its client secret."""
+KEY: Final = "secret-itad-4e2d"
+"""An IsThereAnyDeal key."""
+KEPT_TWITCH: Final = "Kept the Twitch app: each sync asks IGDB about every app in the catalog."
+"""What keeping a Twitch app says."""
+TURN_ON: Final = " Turn IsThereAnyDeal on in the settings to have each sync ask for prices."
+"""What keeping a key adds while the profile doesn't ask IsThereAnyDeal."""
+TURN_OFF: Final = " Turn IsThereAnyDeal off too, or each sync ends with an error asking for one."
+"""What forgetting the key adds while the profile asks IsThereAnyDeal."""
+
+
+@contextmanager
+def serving(
+    profile: WebProfile, home: Path, store: Credentials, steam: FakeSteam | None = None
+) -> Generator[TestClient]:
+    """
+    Serve a profile against a fake Steam, Twitch and IsThereAnyDeal, and a credential store.
+
+    :param profile: The profile.
+    :param home: The data folder.
+    :param store: The credential store.
+    :param steam: What the services answer; all is well when ``None``.
+    :yield: A client of the server, at its own address.
+    """
+    context = replace(fake_context(home, steam or FakeSteam(), store), now=lambda: NOON)
+    with TestClient(make_web_app([profile], context), base_url=LOCAL) as client:
+        yield client
+
+
+def sent(client: TestClient, path: str, body: Mapping[str, object] | None = None) -> Response:
+    """
+    Send a Profile page's form, as the page does.
+
+    :param client: The client.
+    :param path: The route, after the profile's address.
+    :param body: The form's fields; none for a button alone.
+    :return: The answer.
+    """
+    return client.post(f"/p/{STEAMID}/{path}", json=body or {}, headers={"Origin": LOCAL})
+
+
+def test_keeping_a_twitch_app_checks_then_keeps(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> None:
+    """Twitch checks the client ID and secret, which are then kept, and the token ended."""
+    steam = FakeSteam()
+    with serving(profile, tmp_path, store, steam) as client:
+        answer = sent(client, "igdb/keep", {"client_id": CLIENT_ID, "secret": UNSEEN})
+
+    assert (answer.status_code, answer.json()) == (200, {"message": KEPT_TWITCH})
+    assert steam.methods() == ["token", "revoke"]
+    assert recall_twitch_app(store, STEAMID) == TwitchApp(CLIENT_ID, UNSEEN)
+
+
+def test_forgetting_the_twitch_app(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> None:
+    """Forgetting says whether a Twitch app was kept."""
+    remember_twitch_app(store, STEAMID, TwitchApp(CLIENT_ID, UNSEEN))
+    with serving(profile, tmp_path, store) as client:
+        answers = [sent(client, "igdb/forget").json() for _ in range(2)]
+
+    assert answers == [
+        {"message": "Forgot the Twitch app."},
+        {"message": "No Twitch app was kept."},
+    ]
+    assert recall_twitch_app(store, STEAMID) is None
+
+
+@pytest.mark.parametrize(("itad", "hint"), [(False, TURN_ON), (True, "")])
+def test_keeping_an_itad_key_checks_then_keeps(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, *, itad: bool, hint: str
+) -> None:
+    """IsThereAnyDeal checks the key, which is then kept; off, the profile is told to ask."""
+    steam = FakeSteam()
+    with serving(profile, tmp_path, store, steam) as client:
+        if itad:
+            assert save(client, FORM | {"itad": "on"}) == (200, {"message": SAVED})
+        answer = sent(client, "itad/keep", {"key": KEY})
+
+    assert answer.json() == {"message": f"Kept the IsThereAnyDeal key.{hint}"}
+    assert steam.methods() == ["lookup", "prices"]
+    assert recall_itad_key(store, STEAMID) == ItadKey(KEY)
+
+
+@pytest.mark.parametrize(("itad", "hint"), [(False, ""), (True, TURN_OFF)])
+def test_forgetting_the_itad_key(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, *, itad: bool, hint: str
+) -> None:
+    """Forgetting says whether a key was kept; on, the profile is told to stop asking."""
+    remember_itad_key(store, STEAMID, ItadKey(KEY))
+    with serving(profile, tmp_path, store) as client:
+        if itad:
+            assert save(client, FORM | {"itad": "on"}) == (200, {"message": SAVED})
+        answers = [sent(client, "itad/forget").json() for _ in range(2)]
+
+    assert answers == [
+        {"message": f"Forgot the IsThereAnyDeal key.{hint}"},
+        {"message": "No IsThereAnyDeal key was kept."},
+    ]
+
+
+def refusing_twitch(request: httpx2.Request) -> httpx2.Response | None:
+    """
+    Answer a request for an app token as Twitch refuses a wrong secret.
+
+    :param request: The request.
+    :return: The refusal, or ``None`` for any other request.
+    """
+    body = json.loads((IGDB_FIXTURES / "refused_token.json").read_bytes())
+    return httpx2.Response(403, json=body) if request.url.path == "/oauth2/token" else None
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "refusal", "message"),
+    [
+        (
+            "igdb/keep",
+            {"client_id": CLIENT_ID, "secret": UNSEEN},
+            refusing_twitch,
+            "Twitch refused the client ID and secret (HTTP 403): nothing was kept",
+        ),
+        (
+            "itad/keep",
+            {"key": KEY},
+            refused_by_itad,
+            "IsThereAnyDeal refused the API key (HTTP 403): nothing was kept",
+        ),
+        ("itad/keep", {"key": " "}, None, "no key was given"),
+    ],
+)
+def test_a_refused_key_keeps_nothing(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # pytest passes them by name
+    profile: WebProfile,
+    tmp_path: Path,
+    store: MemoryStore,
+    path: str,
+    body: Mapping[str, str],
+    refusal: Callable[[httpx2.Request], httpx2.Response | None] | None,
+    message: str,
+) -> None:
+    """A key its service refuses, or none, is never kept, and the page is told why."""
+    with serving(profile, tmp_path, store, FakeSteam(fail=refusal)) as client:
+        answer = sent(client, path, body)
+
+    assert (answer.status_code, answer.json()) == (400, {"error": message})
+    assert recall_twitch_app(store, STEAMID) is None
+    assert recall_itad_key(store, STEAMID) is None
+
+
+@pytest.mark.parametrize("path", ["igdb/keep", "igdb/forget", "itad/keep", "itad/forget"])
+def test_without_a_credential_store_keys_say_why(
+    profile: WebProfile, tmp_path: Path, path: str
+) -> None:
+    """With no credential store, keeping or forgetting a key says there is none to use."""
+    body = {"client_id": CLIENT_ID, "secret": UNSEEN, "key": KEY}
+    with serving(profile, tmp_path, NO_STORE) as client:
+        answer = sent(client, path, body)
+
+    assert answer.status_code == 400
+    assert answer.json()["error"].startswith("this system has no credential store")
+
+
+def test_no_secret_in_any_answer_or_page(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> None:
+    """Neither a kept key nor a refused one comes back, in an answer or the page after."""
+    with serving(profile, tmp_path, store) as client:
+        answers = [
+            sent(client, "igdb/keep", {"client_id": CLIENT_ID, "secret": UNSEEN}),
+            sent(client, "itad/keep", {"key": KEY}),
+            client.get(f"/p/{STEAMID}/profile"),
+        ]
+    with serving(profile, tmp_path, MemoryStore(), FakeSteam(fail=refused_by_itad)) as client:
+        answers.append(sent(client, "itad/keep", {"key": KEY}))
+
+    assert "IGDB: on" in answers[2].text
+    for answer in answers:
+        assert "secret-" not in answer.text
+
+
+def test_profile_page_keeps_and_forgets_keys(client: TestClient) -> None:
+    """The page holds a keep form and a Forget that asks first, for each key."""
+    page = client.get(f"/p/{STEAMID}/profile").text
+    base = f"/p/{STEAMID}"
+
+    assert f'<form data-post="{base}/igdb/keep">' in page
+    assert (
+        f'<form data-post="{base}/igdb/forget"'
+        ' data-confirm="Forget the Twitch app? Each sync then stops asking IGDB.">'
+    ) in page
+    assert f'<form data-post="{base}/itad/keep">' in page
+    assert (
+        f'<form data-post="{base}/itad/forget" data-confirm="Forget the IsThereAnyDeal key?'
+        ' Each sync then stops asking IsThereAnyDeal.">'
+    ) in page
+    assert '<input type="password" name="secret" autocomplete="off" required>' in page
+    assert '<input type="password" name="key" autocomplete="off" required>' in page
