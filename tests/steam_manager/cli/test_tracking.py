@@ -86,11 +86,20 @@ def test_set_counts_the_apps_that_had_the_status(
     [
         (
             ("finished", "620"),
-            'no status "finished"; the statuses are: backlog, playing, played, dropped, on-hold',
+            # A status is checked once the profile is open, and its first open loads.
+            (
+                "opening: done\n"
+                'error: no status "finished"; the statuses are: backlog, playing, played,'
+                " dropped, on-hold\n"
+            ),
         ),
         (
             ("playing", "620", "portal"),
-            "'portal' isn't an appid or a store URL such as https://store.steampowered.com/app/620/",
+            # An app is checked before the profile opens.
+            (
+                "error: 'portal' isn't an appid or a store URL such as"
+                " https://store.steampowered.com/app/620/\n"
+            ),
         ),
     ],
     ids=["status", "app"],
@@ -107,8 +116,7 @@ def test_set_refused_writes_nothing(
 
     assert run("tracking", "set", *tokens) == 1
 
-    # A status is checked once the profile is open; an app before.
-    assert capsys.readouterr().err.splitlines()[-1] == f"error: {error}"
+    assert capsys.readouterr().err == error
     assert _tracked(folder) == []
 
 
