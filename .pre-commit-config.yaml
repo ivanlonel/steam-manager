@@ -66,7 +66,7 @@ repos:
         alias: ec
 
   - repo: https://github.com/crate-ci/typos
-    rev: v1.52.2
+    rev: v1.53.0
     hooks:
       - id: typos
         # Report only: --write-changes would "correct" domain words such as Steam's field names.
@@ -98,7 +98,7 @@ repos:
       - id: text-unicode-replacement-char
 
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.8
+    rev: 0.13.15
     hooks:
       - id: uv-lock
       # Runs `uv sync --locked` after a checkout, merge or rebase (its own stages), which is
@@ -106,12 +106,12 @@ repos:
       - id: uv-sync
 
   - repo: https://github.com/tsvikas/sync-with-uv
-    rev: v0.6.0
+    rev: v0.7.0
     hooks:
       - id: sync-with-uv
 
   - repo: https://github.com/tox-dev/pyproject-fmt
-    rev: v2.30.6
+    rev: v2.31.4
     hooks:
       - id: pyproject-fmt
 
@@ -127,7 +127,7 @@ repos:
         args: []
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.5
+    rev: v0.17.7
     hooks:
       - id: ruff-check
         args:
@@ -150,8 +150,8 @@ repos:
           - mdit-py-plugins==0.7.0  # sync-with-uv
           - mdurl==0.1.2  # sync-with-uv
           - ruamel-yaml==0.19.1  # sync-with-uv
-          - ruff==0.17.5  # sync-with-uv
-          - wcwidth==0.9.4  # sync-with-uv
+          - ruff==0.17.7  # sync-with-uv
+          - wcwidth==0.9.6  # sync-with-uv
 
   - repo: https://github.com/renovatebot/pre-commit-hooks
     rev: 45.31.0
@@ -169,7 +169,7 @@ repos:
           - github.com/wasilibs/go-shellcheck/cmd/shellcheck@v0.12.0
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.32.0
+    rev: v1.33.1
     hooks:
       - id: zizmor
 
@@ -184,7 +184,7 @@ repos:
         language: python
         additional_dependencies:
           - flake8-cognitive-complexity==0.1.0  # sync-with-uv
-          - flake8-rst-docstrings==0.4.0  # sync-with-uv
+          - flake8-rst-docstrings==0.4.1  # sync-with-uv
           - pydoclint[flake8]==0.12.0  # sync-with-uv
           # The checks' engines, pinned so they too change only with uv.lock.
           - cognitive-complexity==1.3.0  # sync-with-uv
