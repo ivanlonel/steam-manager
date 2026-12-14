@@ -134,6 +134,12 @@ the `itad` setting on and off; it adds a profile, served at once, edits a profil
 starts with no profile, offering to add the first. Its plan is
 `2026-12-14-m3-part4-web-profiles.md`.
 
+The owner's decisions of 2026-12-14, for part 5: every report and table can be charted, from a page
+that draws the rows its filter keeps, with no fixed dashboard; the kinds are a bar chart, a
+histogram, a line over dates and a scatter chart; a chart lives in its address alone, saved charts
+waiting for milestone 6's saved filters and rankings; and part 5 pays down all of part 4's deferred
+minors, since milestone 3 has no part 6. Its plan is `2026-12-14-m3-part5-web-charts.md`.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
