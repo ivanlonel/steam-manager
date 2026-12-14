@@ -1540,7 +1540,9 @@ The builder's calls (2026-11-28):
   waits for it. A `Retry-After` over 65 minutes (`MAX_HOUR_WAIT`, the hour with five minutes
   to spare) isn't the server's hour: in either mode the step ends without waiting (milestone 2,
   part 1b). The summary's `Augmented Steam: N stale apps wait for the next sync.` counts the
-  stale apps not asked, whatever ended the step, and shows only when N is above 0. When such a
+  stale apps not asked, whatever ended the step, and shows only when N is above 0; for a sync of
+  chosen apps it says `the next sync of these apps`, since a whole sync asks the account apps alone
+  (milestone 3, part 4). When such a
   pause ended the step, the line ends `; its server asked for a pause of M min, longer than its hour.` instead of its period.
 - **IGDB** (milestone 2, part 4; builder's calls, 2026-12-09): for a profile that keeps a Twitch
   app, every appid in `app`, blank parents included, whose `igdb_app` answer is stale, its

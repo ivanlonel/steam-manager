@@ -305,8 +305,8 @@ class SyncReport:  # pylint: disable=too-many-instance-attributes  # a field per
     """
     waiting: int = 0
     """
-    Stale account apps the augmented step didn't ask about. The next sync asks the apps never
-    asked first, then those whose answers are oldest.
+    Stale account apps, or chosen apps, the augmented step didn't ask about. The next sync of
+    them asks the apps never asked first, then those whose answers are oldest.
     """
     paused: int = 0
     """
@@ -325,6 +325,8 @@ class SyncReport:  # pylint: disable=too-many-instance-attributes  # a field per
     Why IsThereAnyDeal refused the key, which ended the itad step, such as ``the key was refused
     (HTTP 403)``.
     """
+    chosen: bool = False
+    """Whether chosen apps stood in for the account apps: only a sync of them asks what waits."""
 
 
 def _now() -> datetime:
@@ -405,7 +407,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         self._background: asyncio.Task[None] | None = None
         # The fields beside batched answers' items logged so far: each is logged once a run.
         self._reported: set[str] = set()
-        self.report: SyncReport = SyncReport()
+        self.report: SyncReport = SyncReport(chosen=chosen is not None)
         """What the run fetched, what failed, and what its loads found."""
 
     async def run(self, steps: Iterable[Callable[[], Awaitable[None]]]) -> SyncReport:
