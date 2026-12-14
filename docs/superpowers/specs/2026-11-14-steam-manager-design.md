@@ -666,9 +666,10 @@ The builder's calls for part 4 (2026-12-14):
   (`autocomplete="current-password"`), which the page empties once it is sent.
 - Sign-in (`POST …/signin/qr`, `…/signin/password`, `…/signin/code`, `…/signin/poll`,
   `…/signin/token`, `GET …/signin/qr.svg`, `POST …/signout`): the command's ways as a series of
-  requests, each talking to Steam once through its own connection. The challenge that waits for
-  the account's owner stays in the server's memory, by profile, never a token: a new beginning
-  replaces it, an error or the end drops it, and a pasted token that is refused leaves it. The
+  requests, each talking to Steam through connections of its own, a poll asking once. The
+  challenge that waits for the account's owner stays in the server's memory, by profile, never a
+  token: a new beginning replaces it, an error or the end drops it unless a newer beginning
+  replaced it already, and a pasted token that is refused leaves it. The
   sign-in the profile had ends at the command's moments: before a QR code, once Steam accepts the
   password and offers a confirmation steam-manager can give, and once a pasted token checks out.
   A QR beginning answers `{"state": "scan", "interval"}`, and its code is an SVG image, black on

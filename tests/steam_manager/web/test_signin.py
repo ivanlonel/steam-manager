@@ -415,3 +415,31 @@ def test_a_poll_that_lands_after_a_new_beginning_leaves_it(
     assert begun_again == [200]
     assert renewed == {"state": "renewed"}
     assert auth.polled == [FIRST_CLIENT, FIRST_CLIENT]
+
+
+def test_a_failed_beginning_leaves_a_newer_one(tmp_path: Path, store: MemoryStore) -> None:
+    """A beginning that fails after another tab's succeeded leaves that newer sign-in waiting."""
+    auth = Auth(account=STEAMID)
+    clients: list[TestClient] = []
+    newer: list[int] = []
+
+    def racing(request: httpx2.Request) -> int | httpx2.Response | None:
+        if (
+            request.url.path.startswith("/IAuthenticationService/BeginAuthSessionViaQR")
+            and not newer
+        ):
+            newer.append(0)  # marked first: the newer beginning comes through here too
+            newer[0] = sent(clients[0], "signin/qr").status_code
+            return 403
+        return auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        failed = sent(client, "signin/qr")
+        polled = sent(client, "signin/poll")
+        code = client.get(f"/p/{STEAMID}/signin/qr.svg")
+
+    assert newer == [200]
+    assert failed.status_code == 400
+    assert polled.json() == {"state": "waiting"}
+    assert code.status_code == 200
