@@ -126,7 +126,8 @@ async def add_profile(context: Context, account: str, settings: Settings) -> Pat
 
     :param context: What the command or the server runs with.
     :param account: The account's SteamID64, its profile URL, or the name its custom URL ends in.
-    :param settings: The profile's settings, already checked: their SteamID is the account's.
+    :param settings: The profile's settings, already checked; their SteamID, a stand-in, is
+        replaced by the account's.
     :return: The new profile's folder.
     :raise ProfileChangeError: When the account isn't found, Steam doesn't answer, or the account
         has a profile already.

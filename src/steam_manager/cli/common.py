@@ -11,7 +11,7 @@ from steam_manager.cli.output import stderr_progress
 from steam_manager.organize.common import Changes, UserDataError, unknown_apps
 from steam_manager.profiles import SettingsError, open_profile
 from steam_manager.steam.store import NotAnAppError
-lazy from steam_manager.sync import showing
+from steam_manager.sync import showing
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

@@ -38,7 +38,7 @@ class ProfileChoiceError(UserDataError):
 
 @dataclass(frozen=True, slots=True)
 class Context:
-    """What the commands run with, passed in so that tests choose it and nothing is global."""
+    """What the commands and the web server run with, passed in so that nothing is global."""
 
     home: Path
     """The data folder that holds every profile."""
