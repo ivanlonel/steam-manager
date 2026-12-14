@@ -1,8 +1,9 @@
 """What the web interface's tests share: a profile with Portal 2, and a server showing it."""
 
 import asyncio
+import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -22,11 +23,13 @@ from tests.steam_manager._steam import FakeSteam, fake_transport
 from tests.steam_manager.cli.conftest import fake_context
 
 if TYPE_CHECKING:
-    import threading
-    from collections.abc import AsyncGenerator, Generator
+    from collections.abc import AsyncGenerator, Generator, Mapping
     from pathlib import Path
 
+    from httpx2 import Response
+
     from steam_manager.actions.context import Context
+    from steam_manager.credentials import Credentials
     from steam_manager.transport import Transport
 
 STEAMID: Final = INDIVIDUAL_BASE + 1234
@@ -149,3 +152,61 @@ def idle(engine: Engine) -> int:
     """
     assert isinstance(engine.pool, QueuePool)
     return engine.pool.checkedin()
+
+
+@contextmanager
+def serving(
+    profile: WebProfile, home: Path, store: Credentials, steam: FakeSteam | None = None
+) -> Generator[TestClient]:
+    """
+    Serve a profile against a fake Steam, Twitch and IsThereAnyDeal, and a credential store.
+
+    :param profile: The profile.
+    :param home: The data folder.
+    :param store: The credential store.
+    :param steam: What the services answer; all is well when ``None``.
+    :yield: A client of the server, at its own address; the server is closed afterwards.
+    """
+    context = replace(fake_context(home, steam or FakeSteam(), store), now=lambda: NOON)
+    app = make_web_app([profile], context)
+    try:
+        with TestClient(app, base_url=LOCAL) as client:
+            yield client
+    finally:
+        app.state.close()
+
+
+def sent(client: TestClient, path: str, body: Mapping[str, object] | None = None) -> Response:
+    """
+    Send a Profile page's form, as the page does.
+
+    :param client: The client.
+    :param path: The route, after the profile's address.
+    :param body: The form's fields; none for a button alone.
+    :return: The answer.
+    """
+    return client.post(f"/p/{STEAMID}/{path}", json=body or {}, headers={"Origin": LOCAL})
+
+
+@contextmanager
+def syncing(profile: WebProfile, home: Path) -> Generator[TestClient]:
+    """
+    Serve a profile while its sync runs, held before it talks to Steam; then let it end.
+
+    :param profile: The profile.
+    :param home: The data folder.
+    :yield: A client of the server, while the sync runs; afterwards the sync is checked to have
+        ended well.
+    """
+    gate = threading.Event()
+    app = make_web_app([profile], gated_context(home, gate))
+    try:
+        with TestClient(app, base_url=LOCAL) as client:
+            assert sent(client, "sync/run", {"steps": ["lookups"]}).status_code == 202
+            yield client
+            gate.set()
+            state = settled(client)
+            assert (state["state"], state["code"]) == ("ended", 0)
+    finally:
+        gate.set()
+        app.state.close()

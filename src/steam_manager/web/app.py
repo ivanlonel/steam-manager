@@ -62,6 +62,7 @@ from steam_manager.steam.store import API_LANGUAGES
 from steam_manager.sync import Step
 from steam_manager.web.common import WebProfile, refused, served_profile
 from steam_manager.web.profile import profile_routes
+from steam_manager.web.signin import signin_routes
 from steam_manager.web.syncs import Runs
 
 if TYPE_CHECKING:
@@ -352,6 +353,7 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     profile_routes(
         app, served=served, templates=templates, context=context, saving=saving, runs=runs
     )
+    signin_routes(app, served=served, context=context, runs=runs)
     return app
 
 

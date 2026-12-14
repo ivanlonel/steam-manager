@@ -1,0 +1,415 @@
+"""Signing a profile in and out from its Profile page, a request at a time."""
+
+import asyncio
+import threading
+from contextlib import suppress
+from dataclasses import dataclass, replace
+from io import BytesIO
+from typing import TYPE_CHECKING, Final
+
+import segno
+from fastapi import HTTPException, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from steam_manager.actions.signin import (
+    APPROVE,
+    CODE,
+    SIGNED_IN,
+    confirmations,
+    owned,
+    pasted_token,
+    sign_out,
+)
+from steam_manager.credentials import (
+    CredentialStoreError,
+    DamagedSignInError,
+    SignIn,
+    keep,
+    recall,
+    remember,
+)
+from steam_manager.steam.signin import (
+    Guard,
+    PasswordChallenge,
+    QrChallenge,
+    SignInError,
+    begin_password,
+    begin_qr,
+    poll_password,
+    poll_qr,
+    submit_code,
+)
+from steam_manager.transport import FetchError
+from steam_manager.web.common import refused, running_refusal, served_profile
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from fastapi import FastAPI
+
+    from steam_manager.actions.context import Context
+    from steam_manager.web.common import WebProfile
+    from steam_manager.web.syncs import Runs
+
+__all__ = ["signin_routes"]
+
+_FAILURES: Final = (SignInError, FetchError, CredentialStoreError)
+"""What ends a sign-in in the browser with a message: Steam's refusal, no answer, the store."""
+_REFUSED_CODE: Final = "Steam refused that code; try again."
+"""What a wrong Steam Guard code answers; the sign-in still waits for the right one."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Pending:
+    """A sign-in Steam began for a profile, waiting for the account's owner."""
+
+    challenge: QrChallenge | PasswordChallenge
+    """What Steam began: a QR code to scan, or a password to confirm."""
+    guard: Guard | None = None
+    """The kind of Steam Guard code a password sign-in asks for, or ``None``."""
+
+
+class _Password(BaseModel):
+    """A password sign-in's beginning."""
+
+    account_name: str
+    """The name the account signs in with."""
+    password: str
+    """Its password."""
+
+
+class _Code(BaseModel):
+    """A Steam Guard code."""
+
+    code: str
+    """The code, as the email or the app gave it."""
+
+
+class _Token(BaseModel):
+    """A pasted ``steamLoginSecure`` cookie."""
+
+    token: str
+    """The cookie's value, or a bare token."""
+
+
+def _begun(
+    challenge: PasswordChallenge, guard: Guard | None, approval: Guard | None
+) -> JSONResponse:
+    """
+    Tell the page what a password sign-in Steam began waits for.
+
+    :param challenge: The sign-in.
+    :param guard: The kind of code to ask for, or ``None``.
+    :param approval: The approval Steam takes instead, or ``None``.
+    :return: ``code`` with the code's label and any approval, ``approve`` with where to
+        approve, or ``waiting`` when there is nothing to confirm; each with the poll interval.
+    """
+    approve = APPROVE[approval] if approval is not None else None
+    answer: dict[str, object] = {"state": "waiting"}
+    if guard is not None:
+        answer = {"state": "code", "label": CODE[guard], "approval": approve}
+    elif approve is not None:
+        answer = {"state": "approve", "approval": approve}
+    return JSONResponse(answer | {"interval": challenge.interval})
+
+
+class _SignIns:
+    """The sign-in routes' work, around the sign-ins that wait for their owners."""
+
+    def __init__(self, served: Mapping[int, WebProfile], context: Context, runs: Runs) -> None:
+        """
+        Hold what the routes share.
+
+        :param served: The profiles, by SteamID64.
+        :param context: What the server runs with.
+        :param runs: The syncs.
+        """
+        self._served = served
+        self._context = context
+        self._runs = runs
+        self._pending: dict[int, _Pending] = {}
+        # A poll's renewal or end must not undo a beginning made meanwhile.
+        self._lock = threading.Lock()
+
+    def _checked(self, steamid: int) -> Response | None:
+        """
+        Find the profile, and refuse while its sync runs.
+
+        :param steamid: The profile's SteamID64.
+        :return: The refusal, or ``None``.
+        """
+        served_profile(self._served, steamid)
+        return running_refusal(self._runs, steamid)
+
+    def _failed(self, steamid: int, error: Exception) -> Response:
+        """
+        Drop the profile's waiting sign-in, and say why.
+
+        :param steamid: The profile's SteamID64.
+        :param error: Why it failed.
+        :return: A 400 with the reason.
+        """
+        self._pending.pop(steamid, None)
+        return refused(error)
+
+    def _waiting(self, steamid: int) -> _Pending | Response:
+        """
+        Find the sign-in that waits for the profile's owner.
+
+        :param steamid: The profile's SteamID64.
+        :return: It, or a 409 saying there is none.
+        """
+        if (sign_in := self._pending.get(steamid)) is None:
+            message = f"no sign-in is going on for {steamid}"
+            return JSONResponse({"error": message}, status_code=409)
+        return sign_in
+
+    def _asking_code(self, steamid: int) -> tuple[PasswordChallenge, Guard] | Response:
+        """
+        Find the password sign-in that waits for a Steam Guard code.
+
+        :param steamid: The profile's SteamID64.
+        :return: Its challenge and the kind of code, or a 409 when none waits for one.
+        """
+        if isinstance(sign_in := self._waiting(steamid), Response):
+            return sign_in
+        if not isinstance(sign_in.challenge, PasswordChallenge) or sign_in.guard is None:
+            return JSONResponse({"error": "this sign-in asks for no code"}, status_code=409)
+        return sign_in.challenge, sign_in.guard
+
+    def _ready(self, steamid: int) -> None:
+        """
+        Check the credential store can keep a sign-in before one begins; a damaged entry passes.
+
+        :param steamid: The profile's SteamID64.
+        :raise CredentialStoreError: When the store is missing or failed.
+        """
+        with suppress(DamagedSignInError):
+            recall(self._context.credentials(), steamid)
+
+    def qr(self, steamid: int) -> Response:
+        """
+        Begin a QR sign-in, ending the one the profile had.
+
+        :param steamid: The profile's SteamID64.
+        :return: ``scan`` and the poll interval, or why it can't begin.
+        """
+        if (refusal := self._checked(steamid)) is not None:
+            return refusal
+        self._pending.pop(steamid, None)
+
+        async def begin() -> QrChallenge:
+            self._ready(steamid)
+            await sign_out(self._context, steamid)  # none left working out of reach
+            async with self._context.connect() as transport:
+                return await begin_qr(transport)
+
+        try:
+            challenge = asyncio.run(begin())
+        except _FAILURES as error:
+            return self._failed(steamid, error)
+        self._pending[steamid] = _Pending(challenge)
+        return JSONResponse({"state": "scan", "interval": challenge.interval})
+
+    def qr_code(self, steamid: int) -> Response:
+        """
+        Draw the QR code of the sign-in that waits, black on white with its quiet zone.
+
+        :param steamid: The profile's SteamID64.
+        :return: The code as SVG, never stored.
+        :raise HTTPException: 404 when no QR sign-in waits.
+        """
+        served_profile(self._served, steamid)
+        sign_in = self._pending.get(steamid)
+        if sign_in is None or not isinstance(sign_in.challenge, QrChallenge):
+            raise HTTPException(status_code=404, detail=f"no QR sign-in waits for {steamid}")
+        svg = BytesIO()
+        segno.make_qr(sign_in.challenge.url).save(
+            svg, kind="svg", scale=6, dark="#000", light="#fff"
+        )
+        return Response(
+            svg.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"}
+        )
+
+    def password(self, steamid: int, body: _Password) -> Response:
+        """
+        Begin a password sign-in, ending the one the profile had once Steam accepts the password.
+
+        :param steamid: The profile's SteamID64.
+        :param body: The account name and password.
+        :return: What the sign-in waits for, or why it can't begin.
+        """
+        if (refusal := self._checked(steamid)) is not None:
+            return refusal
+        self._pending.pop(steamid, None)
+
+        async def begin() -> tuple[PasswordChallenge, Guard | None, Guard | None]:
+            name = body.account_name.strip()
+            if not name or not body.password:
+                message = f"no {'account name' if not name else 'password'} was given"
+                raise SignInError(message)
+            self._ready(steamid)
+            async with self._context.connect() as transport:
+                challenge = await begin_password(
+                    transport, account_name=name, password=body.password
+                )
+            guard, approval = confirmations(challenge, steamid)
+            await sign_out(self._context, steamid)  # a mistyped password keeps it
+            return challenge, guard, approval
+
+        try:
+            challenge, guard, approval = asyncio.run(begin())
+        except _FAILURES as error:
+            return self._failed(steamid, error)
+        self._pending[steamid] = _Pending(challenge, guard)
+        return _begun(challenge, guard, approval)
+
+    def code(self, steamid: int, body: _Code) -> Response:
+        """
+        Send a Steam Guard code for the password sign-in that waits.
+
+        :param steamid: The profile's SteamID64.
+        :param body: The code.
+        :return: 204 once Steam took it; 400 for a wrong one, which can be typed again.
+        """
+        if (refusal := self._checked(steamid)) is not None:
+            return refusal
+        if isinstance(asked := self._asking_code(steamid), Response):
+            return asked
+        challenge, guard = asked
+        if not (typed := body.code.strip().upper()):
+            return refused(SignInError("no code was given"))
+
+        async def submit() -> bool:
+            async with self._context.connect() as transport:
+                return await submit_code(transport, challenge, typed, guard)
+
+        try:
+            accepted = asyncio.run(submit())
+        except _FAILURES as error:
+            return self._failed(steamid, error)
+        if not accepted:
+            return JSONResponse({"error": _REFUSED_CODE}, status_code=400)
+        return Response(status_code=204)
+
+    def poll(self, steamid: int) -> Response:
+        """
+        Ask Steam once whether the sign-in that waits was approved, and keep it once it was.
+
+        :param steamid: The profile's SteamID64.
+        :return: ``waiting``, ``renewed`` (a new QR code), or ``signed-in`` with the message.
+        """
+        if (refusal := self._checked(steamid)) is not None:
+            return refusal
+        if isinstance(sign_in := self._waiting(steamid), Response):
+            return sign_in
+
+        async def ask() -> tuple[bool, QrChallenge | None]:
+            async with self._context.connect() as transport:
+                renewed = None
+                if isinstance(sign_in.challenge, QrChallenge):
+                    approval = await poll_qr(transport, sign_in.challenge)
+                    refresh, renewed = approval.refresh_token, approval.challenge
+                else:
+                    refresh = await poll_password(transport, sign_in.challenge)
+                if refresh is None:
+                    return False, renewed
+                refresh = await owned(transport, refresh, steamid)
+                await keep(transport, self._context.credentials(), steamid, refresh)
+                return True, None
+
+        try:
+            signed_in, renewed = asyncio.run(ask())
+        except _FAILURES as error:
+            self._settle(steamid, sign_in, None)
+            return refused(error)
+        if signed_in:
+            self._settle(steamid, sign_in, None)
+            return JSONResponse({"state": "signed-in", "message": SIGNED_IN})
+        if renewed is not None:
+            self._settle(steamid, sign_in, replace(sign_in, challenge=renewed))
+            return JSONResponse({"state": "renewed"})
+        return JSONResponse({"state": "waiting"})
+
+    def _settle(self, steamid: int, polled: _Pending, then: _Pending | None) -> None:
+        """
+        Replace or drop a polled sign-in, unless a newer beginning replaced it meanwhile.
+
+        :param steamid: The profile's SteamID64.
+        :param polled: The sign-in the poll asked about.
+        :param then: What waits from now on, such as it with a renewed QR code; ``None`` for
+            nothing.
+        """
+        with self._lock:
+            if self._pending.get(steamid) is not polled:
+                return
+            if then is None:
+                del self._pending[steamid]
+            else:
+                self._pending[steamid] = then
+
+    def token(self, steamid: int, body: _Token) -> Response:
+        """
+        Keep a pasted token in place of the profile's sign-in.
+
+        :param steamid: The profile's SteamID64.
+        :param body: The pasted cookie or token.
+        :return: The message, or why it was refused.
+        """
+        if (refusal := self._checked(steamid)) is not None:
+            return refusal
+        self._pending.pop(steamid, None)
+
+        async def paste() -> None:
+            self._ready(steamid)
+            pasted = pasted_token(body.token, steamid, now=self._context.now())
+            await sign_out(self._context, steamid)  # none left working out of reach
+            remember(self._context.credentials(), steamid, SignIn(pasted, renewable=False))
+
+        try:
+            asyncio.run(paste())
+        except _FAILURES as error:
+            return refused(error)
+        return JSONResponse({"message": SIGNED_IN})
+
+    def signout(self, steamid: int) -> Response:
+        """
+        End the profile's sign-in at Steam, then forget it.
+
+        :param steamid: The profile's SteamID64.
+        :return: Whether it was signed in, as a message, or why it failed.
+        """
+        if (refusal := self._checked(steamid)) is not None:
+            return refusal
+        self._pending.pop(steamid, None)
+        try:
+            signed_in = asyncio.run(sign_out(self._context, steamid))
+        except _FAILURES as error:
+            return refused(error)
+        return JSONResponse({"message": "Signed out." if signed_in else "Not signed in."})
+
+
+def signin_routes(
+    app: FastAPI, *, served: Mapping[int, WebProfile], context: Context, runs: Runs
+) -> None:
+    """
+    Add the routes the Profile page signs its profile in and out through.
+
+    Each talks to Steam once, through its own connection. The sign-in that waits for its owner
+    stays in this server's memory, by profile, never a token; a new beginning replaces it, and an
+    error or the end drops it.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param context: What the server runs with: the credential store, the connection, the time.
+    :param runs: The syncs: while a profile's runs, nothing signs it in or out.
+    """
+    sign_ins = _SignIns(served, context, runs)
+    app.post("/p/{steamid}/signin/qr")(sign_ins.qr)
+    app.get("/p/{steamid}/signin/qr.svg")(sign_ins.qr_code)
+    app.post("/p/{steamid}/signin/password")(sign_ins.password)
+    app.post("/p/{steamid}/signin/code")(sign_ins.code)
+    app.post("/p/{steamid}/signin/poll")(sign_ins.poll)
+    app.post("/p/{steamid}/signin/token")(sign_ins.token)
+    app.post("/p/{steamid}/signout")(sign_ins.signout)
