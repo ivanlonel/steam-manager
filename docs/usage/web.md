@@ -24,8 +24,9 @@ lets the system choose), and `--no-browser` leaves the browser closed. While it 
 your tracking statuses and custom lists ([Organizing apps](#organizing-apps)), keeps each profile's
 settings and keys ([A profile's page](#a-profiles-page)), and runs the syncs you start from its
 Sync page ([Syncing](#syncing)). A sync from the command line can run beside it
-too, and what a sync loads shows when you reload the page. A profile added while it runs shows
-after a restart.
+too, and what a sync loads shows when you reload the page. It also adds and removes profiles
+([Profiles](#profiles)): with no profile yet, it starts on the page that adds the first. A
+profile `steam-manager profile add` creates while it runs shows after a restart.
 
 When the port is taken, as by another `steam-manager web`, it says so before opening anything:
 
@@ -218,8 +219,24 @@ gets the same answer as organizing apps.
   and forgetting it while IsThereAnyDeal is on says to turn it off too, or each sync ends with an
   error asking for one.
 
+- **Remove** removes the profile as `steam-manager profile remove` does, after asking: it signs
+  the profile out, forgets its Twitch app and IsThereAnyDeal key, and deletes its folder, archive,
+  database, tracking statuses and custom lists included. When another program holds one of its
+  files, the profile is kept, served as before, and the page says what to close. While the
+  profile's sync runs, it is refused: wait for the run to end, or stop it.
+
 A key or secret goes to the credential store alone: no answer or page shows it once sent. A sync that runs meanwhile goes on with the keys and settings it
 read when it started.
+
+## Profiles
+
+**Profiles**, which each page's SteamID links, lists the profiles, each with its grid, home
+country and Profile page, and adds one. With several profiles, or none, the server opens on it.
+**Add a profile** takes the account as `profile add` does (its SteamID64, its profile URL, or
+the name its custom URL ends in), the home country, the fallback countries, the language, and
+whether each sync asks Augmented Steam and IsThereAnyDeal. **Add** checks the settings first,
+then asks Steam who the account is, creates the profile and opens its page, served at once.
+An account that has a profile already is refused, saying where it is.
 
 ## Syncing
 

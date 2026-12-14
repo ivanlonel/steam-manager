@@ -41,6 +41,10 @@ name others with `--fallback`, repeated for each one in order; `--empty-fallback
 store alone. `--language` picks the language of the store's texts, as one of Steam's API
 language codes such as `english` (the default), `brazilian` or `german`.
 
+With the `web` extra ([Install](install.md#extras)), `steam-manager web` adds it from the
+browser instead: with no profile yet, it opens on the page that adds the first
+([Profiles](web.md#profiles)).
+
 ## Sync
 
 ```text
