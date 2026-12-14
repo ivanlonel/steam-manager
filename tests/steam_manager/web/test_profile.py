@@ -1,9 +1,7 @@
 """Tests for the Profile page: a profile's folder, settings, sign-in and keys."""
 
 import json
-import threading
-from contextlib import ExitStack, contextmanager
-from dataclasses import replace
+from contextlib import ExitStack
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -40,25 +38,22 @@ from steam_manager.web.common import WebProfile
 from tests._fakes import MemoryStore
 from tests.steam_manager._locks import write_locked
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad
-from tests.steam_manager.cli.conftest import GABEN, NO_STORE, Auth, fake_context
+from tests.steam_manager.cli.conftest import GABEN, NO_STORE, Auth
 from tests.steam_manager.web.conftest import (
     LOCAL,
-    NOON,
     STEAMID,
-    gated_context,
     idle,
-    settled,
+    sent,
+    serving,
+    syncing,
     waiting_writer,
     web_context,
     web_profile,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
+    from collections.abc import Callable, Mapping
 
-    from httpx2 import Response
-
-    from steam_manager.credentials import Credentials
 
 SAVED: Final = "Saved the settings."
 """What a settings save says."""
@@ -289,40 +284,6 @@ TURN_ON: Final = " Turn IsThereAnyDeal on in the settings to have each sync ask 
 """What keeping a key adds while the profile doesn't ask IsThereAnyDeal."""
 TURN_OFF: Final = " Turn IsThereAnyDeal off too, or each sync ends with an error asking for one."
 """What forgetting the key adds while the profile asks IsThereAnyDeal."""
-
-
-@contextmanager
-def serving(
-    profile: WebProfile, home: Path, store: Credentials, steam: FakeSteam | None = None
-) -> Generator[TestClient]:
-    """
-    Serve a profile against a fake Steam, Twitch and IsThereAnyDeal, and a credential store.
-
-    :param profile: The profile.
-    :param home: The data folder.
-    :param store: The credential store.
-    :param steam: What the services answer; all is well when ``None``.
-    :yield: A client of the server, at its own address; the server is closed afterwards.
-    """
-    context = replace(fake_context(home, steam or FakeSteam(), store), now=lambda: NOON)
-    app = make_web_app([profile], context)
-    try:
-        with TestClient(app, base_url=LOCAL) as client:
-            yield client
-    finally:
-        app.state.close()
-
-
-def sent(client: TestClient, path: str, body: Mapping[str, object] | None = None) -> Response:
-    """
-    Send a Profile page's form, as the page does.
-
-    :param client: The client.
-    :param path: The route, after the profile's address.
-    :param body: The form's fields; none for a button alone.
-    :return: The answer.
-    """
-    return client.post(f"/p/{STEAMID}/{path}", json=body or {}, headers={"Origin": LOCAL})
 
 
 def test_keeping_a_twitch_app_checks_then_keeps(
@@ -620,24 +581,11 @@ def test_remove_stops_serving_and_deletes(
 def test_remove_while_its_sync_runs_answers_409(tmp_path: Path) -> None:
     """While the profile's sync runs, a removal is refused, and the run goes on."""
     profile = web_profile(tmp_path)
-    gate = threading.Event()
-    app = make_web_app([profile], gated_context(tmp_path, gate))
-    try:
-        with TestClient(app, base_url=LOCAL) as client:
-            sync = client.post(
-                f"/p/{STEAMID}/sync/run", json={"steps": ["lookups"]}, headers={"Origin": LOCAL}
-            )
-            answer = removed(client)
-            gate.set()
-            state = settled(client)
-    finally:
-        gate.set()
-        app.state.close()
+    with syncing(profile, tmp_path) as client:
+        answer = removed(client)
 
-    assert sync.status_code == 202
     assert answer == (409, {"error": RUNNING})
     assert (profile.folder / SETTINGS_FILE).exists()
-    assert (state["state"], state["code"]) == ("ended", 0)
 
 
 def test_a_removal_that_fails_keeps_serving(
