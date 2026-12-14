@@ -90,6 +90,7 @@ doc = [
 # Never install this group next to the project: pydoclint needs docstring-parser-fork and
 # cyclopts needs docstring-parser, and both provide the same `docstring_parser` module.
 hook = [
+  "djlint~=1.54.8",
   "editorconfig-checker~=3.11.1",
   "flake8~=7.5.0",
   "flake8-cognitive-complexity~=0.1.0",
@@ -113,6 +114,11 @@ hook = [
 
 [tool.uv]
 required-version = ">=0.13"
+
+[tool.djlint]
+profile = "jinja"
+# J004 and J018 want every path built with Flask's url_for; the pages write theirs out.
+ignore = "J004,J018"
 
 [tool.ruff]
 required-version = ">=0.17"

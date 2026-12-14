@@ -10,7 +10,7 @@
           <input type="hidden" name="action" value="{{ action }}">
           {% if target is not none %}<input type="hidden" name="target" value="{{ target }}">
           {% endif %}<input type="hidden" name="appids" value="{{ appid }}">
-          {{ caller() }}<button{% if named %} aria-label="{{ named }}"{% endif %} data-key="{{ key }}">{{ label }}</button>
+          {{ caller() }}<button type="submit"{% if named %} aria-label="{{ named }}"{% endif %} data-key="{{ key }}">{{ label }}</button>
         </form>
 {%- endmacro %}
 {% block title %}{{ name }} · steam-manager{% endblock %}
@@ -28,7 +28,7 @@
   <p id="message" role="status"></p>
   <form data-post="/p/{{ settings.steamid }}/sync/apps" data-go="/p/{{ settings.steamid }}/sync" data-arrays="appids">
     <input type="hidden" name="appids" value="{{ appid }}">
-    <button>Sync this app</button>
+    <button type="submit">Sync this app</button>
   </form>
   <section class="organize" id="organize-app" aria-labelledby="organize-app-title">
     <h2 id="organize-app-title">Organize</h2>
@@ -47,8 +47,8 @@
       {% call organizing("add-to-list", "add-to-list", "Add") %}<input name="target" list="lists" aria-label="Custom list to add it to" required autocomplete="off" spellcheck="false">
           {% endcall %}
     </div>
-    <datalist id="statuses">{% for each in statuses %}<option value="{{ each }}">{% endfor %}</datalist>
-    <datalist id="lists">{% for each in list_names %}<option value="{{ each }}">{% endfor %}</datalist>
+    <datalist id="statuses">{% for each in statuses %}<option value="{{ each }}"></option>{% endfor %}</datalist>
+    <datalist id="lists">{% for each in list_names %}<option value="{{ each }}"></option>{% endfor %}</datalist>
   </section>
   {% if images.header %}<img class="header" src="{{ images.header }}" alt="{{ name }}">{% endif %}
   {% if images.screenshots %}

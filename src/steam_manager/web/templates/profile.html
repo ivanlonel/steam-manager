@@ -25,20 +25,20 @@
     <form id="signin-password">
       <label>Steam account name <input name="account_name" autocomplete="username" required></label>
       <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
-      <button>Sign in with the password</button>
+      <button type="submit">Sign in with the password</button>
     </form>
     <p id="signin-approve" hidden></p>
     <form id="signin-code" hidden>
       <label><span id="signin-code-label"></span> <input name="code" autocomplete="one-time-code" required></label>
-      <button>Send the code</button>
+      <button type="submit">Send the code</button>
       <button type="button" id="signin-approved" hidden>Approved instead</button>
     </form>
     <form data-post="{{ base }}/signin/token">
       <label>Or paste the value of store.steampowered.com's steamLoginSecure cookie from a browser signed in there; it lasts at most a day and isn't renewed <input type="password" name="token" autocomplete="off" required></label>
-      <button>Paste a token</button>
+      <button type="submit">Paste a token</button>
     </form>
     <form data-post="{{ base }}/signout" data-confirm="Sign out? Steam ends the sign-in; syncs read public data only until you sign in again.">
-      <button>Sign out</button>
+      <button type="submit">Sign out</button>
     </form>
   </section>
   <section id="settings" aria-labelledby="settings-title">
@@ -65,7 +65,7 @@
           {% endfor %}
         </table>
       </details>
-      <button>Save</button>
+      <button type="submit">Save</button>
     </form>
   </section>
   <section id="igdb" aria-labelledby="igdb-title">
@@ -75,10 +75,10 @@
     <form data-post="{{ base }}/igdb/keep">
       <label>Client ID <input name="client_id" autocomplete="off" required></label>
       <label>Client secret <input type="password" name="secret" autocomplete="off" required></label>
-      <button>Keep</button>
+      <button type="submit">Keep</button>
     </form>
     <form data-post="{{ base }}/igdb/forget" data-confirm="Forget the Twitch app? Each sync then stops asking IGDB.">
-      <button>Forget</button>
+      <button type="submit">Forget</button>
     </form>
   </section>
   <section id="itad" aria-labelledby="itad-title">
@@ -87,17 +87,17 @@
     <p>With IsThereAnyDeal on in the settings, each sync asks it for the account apps' prices at other stores, with your API key. IsThereAnyDeal checks it, and it is then kept in the system's credential store, nowhere else.</p>
     <form data-post="{{ base }}/itad/keep">
       <label>API key <input type="password" name="key" autocomplete="off" required></label>
-      <button>Keep</button>
+      <button type="submit">Keep</button>
     </form>
     <form data-post="{{ base }}/itad/forget" data-confirm="Forget the IsThereAnyDeal key? Each sync then stops asking IsThereAnyDeal.">
-      <button>Forget</button>
+      <button type="submit">Forget</button>
     </form>
   </section>
   <section id="remove" aria-labelledby="remove-title">
     <h2 id="remove-title">Remove</h2>
     <p>Removing the profile signs it out, forgets its Twitch app and IsThereAnyDeal key, and deletes its folder: its archive, which takes hours to fetch again, its database, and its tracking statuses and custom lists.</p>
     <form data-post="{{ base }}/remove" data-confirm="Remove {{ folder }}, its archive, its database and its tracking statuses and custom lists?">
-      <button>Remove</button>
+      <button type="submit">Remove</button>
     </form>
   </section>
 </main>
