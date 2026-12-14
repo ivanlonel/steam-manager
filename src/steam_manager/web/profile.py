@@ -1,6 +1,7 @@
 """The Profile page: a profile's folder, sign-in and keys, and the form that saves its settings."""
 
 import asyncio
+import shutil
 import threading
 from dataclasses import replace
 from datetime import timedelta
@@ -9,7 +10,7 @@ from typing import TYPE_CHECKING, Annotated, Final
 from fastapi import Body, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from steam_manager.actions.keys import KeyRefusedError, keep_itad_key, keep_twitch_app
 from steam_manager.actions.profiles import (
@@ -184,8 +185,9 @@ def profile_routes(
 
     @app.post("/p/{steamid}/settings")
     def save(steamid: int, fields: Annotated[dict[str, str], Body()]) -> Response:
-        profile = served_profile(served, steamid)
         with saving:
+            # Found under the lock, which a removal holds too: a removed profile isn't put back.
+            profile = served_profile(served, steamid)
             try:
                 saved = read_settings(profile.folder)
                 settings = form_settings(fields, saved)
@@ -210,7 +212,7 @@ def profile_routes(
         return JSONResponse({"message": SAVED})
 
     _keys(app, served, context)
-    _changing(app, served, context, runs)
+    _changing(app, served, context, runs, saving)
 
 
 def _restore_views(profile: WebProfile, home_country: str) -> None:
@@ -230,7 +232,11 @@ def _restore_views(profile: WebProfile, home_country: str) -> None:
 
 
 def _changing(
-    app: FastAPI, served: MutableMapping[int, WebProfile], context: Context, runs: Runs
+    app: FastAPI,
+    served: MutableMapping[int, WebProfile],
+    context: Context,
+    runs: Runs,
+    saving: threading.Lock,
 ) -> None:
     """
     Add the routes that add a profile, served at once, and remove one whose sync doesn't run.
@@ -240,6 +246,7 @@ def _changing(
     :param context: What the server runs with: the data folder, the credential store, and the
         connection.
     :param runs: The syncs.
+    :param saving: Held while a profile's settings file is rewritten; a removal holds it too.
     """
     changing = threading.Lock()  # one addition or removal at a time: each changes `served`
 
@@ -255,15 +262,23 @@ def _changing(
                 folder = asyncio.run(add_profile(context, fields.get("account", ""), settings))
             except ProfileChangeError as error:
                 return refused(error)
-            with open_profile(folder):
-                pass  # creates its database and writes the views, as the command's open does
-            profile = WebProfile.open(folder, read_settings(folder))
+            try:
+                with open_profile(folder):
+                    pass  # creates its database and writes the views, as the command's open does
+                profile = WebProfile.open(folder, read_settings(folder))
+            except (OSError, RuntimeError, SQLAlchemyError) as error:
+                shutil.rmtree(folder, ignore_errors=True)  # else a retry says it exists
+                failed = f"can't open the new profile: {error}"
+                return JSONResponse({"error": failed}, status_code=500)
+            except BaseException:
+                shutil.rmtree(folder, ignore_errors=True)
+                raise
             served[profile.settings.steamid] = profile
         return JSONResponse({"go": f"/p/{profile.settings.steamid}/profile"})
 
     @app.post("/p/{steamid}/remove")
     def remove(steamid: int) -> Response:
-        with changing:
+        with changing, saving:
             profile = served_profile(served, steamid)
             if (refusal := running_refusal(runs, steamid)) is not None:
                 return refusal
@@ -275,7 +290,8 @@ def _changing(
             except ProfileChangeError as error:
                 served[steamid] = profile  # its engines connect again as they are used
                 return refused(error)
-        return JSONResponse({"go": "/"})
+            runs.forget(steamid)
+        return JSONResponse({"go": "/profiles", "message": f"Removed {profile.folder}."})
 
 
 def _keys(app: FastAPI, served: Mapping[int, WebProfile], context: Context) -> None:

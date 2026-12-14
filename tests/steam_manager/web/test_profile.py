@@ -1,10 +1,11 @@
 """Tests for the Profile page: a profile's folder, settings, sign-in and keys."""
 
 import json
+import threading
 from contextlib import ExitStack
 from datetime import timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, NoReturn
 
 import httpx2
 import pytest
@@ -45,6 +46,7 @@ from tests.steam_manager.web.conftest import (
     idle,
     sent,
     serving,
+    settled,
     syncing,
     waiting_writer,
     web_context,
@@ -568,7 +570,7 @@ def test_remove_stops_serving_and_deletes(
         grid = client.get(f"/p/{STEAMID}/grid/v_games")
         index = client.get("/").text
 
-    assert answer == (200, {"go": "/"})
+    assert answer == (200, {"go": "/profiles", "message": f"Removed {profile.folder}."})
     assert grid.status_code == 404
     assert "No profile yet" in index
     assert not profile.folder.exists()
@@ -607,6 +609,70 @@ def test_a_removal_that_fails_keeps_serving(
     assert answer == (400, {"error": f"can't remove {profile.folder}: {reason}"})
     assert held == [0, 0]
     assert client.get(f"/p/{STEAMID}/grid/v_games").status_code == 200
+
+
+def test_a_readded_profile_shows_no_run_of_the_removed_one(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> None:
+    """The Sync page of an account removed and added again shows no run of the removed profile."""
+    with serving(profile, tmp_path, store) as client:
+        assert sent(client, "sync/run", {"steps": ["lookups"]}).status_code == 202
+        assert settled(client)["state"] == "ended"
+        assert removed(client)[0] == 200
+        assert added(client, f"https://steamcommunity.com/profiles/{STEAMID}/")[0] == 200
+        state = client.get(f"/p/{STEAMID}/sync/progress").json()
+
+    assert state["state"] == "idle"
+
+
+def test_an_addition_whose_open_fails_leaves_no_folder(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new profile that can't be opened is deleted, so the same addition can be tried again."""
+    too_old = "the database needs SQLite 3.44 or newer"
+
+    def failing(_folder: Path) -> NoReturn:
+        raise RuntimeError(too_old)
+
+    account = f"https://steamcommunity.com/profiles/{GABEN}/"
+    with serving(profile, tmp_path, store) as client:
+        monkeypatch.setattr("steam_manager.web.profile.open_profile", failing)
+        failed = added(client, account)
+        left = (tmp_path / str(GABEN)).exists()
+        monkeypatch.undo()
+        again = added(client, account)
+
+    assert failed == (500, {"error": f"can't open the new profile: {too_old}"})
+    assert not left
+    assert again == (200, {"go": f"/p/{GABEN}/profile"})
+
+
+def test_a_save_racing_a_removal_serves_nothing(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A removal during a settings save waits for it, and the profile isn't served again after."""
+    real = save_settings
+    removals: list[tuple[int, dict[str, Any]]] = []
+    clients: list[TestClient] = []
+
+    def racing(folder: Path, settings: Settings) -> None:
+        real(folder, settings)
+        remover = threading.Thread(target=lambda: removals.append(removed(clients[0])))
+        remover.start()
+        remover.join(0.5)  # done by then, unless it waits for the save, as it must
+        threads.append(remover)
+
+    threads: list[threading.Thread] = []
+    monkeypatch.setattr("steam_manager.web.profile.save_settings", racing)
+    with serving(profile, tmp_path, store) as client:
+        clients.append(client)
+        saved = save(client, FORM)
+        threads[0].join()
+        page = client.get(f"/p/{STEAMID}/profile")
+
+    assert saved == (200, {"message": SAVED})
+    assert removals[0][0] == 200
+    assert page.status_code == 404
 
 
 def test_close_releases_added_profiles(
