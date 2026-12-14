@@ -1,13 +1,14 @@
 """Tests for signing a profile in and out from its Profile page."""
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final, override
 
 import httpx2
 
 from steam_manager.actions.signin import CODE, SCAN, SIGNED_IN
 from steam_manager.credentials import SignIn, recall, remember
 from steam_manager.steam.signin import Guard
+from steam_manager.web.signin import signin_routes
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.cli.conftest import Auth
@@ -22,9 +23,12 @@ from tests.steam_manager.web.conftest import (
 )
 
 if TYPE_CHECKING:
+    import threading
     from pathlib import Path
 
+    import pytest
     from fastapi.testclient import TestClient
+    from httpx2 import Response
 
     from tests._fakes import MemoryStore
 
@@ -32,6 +36,8 @@ RUNNING: Final = f"a sync is running for {STEAMID}: wait for it to end, or stop 
 """What a sign-in or sign-out says while the profile's sync runs."""
 NOTHING: Final = {"error": f"no sign-in is going on for {STEAMID}"}
 """What a code or a poll says when no sign-in waits."""
+CHANGING: Final = f"{STEAMID}'s sign-in or profile is changing: start the sync once that ends"
+"""What a sync's start says while the profile's sign-in or the profile changes."""
 FIRST_CLIENT: Final = "1000000000000000001"
 """The client id the recorded QR beginning gives."""
 
@@ -443,3 +449,114 @@ def test_a_failed_beginning_leaves_a_newer_one(tmp_path: Path, store: MemoryStor
     assert failed.status_code == 400
     assert polled.json() == {"state": "waiting"}
     assert code.status_code == 200
+
+
+class _CheckedWrites(dict[int, object]):
+    """The sign-ins that wait, noting each write made while their lock is free."""
+
+    def __init__(self, lock: threading.Lock) -> None:
+        """
+        Start empty.
+
+        :param lock: The lock every write must hold.
+        """
+        super().__init__()
+        self.lock = lock
+        """The lock every write must hold."""
+        self.unlocked: list[str] = []
+        """The writes made without it."""
+
+    @override
+    def __setitem__(self, key: int, value: object) -> None:
+        """
+        Note a write without the lock, then make it.
+
+        :param key: The profile.
+        :param value: The sign-in that waits.
+        """
+        if not self.lock.locked():
+            self.unlocked.append("set")
+        super().__setitem__(key, value)
+
+    @override
+    def __delitem__(self, key: int) -> None:
+        """
+        Note a removal without the lock, then make it.
+
+        :param key: The profile.
+        """
+        if not self.lock.locked():
+            self.unlocked.append("delete")
+        super().__delitem__(key)
+
+    @override
+    def pop(self, *args: Any) -> Any:
+        """
+        Note a removal without the lock, then make it.
+
+        :param args: The profile, and what a missing one gives.
+        :return: The sign-in that waited, or what a missing one gives.
+        """
+        if not self.lock.locked():
+            self.unlocked.append("pop")
+        return super().pop(*args)
+
+
+def test_every_write_of_a_waiting_sign_in_holds_the_lock(
+    tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every route changes the sign-ins that wait only while it holds their lock."""
+    checked: list[_CheckedWrites] = []
+    real = signin_routes.__globals__["_SignIns"].__init__  # a private class, by its module
+
+    def init(self: object, *args: object) -> None:
+        real(self, *args)
+        fields = vars(self)
+        checked.append(_CheckedWrites(fields["_lock"]))
+        fields["_pending"] = checked[-1]
+
+    monkeypatch.setattr("steam_manager.web.signin._SignIns.__init__", init)
+    auth = Auth(account=STEAMID, confirmations=[Guard.DEVICE_CODE])
+    token = fake_token(STEAMID, NOON + timedelta(hours=1))
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+        sent(client, "signin/qr")
+        sent(client, "signin/cancel")
+        sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
+        sent(client, "signin/token", {"token": f"{STEAMID}%7C%7C{token}"})
+        sent(client, "signin/qr")
+        sent(client, "signout")
+
+    assert checked[0].unlocked == []
+
+
+def test_cancel_drops_the_waiting_sign_in(tmp_path: Path, store: MemoryStore) -> None:
+    """A cancelled sign-in no longer waits: a poll after it says none goes on."""
+    with serving(
+        web_profile(tmp_path), tmp_path, store, FakeSteam(fail=Auth(account=STEAMID))
+    ) as client:
+        sent(client, "signin/qr")
+        cancelled = sent(client, "signin/cancel")
+        polled = sent(client, "signin/poll")
+
+    assert cancelled.status_code == 204
+    assert (polled.status_code, polled.json()) == (409, NOTHING)
+
+
+def test_a_sync_waits_for_a_sign_out(tmp_path: Path, store: MemoryStore) -> None:
+    """A sync started while a sign-out ends the sign-in at Steam is refused, saying why."""
+    old_sign_in(store)
+    auth = Auth(account=STEAMID)
+    clients: list[TestClient] = []
+    starts: list[Response] = []
+
+    def racing(request: httpx2.Request) -> httpx2.Response | None:
+        if "RevokeToken" in request.url.path and not starts:
+            starts.append(sent(clients[0], "sync/run", {"steps": ["lookups"]}))
+        return auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        signed_out = sent(client, "signout")
+
+    assert signed_out.json() == {"message": "Signed out."}
+    assert (starts[0].status_code, starts[0].json()) == (409, {"error": CHANGING})

@@ -63,7 +63,7 @@ from steam_manager.sync import Step
 from steam_manager.web.common import WebProfile, refused, served_profile
 from steam_manager.web.profile import profile_routes
 from steam_manager.web.signin import signin_routes
-from steam_manager.web.syncs import Runs
+from steam_manager.web.syncs import ChangingError, Runs
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -1008,9 +1008,13 @@ def _started(runs: Runs, steamid: int, what: What, work: Work) -> Response:
     :param steamid: The profile's SteamID64.
     :param what: What the run does.
     :param work: The run.
-    :return: The run's state, or why it didn't start.
+    :return: The run's state, or why it didn't start: a 409 while a run goes on, or while the
+        profile's sign-in or the profile changes.
     """
-    running = runs.start(steamid, what, partial(_ending, work))
+    try:
+        running = runs.start(steamid, what, partial(_ending, work))
+    except ChangingError as error:
+        return JSONResponse({"error": str(error)}, status_code=409)
     if running is not None:
         return _already_running(running)
     return JSONResponse(runs.state(steamid), status_code=202)

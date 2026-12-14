@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, override
 import pytest
 
 from steam_manager.actions.sync import SyncOutcome
-from steam_manager.web.syncs import STOPPED, RecordedProgress, Runs
+from steam_manager.web.syncs import STOPPED, ChangingError, RecordedProgress, Runs
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -308,3 +308,32 @@ def test_running_names_the_profile_whose_run_goes_on() -> None:
     gate.set()
     settled(runs, 1)
     assert runs.running() is None
+
+
+def test_a_held_profile_starts_once_every_hold_is_released() -> None:
+    """Holds overlap, as two tabs' may: a profile's sync starts only once each is released."""
+    runs, gate = Runs(), threading.Event()
+    gate.set()
+    assert runs.hold(STEAMID)
+    assert runs.hold(STEAMID)
+
+    runs.release(STEAMID)
+    with pytest.raises(ChangingError, match="sign-in or profile is changing"):
+        runs.start(STEAMID, "sync", gated(gate))
+    runs.release(STEAMID)
+    started = runs.start(STEAMID, "sync", gated(gate))
+
+    assert started is None
+    assert settled(runs, STEAMID)["state"] == "ended"
+
+
+def test_a_running_profile_cant_be_held() -> None:
+    """While a profile's sync runs, it isn't held; another profile is."""
+    runs, gate = Runs(), threading.Event()
+    runs.start(STEAMID, "sync", gated(gate))
+
+    held = [runs.hold(STEAMID), runs.hold(STEAMID + 1)]
+    gate.set()
+
+    assert held == [False, True]
+    settled(runs, STEAMID)

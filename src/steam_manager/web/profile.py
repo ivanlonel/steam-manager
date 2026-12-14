@@ -37,7 +37,7 @@ from steam_manager.profiles import (
 )
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.store import API_LANGUAGES
-from steam_manager.web.common import WebProfile, refused, running_refusal, served_profile
+from steam_manager.web.common import WebProfile, changing_profile, refused, served_profile
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, MutableMapping
@@ -280,17 +280,18 @@ def _changing(
     def remove(steamid: int) -> Response:
         with changing, saving:
             profile = served_profile(served, steamid)
-            if (refusal := running_refusal(runs, steamid)) is not None:
-                return refusal
-            # Its files let go of first: on Windows the server's own connections would hold them.
-            del served[steamid]
-            profile.close()
-            try:
-                asyncio.run(remove_profile(context, profile.folder))
-            except ProfileChangeError as error:
-                served[steamid] = profile  # its engines connect again as they are used
-                return refused(error)
-            runs.forget(steamid)
+            with changing_profile(runs, steamid) as refusal:
+                if refusal is not None:
+                    return refusal
+                # Its files let go of first: on Windows the server's own connections hold them.
+                del served[steamid]
+                profile.close()
+                try:
+                    asyncio.run(remove_profile(context, profile.folder))
+                except ProfileChangeError as error:
+                    served[steamid] = profile  # its engines connect again as they are used
+                    return refused(error)
+                runs.forget(steamid)
         return JSONResponse({"go": "/profiles", "message": f"Removed {profile.folder}."})
 
 
