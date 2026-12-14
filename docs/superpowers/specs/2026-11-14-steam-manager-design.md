@@ -706,9 +706,13 @@ The builder's calls for part 4 (2026-12-14):
   refusals (400), such as `no Steam profile matches '<text>'` and
   `the account has a profile already: <folder>`. The profile is opened as `web` opens profiles
   and served at once, and the answer, `{"go": "/p/<steamid>/profile"}`, opens its Profile page.
+  An open that fails deletes the new folder, so the addition can be tried again, and answers 500
+  `can't open the new profile: <reason>` (milestone 3, part 5).
 - Removing (`POST /p/<steamid>/remove`) runs `profile remove`'s work after the page asks
   `Remove <folder>, its archive, its database and its tracking statuses and custom lists?`: it
-  signs out, forgets both keys and deletes the folder, then answers `{"go": "/"}`. The server
+  signs out, forgets both keys and deletes the folder, forgets the profile's last run, then
+  answers `{"go": "/profiles", "message": "Removed <folder>."}`, the command's line. It holds
+  the settings' lock throughout, so a save meanwhile waits, then finds no profile. The server
   first stops serving the profile and closes its connections, which on Windows would hold its
   files; when the removal fails, as `profile remove` does, it serves the profile again and
   answers 400 with the command's message. The folder is moved aside before the sign-out, so files

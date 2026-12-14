@@ -249,6 +249,15 @@ class Runs:
             with self._lock:
                 run.state, run.outcome, run.reason = state, outcome, reason
 
+    def forget(self, steamid: int) -> None:
+        """
+        Forget a profile's last run, as its removal does, so an account added again starts idle.
+
+        :param steamid: The profile's SteamID64.
+        """
+        with self._lock:
+            self._last.pop(steamid, None)
+
     def running(self) -> int | None:
         """
         Name the profile whose run goes on.

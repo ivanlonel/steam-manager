@@ -44,6 +44,9 @@ class WebProfile:
         :param folder: The profile's folder, already opened as every command opens it.
         :param settings: Its settings.
         :return: The profile.
+        :raise RuntimeError: When Python's SQLite is older than the reports need.
+        :raise sqlalchemy.exc.DatabaseError: When the file isn't a SQLite database, or another
+            process holds it.
         """
         path = folder / DATABASE_FILE
         return cls(folder, settings, open_reader(path), open_database(path))
