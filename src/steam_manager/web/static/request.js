@@ -7,7 +7,6 @@ export async function reason(response) {
     const body = JSON.parse(text);
     if (typeof body.error === "string") return body.error;
     if (typeof body.detail === "string") return body.detail;
-    if (Array.isArray(body.detail) && body.detail[0]?.msg) return body.detail[0].msg;
   } catch {
     // Not JSON: the text itself is the reason.
   }
