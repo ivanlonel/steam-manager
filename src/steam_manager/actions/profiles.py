@@ -148,10 +148,20 @@ async def remove_profile(context: Context, folder: Path) -> None:
 
     :param context: What the command or the server runs with.
     :param folder: The profile's folder.
-    :raise ProfileChangeError: When the sign-out or the credential store fails, or another program
-        holds the folder's files; the profile is kept.
+    :raise ProfileChangeError: When another program holds the folder's files, or the sign-out or
+        the credential store fails; the profile is kept, signed in and with its keys in the first
+        case.
     """
     steamid = int(folder.name)  # named by its folder, whose settings may be what is broken
+    # Moved aside first: on Windows a file another program holds open makes the move fail before
+    # anything changes, instead of leaving half a profile, or one signed out with no keys.
+    doomed = folder.with_name(f".{folder.name}.removing")
+    try:
+        await asyncio.to_thread(folder.rename, doomed)
+    except OSError as error:
+        reason = error.strerror or error
+        message = f"can't remove {folder}: {reason}; close what has its files open"
+        raise ProfileChangeError(message) from error
     try:
         await sign_out(context, steamid)
         forget_twitch_app(context.credentials(), steamid)
@@ -159,15 +169,7 @@ async def remove_profile(context: Context, folder: Path) -> None:
     except NoCredentialStoreError:
         pass  # nowhere to keep a sign-in, a Twitch app or a key, so none to end
     except (CredentialStoreError, SignInError, FetchError) as error:
+        await asyncio.to_thread(doomed.rename, folder)
         message = f"{error}; {folder} was kept"
-        raise ProfileChangeError(message) from error
-    # Moved aside first: on Windows a file a SQL tool holds open makes the move fail before
-    # anything is deleted, instead of leaving half a profile.
-    doomed = folder.with_name(f".{folder.name}.removing")
-    try:
-        await asyncio.to_thread(folder.rename, doomed)
-    except OSError as error:
-        reason = error.strerror or error
-        message = f"can't remove {folder}: {reason}; close what has its files open"
         raise ProfileChangeError(message) from error
     await asyncio.to_thread(shutil.rmtree, doomed)

@@ -154,7 +154,7 @@ def profile_routes(
     :param context: What the server runs with: the credential store, the connection, and the
         time.
     :param saving: Held while the profile's settings file is rewritten.
-    :param runs: The syncs, which a profile's removal waits for.
+    :param runs: The syncs: a profile's removal is refused while its sync runs.
     """
 
     @app.get("/p/{steamid}/profile")
@@ -231,7 +231,7 @@ def _changing(
     app: FastAPI, served: MutableMapping[int, WebProfile], context: Context, runs: Runs
 ) -> None:
     """
-    Add the routes that add a profile, served at once, and remove one, once its sync ends.
+    Add the routes that add a profile, served at once, and remove one whose sync doesn't run.
 
     :param app: The application.
     :param served: The profiles, by SteamID64.

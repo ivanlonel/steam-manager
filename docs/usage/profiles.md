@@ -59,9 +59,11 @@ export STEAM_MANAGER_PROFILE=76561197960287930
 `steam-manager profile remove` deletes a profile's folder after asking. Since its archive can take
 hours to fetch again, and its database holds your tracking statuses and custom lists, which
 nothing can fetch again ([Tracking statuses and custom lists](tracking.md)), a script must confirm
-with `--yes`: without a terminal to ask on, the command refuses. A signed-in profile is signed
-out first, its sign-in ended at Steam, and its Twitch app is forgotten; when either fails, the
-profile is kept and the command says why. The web interface adds and removes profiles too
+with `--yes`: without a terminal to ask on, the command refuses. When another program holds one
+of the profile's files, nothing changes and the command says what to close. Otherwise a
+signed-in profile is signed out, its sign-in ended at Steam, and its Twitch app and
+IsThereAnyDeal key are forgotten; when either fails, the profile is kept and the command says
+why. The web interface adds and removes profiles too
 ([Profiles](web.md#profiles)).
 
 ## The settings file

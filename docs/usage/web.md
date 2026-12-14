@@ -222,7 +222,8 @@ gets the same answer as organizing apps.
 - **Remove** removes the profile as `steam-manager profile remove` does, after asking: it signs
   the profile out, forgets its Twitch app and IsThereAnyDeal key, and deletes its folder, archive,
   database, tracking statuses and custom lists included. When another program holds one of its
-  files, the profile is kept, served as before, and the page says what to close. While the
+  files, the profile is kept, served as before, still signed in and with its keys, and the page
+  says what to close. While the
   profile's sync runs, it is refused: wait for the run to end, or stop it.
 
 A key or secret goes to the credential store alone: no answer or page shows it once sent. A sync that runs meanwhile goes on with the keys and settings it
