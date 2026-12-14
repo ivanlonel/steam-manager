@@ -57,7 +57,9 @@ def sync_summary(report: SyncReport) -> list[str]:
         if report.paused
         else ""
     )
-    waiting = [f"Augmented Steam: {apps} for the next sync{paused}."] if report.waiting else []
+    which = " of these apps" if report.chosen else ""
+    line = f"Augmented Steam: {apps} for the next sync{which}{paused}."
+    waiting = [line] if report.waiting else []
     return [fetched, *failed, *stopped, *waiting, *load_summary(report.load)]
 
 

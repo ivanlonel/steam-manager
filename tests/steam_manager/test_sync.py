@@ -965,6 +965,14 @@ def test_force_asks_genre_names_again(tmp_path: Path) -> None:
     assert _genres_asked(steam) == ["2", "2"]
 
 
+def test_a_report_says_whether_its_apps_were_chosen(profile: OpenProfile) -> None:
+    """A sync of chosen apps says so in its report, which words what waits for it."""
+    whole = run(profile, FakeSteam(), steps=[Step.LOOKUPS])
+    chosen = run(profile, FakeSteam(), steps=[Step.APPS], apps=[620], force=True)
+
+    assert (whole.chosen, chosen.chosen) == (False, True)
+
+
 def test_chosen_apps_ask_no_genre_names(tmp_path: Path) -> None:
     """A sync of chosen apps asks no genre's holder, which may be another app."""
     steam = _unnamed_genre()
