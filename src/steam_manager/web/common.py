@@ -1,5 +1,6 @@
 """What the server's routes share: the profiles it serves, and how a refusal is answered."""
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -12,7 +13,7 @@ from steam_manager.export import exportable
 from steam_manager.profiles import DATABASE_FILE
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Mapping
     from pathlib import Path
 
     from sqlalchemy import Engine
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
     from steam_manager.profiles import Settings
     from steam_manager.web.syncs import Runs
 
-__all__ = ["WebProfile", "refused", "running_refusal", "served_profile"]
+__all__ = ["WebProfile", "changing_profile", "refused", "served_profile"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,15 +89,21 @@ def served_profile(
     return profile
 
 
-def running_refusal(runs: Runs, steamid: int) -> JSONResponse | None:
+@contextmanager
+def changing_profile(runs: Runs, steamid: int) -> Generator[JSONResponse | None]:
     """
-    Refuse a change the profile's running sync would meet, such as removing the profile.
+    Hold a profile against a sync's start while its sign-in, or the profile itself, changes.
 
     :param runs: The syncs.
     :param steamid: The profile's SteamID64.
-    :return: A 409 naming the profile while its sync runs, otherwise ``None``.
+    :yield: A 409 naming the profile while its sync runs, holding nothing; otherwise ``None``,
+        the profile held until the block ends.
     """
-    if runs.running() != steamid:
-        return None
-    message = f"a sync is running for {steamid}: wait for it to end, or stop it"
-    return JSONResponse({"error": message}, status_code=409)
+    if not runs.hold(steamid):
+        message = f"a sync is running for {steamid}: wait for it to end, or stop it"
+        yield JSONResponse({"error": message}, status_code=409)
+        return
+    try:
+        yield None
+    finally:
+        runs.release(steamid)

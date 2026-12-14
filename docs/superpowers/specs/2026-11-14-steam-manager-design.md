@@ -667,7 +667,7 @@ The builder's calls for part 4 (2026-12-14):
   input. Secret fields are `type=password` with `autocomplete="off"`, except the Steam password
   (`autocomplete="current-password"`), which the page empties once it is sent.
 - Sign-in (`POST …/signin/qr`, `…/signin/password`, `…/signin/code`, `…/signin/poll`,
-  `…/signin/token`, `GET …/signin/qr.svg`, `POST …/signout`): the command's ways as a series of
+  `…/signin/token`, `…/signin/cancel`, `GET …/signin/qr.svg`, `POST …/signout`): the command's ways as a series of
   requests, each talking to Steam through connections of its own, a poll asking once. The
   challenge that waits for the account's owner stays in the server's memory, by profile, never a
   token: a new beginning replaces it, an error or the end drops it unless a newer beginning
@@ -695,6 +695,12 @@ The builder's calls for part 4 (2026-12-14):
   a code or a poll with no sign-in waiting answers 409 `no sign-in is going on for <steamid>`, and
   a code for one that asks for none `this sign-in asks for no code`. While the profile's sync runs,
   a sign-in or a sign-out answers 409, as a removal does: a sign-out ends the token the sync renews.
+  The other way round, each of those requests, and a removal, holds the profile while it runs, and
+  a sync started meanwhile answers 409
+  `<steamid>'s sign-in or profile is changing: start the sync once that ends`: else the sync could
+  renew the sign-in a sign-out had just ended, and keep the new token working at Steam. Holds are
+  counted, so two tabs' may overlap. A cancel (`POST …/signin/cancel`, the page's *Cancel*)
+  drops the sign-in that waits and answers 204; Steam's side of it expires (milestone 3, part 5).
 - The Sync page, once a run ends with code 1, shows a link under the summary,
   *Sign-in, keys and settings are on the Profile page.*; the summary keeps the command's lines.
 - Profiles: `GET /profiles` lists each profile (its grid, home country and Profile page) and
