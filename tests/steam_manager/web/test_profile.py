@@ -1,7 +1,7 @@
 """Tests for the Profile page: a profile's folder, settings, sign-in and keys."""
 
 import json
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
@@ -209,6 +209,30 @@ def test_settings_that_cant_be_saved_leave_the_views_as_they_were(
     assert answer == (500, {"error": f"can't save {path}: Permission denied"})
     assert (path.read_bytes(), view_sql(profile, "v_games")) == before
     assert 'name="home_country" value="BR"' in client.get(f"/p/{STEAMID}/profile").text
+
+
+def test_a_failed_save_is_named_when_the_views_cant_go_back_yet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When another program takes the database as the save fails, the save's failure is named."""
+    profile = web_profile(tmp_path)
+    busy = waiting_writer(profile)
+    with ExitStack() as held:
+
+        def refuse(_folder: Path, _settings: Settings) -> None:
+            held.enter_context(write_locked(profile.folder / DATABASE_FILE))
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr("steam_manager.web.profile.save_settings", refuse)
+        try:
+            with TestClient(make_web_app([busy], web_context(tmp_path)), base_url=LOCAL) as client:
+                answer = save(client, FORM | {"home_country": "GB"})
+        finally:
+            busy.close()
+            profile.writer.dispose()
+
+    failed = f"can't save {profile.folder / SETTINGS_FILE}: Permission denied"
+    assert answer == (500, {"error": failed})
 
 
 def test_an_unchanged_home_country_saves_while_another_program_writes(tmp_path: Path) -> None:
