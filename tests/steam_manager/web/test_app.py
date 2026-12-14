@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Final, NoReturn, cast
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import URL, create_engine, text
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from steam_manager.actions.sync import run_sync
@@ -48,6 +48,7 @@ from tests.steam_manager.web.conftest import (
     NOON,
     STEAMID,
     TODAY,
+    waiting_writer,
     web_context,
     web_profile,
 )
@@ -766,8 +767,8 @@ def test_organize_a_search_that_keeps_no_app(client: TestClient) -> None:
         ({"action": "set-status", "target": "a\x1bb", "appids": [620]}, 400),
         ({"action": "set-status", "target": "  ", "appids": [620]}, 400),
         ({"action": "remove-from-list", "target": "x", "appids": [620]}, 400),
-        ({"action": "clear-status", "appids": ["x"]}, 422),
-        ({"action": "rename", "appids": [620]}, 422),
+        ({"action": "clear-status", "appids": ["x"]}, 400),
+        ({"action": "rename", "appids": [620]}, 400),
     ],
 )
 def test_organize_refuses_a_bad_request(
@@ -797,10 +798,7 @@ def test_organize_names_a_busy_database(tmp_path: Path) -> None:
     """While another program holds the write lock, a change waits, says so and changes nothing."""
     profile = web_profile(tmp_path)
     path = profile.folder / DATABASE_FILE
-    waiting = create_engine(
-        URL.create("sqlite", database=str(path)), connect_args={"timeout": 0.1}
-    )
-    busy = replace(profile, writer=waiting)
+    busy = waiting_writer(profile)
     app = make_web_app([busy], web_context(tmp_path))
     try:
         with TestClient(app, base_url=LOCAL) as client, write_locked(path):
@@ -1130,10 +1128,7 @@ def test_set_routes_name_a_busy_database(tmp_path: Path) -> None:
     """While another program holds the write lock, a change to the statuses says so."""
     profile = web_profile(tmp_path)
     path = profile.folder / DATABASE_FILE
-    waiting = create_engine(
-        URL.create("sqlite", database=str(path)), connect_args={"timeout": 0.1}
-    )
-    busy = replace(profile, writer=waiting)
+    busy = waiting_writer(profile)
     try:
         with (
             TestClient(make_web_app([busy], web_context(tmp_path)), base_url=LOCAL) as client,
@@ -1217,18 +1212,39 @@ def test_app_page_of_an_app_not_organized(client: TestClient) -> None:
     assert [form["action"] for form in app_forms(page)] == ["set-status", "add-to-list"]
 
 
-@pytest.mark.parametrize("path", ["app/620", "statuses-and-lists", "sync"])
+@pytest.mark.parametrize("path", ["app/620", "profile", "statuses-and-lists", "sync"])
 def test_page_nav_links_the_profile_and_the_sets(client: TestClient, path: str) -> None:
-    """A page links the profile, as the grid does, then the Statuses and lists and Sync pages."""
+    """A page links the profile, as the grid does, then its Profile, sets and Sync pages."""
     page = client.get(f"/p/{STEAMID}/{path}").text
 
     nav = re.search(r'<nav aria-label="Profile">(.*?)</nav>', page, re.DOTALL)
     assert nav is not None
     assert re.findall(r'<a href="([^"]*)"[^>]*>([^<]*)</a>', nav.group(1)) == [
         ("/", str(STEAMID)),
+        (f"/p/{STEAMID}/profile", "Profile"),
         (f"/p/{STEAMID}/statuses-and-lists", "Statuses and lists"),
         (f"/p/{STEAMID}/sync", "Sync"),
     ]
+    assert re.findall(r'<a href="[^"]*/([^"/]*)" aria-current="page">', nav.group(1)) == (
+        [] if path == "app/620" else [path]
+    )
+
+
+def test_grid_nav_links_the_profile_page(client: TestClient) -> None:
+    """The grid's nav links the Profile page after the profile."""
+    page = client.get(f"/p/{STEAMID}/grid/v_games").text
+
+    assert f'<span>(BR)</span>\n    <a href="/p/{STEAMID}/profile">Profile</a>' in page
+
+
+def test_the_sync_page_holds_a_hidden_link_to_the_profile_page(client: TestClient) -> None:
+    """The Sync page shows where sign-in, keys and settings are once a run ends in errors."""
+    page = client.get(f"/p/{STEAMID}/sync").text
+
+    assert (
+        f'<p id="profile-link" hidden><a href="/p/{STEAMID}/profile">'
+        "Sign-in, keys and settings are on the Profile page.</a></p>"
+    ) in page
 
 
 def test_set_buttons_name_what_they_act_on(client: TestClient, profile: WebProfile) -> None:

@@ -58,6 +58,7 @@ function show(state) {
     }),
   );
   document.getElementById("summary").textContent = state.summary.join("\n");
+  document.getElementById("profile-link").hidden = state.code !== 1;
   document.getElementById("notes").textContent = state.notes.join("\n");
 }
 

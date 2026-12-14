@@ -16,11 +16,7 @@
 {% block title %}{{ name }} · steam-manager{% endblock %}
 {% block body %}
 <header>
-  <nav aria-label="Profile">
-    <a href="/">{{ settings.steamid }}</a> <span>({{ settings.home_country }})</span>
-    <a href="/p/{{ settings.steamid }}/statuses-and-lists">Statuses and lists</a>
-    <a href="/p/{{ settings.steamid }}/sync">Sync</a>
-  </nav>
+  {% with current = "" %}{% include "nav.html" %}{% endwith %}
 </header>
 <main class="app">
   <h1>{{ name }}</h1>

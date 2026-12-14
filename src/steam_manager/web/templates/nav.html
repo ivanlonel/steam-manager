@@ -1,0 +1,8 @@
+{#- A profile's pages; `current` names the one shown, or is empty. -#}
+{% set base = "/p/" ~ settings.steamid %}
+<nav aria-label="Profile">
+    <a href="/">{{ settings.steamid }}</a> <span>({{ settings.home_country }})</span>
+    {% for path, label in [("profile", "Profile"), ("statuses-and-lists", "Statuses and lists"), ("sync", "Sync")] %}
+    <a href="{{ base }}/{{ path }}"{% if path == current %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>

@@ -19,6 +19,7 @@ from typing import IO, TYPE_CHECKING, Annotated, Final, override
 from urllib.parse import quote
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -59,6 +60,7 @@ from steam_manager.organize.common import UserDataError, app_count, clean_name, 
 from steam_manager.profiles import SettingsError, read_settings, save_settings
 from steam_manager.sync import Step
 from steam_manager.web.common import WebProfile, refused, served_profile
+from steam_manager.web.profile import profile_routes
 from steam_manager.web.syncs import Runs
 
 if TYPE_CHECKING:
@@ -272,6 +274,22 @@ async def _guard(
     return response
 
 
+def _unreadable(_request: Request, error: RequestValidationError) -> JSONResponse:
+    """
+    Answer a request the server can't read with each field's problem, never what was sent.
+
+    FastAPI's own answer, a 422, echoes the input, and a body can hold a password or a key.
+
+    :param _request: The request.
+    :param error: What FastAPI found wrong with it.
+    :return: A 400 holding the problems as ``error``, such as ``body.appids: Input should be…``.
+    """
+    problems = "; ".join(
+        f"{'.'.join(map(str, failure['loc']))}: {failure['msg']}" for failure in error.errors()
+    )
+    return JSONResponse({"error": problems}, status_code=400)
+
+
 def _columns(profile: WebProfile, name: str) -> list[GridColumn]:
     """
     List a grid's columns, each with its kind.
@@ -297,6 +315,7 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     """
     served = {profile.settings.steamid: profile for profile in profiles}
     runs = Runs()
+    saving = threading.Lock()  # two saves of a settings file at once would each drop the other's
     stop_syncs = partial(_stop_syncs, runs)
 
     @asynccontextmanager
@@ -312,17 +331,19 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     app.state.stop_syncs = stop_syncs
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS))
     app.middleware("http")(_guard)
+    app.exception_handler(RequestValidationError)(_unreadable)
     app.mount("/static", _Scripts(packages=[("steam_manager.web", "static")]), name="static")
     templates = Jinja2Templates(env=environment)
     _browsing(app, served, templates)
     _showing_apps(app, served, templates)
     _filtering(app, served)
     _downloading(app, served)
-    _choosing(app, served)
+    _choosing(app, served, saving)
     _organizing(app, served, context.today)
     _setting(app, served, templates, context.today)
     _syncing(app, served, templates, context, runs)
     _syncing_apps(app, served, context, runs)
+    profile_routes(app, served=served, templates=templates, context=context, saving=saving)
     return app
 
 
@@ -597,14 +618,14 @@ def _filtering(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
             return refused(error)
 
 
-def _choosing(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
+def _choosing(app: FastAPI, served: Mapping[int, WebProfile], saving: threading.Lock) -> None:
     """
     Keep the columns the user chose for a grid in the profile's settings.
 
     :param app: The application.
     :param served: The profiles, by SteamID64.
+    :param saving: Held while the profile's settings file is rewritten.
     """
-    saving = threading.Lock()  # two choices saved at once would each drop the other's
 
     @app.put("/p/{steamid}/columns/{name}")
     def keep_columns(
