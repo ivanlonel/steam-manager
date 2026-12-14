@@ -273,7 +273,8 @@ def _waiting[T](attempt: Callable[[], T]) -> T:
 
     :param attempt: The read or the replace.
     :return: What it returns.
-    :raise PermissionError: When it is still refused after :data:`REPLACE_SECONDS`.
+    :raise PermissionError: When it is refused: at once off Windows, and on Windows after
+        :data:`REPLACE_SECONDS`.
     """
     deadline = time.monotonic() + REPLACE_SECONDS
     while True:
