@@ -1529,9 +1529,10 @@ The builder's calls (2026-11-28):
   skipping genres an app asked before also has. `appdetails` leaves out some genres the store
   item lists, as the store page does (5, 6, 22, 30, 33 and 34 on the owner's copy, 2026-12-13),
   so those stay unnamed, and a report's `genres` leaves a genre without a name out (milestone 3,
-  part 3). An app an earlier sync asked covers its genres too, unless forced, so such a genre's
-  holder is asked once, not on every sync; a sync of chosen apps asks no genre's holder, which may
-  be another app (milestone 3, part 4).
+  part 3). An app whose `app_genres` answer is fresh covers its genres too, unless forced, so such
+  a genre's holder is asked once a month (`app_genres`' maximum age), not on every sync, and a
+  genre an app gained since its answer is named within that month; a sync of chosen apps asks no
+  genre's holder, which may be another app (milestone 3, part 4).
 - **Reviews:** exact totals for the account apps above 100 reviews, or for every such app on
   request, the most reviewed first. Their staleness is read from the key of the purchase type
   the app's count matches: 1 if it is free, else 0. Then histograms for the account apps.
@@ -1581,7 +1582,8 @@ The builder's calls (2026-11-28):
   (1 s per app, or 18 s with `--augmented-all`; the owner, 2026-11-30); IGDB's answers 30 days,
   since a sync asks the whole catalog at once and the averages move slowly (builder's call,
   2026-12-09); IsThereAnyDeal's 1 day, as full entries', since prices change with each sale
-  (builder's call, 2026-12-11); signed in, the library,
+  (builder's call, 2026-12-11); an app's genre names 30 days, after which its genres count as
+  unasked again (builder's call, 2026-12-14); signed in, the library,
   play times, private apps, userdata, wishlist categories and their memberships, and the list of
   games with notes 1 hour, achievement progress and each game's notes 1 day. Light entries go
   stale with their listing, and genre names are asked only for a genre without one.

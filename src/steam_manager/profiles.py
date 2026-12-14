@@ -86,13 +86,16 @@ MAX_AGES: Final[Mapping[Kind, timedelta]] = MappingProxyType(
         Kind.IGDB_APP: timedelta(days=30),
         # Prices change with each sale.
         Kind.ITAD_APP: timedelta(days=1),
+        # An app's answer covers the genres it left unnamed for a month: it may gain one since.
+        Kind.APP_GENRES: timedelta(days=30),
     }
 )
 """
 How old each kind of answer may grow before a sync fetches it again, unless a profile says.
 
-Light entries go stale with their listing, and genre names are asked only for a genre that has
-no name, so neither kind has an age of its own.
+Light entries go stale with their listing, so they have no age of their own. Genre names are
+asked only for a genre that has no name; an app's answer covers the genres it holds while it is
+fresh.
 """
 SETTINGS_FILE: Final = "settings.json"
 """A profile's settings, inside its folder."""

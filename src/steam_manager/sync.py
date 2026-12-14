@@ -901,9 +901,10 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         """
         Ask one app per genre without a name, skipping the genres an app asked before has.
 
-        An app asked in an earlier sync covers its genres too, unless forced: its answer left them
-        unnamed, as Steam leaves some genres out of the very apps that list them. Each app is
-        asked in the store that described it: another store may not sell it.
+        An app whose answer is fresh covers its genres too, unless forced: its answer left them
+        unnamed, as Steam leaves some genres out of the very apps that list them. Once stale, it
+        is asked again, as it may hold a genre it gained since. Each app is asked in the store
+        that described it: another store may not sell it.
         """
         query = (
             select(AppGenre.genreid, AppGenre.appid, App.store_country)
@@ -921,12 +922,10 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 holders.setdefault(genreid, []).append(appid)
                 held.setdefault(appid, set()).add(genreid)
                 stores[appid] = store or settings.home_country
-        before = (
-            {}
-            if self._force
-            else self._profile.archive.fetched_at(STEAM, Kind.APP_GENRES, country="")
-        )
-        covered = {genre for app, genres in held.items() if str(app) in before for genre in genres}
+        stale_apps = set(self._stale(Kind.APP_GENRES, map(str, held)))
+        covered = {
+            genre for app, genres in held.items() if str(app) not in stale_apps for genre in genres
+        }
         asked: list[int] = []
         for genreid, appids in holders.items():
             if genreid not in covered:
