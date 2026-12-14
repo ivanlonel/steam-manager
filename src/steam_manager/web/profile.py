@@ -21,6 +21,7 @@ from steam_manager.actions.profiles import (
     remove_profile,
     sign_in_line,
 )
+from steam_manager.actions.signin import SCAN
 from steam_manager.credentials import CredentialStoreError, forget_itad_key, forget_twitch_app
 from steam_manager.db.engine import BUSY, is_busy
 from steam_manager.db.reports import create_views
@@ -173,6 +174,7 @@ def profile_routes(
                 "settings": settings,
                 "folder": profile.folder,
                 "sign_in": sign_in_line(store, steamid, context.now()),
+                "scan": SCAN,
                 "igdb": igdb_line(store, steamid),
                 "itad": itad_line(store, settings),
                 "languages": sorted(API_LANGUAGES),

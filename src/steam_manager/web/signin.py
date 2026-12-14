@@ -359,7 +359,6 @@ class _SignIns:
         """
         if (refusal := self._checked(steamid)) is not None:
             return refusal
-        self._pending.pop(steamid, None)
 
         async def paste() -> None:
             self._ready(steamid)
@@ -370,7 +369,8 @@ class _SignIns:
         try:
             asyncio.run(paste())
         except _FAILURES as error:
-            return refused(error)
+            return refused(error)  # nothing changed: a sign-in that waits goes on waiting
+        self._pending.pop(steamid, None)  # replaced, so a later approval mustn't undo it
         return JSONResponse({"message": SIGNED_IN})
 
     def signout(self, steamid: int) -> Response:

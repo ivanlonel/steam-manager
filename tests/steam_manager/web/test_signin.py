@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Final
 
 import httpx2
 
-from steam_manager.actions.signin import CODE, SIGNED_IN
+from steam_manager.actions.signin import CODE, SCAN, SIGNED_IN
 from steam_manager.credentials import SignIn, recall, remember
 from steam_manager.steam.signin import Guard
 from tests.steam_manager._steam import FakeSteam
@@ -318,3 +318,38 @@ def test_what_a_sign_in_cant_use_is_refused_before_steam(
     assert (empty.status_code, empty.json()) == (400, {"error": "no code was given"})
     assert right.status_code == 204
     assert auth.codes == ["BCDFG"]
+
+
+def test_profile_page_offers_each_sign_in(client: TestClient) -> None:
+    """The Sign-in section holds the sign-in line, a QR code, a password, a token and sign-out."""
+    page = client.get(f"/p/{STEAMID}/profile").text
+    section = page[page.index('<section id="signin"') : page.index('<section id="settings"')]
+
+    assert "<p>Signed in: no</p>" in section
+    assert '<button type="button" id="signin-qr">Sign in with a QR code</button>' in section
+    assert f'<img id="signin-image" alt="{SCAN}">' in section
+    assert '<input name="account_name" autocomplete="username" required>' in section
+    assert (
+        '<input type="password" name="password" autocomplete="current-password" required>'
+        in section
+    )
+    assert '<input name="code" autocomplete="one-time-code" required>' in section
+    assert f'<form data-post="/p/{STEAMID}/signin/token">' in section
+    assert '<input type="password" name="token" autocomplete="off" required>' in section
+    assert (
+        f'<form data-post="/p/{STEAMID}/signout" data-confirm="Sign out? Steam ends the sign-in;'
+        ' syncs read public data only until you sign in again.">'
+    ) in section
+    assert '<script type="module" src="/static/signin.js"></script>' in page
+
+
+def test_a_refused_token_leaves_a_waiting_sign_in(tmp_path: Path, store: MemoryStore) -> None:
+    """A token that can't be kept changes nothing: a QR sign-in begun before still waits."""
+    auth = Auth(account=STEAMID)
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+        sent(client, "signin/qr")
+        refused = sent(client, "signin/token", {"token": "garbage"})
+        polled = sent(client, "signin/poll").json()
+
+    assert refused.json() == {"error": "that isn't a Steam sign-in token"}
+    assert polled == {"state": "waiting"}
