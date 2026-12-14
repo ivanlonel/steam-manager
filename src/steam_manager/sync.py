@@ -162,8 +162,8 @@ class Step(StrEnum):
     AUGMENTED = "augmented"
     """
     HowLongToBeat's times, player peaks, critic and user scores and widescreen grades for the
-    account apps, from Augmented Steam; only for a profile that opted in. It starts once the
-    account lists are loaded and runs alongside the later steps.
+    account apps, or the chosen apps, from Augmented Steam; only for a profile that opted in. It
+    starts once the account lists are loaded and runs alongside the later steps.
     """
     CATALOG = "catalog"
     """Each country's listing, and a light entry per app listed."""
@@ -171,8 +171,9 @@ class Step(StrEnum):
     """Full entries for the account apps and the apps they reference, and their figures."""
     ITAD = "itad"
     """
-    IsThereAnyDeal's prices for the account apps, in the home country; only for a profile that
-    turned it on and keeps a key. It runs once the apps are fetched, so each has its row.
+    IsThereAnyDeal's prices for the account apps, or the chosen apps, in the home country; only
+    for a profile that turned it on and keeps a key. It runs once the apps are fetched, so each
+    has its row.
     """
     IGDB = "igdb"
     """
@@ -949,6 +950,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
 
         :param catalog: Whether every app above :data:`~steam_manager.loader.reviews.EXACT_UP_TO`
             reviews gets exact totals, not only the account apps; the most reviewed go first.
+            Ignored when chosen apps stand in: they alone get exact totals.
         """
         query = (
             select(App.appid, App.is_free, AppReviewSummary.review_count)
@@ -992,7 +994,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
 
     async def itad(self, key: ItadKey) -> None:
         """
-        Ask IsThereAnyDeal about every stale account app, in batches, in the home country.
+        Ask IsThereAnyDeal about every stale account app, or chosen app, in batches, at home.
 
         A refused key ends the step: every batch after would be refused too.
 
@@ -1090,7 +1092,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 return
 
     async def augmented(self) -> None:
-        """Start asking Augmented Steam about the stale account apps, in the background."""
+        """Start asking Augmented Steam about the stale account or chosen apps, meanwhile."""
         fetched = self._profile.archive.fetched_at(AUGMENTED_STEAM, Kind.AUGMENTED_APP, country="")
         now, max_age = self._now(), self._profile.settings.max_age(Kind.AUGMENTED_APP)
         # Stale as stale() decides, read from the stamps that order them: apps never asked
