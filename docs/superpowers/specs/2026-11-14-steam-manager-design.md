@@ -662,7 +662,36 @@ The builder's calls for part 4 (2026-12-14):
 - Secrets: no password, code, token, client secret or key in an answer, a log line, an error or
   the page after it was sent. FastAPI answers a body it can't read with 422 and its input; the
   server answers 400 instead, its `error` naming each field's place and problem, never its
-  input. Secret fields are `type=password` with `autocomplete="off"`.
+  input. Secret fields are `type=password` with `autocomplete="off"`, except the Steam password
+  (`autocomplete="current-password"`), which the page empties once it is sent.
+- Sign-in (`POST …/signin/qr`, `…/signin/password`, `…/signin/code`, `…/signin/poll`,
+  `…/signin/token`, `GET …/signin/qr.svg`, `POST …/signout`): the command's ways as a series of
+  requests, each talking to Steam once through its own connection. The challenge that waits for
+  the account's owner stays in the server's memory, by profile, never a token: a new beginning
+  replaces it, an error or the end drops it, and a pasted token that is refused leaves it. The
+  sign-in the profile had ends at the command's moments: before a QR code, once Steam accepts the
+  password and offers a confirmation steam-manager can give, and once a pasted token checks out.
+  A QR beginning answers `{"state": "scan", "interval"}`, and its code is an SVG image, black on
+  white with its quiet zone, served with `Cache-Control: no-store`. A password answers
+  `{"state": "code", "label", "approval", "interval"}`, `label` being the command's prompt for
+  the code Steam wants and `approval` what to approve instead, or `null`;
+  `{"state": "approve", "approval", "interval"}` when Steam takes approvals alone; or
+  `{"state": "waiting", "interval"}` when there is nothing to confirm. A code answers 204, or 400
+  `Steam refused that code; try again.`, and the sign-in still waits. The page polls
+  (`POST …/signin/poll`) every `interval` seconds Steam gave (5), only when the command would:
+  after a QR beginning, after a code Steam accepted, once the user says they approved in the app
+  or the email, or at once when Steam takes approvals alone or nothing. A poll answers
+  `{"state": "waiting"}`, `{"state": "renewed"}` with a new QR code (Steam renewed one about
+  every 21 seconds, and hadn't ended it after 8 minutes, 2026-12-14), or
+  `{"state": "signed-in", "message"}` once the account that approved proves the profile's and
+  the sign-in is kept. A token answers `{"message"}`, and a sign-out `Signed out.` or
+  `Not signed in.`, after asking
+  `Sign out? Steam ends the sign-in; syncs read public data only until you sign in again.` Steam's
+  refusals, no answer and the credential store's failures answer 400 with the command's messages,
+  such as `the account that approved is <steamid>, not this profile's <steamid>: nothing was kept`;
+  a code or a poll with no sign-in waiting answers 409 `no sign-in is going on for <steamid>`, and
+  a code for one that asks for none `this sign-in asks for no code`. While the profile's sync runs,
+  a sign-in or a sign-out answers 409, as a removal does: a sign-out ends the token the sync renews.
 - The Sync page, once a run ends with code 1, shows a link under the summary,
   *Sign-in, keys and settings are on the Profile page.*; the summary keeps the command's lines.
 - Profiles: `GET /profiles` lists each profile (its grid, home country and Profile page) and
