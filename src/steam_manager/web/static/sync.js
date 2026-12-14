@@ -1,5 +1,6 @@
 // The Sync page starts a sync or a full catalog fetch, and stops it. While one runs, it asks the
-// server for its parts once a second; the run goes on in the server when the page closes.
+// server for its parts once a second; the run goes on in the server when the page closes. While
+// another profile's run goes on, it says so, and its starts wait for that run to end.
 import { getJSON, sendJSON } from "./request.js";
 
 const base = document.querySelector("main").dataset.base;
@@ -7,6 +8,8 @@ const error = document.getElementById("error");
 const message = document.getElementById("message");
 const stop = document.getElementById("stop");
 const starts = document.querySelectorAll("#start button, #catalog button");
+let timer; // the one poll to come: a new one replaces it
+let stopping = false; // a stop was asked, and the run hasn't ended yet
 const WHAT = { sync: "The sync", catalog: "The full catalog fetch", apps: "The sync of chosen apps" };
 const SAID = {
   idle: () => "No sync has run since the server started.",
@@ -24,15 +27,21 @@ function counted(part) {
 }
 
 function show(state) {
-  const said = SAID[state.state](WHAT[state.what], state.code);
-  if (message.textContent !== said) message.textContent = said;
   const running = state.state === "running";
-  for (const button of starts) button.disabled = running;
-  stop.disabled = !running;
+  const elsewhere = !running && state.running !== null; // another profile's run
+  const said = elsewhere
+    ? `A sync is running for ${state.running}.`
+    : SAID[state.state](WHAT[state.what], state.code);
+  if (message.textContent !== said) message.textContent = said;
+  for (const button of starts) button.disabled = running || elsewhere;
+  if (!running) stopping = false;
+  stop.disabled = !running || stopping;
+  stop.textContent = stopping ? "Stopping…" : "Stop";
   document.getElementById("parts").replaceChildren(
     ...state.parts.map((part) => {
       const item = document.createElement("li");
       const bar = document.createElement("progress");
+      bar.setAttribute("aria-label", part.name);
       if (part.total !== null) {
         bar.max = part.total;
         bar.value = part.done;
@@ -52,11 +61,17 @@ function show(state) {
   document.getElementById("notes").textContent = state.notes.join("\n");
 }
 
+function later() {
+  clearTimeout(timer);
+  timer = setTimeout(poll, 1000);
+}
+
 async function poll() {
+  clearTimeout(timer);
   try {
     const state = await getJSON(`${base}/sync/progress`);
     show(state);
-    if (state.state === "running") setTimeout(poll, 1000);
+    if (state.running !== null) later();
   } catch (failure) {
     error.textContent = failure.message;
   }
@@ -67,7 +82,7 @@ async function start(path, body) {
   for (const button of starts) button.disabled = true;
   try {
     show(await sendJSON("POST", `${base}/sync/${path}`, body));
-    setTimeout(poll, 1000);
+    later();
   } catch (failure) {
     error.textContent = failure.message;
     await poll();
@@ -94,10 +109,13 @@ document.getElementById("catalog").addEventListener("submit", (event) => {
 
 stop.addEventListener("click", async () => {
   error.textContent = "";
+  stopping = true;
   stop.disabled = true;
+  stop.textContent = "Stopping…";
   try {
     await sendJSON("POST", `${base}/sync/stop`, {});
   } catch (failure) {
+    stopping = false;
     error.textContent = failure.message;
   }
   await poll();

@@ -17,6 +17,8 @@ if TYPE_CHECKING:
     from steam_manager.sync import Progress
     from steam_manager.web.syncs import RunState
 
+STEAMID: Final = 76561197960287930
+"""A SteamID64, past what a JavaScript number holds exactly."""
 DONE: Final = SyncOutcome(0, ["Fetched: 2 answers."], ["warning: a note"])
 """What a gated run ends with."""
 
@@ -94,6 +96,7 @@ def test_a_profile_without_a_run_is_idle() -> None:
         "code": None,
         "summary": [],
         "notes": [],
+        "running": None,
     }
 
 
@@ -113,6 +116,7 @@ def test_a_run_ends_with_its_outcome() -> None:
         "code": 0,
         "summary": ["Fetched: 2 answers."],
         "notes": ["warning: a note"],
+        "running": None,
     }
 
 
@@ -203,6 +207,18 @@ def test_a_run_that_exits_ends_failed_and_frees_the_next_start() -> None:
     assert (state["state"], state["summary"]) == ("failed", ["The sync failed: SystemExit"])
     assert runs.start(1, "sync", gated(gate)) is None
     assert settled(runs, 1)["state"] == "ended"
+
+
+def test_every_profiles_state_names_the_run_going_on() -> None:
+    """Each profile's state names the profile whose run goes on, as text; none once it ends."""
+    runs, gate = Runs(), threading.Event()
+    assert runs.state(STEAMID)["running"] is None
+    runs.start(STEAMID, "sync", gated(gate))
+
+    assert runs.state(STEAMID)["running"] == runs.state(2)["running"] == str(STEAMID)
+    gate.set()
+    settled(runs, STEAMID)
+    assert runs.state(2)["running"] is None
 
 
 def test_stop_all_waits_for_the_run_to_end() -> None:
