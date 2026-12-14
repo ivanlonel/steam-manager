@@ -270,9 +270,6 @@ def _changing(
                 shutil.rmtree(folder, ignore_errors=True)  # else a retry says it exists
                 failed = f"can't open the new profile: {error}"
                 return JSONResponse({"error": failed}, status_code=500)
-            except BaseException:
-                shutil.rmtree(folder, ignore_errors=True)
-                raise
             served[profile.settings.steamid] = profile
         return JSONResponse({"go": f"/p/{profile.settings.steamid}/profile"})
 
