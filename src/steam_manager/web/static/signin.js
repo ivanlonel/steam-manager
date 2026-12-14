@@ -78,22 +78,27 @@ function poll() {
 
 qr.addEventListener("click", async () => {
   waits();
+  const begun = current; // cancelled or begun again meanwhile, its answer is ignored
   try {
-    ({ interval } = await sendJSON("POST", `${base}/signin/qr`, {}));
+    const answer = await sendJSON("POST", `${base}/signin/qr`, {});
+    if (begun !== current) return;
+    ({ interval } = answer);
     showCode();
     poll();
   } catch (failure) {
-    failed(failure);
+    if (begun === current) failed(failure);
   }
 });
 
 password.addEventListener("submit", async (event) => {
   event.preventDefault();
   waits();
+  const begun = current; // cancelled or begun again meanwhile, its answer is ignored
   const body = Object.fromEntries(new FormData(password));
   password.elements.password.value = ""; // the page keeps no password once it is sent
   try {
     const answer = await sendJSON("POST", `${base}/signin/password`, body);
+    if (begun !== current) return;
     interval = answer.interval;
     approve.textContent = answer.approval ?? "";
     approve.hidden = !answer.approval;
@@ -107,19 +112,22 @@ password.addEventListener("submit", async (event) => {
     }
     confirming(); // an approval alone, or nothing to confirm: Steam says when it is done
   } catch (failure) {
-    failed(failure);
+    if (begun === current) failed(failure);
   }
 });
 
 code.addEventListener("submit", async (event) => {
   event.preventDefault();
   const typed = code.elements.code;
+  const sent = current; // cancelled meanwhile, its answer is ignored
   error.textContent = "";
   try {
     await sendJSON("POST", `${base}/signin/code`, { code: typed.value });
+    if (sent !== current) return;
     code.hidden = approve.hidden = true;
     confirming();
   } catch (failure) {
+    if (sent !== current) return;
     // A wrong code can be typed again; a sign-in that ended can begin again.
     error.textContent = failure.message;
     for (const button of starts) button.disabled = false;
