@@ -18,8 +18,9 @@ from steam_manager.db.user_schema import upgrade_user_tables
 from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE, SETTINGS_FILE
 from steam_manager.transport import Transport
 from tests._fakes import MemoryStore
+from tests.steam_manager._accounts import NO_STORE, add_profile
 from tests.steam_manager._locks import write_locked
-from tests.steam_manager.cli.conftest import NO_STORE, Terminal, add_profile
+from tests.steam_manager.cli.conftest import Terminal
 
 if TYPE_CHECKING:
     from pathlib import Path

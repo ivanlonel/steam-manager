@@ -10,8 +10,9 @@ import pytest
 from steam_manager.credentials import IGDB_SERVICE, recall_twitch_app, remember_twitch_app
 from steam_manager.igdb import TwitchApp
 from tests._fakes import FailingWrites
+from tests.steam_manager._accounts import GABEN, NO_STORE, add_profile
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam
-from tests.steam_manager.cli.conftest import GABEN, NO_STORE, Terminal, add_profile, piped_app
+from tests.steam_manager.cli.conftest import Terminal, piped_app
 
 if TYPE_CHECKING:
     from pathlib import Path

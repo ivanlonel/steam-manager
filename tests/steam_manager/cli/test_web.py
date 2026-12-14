@@ -21,8 +21,8 @@ from steam_manager.archive import Archive
 from steam_manager.cli import make_app
 from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE, SETTINGS_FILE
 from tests._fakes import MemoryStore
+from tests.steam_manager._accounts import GABEN, NOW, OTHER, add_profile
 from tests.steam_manager._steam import FakeSteam, fake_transport
-from tests.steam_manager.cli.conftest import GABEN, NOW, OTHER, add_profile
 from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:

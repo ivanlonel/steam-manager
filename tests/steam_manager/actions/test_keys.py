@@ -11,8 +11,8 @@ from steam_manager.actions.keys import KeyRefusedError, keep_itad_key, keep_twit
 from steam_manager.credentials import NoCredentialStoreError, recall_itad_key, recall_twitch_app
 from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
+from tests.steam_manager._accounts import GABEN, NO_STORE, fake_context
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad
-from tests.steam_manager.cli.conftest import GABEN, NO_STORE, fake_context
 
 if TYPE_CHECKING:
     from collections.abc import Coroutine

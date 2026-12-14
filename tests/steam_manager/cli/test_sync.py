@@ -30,10 +30,7 @@ from steam_manager.kaggle import RAW_FILE
 from steam_manager.profiles import ARCHIVE_FILE
 from steam_manager.sync import Step
 from tests._fakes import FailingWrites, LockedServiceStore, MemoryStore
-from tests.steam_manager._kaggle import write_notebook
-from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad, sold
-from tests.steam_manager._tokens import fake_token
-from tests.steam_manager.cli.conftest import (
+from tests.steam_manager._accounts import (
     ACCESS,
     GABEN,
     NO_STORE,
@@ -42,8 +39,11 @@ from tests.steam_manager.cli.conftest import (
     Auth,
     add_profile,
     fake_context,
-    itad_on,
 )
+from tests.steam_manager._kaggle import write_notebook
+from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad, sold
+from tests.steam_manager._tokens import fake_token
+from tests.steam_manager.cli.conftest import itad_on
 from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:

@@ -9,9 +9,9 @@ import pytest
 from steam_manager.actions.signin import confirmations, pasted_token, sign_out
 from steam_manager.credentials import SignIn, recall, remember
 from steam_manager.steam.signin import Guard, PasswordChallenge, SignInError
+from tests.steam_manager._accounts import GABEN, NOW, Auth, fake_context
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager._tokens import fake_token
-from tests.steam_manager.cli.conftest import GABEN, NOW, Auth, fake_context
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

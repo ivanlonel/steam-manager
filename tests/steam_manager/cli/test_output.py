@@ -9,8 +9,9 @@ from rich.console import Console
 
 from steam_manager.cli.output import PlainProgress, RichProgress, progress_for, stderr_progress
 from tests._fakes import MemoryStore
+from tests.steam_manager._accounts import fake_context
 from tests.steam_manager._steam import FakeSteam
-from tests.steam_manager.cli.conftest import Terminal, fake_context
+from tests.steam_manager.cli.conftest import Terminal
 
 if TYPE_CHECKING:
     from pathlib import Path

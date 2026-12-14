@@ -18,9 +18,9 @@ from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.web.app import make_web_app
 from steam_manager.web.common import WebProfile
 from tests._fakes import MemoryStore
+from tests.steam_manager._accounts import fake_context
 from tests.steam_manager._database import portal_profile
 from tests.steam_manager._steam import FakeSteam, fake_transport
-from tests.steam_manager.cli.conftest import fake_context
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Generator, Mapping

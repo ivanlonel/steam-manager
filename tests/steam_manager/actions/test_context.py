@@ -9,7 +9,7 @@ import pytest
 from steam_manager.actions.context import PROFILE_ENV, Context, ProfileChoiceError
 from steam_manager.profiles import SETTINGS_FILE
 from tests._fakes import MemoryStore
-from tests.steam_manager.cli.conftest import GABEN, OTHER, add_profile
+from tests.steam_manager._accounts import GABEN, OTHER, add_profile
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
