@@ -12,7 +12,6 @@ import logging
 import math
 import threading
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
 from tempfile import SpooledTemporaryFile
@@ -59,6 +58,7 @@ from steam_manager.organize import custom_lists, statuses
 from steam_manager.organize.common import UserDataError, app_count, clean_name, unknown_apps
 from steam_manager.profiles import SettingsError, read_settings, save_settings
 from steam_manager.sync import Step
+from steam_manager.web.common import WebProfile, refused, served_profile
 from steam_manager.web.syncs import Runs
 
 if TYPE_CHECKING:
@@ -73,13 +73,11 @@ if TYPE_CHECKING:
     )
     from datetime import date
     from os import PathLike, stat_result
-    from pathlib import Path
 
     from sqlalchemy import Engine
     from starlette.types import Scope
 
     from steam_manager.actions.context import Context
-    from steam_manager.profiles import Settings
     from steam_manager.sync import Progress
     from steam_manager.web.syncs import What, Work
 
@@ -88,7 +86,6 @@ __all__ = [
     "DOWNLOAD_SECONDS",
     "HOSTS",
     "OrganizeAction",
-    "WebProfile",
     "make_web_app",
 ]
 
@@ -118,20 +115,6 @@ _LIST: Final = "custom list"
 """What a list is called in its errors."""
 _LARGEST: Final = 2**63 - 1
 """The largest integer SQLite holds, and so the largest appid."""
-
-
-@dataclass(frozen=True, slots=True)
-class WebProfile:
-    """A profile the server shows, opened once, before serving."""
-
-    folder: Path
-    """Its folder."""
-    settings: Settings
-    """Its settings, as they were when the server started."""
-    reader: Engine
-    """Its database, opened read-only."""
-    writer: Engine
-    """Its database, opened to change the user's own data: tracking statuses and custom lists."""
 
 
 class OrganizeAction(StrEnum):
@@ -289,35 +272,6 @@ async def _guard(
     return response
 
 
-def _refused(error: Exception) -> JSONResponse:
-    """
-    Answer a refused or failed query, or settings that can't be read, with why, for the page.
-
-    :param error: Why: a :class:`~steam_manager.browse.sql.QueryError`, a
-        :class:`~steam_manager.profiles.SettingsError`, or an export's refusal.
-    :return: A 400 holding the reason as ``error``.
-    """
-    return JSONResponse({"error": str(error)}, status_code=400)
-
-
-def _served(served: Mapping[int, WebProfile], steamid: int, name: str | None = None) -> WebProfile:
-    """
-    Find a served profile and, when given, check a name against its tables and reports.
-
-    :param served: The profiles, by SteamID64.
-    :param steamid: The profile's SteamID64, from the URL.
-    :param name: A table or report, from the URL, or ``None``.
-    :return: The profile.
-    :raise fastapi.HTTPException: 404, when no such profile is served or it has no such name.
-    """
-    if steamid not in served:
-        raise HTTPException(404, f"no profile {steamid}")
-    profile = served[steamid]
-    if name is not None and name not in exportable(profile.reader):
-        raise HTTPException(404, f"no table or report {name!r}")
-    return profile
-
-
 def _columns(profile: WebProfile, name: str) -> list[GridColumn]:
     """
     List a grid's columns, each with its kind.
@@ -403,7 +357,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
         order: str = "",
         size: int = 50,
     ) -> Response:
-        profile = _served(served, steamid, name)
+        profile = served_profile(served, steamid, name)
         names = exportable(profile.reader)
         built = reports(home_country=profile.settings.home_country)
         columns = grid_columns(profile.reader, name, report=built.get(name))
@@ -452,22 +406,22 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
     def rows(
         steamid: int, name: str, *, where: str = "", order: str = "", page: int = 1, size: int = 50
     ) -> Response:
-        profile = _served(served, steamid, name)
+        profile = served_profile(served, steamid, name)
         try:
             found = read_page(profile.reader, name, where=where, order=order, page=page, size=size)
         except QueryError as error:
-            return _refused(error)
+            return refused(error)
         data = [dict(zip(found.columns, row, strict=True)) for row in found.rows]
         last_page = max(1, math.ceil(found.total / size))
         return JSONResponse({"last_page": last_page, "last_row": found.total, "data": data})
 
     @app.get("/p/{steamid}/order")
     def reorder(steamid: int, column: str, order: str = "") -> Response:
-        _served(served, steamid)
+        served_profile(served, steamid)
         try:
             return JSONResponse({"order": order_to_front(order, column)})
         except QueryError as error:
-            return _refused(error)
+            return refused(error)
 
 
 def _showing_apps(
@@ -483,7 +437,7 @@ def _showing_apps(
 
     @app.get("/p/{steamid}/app/{appid}")
     def app_page(request: Request, steamid: int, appid: int) -> Response:
-        profile = _served(served, steamid)
+        profile = served_profile(served, steamid)
         sections = app_sections(profile.reader, appid)
         if not sections:
             raise HTTPException(404, f"the database holds nothing about app {appid}")
@@ -533,11 +487,11 @@ def _downloading(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
         # Not even by navigating, as a link may open a page: a download runs for minutes.
         if request.headers.get("sec-fetch-site") in _FOREIGN:
             raise HTTPException(403, "refused: only steam-manager's own pages may download")
-        profile = _served(served, steamid, name)
+        profile = served_profile(served, steamid, name)
         known = [column.name for column in _columns(profile, name)]
         chosen = columns or known
         if unknown := [column for column in chosen if column not in known]:
-            return _refused(QueryError(f"{name} has no column {unknown[0]!r}"))
+            return refused(QueryError(f"{name} has no column {unknown[0]!r}"))
         # pylint: disable-next=consider-using-with  # _chunks closes it once it is sent
         output = SpooledTemporaryFile(max_size=_SPOOLED_BYTES)  # noqa: SIM115  # as above
         try:
@@ -546,7 +500,7 @@ def _downloading(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
             )
         except (QueryError, MissingExtraError, TooManyRowsError) as error:
             output.close()
-            return _refused(error)
+            return refused(error)
         except BaseException:
             output.close()
             raise
@@ -623,24 +577,24 @@ def _filtering(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
     def add_filter(
         steamid: int, name: str, *, column: str, value: str, where: str = ""
     ) -> Response:
-        profile = _served(served, steamid, name)
+        profile = served_profile(served, steamid, name)
         found = {each.name: each for each in _columns(profile, name)}
         if column not in found:
-            return _refused(QueryError(f"{name} has no column {column!r}"))
+            return refused(QueryError(f"{name} has no column {column!r}"))
         try:
             return JSONResponse(
                 {"where": and_condition(where, column_filter(found[column], value))}
             )
         except QueryError as error:
-            return _refused(error)
+            return refused(error)
 
     @app.get("/p/{steamid}/values/{name}/{column}")
     def values(steamid: int, name: str, column: str) -> Response:
-        profile = _served(served, steamid, name)
+        profile = served_profile(served, steamid, name)
         try:
             return JSONResponse({"values": list_values(profile.reader, name, column)})
         except QueryError as error:
-            return _refused(error)
+            return refused(error)
 
 
 def _choosing(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
@@ -656,14 +610,14 @@ def _choosing(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
     def keep_columns(
         steamid: int, name: str, columns: Annotated[list[str], Body(embed=True)]
     ) -> Response:
-        profile = _served(served, steamid, name)
+        profile = served_profile(served, steamid, name)
         existing = {column.name for column in _columns(profile, name)}
         chosen = tuple(dict.fromkeys(column for column in columns if column in existing))
         with saving:
             try:
                 settings = read_settings(profile.folder)
             except SettingsError as error:
-                return _refused(error)
+                return refused(error)
             kept = {grid: shown for grid, shown in settings.columns.items() if grid != name}
             if chosen:
                 kept[name] = chosen
@@ -684,7 +638,7 @@ def _organizing(app: FastAPI, served: Mapping[int, WebProfile], today: Callable[
 
     @app.post("/p/{steamid}/organize")
     def organize(steamid: int, asked: _Organizing) -> Response:
-        profile = _served(served, steamid, asked.grid)
+        profile = served_profile(served, steamid, asked.grid)
         try:
             appids, none = _chosen_appids(profile, asked)
             name = _named(asked)
@@ -695,7 +649,7 @@ def _organizing(app: FastAPI, served: Mapping[int, WebProfile], today: Callable[
                 return JSONResponse({"apps": len(appids), "question": question})
             message = _change(profile, asked.action, name, appids, today())
         except (UserDataError, QueryError) as error:
-            return _refused(error)
+            return refused(error)
         except OperationalError as error:
             if not is_busy(error):
                 raise
@@ -841,7 +795,7 @@ def _changed(change: Callable[[], object]) -> Response:
     try:
         change()
     except UserDataError as error:
-        return _refused(error)
+        return refused(error)
     except OperationalError as error:
         if not is_busy(error):
             raise
@@ -866,7 +820,7 @@ def _setting(
 
     @app.get("/p/{steamid}/statuses-and-lists")
     def statuses_and_lists(request: Request, steamid: int) -> Response:
-        profile = _served(served, steamid)
+        profile = served_profile(served, steamid)
         context = {
             "settings": profile.settings,
             "statuses": statuses.listed(profile.reader),
@@ -876,36 +830,38 @@ def _setting(
 
     @app.post("/p/{steamid}/statuses/add")
     def add_status(steamid: int, asked: _Named) -> Response:
-        return _changed(partial(statuses.add, _served(served, steamid).writer, asked.name))
+        return _changed(partial(statuses.add, served_profile(served, steamid).writer, asked.name))
 
     @app.post("/p/{steamid}/statuses/rename")
     def rename_status(steamid: int, asked: _Renaming) -> Response:
-        writer = _served(served, steamid).writer
+        writer = served_profile(served, steamid).writer
         return _changed(partial(statuses.rename, writer, asked.name, asked.new))
 
     @app.post("/p/{steamid}/statuses/move")
     def move_status(steamid: int, asked: _Moving) -> Response:
-        writer = _served(served, steamid).writer
+        writer = served_profile(served, steamid).writer
         return _changed(partial(statuses.move, writer, asked.name, up=asked.up))
 
     @app.post("/p/{steamid}/statuses/remove")
     def remove_status(steamid: int, asked: _Removing) -> Response:
-        writer = _served(served, steamid).writer
+        writer = served_profile(served, steamid).writer
         to = asked.to or None
         return _changed(partial(statuses.remove, writer, asked.name, to=to, today=today()))
 
     @app.post("/p/{steamid}/lists/create")
     def create_list(steamid: int, asked: _Named) -> Response:
-        return _changed(partial(custom_lists.create, _served(served, steamid).writer, asked.name))
+        return _changed(
+            partial(custom_lists.create, served_profile(served, steamid).writer, asked.name)
+        )
 
     @app.post("/p/{steamid}/lists/rename")
     def rename_list(steamid: int, asked: _Renaming) -> Response:
-        writer = _served(served, steamid).writer
+        writer = served_profile(served, steamid).writer
         return _changed(partial(custom_lists.rename, writer, asked.name, asked.new))
 
     @app.post("/p/{steamid}/lists/delete")
     def delete_list(steamid: int, asked: _Named) -> Response:
-        writer = _served(served, steamid).writer
+        writer = served_profile(served, steamid).writer
         return _changed(partial(custom_lists.delete_list, writer, asked.name))
 
 
@@ -960,18 +916,18 @@ def _syncing(
 
     @app.get("/p/{steamid}/sync")
     def sync_page(request: Request, steamid: int) -> Response:
-        profile = _served(served, steamid)
+        profile = served_profile(served, steamid)
         page = {"settings": profile.settings, "steps": [str(step) for step in Step]}
         return templates.TemplateResponse(request, "sync.html", page)
 
     @app.get("/p/{steamid}/sync/progress")
     def progress(steamid: int) -> Response:
-        _served(served, steamid)
+        served_profile(served, steamid)
         return JSONResponse(runs.state(steamid))
 
     @app.post("/p/{steamid}/sync/run")
     def sync(steamid: int, asked: _Syncing) -> Response:
-        folder = _served(served, steamid).folder
+        folder = served_profile(served, steamid).folder
         return _started(
             runs,
             steamid,
@@ -989,7 +945,7 @@ def _syncing(
 
     @app.post("/p/{steamid}/sync/catalog")
     def catalog(steamid: int, asked: _Fetching) -> Response:
-        folder = _served(served, steamid).folder
+        folder = served_profile(served, steamid).folder
         return _started(
             runs,
             steamid,
@@ -1001,7 +957,7 @@ def _syncing(
 
     @app.post("/p/{steamid}/sync/stop")
     def stop(steamid: int) -> Response:
-        _served(served, steamid)
+        served_profile(served, steamid)
         if not runs.stop(steamid):
             return JSONResponse({"error": f"no sync is running for {steamid}"}, status_code=409)
         return Response(status_code=204)
@@ -1059,13 +1015,13 @@ def _syncing_apps(
 
     @app.post("/p/{steamid}/sync/apps")
     def sync_apps(steamid: int, asked: _Chosen) -> Response:
-        profile = _served(served, steamid, asked.grid)
+        profile = served_profile(served, steamid, asked.grid)
         if (refusal := _running_refusal(runs)) is not None:
             return refusal  # before the filter's question, which a start couldn't follow
         try:
             appids, none = _chosen_appids(profile, asked)
         except (UserDataError, QueryError) as error:
-            return _refused(error)
+            return refused(error)
         if not appids:
             return JSONResponse({"apps": 0, "message": none})
         if asked.grid is not None and not asked.apply:

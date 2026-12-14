@@ -11,12 +11,11 @@ from cyclopts import Parameter, validators
 lazy import uvicorn
 
 from steam_manager.actions.summaries import load_summary
-from steam_manager.browse.grid import open_reader
 from steam_manager.cli.common import fail, shown_opening
-from steam_manager.db.engine import open_database
 from steam_manager.loader import LoadReport
-from steam_manager.profiles import DATABASE_FILE, list_profiles, open_profile
-lazy from steam_manager.web.app import WebProfile, make_web_app
+from steam_manager.profiles import list_profiles, open_profile
+lazy from steam_manager.web.app import make_web_app
+lazy from steam_manager.web.common import WebProfile
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -67,8 +66,7 @@ def _opened(
         with open_profile(folder, opening=opening) as opened:
             if opened.report != LoadReport():
                 print("\n".join(load_summary(opened.report)))
-        path = folder / DATABASE_FILE
-        profiles.append(WebProfile(folder, settings, open_reader(path), open_database(path)))
+        profiles.append(WebProfile.open(folder, settings))
     return profiles
 
 
@@ -150,6 +148,5 @@ def register(app: App, context: Context) -> None:
                 _serve(profiles, listening, browser=not no_browser, context=context)
             finally:
                 for profile in profiles:
-                    profile.reader.dispose()
-                    profile.writer.dispose()
+                    profile.close()
         return 0

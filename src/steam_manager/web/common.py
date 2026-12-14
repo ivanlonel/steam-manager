@@ -1,0 +1,84 @@
+"""What the server's routes share: the profiles it serves, and how a refusal is answered."""
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from fastapi import HTTPException
+from fastapi.responses import JSONResponse
+
+from steam_manager.browse.grid import open_reader
+from steam_manager.db.engine import open_database
+from steam_manager.export import exportable
+from steam_manager.profiles import DATABASE_FILE
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
+    from sqlalchemy import Engine
+
+    from steam_manager.profiles import Settings
+
+__all__ = ["WebProfile", "refused", "served_profile"]
+
+
+@dataclass(frozen=True, slots=True)
+class WebProfile:
+    """A profile the server shows, its database opened once, before it is served."""
+
+    folder: Path
+    """Its folder."""
+    settings: Settings
+    """Its settings, as the server last saved them."""
+    reader: Engine
+    """Its database, opened read-only."""
+    writer: Engine
+    """Its database, opened to change the user's own data: tracking statuses and custom lists."""
+
+    @classmethod
+    def open(cls, folder: Path, settings: Settings) -> WebProfile:
+        """
+        Open a profile's database twice: to read it, and to change the user's own data.
+
+        :param folder: The profile's folder, already opened as every command opens it.
+        :param settings: Its settings.
+        :return: The profile.
+        """
+        path = folder / DATABASE_FILE
+        return cls(folder, settings, open_reader(path), open_database(path))
+
+    def close(self) -> None:
+        """Release the database, which on Windows lets its files be moved or deleted."""
+        self.reader.dispose()
+        self.writer.dispose()
+
+
+def refused(error: Exception) -> JSONResponse:
+    """
+    Answer a refused or failed request with why, for the page to show.
+
+    :param error: Why, such as a :class:`~steam_manager.browse.sql.QueryError`, a
+        :class:`~steam_manager.profiles.SettingsError`, or an export's refusal.
+    :return: A 400 holding the reason as ``error``.
+    """
+    return JSONResponse({"error": str(error)}, status_code=400)
+
+
+def served_profile(
+    served: Mapping[int, WebProfile], steamid: int, name: str | None = None
+) -> WebProfile:
+    """
+    Find a served profile and, when given, check a name against its tables and reports.
+
+    :param served: The profiles, by SteamID64.
+    :param steamid: The profile's SteamID64, from the URL.
+    :param name: A table or report, from the URL, or ``None``.
+    :return: The profile.
+    :raise fastapi.HTTPException: 404, when no such profile is served or it has no such name.
+    """
+    if steamid not in served:
+        raise HTTPException(404, f"no profile {steamid}")
+    profile = served[steamid]
+    if name is not None and name not in exportable(profile.reader):
+        raise HTTPException(404, f"no table or report {name!r}")
+    return profile

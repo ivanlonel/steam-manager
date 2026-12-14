@@ -12,7 +12,6 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import UTC, date, datetime
 from functools import partial
 from tempfile import SpooledTemporaryFile
 from typing import TYPE_CHECKING, Any, Final, NoReturn, cast
@@ -24,9 +23,9 @@ from sqlalchemy.exc import OperationalError
 
 from steam_manager.actions.sync import run_sync
 from steam_manager.browse.app_page import STEAM_IMAGES
-from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
+from steam_manager.browse.grid import DEFAULT_COLUMNS
 from steam_manager.cli.output import PlainProgress
-from steam_manager.db.engine import BUSY, open_database
+from steam_manager.db.engine import BUSY
 from steam_manager.db.reports import reports
 from steam_manager.export import Format, export_rows
 from steam_manager.organize import custom_lists, statuses
@@ -36,67 +35,37 @@ from steam_manager.profiles import (
     open_profile,
     read_settings,
 )
-from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.sync import Step
 from steam_manager.web import app as web_app
-from steam_manager.web.app import CONTENT_SECURITY_POLICY, WebProfile, make_web_app
+from steam_manager.web.app import CONTENT_SECURITY_POLICY, make_web_app
 from steam_manager.web.syncs import STOPPED
 from tests._fakes import MemoryStore
-from tests.steam_manager._database import portal_profile
 from tests.steam_manager._locks import write_locked
 from tests.steam_manager._steam import FakeSteam, fake_transport
 from tests.steam_manager.cli.conftest import fake_context
+from tests.steam_manager.web.conftest import (
+    LOCAL,
+    NOON,
+    STEAMID,
+    TODAY,
+    web_context,
+    web_profile,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Generator, Mapping
+    from collections.abc import AsyncGenerator, Mapping
     from pathlib import Path
 
     from steam_manager.actions.context import Context
     from steam_manager.db.reports.scores import Report
     from steam_manager.transport import Transport
+    from steam_manager.web.common import WebProfile
 
-STEAMID: Final = INDIVIDUAL_BASE + 1234
-"""The profile's SteamID64."""
-LOCAL: Final = "http://127.0.0.1"
-"""Where the server answers."""
-TODAY: Final = date(2026, 12, 13)
-"""The day the server dates changes on."""
-NOON: Final = datetime(2026, 12, 13, 12, tzinfo=UTC)
-"""The time the server runs at, on :data:`TODAY` in any time zone but the farthest."""
 STATUSES: Final = ["backlog", "playing", "played", "dropped", "on-hold"]
 """The tracking statuses a profile starts with, in order."""
 _CONFIG: Final = re.compile(
     r'<script type="application/json" id="grid-config">(.*?)</script>', re.DOTALL
 )
-
-
-def web_profile(home: Path, steamid: int = STEAMID, *, name: str | None = None) -> WebProfile:
-    """
-    Create a profile with Portal 2 loaded, and open it as the web interface does.
-
-    :param home: The data folder.
-    :param steamid: The profile's SteamID64.
-    :param name: A name to give Portal 2 instead of its own, or ``None``.
-    :return: The profile, read through its reader and written through its writer.
-    """
-    folder = portal_profile(home, steamid)
-    if name is not None:
-        with open_profile(folder) as profile, profile.engine.begin() as connection:
-            connection.execute(
-                text("UPDATE app SET name = :name WHERE appid = 620"), {"name": name}
-            )
-    path = folder / DATABASE_FILE
-    return WebProfile(folder, read_settings(folder), open_reader(path), open_database(path))
-
-
-def web_context(home: Path) -> Context:
-    """
-    Make what the server runs with: a fake Steam, an empty credential store, at :data:`NOON`.
-
-    :param home: The data folder.
-    :return: The context.
-    """
-    return replace(fake_context(home, FakeSteam(), MemoryStore()), now=lambda: NOON)
 
 
 def gated_context(home: Path, gate: threading.Event) -> Context:
@@ -132,42 +101,6 @@ def settled(client: TestClient, steamid: int = STEAMID) -> dict[str, Any]:
     return cast("dict[str, Any]", state)
 
 
-def close(profile: WebProfile) -> None:
-    """
-    Dispose of a profile's engines.
-
-    :param profile: The profile.
-    """
-    profile.reader.dispose()
-    profile.writer.dispose()
-
-
-@pytest.fixture(name="profile")
-def profile_fixture(tmp_path: Path) -> Generator[WebProfile]:
-    """
-    Create one profile.
-
-    :param tmp_path: The data folder.
-    :yield: The profile; its reader is disposed of afterwards.
-    """
-    profile = web_profile(tmp_path)
-    yield profile
-    close(profile)
-
-
-@pytest.fixture(name="client")
-def client_fixture(profile: WebProfile, tmp_path: Path) -> Generator[TestClient]:
-    """
-    Serve the one profile.
-
-    :param profile: The profile.
-    :param tmp_path: The data folder.
-    :yield: A client of the server, at its own address.
-    """
-    with TestClient(make_web_app([profile], web_context(tmp_path)), base_url=LOCAL) as client:
-        yield client
-
-
 def grid_config(page: str) -> dict[str, object]:
     """
     Read the configuration a grid page passes to its script.
@@ -195,7 +128,7 @@ def test_index_lists_profiles(tmp_path: Path) -> None:
     with TestClient(make_web_app(profiles, web_context(tmp_path)), base_url=LOCAL) as client:
         answer = client.get("/")
     for profile in profiles:
-        close(profile)
+        profile.close()
 
     assert answer.status_code == 200
     assert f"/p/{STEAMID}/grid/v_games" in answer.text
@@ -357,7 +290,7 @@ def test_store_text_reaches_the_grid_as_data(tmp_path: Path) -> None:
     profile = web_profile(tmp_path, name=name)
     with TestClient(make_web_app([profile], web_context(tmp_path)), base_url=LOCAL) as client:
         answer = client.get(f"/p/{STEAMID}/rows/v_games", params={"where": "appid = 620"})
-    close(profile)
+    profile.close()
 
     assert answer.headers["content-type"] == "application/json"
     assert answer.json()["data"][0]["name"] == name
@@ -504,7 +437,7 @@ def test_app_page_escapes_store_text(tmp_path: Path) -> None:
     profile = web_profile(tmp_path, name="<img src=x onerror=alert(1)>")
     with TestClient(make_web_app([profile], web_context(tmp_path)), base_url=LOCAL) as client:
         page = client.get(f"/p/{STEAMID}/app/620").text
-    close(profile)
+    profile.close()
 
     assert "&lt;img src=x onerror=alert(1)&gt;" in page
     assert "<img src=x" not in page
@@ -675,7 +608,7 @@ def test_app_page_links_a_deal_only_on_the_web(tmp_path: Path, url: str, *, link
         )
     with TestClient(make_web_app([profile], web_context(tmp_path)), base_url=LOCAL) as client:
         page = client.get(f"/p/{STEAMID}/app/620").text
-    close(profile)
+    profile.close()
 
     assert (f'href="{url}"' in page) is linked
     assert ("IsThereAnyDeal" in page) is linked
@@ -876,7 +809,7 @@ def test_organize_names_a_busy_database(tmp_path: Path) -> None:
         assert answer == (409, {"error": BUSY})
         assert tracked(profile) == []
     finally:
-        close(busy)
+        busy.close()
         profile.writer.dispose()
 
 
@@ -1209,7 +1142,7 @@ def test_set_routes_name_a_busy_database(tmp_path: Path) -> None:
             assert changed(client, "statuses/add", name="finished") == (409, {"error": BUSY})
         assert [name for name, _ in statuses.listed(profile.reader)] == STATUSES
     finally:
-        close(busy)
+        busy.close()
         profile.writer.dispose()
 
 
@@ -1376,7 +1309,7 @@ def test_a_sync_started_in_the_browser_ends_as_the_command_would(
     assert answer.status_code == 202
     state = settled(client)
     other = web_profile(tmp_path, STEAMID + 1)
-    close(other)
+    other.close()
     expected = asyncio.run(
         run_sync(
             web_context(tmp_path),
@@ -1416,8 +1349,8 @@ def test_one_sync_at_a_time_whatever_the_profile(tmp_path: Path) -> None:
             assert settled(client)["state"] == "ended"
             assert settled(client, STEAMID + 1)["state"] == "idle"
     finally:
-        close(first)
-        close(second)
+        first.close()
+        second.close()
 
 
 def test_stop_ends_the_sync_stopped(tmp_path: Path) -> None:
@@ -1441,7 +1374,7 @@ def test_stop_ends_the_sync_stopped(tmp_path: Path) -> None:
                 {"error": f"no sync is running for {STEAMID}"},
             )
     finally:
-        close(profile)
+        profile.close()
 
 
 def test_stopping_the_server_stops_its_sync(tmp_path: Path) -> None:
@@ -1456,7 +1389,7 @@ def test_stopping_the_server_stops_its_sync(tmp_path: Path) -> None:
         with TestClient(app, base_url=LOCAL) as client:
             assert settled(client)["state"] == "stopped"
     finally:
-        close(profile)
+        profile.close()
 
 
 def test_the_whole_catalog_needs_its_listing(client: TestClient) -> None:
