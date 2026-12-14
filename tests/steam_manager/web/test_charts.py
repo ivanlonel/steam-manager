@@ -1,0 +1,164 @@
+"""Tests for the Chart page: a grid's rows drawn as a bar chart, a histogram, a line or points."""
+
+import html
+import json
+import re
+from typing import TYPE_CHECKING, Final
+
+import pytest
+
+from tests.steam_manager.web.conftest import STEAMID
+
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
+
+    from steam_manager.web.common import WebProfile
+
+_CONFIG: Final = re.compile(
+    r'<script type="application/json" id="chart-config">(.*?)</script>', re.DOTALL
+)
+"""Where a Chart page passes its figures to its script."""
+_REFUSAL: Final = re.compile(r'<p class="refusal">(.*?)</p>', re.DOTALL)
+"""Where a Chart page says why it draws nothing."""
+_CAPTION: Final = re.compile(r"<figcaption>(.*?)</figcaption>", re.DOTALL)
+"""What a Chart page says under its chart."""
+CHART: Final = f"/p/{STEAMID}/chart/v_games"
+"""The Chart page of the games report."""
+
+
+def chart_config(page: str) -> dict[str, object]:
+    """
+    Read the figures a Chart page passes to its script.
+
+    :param page: The page's HTML.
+    :return: The figures.
+    """
+    found = _CONFIG.search(page)
+    assert found is not None
+    config: dict[str, object] = json.loads(found.group(1))
+    return config
+
+
+def found_text(pattern: re.Pattern[str], page: str) -> str:
+    """
+    Read an element's text from a page, its markup decoded.
+
+    :param pattern: The element, its text as the first group.
+    :param page: The page's HTML.
+    :return: The text.
+    """
+    found = pattern.search(page)
+    assert found is not None
+    return html.unescape(found.group(1).strip())
+
+
+def test_chart_page_without_a_kind_shows_the_form(client: TestClient) -> None:
+    """Without a kind, the page offers every column and keeps the filter, and draws nothing."""
+    answer = client.get(CHART, params={"where": "appid > 0"})
+
+    assert answer.status_code == 200
+    assert '<option value="wilson_score">wilson_score</option>' in answer.text
+    assert ">appid &gt; 0</textarea>" in answer.text
+    assert chart_config(answer.text)["labels"] == []
+    assert "<summary>Data</summary>" not in answer.text
+
+
+def test_chart_page_loads_chartjs(client: TestClient) -> None:
+    """The page loads Chart.js, then its own script as a module; both are served."""
+    page = client.get(CHART).text
+
+    assert page.index("/static/vendor/chartjs/chart.umd.min.js") < page.index("/static/charts.js")
+    assert '<script type="module" src="/static/charts.js"></script>' in page
+    assert client.get("/static/vendor/chartjs/chart.umd.min.js").status_code == 200
+    assert client.get("/static/charts.js").status_code == 200
+
+
+def test_chart_page_draws_a_bar_chart(client: TestClient) -> None:
+    """A bar chart's figures reach the script and the Data table, and the canvas names them."""
+    answer = client.get(CHART, params={"kind": "bar", "x": "name"})
+
+    config = chart_config(answer.text)
+    assert answer.status_code == 200
+    assert (config["kind"], config["labels"], config["values"]) == ("bar", ["Portal 2"], [1])
+    assert "<td>Portal 2</td><td>1</td>" in answer.text
+    assert 'aria-label="Bar chart: count of rows by name"' in answer.text
+    assert found_text(_CAPTION, answer.text) == "1 row"
+
+
+def test_chart_caption_says_what_was_left_out(client: TestClient) -> None:
+    """A row with no number to place is counted under the chart."""
+    page = client.get(CHART, params={"kind": "histogram", "x": "itad_best_cut"}).text
+
+    assert found_text(_CAPTION, page) == "1 row; 1 left out: no number in itad_best_cut"
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({"kind": "histogram", "x": "name"}, "name isn't a number column: a histogram needs one"),
+        (
+            {"kind": "pie", "x": "name"},
+            "the kind takes bar, histogram, line or scatter, not 'pie'",
+        ),
+        ({"kind": "bar", "x": "name", "where": "nope = 1"}, "no such column: nope"),
+    ],
+)
+def test_chart_page_shows_a_refusal(
+    client: TestClient, params: dict[str, str], message: str
+) -> None:
+    """A chart the grid can't draw is refused on the page, which then draws nothing."""
+    answer = client.get(CHART, params=params)
+
+    assert answer.status_code == 400
+    assert message in found_text(_REFUSAL, answer.text)
+    assert chart_config(answer.text)["labels"] == []
+    assert "<summary>Data</summary>" not in answer.text
+
+
+def test_chart_page_of_an_unknown_grid_is_404(client: TestClient) -> None:
+    """A Chart page of no table or report, or of no profile, is not found."""
+    assert client.get(f"/p/{STEAMID}/chart/nope").status_code == 404
+    assert client.get("/p/1/chart/v_games").status_code == 404
+
+
+def test_chart_page_escapes_its_labels(client: TestClient, profile: WebProfile) -> None:
+    """A value holding markup reaches the script as data and the table as text, never as markup."""
+    with profile.writer.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE odd (label TEXT)")
+        connection.exec_driver_sql("INSERT INTO odd VALUES ('</script><b>x')")
+
+    page = client.get(f"/p/{STEAMID}/chart/odd", params={"kind": "bar", "x": "label"}).text
+
+    assert "</script><b>x" not in page
+    assert "\\u003c/script\\u003e" in page
+    assert "<td>&lt;/script&gt;&lt;b&gt;x</td>" in page
+    assert chart_config(page)["labels"] == ["</script><b>x"]
+
+
+def test_grid_links_to_its_chart(client: TestClient) -> None:
+    """A grid links its Chart page with its filter and order, and the Chart page links back."""
+    params = {"where": "price>1", "order": "name"}
+    grid = client.get(f"/p/{STEAMID}/grid/v_games", params=params).text
+    chart = client.get(CHART, params=params).text
+
+    assert f'href="{CHART}?where=price%3E1&amp;order=name"' in grid
+    assert f'href="/p/{STEAMID}/grid/v_games?where=price%3E1&amp;order=name"' in chart
+
+
+def test_another_sites_fetch_of_a_chart_is_refused(client: TestClient) -> None:
+    """Another site's page can link a chart, but not have the browser fetch it and time it."""
+    headers = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"}
+
+    assert (
+        client.get(CHART, params={"kind": "bar", "x": "name"}, headers=headers).status_code == 403
+    )
+
+
+def test_a_scatter_point_names_its_app(client: TestClient) -> None:
+    """A scatter chart's point carries its app and name, and the page the app's address."""
+    page = client.get(CHART, params={"kind": "scatter", "x": "price", "y": "review_count"}).text
+
+    config = chart_config(page)
+    assert config["points"] == [{"x": 33.99, "y": 393082.0, "appid": 620, "name": "Portal 2"}]
+    assert config["app"] == f"/p/{STEAMID}/app"
+    assert 'aria-label="Scatter chart: review_count by price"' in page
