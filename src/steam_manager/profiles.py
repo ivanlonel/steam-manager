@@ -46,6 +46,7 @@ __all__ = [
     "ARCHIVE_FILE",
     "DATABASE_FILE",
     "MAX_AGES",
+    "REFUSES_REPLACING_READ_FILES",
     "REPLACE_SECONDS",
     "SETTINGS_FILE",
     "OpenProfile",
@@ -103,6 +104,11 @@ REPLACE_SECONDS: Final = 1.0
 """
 How long a settings read or save tries again while Windows refuses it: a file being read can't be
 replaced, and one being replaced can't be read.
+"""
+REFUSES_REPLACING_READ_FILES: Final = sys.platform == "win32"
+"""
+Whether this system refuses to replace a file being read, as Windows does: elsewhere a refused read
+or save is final at once, as a read-only file's is.
 """
 
 _APP: Final = "steam-manager"
@@ -260,6 +266,7 @@ def _waiting[T](attempt: Callable[[], T]) -> T:
     Try a read or a replace of the settings file again while Windows refuses it.
 
     On Windows, a file being read can't be replaced, and one being replaced can't be read.
+    Elsewhere nothing refuses either for a moment, so a refusal is final at once.
 
     :param attempt: The read or the replace.
     :return: What it returns.
@@ -270,7 +277,7 @@ def _waiting[T](attempt: Callable[[], T]) -> T:
         try:
             return attempt()
         except PermissionError:
-            if time.monotonic() >= deadline:
+            if not REFUSES_REPLACING_READ_FILES or time.monotonic() >= deadline:
                 raise
             time.sleep(0.02)
 

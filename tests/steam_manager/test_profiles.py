@@ -248,6 +248,7 @@ def test_save_settings_waits_out_a_reader(tmp_path: Path, monkeypatch: pytest.Mo
         return real(path, target)
 
     monkeypatch.setattr(Path, "replace", busy)
+    monkeypatch.setattr("steam_manager.profiles.REFUSES_REPLACING_READ_FILES", True)
     save_settings(folder, Settings(steamid=STEAMID, home_country="JP"))
 
     assert tries == [SETTINGS_FILE] * 3
@@ -270,6 +271,7 @@ def test_read_settings_waits_out_a_replace(
         return real(path, encoding=encoding)
 
     monkeypatch.setattr(Path, "read_text", replacing)
+    monkeypatch.setattr("steam_manager.profiles.REFUSES_REPLACING_READ_FILES", True)
 
     assert read_settings(folder).home_country == "BR"
     assert tries == [SETTINGS_FILE] * 3
@@ -286,12 +288,34 @@ def test_save_settings_gives_up_on_a_file_held_too_long(
         raise PermissionError(13, "Access is denied")
 
     monkeypatch.setattr(Path, "replace", held)
+    monkeypatch.setattr("steam_manager.profiles.REFUSES_REPLACING_READ_FILES", True)
     monkeypatch.setattr("steam_manager.profiles.REPLACE_SECONDS", 0.05)
     with pytest.raises(PermissionError):
         save_settings(folder, Settings(steamid=STEAMID, home_country="JP"))
 
     assert read_settings(folder) == settings
     assert [path.name for path in folder.iterdir()] == [SETTINGS_FILE]
+
+
+def test_a_refused_save_fails_at_once_off_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only Windows refuses to replace a file being read: elsewhere a refusal is final at once."""
+    settings = Settings(steamid=STEAMID, home_country="BR")
+    folder = create_profile(tmp_path, settings)
+    tries: list[str] = []
+
+    def refused(_path: Path, target: Path) -> NoReturn:
+        tries.append(target.name)
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "replace", refused)
+    monkeypatch.setattr("steam_manager.profiles.REFUSES_REPLACING_READ_FILES", False)
+    with pytest.raises(PermissionError):
+        save_settings(folder, Settings(steamid=STEAMID, home_country="JP"))
+
+    assert tries == [SETTINGS_FILE]
+    assert read_settings(folder) == settings
 
 
 def test_save_settings_syncs_the_file_before_it_replaces(

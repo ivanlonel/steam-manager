@@ -483,7 +483,7 @@ The builder's calls (2026-12-12):
   grid's entry. The file is replaced through a temporary one in the same folder, synced to disk
   first, so a save that fails leaves the old one whole. On Windows a file being read can't be
   replaced, and one being replaced can't be read, so a read or a save tries again for up to a
-  second (`REPLACE_SECONDS`).
+  second (`REPLACE_SECONDS`); elsewhere a refusal, as a read-only file's, is final at once.
 - The app page: every table of the Steam and user schemas that names an app, by an `appid`
   column or a foreign key to `app.appid`, gives a section of its rows naming the app, in key
   order, the app's own row first; a table naming apps in two columns gives one for each, so a
