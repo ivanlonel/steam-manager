@@ -729,6 +729,59 @@ The builder's calls for part 4 (2026-12-14):
 - Closing: the server's shutdown, and the command after a second Ctrl-C, stop a running sync and
   wait for it, then close every profile it serves, those it added included.
 
+The owner's decisions for part 5, charts (2026-12-14):
+
+- Chart any grid: every report and table has a Chart page that draws the rows its WHERE box
+  keeps, as the user picks the kind, the column to chart and what to measure. No fixed dashboard.
+- Kinds: a bar chart, a histogram, a line over dates and a scatter chart.
+- Keeping: a chart lives in its address and nowhere else; saved charts wait for milestone 6's saved
+  filters and rankings.
+- Part 5 pays down part 4's deferred minors, as milestone 2's part 5 did for its parts 3 and 4.
+
+The builder's calls for part 5 (2026-12-14):
+
+- Chart.js 4.6.3 draws the charts, its `dist/chart.umd.min.js` and licence byte for byte from the npm
+  tarball under `web/static/vendor/chartjs/`, as Tabulator's are. It injects no CSS, so the
+  Content-Security-Policy stays as it is.
+- `GET /p/<steamid>/chart/<name>` takes `where` and `order`, the grid's applied boxes, and `kind`
+  (`bar`, `histogram`, `line`, `scatter`), `x`, `y`, `measure` (`count`, `sum`, `avg`; `count` by
+  default), `bins` (10, 20 or 50; 20 by default) and `by` (`year`, `month`; `year` by default),
+  each read as text: a value the page doesn't offer is refused on the page, not with a 422.
+  Without `kind`, the page shows its form alone. Each grid's menus have a *Chart* link carrying its
+  filter and order, and the Chart page's *Grid* link carries them back. The page's form is a GET,
+  so its address is the chart.
+- Bar: the rows grouped by x's value. A list column counts each of its names (a JSON list through
+  `json_each`, `genres` split on `, `); an empty list and a blank value count under `(blank)`. A
+  flag shows `yes` and `no`, blank counting as no, as its header filter reads it. The measure is
+  the count of rows, or the sum or average of a number column y. The 50 largest bars show,
+  largest first, ties by label; a number x keeps its own order, ascending, blank last, and shows
+  its first 50 values.
+- Histogram: a number x in about `bins` bins of a round width, 1, 2 or 5 times a power of 10, at
+  least 1 when every value is an integer, from the minimum rounded down to that width. A bin holds
+  its lower bound but not its upper one; empty bins show 0; a blank, or text in the column, is left
+  out and counted.
+- Line: x's dates by year or month. Text is read by SQLite's `date()`, an integer as Unix time; a
+  value that is no date is left out and counted. Every period from the first to the last shows, an
+  empty one as 0 for a count or a sum and blank for an average, at most 1,200 of them: a longer
+  span is refused, such as
+  `the dates span 12,265 months; a line chart shows at most 1,200: chart them by year, or filter them`.
+  A list or flag x is refused.
+- Scatter: one point per row whose x and y are both numbers, the first 5,000 in the grid's order,
+  so the ORDER BY box chooses which show. A point's tooltip names its row, and a click opens its
+  app's page when the grid has an `appid` column.
+- A chart's queries run together under the grid's guard and its 10 seconds. Its columns are checked
+  against the grid's and quoted. A refusal shows under the form, with status 400, and nothing is
+  drawn: a bad fragment, a column the grid lacks, a kind that needs a number column, the time limit
+  or SQLite's own message. The page keeps no live region: nothing on it changes without a reload.
+- Look: one series, so one hue and no legend: `--series`, `#257de0`, or `#338ced` in dark mode.
+  Axis text takes the page's colour and grid lines its borders'. Bars have 4 px rounded data ends,
+  histogram bins a 2 px gap, lines are 2 px and scatter markers 4 px in radius, with no animation.
+  The canvas has `role="img"` and a label the server writes, such as
+  `Bar chart: count of rows by genres`; the caption says the rows, those left out and the bars or
+  points not shown; and a *Data* table under it holds the same figures.
+- Left out until asked: clicking a bar to see its rows, downloading a chart, and a second series
+  (it would need a second axis, or a second chart).
+
 ### Later milestones
 
 Each starts with its own interview with the owner before any of its code.
@@ -1781,4 +1834,5 @@ names they define:
   sold in the US but not in Brazil and a playtest among them. No fixture holds a tool: the
   Brazilian store has no item for one, and answered `success` 15, with no type, for each of
   the 14 tools and dedicated servers asked, so a sync in that store never describes one.
-- The table and chart libraries of the web interface (milestone 3).
+- The table and chart libraries of the web interface (milestone 3). Builder's calls: Tabulator
+  6.7.1 (part 1) and Chart.js 4.6.3 (part 5), each vendored under `web/static/vendor/`.

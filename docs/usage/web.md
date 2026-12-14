@@ -124,6 +124,35 @@ Typed filters apply on Enter, or on leaving the box, never halfway through typin
 `settings.json`, under `columns`, and the grid opens with it next time. Hiding every column
 returns the grid to its default columns.
 
+## Charts
+
+**Chart**, beside the grid's menus, opens the grid's Chart page with its WHERE and ORDER BY boxes,
+and draws the rows they keep. Choose a **Kind** and a column, **X**, then **Apply**:
+
+- A **bar chart** groups the rows by X's value, one bar each. A list column, such as `genres` or
+  `custom_lists`, counts each of its names, so a row counts once under each; a blank value or an
+  empty list counts under `(blank)`. A flag shows `yes` and `no`. **Measure** counts the rows, or
+  sums or averages a number column, **Y**. The 50 largest bars show, largest first; a number X
+  shows its first 50 values in order.
+- A **histogram** counts a number column's values in about **Bins** bins (10, 20 or 50) of a round
+  width, such as 5 or 0.2.
+- A **line** measures a date column by year or month (**By**): every period from the first date to
+  the last, an empty one as 0, or as a gap for an average. A date column holds text, such as
+  `2011-04-19`, or a Unix time. A line spans at most 1,200 periods: a stray date, such as one in the
+  year 1000, is refused with what to do, which is to chart by year or filter it out.
+- A **scatter chart** places each row by two number columns, X across and Y up. It shows the first
+  5,000 rows in the ORDER BY box's order, so the order chooses which show. Hovering a point names
+  its row, and clicking it opens its app's page.
+
+The caption under the chart says how many rows the filter keeps, how many it left out for having
+no number or no date to place, and how many bars or points it didn't show. **Data**, under the
+caption, holds the same figures as a table.
+
+The page's address holds the whole chart: bookmark it, or send it to yourself, and it draws the
+chart again from the database as it is then. **Grid** goes back to the grid with the same boxes.
+A chart runs under the same guard and 10-second limit as a page, and its refusals show under the
+form, such as `name isn't a number column: a histogram needs one`.
+
 ## Organizing apps
 
 A grid whose rows name apps, by an `appid` column, has a column of boxes to tick and an

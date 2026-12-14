@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Web interface: a Profile page, linked from every page, shows a profile's folder and sign-in, saves its settings (the home and fallback countries, the language, Augmented Steam and IsThereAnyDeal, and each maximum age), checked as `profile add` checks them, and keeps and forgets its Twitch app and IsThereAnyDeal key, each checked by its service first. A Sync page whose run ended with errors links to it.
 - Web interface: a Profiles page lists the profiles and adds one, served at once, and a profile's page removes it, as `profile remove` does, after asking. `web` with no profile starts on the Profiles page instead of exiting.
 - Web interface: a profile's page signs it in, by a QR code it draws and redraws as Steam renews it, by the account name and password with the Steam Guard code or approval Steam asks for, or by a pasted token, and signs it out, as `signin` and `signout` do.
+- Web interface: a grid's Chart link draws the rows its filter keeps as a bar chart, a histogram, a line over a date column by year or month, or a scatter chart whose points open their apps' pages. The address keeps the chart, and a Data table under it holds its figures.
 
 ### Changed
 
