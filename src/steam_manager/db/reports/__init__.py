@@ -65,12 +65,15 @@ def create_views(engine: Engine, *, home_country: str) -> None:
     """
     Write every report into the database as a view, where the file's view differs from it.
 
-    A view an older release wrote, or one for another home country, is replaced. A view that is
-    already current is only read, so opening a database while a sync writes to it never waits
-    for the sync's lock. Views of other names are left alone.
+    A view an older release wrote, or one for another home country, is replaced, all at once:
+    a rewrite that fails leaves every view as it was. A view that is already current is only
+    read, so opening a database while a sync writes to it never waits for the sync's lock.
+    Views of other names are left alone.
 
     :param engine: The profile database.
     :param home_country: The profile's home country.
+    :raise sqlalchemy.exc.OperationalError: When a view must change and another program holds
+        the database past the wait; no view changes.
     """
     # ponytail: only the current reports' names are looked at, so a report a later release
     # retires leaves its view behind; that release drops it by name. A stale view also stops
@@ -78,9 +81,15 @@ def create_views(engine: Engine, *, home_country: str) -> None:
     with engine.begin() as connection:
         views = text("SELECT name, sql FROM sqlite_schema WHERE type = 'view'")
         stored: dict[str, str] = {row.name: row.sql for row in connection.execute(views)}
+        stale: list[CreateView] = []
         for name, query in reports(home_country=home_country).items():
             view = CreateView(query, name)
-            if stored.get(name) == str(view.compile(dialect=connection.dialect)):
-                continue
+            if stored.get(name) != str(view.compile(dialect=connection.dialect)):
+                stale.append(view)
+        if stale:
+            # pysqlite runs DDL outside a transaction until one is begun: without it, each view
+            # would be committed alone, and a rewrite another program stops halfway would stay.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        for view in stale:
             connection.execute(DropView(view.table, if_exists=True))
             connection.execute(view)

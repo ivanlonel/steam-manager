@@ -4,7 +4,8 @@ import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING
 
-from sqlalchemy import URL, create_engine, inspect
+import pytest
+from sqlalchemy import URL, Engine, create_engine, event, inspect, text
 
 from steam_manager.db.engine import open_database
 from steam_manager.db.reports import create_views, reports
@@ -115,3 +116,38 @@ def test_current_views_are_left_without_writing(tmp_path: Path) -> None:
         create_views(impatient, home_country="BR")
         sync.rollback()
     impatient.dispose()
+
+
+def _views(engine: Engine) -> dict[str, str]:
+    """
+    Read every view's SQL.
+
+    :param engine: The database.
+    :return: Each view's SQL, by name.
+    """
+    with engine.connect() as connection:
+        found = connection.execute(text("SELECT name, sql FROM sqlite_schema WHERE type = 'view'"))
+        return dict(found.all())
+
+
+def test_a_rewrite_stopped_partway_changes_no_view(tmp_path: Path) -> None:
+    """A rewrite for a new home country that fails after its first view leaves every view as is."""
+    engine = open_database(tmp_path / "steam.sqlite")
+    SteamBase.metadata.create_all(engine)
+    upgrade_user_tables(engine)
+    create_views(engine, home_country="BR")
+    before = _views(engine)
+    stopped = "another program took the database"
+
+    def stop(_connection: object, _cursor: object, statement: str, *_: object) -> None:
+        if statement.lstrip().startswith("CREATE VIEW"):
+            raise RuntimeError(stopped)
+
+    event.listen(engine, "after_cursor_execute", stop)
+    with pytest.raises(RuntimeError, match=stopped):
+        create_views(engine, home_country="GB")
+    event.remove(engine, "after_cursor_execute", stop)
+
+    after = _views(engine)
+    engine.dispose()
+    assert after == before
