@@ -28,14 +28,14 @@
     <a href="https://store.steampowered.com/app/{{ appid }}/">Store page</a>
     {% if deal %} · <a href="{{ deal }}">IsThereAnyDeal's best price</a>{% endif %}
   </p>
+  <p id="error" role="alert"></p>
+  <p id="message" role="status"></p>
   <form data-post="/p/{{ settings.steamid }}/sync/apps" data-go="/p/{{ settings.steamid }}/sync" data-arrays="appids">
     <input type="hidden" name="appids" value="{{ appid }}">
     <button>Sync this app</button>
   </form>
   <section class="organize" id="organize-app" aria-labelledby="organize-app-title">
     <h2 id="organize-app-title">Organize</h2>
-    <p id="error" role="alert"></p>
-    <p id="message" role="status"></p>
     <div>
       <span>Tracking status: <strong>{{ status or "none" }}</strong></span>
       {% call organizing("set-status", "set-status", "Set") %}<input name="target" list="statuses" aria-label="Tracking status to give it" required autocomplete="off" spellcheck="false">

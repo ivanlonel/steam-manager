@@ -1267,6 +1267,14 @@ def test_app_page_syncs_its_app(client: TestClient) -> None:
     assert "Sync this app</button>" in form[3]
 
 
+def test_app_page_says_a_refusal_above_both_its_forms(client: TestClient) -> None:
+    """The error and message lines come before Sync this app and Organize, under neither."""
+    page = client.get(f"/p/{STEAMID}/app/620").text
+
+    lines = page.index('<p id="error"'), page.index('<p id="message"')
+    assert max(lines) < page.index("/sync/apps") < page.index('id="organize-app"')
+
+
 def test_app_page_of_an_app_not_organized(client: TestClient) -> None:
     """An app with no status and in no list offers to give it one and to add it to one."""
     page = client.get(f"/p/{STEAMID}/app/620").text
