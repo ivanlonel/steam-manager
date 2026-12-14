@@ -986,13 +986,19 @@ def test_a_report_says_whether_its_apps_were_chosen(profile: OpenProfile) -> Non
     assert (whole.chosen, chosen.chosen) == (False, True)
 
 
-def test_chosen_apps_ask_no_genre_names(tmp_path: Path) -> None:
-    """A sync of chosen apps asks no genre's holder, which may be another app."""
-    steam = _unnamed_genre()
+def test_chosen_apps_ask_their_own_unnamed_genres(tmp_path: Path) -> None:
+    """A sync of chosen apps asks about their own unnamed genres, and asks no other app."""
+    info = {
+        (2, "BR"): sold(2, extra_details={"links_and_info": {"genreids": [37]}}),
+        (3, "BR"): sold(3, extra_details={"links_and_info": {"genreids": [38]}}),
+    }
+    steam = FakeSteam(wishlist=[2, 3], followed=[], items=info)
     with opened(tmp_path, ["BR"]) as profile:
+        run(profile, steam, steps={Step.WISHLIST, Step.APPS})
+        steam.asked.clear()
         run(profile, steam, steps=[Step.APPS], apps=[2], force=True)
 
-    assert _genres_asked(steam) == []
+    assert _genres_asked(steam) == ["2"]
 
 
 def reviews_asked(steam: FakeSteam) -> list[tuple[int, int]]:

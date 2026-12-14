@@ -811,8 +811,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         """
         Fetch full entries for the account apps and what they point at, and their figures.
 
-        Chosen apps get theirs alone: the apps they point at aren't asked, nor any genre's
-        holder, which may be another app.
+        Chosen apps get theirs alone: the apps they point at aren't asked, and only the chosen
+        apps are asked about their own unnamed genres.
         """
         account = self._account_apps()
         await self._entries(account, "full entries")
@@ -821,8 +821,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         keys = self._stale(Kind.CURRENT_PLAYERS, map(str, sorted(account)))
         requests = [partial(current_players, self._transport, int(key)) for key in keys]
         await self._ask_each("players", requests)
-        if self._chosen is None:
-            await self._genres()
+        await self._genres(self._chosen)
 
     async def _entries(self, appids: AbstractSet[int], part: str) -> None:
         """
@@ -897,7 +896,9 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             # A batch that failed is done too: the part still reaches its total.
             part.advance(len(batch))
 
-    async def _genres(self) -> None:
+    async def _genres(  # pylint: disable=too-many-locals  # the holders, each kept by genre and app
+        self, among: AbstractSet[int] | None = None
+    ) -> None:
         """
         Ask one app per genre without a name, skipping the genres an app asked before has.
 
@@ -905,6 +906,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         unnamed, as Steam leaves some genres out of the very apps that list them. Once stale, it
         is asked again, as it may hold a genre it gained since. Each app is asked in the store
         that described it: another store may not sell it.
+
+        :param among: The only apps that may be asked, such as the chosen apps; ``None`` for any.
         """
         query = (
             select(AppGenre.genreid, AppGenre.appid, App.store_country)
@@ -919,6 +922,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         stores: dict[int, str] = {}
         with self._profile.engine.connect() as connection:
             for genreid, appid, store in connection.execute(query):
+                if among is not None and appid not in among:
+                    continue  # filtered here: a search's apps would pass SQLite's bound values
                 holders.setdefault(genreid, []).append(appid)
                 held.setdefault(appid, set()).add(genreid)
                 stores[appid] = store or settings.home_country
