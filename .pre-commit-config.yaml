@@ -153,6 +153,22 @@ repos:
           - ruff==0.17.7  # sync-with-uv
           - wcwidth==0.9.6  # sync-with-uv
 
+  # npm is Biome's only channel: prek gives it a Node environment of its own, so the project
+  # still has no Node toolchain, and the application nothing to install.
+  - repo: local
+    hooks:
+      - id: biome
+        name: biome check
+        # Some recommended rules only warn, such as noUnusedVariables, and a warning fails nothing.
+        entry: biome check --write --error-on-warnings --no-errors-on-unmatched
+        language: node
+        additional_dependencies:
+          - "@biomejs/biome@2.6.11"
+        types_or:
+          - javascript
+          - css
+        require_serial: true
+
   - repo: https://github.com/renovatebot/pre-commit-hooks
     rev: 45.32.1
     hooks:

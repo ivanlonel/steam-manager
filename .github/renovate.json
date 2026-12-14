@@ -81,8 +81,8 @@
     },
     {
       // The same for Python additional_dependencies: each carries a `# sync-with-uv` comment,
-      // so it is pinned to its uv.lock version. Go dependencies (actionlint's shellcheck) stay
-      // Renovate's.
+      // so it is pinned to its uv.lock version. Go and Node dependencies (actionlint's shellcheck,
+      // Biome) stay Renovate's.
       "matchManagers": [
         "pre-commit"
       ],

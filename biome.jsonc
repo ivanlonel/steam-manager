@@ -1,0 +1,16 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 99
+  },
+  "linter": {
+    "rules": {
+      "style": {
+        // Each page scopes its rules by its own class or ids (.app, .sets, .sync, #chooser),
+        // so selectors that end alike never match the same element; the rule compares them anyway.
+        "noDescendingSpecificity": "off"
+      }
+    }
+  }
+}
