@@ -206,6 +206,24 @@ Milestone 3, part 3 fixed or dropped those of milestone 2, part 5 and milestone 
   such as `SettingsError` and a busy `OperationalError`.
 - `web/app.py` and `web/syncs.py` import `run_sync` and `SyncOutcome` from the `cli` package and
   take its `Context`: move them to a module outside `cli/`.
+- The CHANGELOG and `run_sync`'s docstring say a sync of chosen apps asks about no other app, but
+  `_genres` still asks a few apps that hold an unnamed genre.
+- `_Chosen.appids`' docstring says an appid no app has is skipped: true when organizing, but a sync
+  still asks Steam, Augmented Steam and IGDB about it.
+- `sync.py` still says "account apps" where chosen apps stand in: the `augmented` and `itad` step
+  descriptions, the `reviews` step's `catalog` parameter (ignored with chosen apps), and the
+  `itad()` and `augmented()` docstrings.
+- No test pins the 409 of `/sync/apps`: add `apps` to the loop of
+  `test_one_sync_at_a_time_whatever_the_profile`.
+- When Augmented Steam's hour cuts a large set of chosen apps short, the summary says the stale apps
+  wait for the next sync, but a whole sync asks only the account apps.
+- The app page's *Sync this app* writes a refusal, such as the 409, into the Organize section's
+  error line.
+- A search asks "Sync <n apps>…?" before checking whether a run is going, so the user can agree and
+  then get the 409.
+- `forms.js`'s second line runs to 137 characters: wrap it at 99.
+- `test_many_chosen_apps_stay_under_sqlites_limit` writes `2 * 500 + 2`: import `LOAD_BATCH`. It
+  counts `SELECT`s alone, so it would miss a `DELETE` that bound the chosen apps (none does).
 
 ## The owner's to-dos
 
