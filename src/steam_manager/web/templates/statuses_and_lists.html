@@ -3,11 +3,7 @@
 {% block title %}Statuses and lists · steam-manager{% endblock %}
 {% block body %}
 <header>
-  <nav aria-label="Profile">
-    <a href="/">{{ settings.steamid }}</a> <span>({{ settings.home_country }})</span>
-    <a href="{{ base }}/statuses-and-lists" aria-current="page">Statuses and lists</a>
-    <a href="{{ base }}/sync">Sync</a>
-  </nav>
+  {% with current = "statuses-and-lists" %}{% include "nav.html" %}{% endwith %}
 </header>
 <main class="sets">
   <h1>Statuses and lists</h1>

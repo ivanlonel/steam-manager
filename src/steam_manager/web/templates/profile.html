@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Profile · steam-manager{% endblock %}
+{% block body %}
+<header>
+  {% with current = "profile" %}{% include "nav.html" %}{% endwith %}
+</header>
+<main class="profile">
+  <h1>Profile</h1>
+  <p id="error" role="alert"></p>
+  <p id="message" role="status"></p>
+  <section id="status" aria-labelledby="status-title">
+    <h2 id="status-title">{{ settings.steamid }}</h2>
+    <p>{{ folder }}</p>
+    <ul>
+      {% for line in lines %}
+      <li>{{ line }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section id="settings" aria-labelledby="settings-title">
+    <h2 id="settings-title">Settings</h2>
+    <form data-post="/p/{{ settings.steamid }}/settings">
+      <label>Home country, whose prices the reports show <input name="home_country" value="{{ settings.home_country }}" size="2" required></label>
+      <label>Fallback countries, asked in order for the apps the earlier ones don't sell <input name="fallback_countries" value="{{ settings.fallback_countries|join(", ") }}"></label>
+      <label>Language of Steam's answers <select name="language">
+        {% for code in languages %}
+        <option value="{{ code }}"{% if code == settings.language %} selected{% endif %}>{{ code }}</option>
+        {% endfor %}
+      </select></label>
+      <label><input type="checkbox" name="augmented_steam"{% if settings.augmented_steam %} checked{% endif %}> Ask Augmented Steam's server, in each sync, for HowLongToBeat's times and other figures about the account apps, which tells it their ids</label>
+      <label><input type="checkbox" name="itad"{% if settings.itad %} checked{% endif %}> Ask IsThereAnyDeal, in each sync, for the account apps' prices at other stores, with the profile's key</label>
+      <details>
+        <summary>Maximum ages</summary>
+        <p>How old an answer may be before a sync asks again, in ISO 8601, such as P7D or PT12H. Empty is the default, shown greyed.</p>
+        <table>
+          {% for kind, own, default in ages %}
+          <tr>
+            <th scope="row"><label for="max-age-{{ kind }}">{{ kind }}</label></th>
+            <td><input id="max-age-{{ kind }}" name="max_age:{{ kind }}" value="{{ own }}" placeholder="{{ default }}"></td>
+          </tr>
+          {% endfor %}
+        </table>
+      </details>
+      <button>Save</button>
+    </form>
+  </section>
+</main>
+<script type="module" src="/static/forms.js"></script>
+{% endblock %}

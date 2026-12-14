@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import URL, create_engine, text
 
-from steam_manager.profiles import open_profile, read_settings
+from steam_manager.profiles import DATABASE_FILE, open_profile, read_settings
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.web.app import make_web_app
 from steam_manager.web.common import WebProfile
@@ -49,6 +49,20 @@ def web_profile(home: Path, steamid: int = STEAMID, *, name: str | None = None) 
                 text("UPDATE app SET name = :name WHERE appid = 620"), {"name": name}
             )
     return WebProfile.open(folder, read_settings(folder))
+
+
+def waiting_writer(profile: WebProfile) -> WebProfile:
+    """
+    Give a profile a writer that waits a tenth of a second for the write lock, then fails.
+
+    :param profile: The profile.
+    :return: The profile, written through the new writer; its own writer stays open.
+    """
+    path = profile.folder / DATABASE_FILE
+    waiting = create_engine(
+        URL.create("sqlite", database=str(path)), connect_args={"timeout": 0.1}
+    )
+    return replace(profile, writer=waiting)
 
 
 def web_context(home: Path) -> Context:

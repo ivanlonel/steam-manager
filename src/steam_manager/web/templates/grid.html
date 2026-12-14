@@ -5,6 +5,7 @@
 <header>
   <nav aria-label="Reports and tables">
     <a href="/">{{ settings.steamid }}</a> <span>({{ settings.home_country }})</span>
+    <a href="/p/{{ settings.steamid }}/profile">Profile</a>
     <a href="/p/{{ settings.steamid }}/statuses-and-lists">Statuses and lists</a>
     <a href="/p/{{ settings.steamid }}/sync">Sync</a>
     {% for report in report_names %}
