@@ -112,6 +112,11 @@ h1 {
   white-space: nowrap;
 }
 
+#settings form > label {
+  display: block;
+  margin-block-end: 0.5rem;
+}
+
 #error {
   color: #c00;
   white-space: pre-wrap;
