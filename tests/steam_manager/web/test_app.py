@@ -1502,3 +1502,78 @@ def test_a_bug_in_a_sync_ends_it_failed(
     state = settled(client)
     assert (state["state"], state["code"]) == ("failed", None)
     assert state["summary"] == ["The sync failed: ValueError: boom"]
+
+
+def sync_apps(client: TestClient, **body: object) -> tuple[int, dict[str, object]]:
+    r"""
+    Ask the server to sync chosen apps, as its own pages do.
+
+    :param client: The client.
+    :param \*\*body: The request's JSON.
+    :return: The answer's status and JSON.
+    """
+    answer = client.post(f"/p/{STEAMID}/sync/apps", json=body, headers={"Origin": LOCAL})
+    return answer.status_code, answer.json()
+
+
+def test_ticked_apps_sync_alone(profile: WebProfile, tmp_path: Path) -> None:
+    """Ticked apps start a run that asks Steam about them alone, skipping what names no app."""
+    steam = FakeSteam()
+    context = replace(fake_context(tmp_path, steam, MemoryStore()), now=lambda: NOON)
+    with TestClient(make_web_app([profile], context), base_url=LOCAL) as client:
+        status, _ = sync_apps(client, appids=[620, 0])
+        state = settled(client)
+
+    assert status == 202
+    assert (state["state"], state["what"], state["code"]) == ("ended", "apps", 0)
+    assert steam.items_asked(profile.settings.home_country) == [620]
+
+
+def test_syncing_a_search_asks_first(client: TestClient) -> None:
+    """The apps a filter keeps sync only once asked again, after the question counts them."""
+    asked = {"grid": "v_games", "where": "appid = 620"}
+
+    first = sync_apps(client, **asked)
+    before = client.get(f"/p/{STEAMID}/sync/progress").json()["state"]
+    status, _ = sync_apps(client, **asked, apply=True)
+
+    question = (
+        "Sync 1 app, every one the filter keeps? It asks every source the profile uses about"
+        " each again."
+    )
+    assert first == (200, {"apps": 1, "question": question})
+    assert before == "idle"
+    assert status == 202
+    assert settled(client)["what"] == "apps"
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"grid": "v_games", "where": "appid = 1"}, "The filter keeps no app."),
+        ({"appids": [0]}, "The ticked rows name no app."),
+    ],
+)
+def test_syncing_no_app_starts_nothing(
+    client: TestClient, body: dict[str, object], message: str
+) -> None:
+    """A search or ticked rows that name no app start no run, and say so."""
+    assert sync_apps(client, **body) == (200, {"apps": 0, "message": message})
+    assert client.get(f"/p/{STEAMID}/sync/progress").json()["state"] == "idle"
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ({}, 400),
+        ({"appids": [620], "grid": "v_games"}, 400),
+        ({"grid": "nope"}, 404),
+        ({"grid": "v_games", "where": "1; DROP TABLE app"}, 400),
+    ],
+)
+def test_syncing_apps_refuses_a_bad_request(
+    client: TestClient, body: dict[str, object], status: int
+) -> None:
+    """A request naming both or neither, or a grid or filter that can't run, starts nothing."""
+    assert sync_apps(client, **body)[0] == status
+    assert client.get(f"/p/{STEAMID}/sync/progress").json()["state"] == "idle"

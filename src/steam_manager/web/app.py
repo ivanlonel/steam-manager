@@ -6,6 +6,8 @@ rebinding; one that could change something is refused unless it comes from the s
 and every answer forbids scripts but the server's own, so text from a store can't run as one.
 """
 
+# pylint: disable=too-many-lines  # every route shares the guards and the profiles' engines
+
 import logging
 import math
 import threading
@@ -179,13 +181,9 @@ class _Removing(BaseModel):
     """The status its apps move to; empty when no app has it."""
 
 
-class _Organizing(BaseModel):
-    """What to organize: the apps, ticked or kept by a grid's filter, and what to do to them."""
+class _Chosen(BaseModel):
+    """Chosen apps: ticked, or kept by a grid's filter."""
 
-    action: OrganizeAction
-    """What to do."""
-    target: str = ""
-    """The tracking status or custom list, as typed; unused to clear a status."""
     appids: list[int] | None = None
     """The apps ticked, or ``None`` for those a grid's filter keeps; one no app has is skipped."""
     grid: str | None = None
@@ -193,7 +191,16 @@ class _Organizing(BaseModel):
     where: str = ""
     """That grid's filter, as the grid applied it; empty for none."""
     apply: bool = False
-    """For a grid's apps: change them, instead of asking first."""
+    """For a grid's apps: go ahead, instead of asking first."""
+
+
+class _Organizing(_Chosen):
+    """What to organize: the apps, ticked or kept by a grid's filter, and what to do to them."""
+
+    action: OrganizeAction
+    """What to do."""
+    target: str = ""
+    """The tracking status or custom list, as typed; unused to clear a status."""
 
 
 class _Syncing(BaseModel):
@@ -358,6 +365,7 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     _organizing(app, served, context.today)
     _setting(app, served, templates, context.today)
     _syncing(app, served, templates, context, runs)
+    _syncing_apps(app, served, context, runs)
     return app
 
 
@@ -673,16 +681,9 @@ def _organizing(app: FastAPI, served: Mapping[int, WebProfile], today: Callable[
     @app.post("/p/{steamid}/organize")
     def organize(steamid: int, asked: _Organizing) -> Response:
         profile = _served(served, steamid, asked.grid)
-        if (asked.appids is None) == (asked.grid is None):
-            return _refused(UserDataError("name the apps, or the grid whose filter keeps them"))
         try:
+            appids, none = _chosen_appids(profile, asked)
             name = _named(asked)
-            if asked.grid is not None:
-                appids = filtered_appids(profile.reader, asked.grid, where=asked.where)
-                none = "The filter keeps no app."
-            else:
-                appids = sorted({each for each in asked.appids or [] if 0 < each <= _LARGEST})
-                none = "The ticked rows name no app."
             if not appids:
                 return JSONResponse({"apps": 0, "message": none})
             if asked.grid is not None and not asked.apply:
@@ -703,6 +704,26 @@ def _organizing(app: FastAPI, served: Mapping[int, WebProfile], today: Callable[
                 "lists": [each for each, _ in custom_lists.listed(profile.reader)],
             }
         )
+
+
+def _chosen_appids(profile: WebProfile, asked: _Chosen) -> tuple[list[int], str]:
+    """
+    Read the apps a request chose: those ticked, or those a grid's filter keeps.
+
+    :param profile: The profile.
+    :param asked: The request.
+    :return: The appids, in order, and what to say when there are none.
+    :raise UserDataError: When the request names both, or neither.
+    :raise QueryError: When the grid's filter can't run.
+    """
+    if (asked.appids is None) == (asked.grid is None):
+        message = "name the apps, or the grid whose filter keeps them"
+        raise UserDataError(message)
+    if asked.grid is not None:
+        appids = filtered_appids(profile.reader, asked.grid, where=asked.where)
+        return appids, "The filter keeps no app."
+    ticked = sorted({each for each in asked.appids or [] if 0 < each <= _LARGEST})
+    return ticked, "The ticked rows name no app."
 
 
 def _named(asked: _Organizing) -> str:
@@ -933,13 +954,6 @@ def _syncing(
     :param runs: The syncs.
     """
 
-    def started(steamid: int, what: What, work: Work) -> Response:
-        running = runs.start(steamid, what, partial(_ending, work))
-        if running is not None:
-            message = f"a sync is already running for {running}: wait for it to end, or stop it"
-            return JSONResponse({"error": message}, status_code=409)
-        return JSONResponse(runs.state(steamid), status_code=202)
-
     @app.get("/p/{steamid}/sync")
     def sync_page(request: Request, steamid: int) -> Response:
         profile = _served(served, steamid)
@@ -954,7 +968,8 @@ def _syncing(
     @app.post("/p/{steamid}/sync/run")
     def sync(steamid: int, asked: _Syncing) -> Response:
         folder = _served(served, steamid).folder
-        return started(
+        return _started(
+            runs,
             steamid,
             "sync",
             lambda progress: run_sync(
@@ -971,7 +986,8 @@ def _syncing(
     @app.post("/p/{steamid}/sync/catalog")
     def catalog(steamid: int, asked: _Fetching) -> Response:
         folder = _served(served, steamid).folder
-        return started(
+        return _started(
+            runs,
             steamid,
             "catalog",
             lambda progress: run_full_catalog(
@@ -985,3 +1001,55 @@ def _syncing(
         if not runs.stop(steamid):
             return JSONResponse({"error": f"no sync is running for {steamid}"}, status_code=409)
         return Response(status_code=204)
+
+
+def _started(runs: Runs, steamid: int, what: What, work: Work) -> Response:
+    """
+    Start a run, unless one is running, ending it as its command would on a user's error.
+
+    :param runs: The syncs.
+    :param steamid: The profile's SteamID64.
+    :param what: What the run does.
+    :param work: The run.
+    :return: The run's state, or why it didn't start.
+    """
+    running = runs.start(steamid, what, partial(_ending, work))
+    if running is not None:
+        message = f"a sync is already running for {running}: wait for it to end, or stop it"
+        return JSONResponse({"error": message}, status_code=409)
+    return JSONResponse(runs.state(steamid), status_code=202)
+
+
+def _syncing_apps(
+    app: FastAPI, served: Mapping[int, WebProfile], context: Context, runs: Runs
+) -> None:
+    """
+    Sync chosen apps: ticked, or kept by a grid's filter once the user agrees.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param context: What the syncs run with.
+    :param runs: The syncs.
+    """
+
+    @app.post("/p/{steamid}/sync/apps")
+    def sync_apps(steamid: int, asked: _Chosen) -> Response:
+        profile = _served(served, steamid, asked.grid)
+        try:
+            appids, none = _chosen_appids(profile, asked)
+        except (UserDataError, QueryError) as error:
+            return _refused(error)
+        if not appids:
+            return JSONResponse({"apps": 0, "message": none})
+        if asked.grid is not None and not asked.apply:
+            question = (
+                f"Sync {app_count(len(appids))}, every one the filter keeps? It asks every"
+                " source the profile uses about each again."
+            )
+            return JSONResponse({"apps": len(appids), "question": question})
+        return _started(
+            runs,
+            steamid,
+            "apps",
+            lambda progress: run_sync(context, profile.folder, appids=appids, progress=progress),
+        )
