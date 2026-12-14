@@ -224,7 +224,7 @@ it changes what `profile add` set and keeps the keys:
   the profile out, forgets its Twitch app and IsThereAnyDeal key, and deletes its folder, archive,
   database, tracking statuses and custom lists included. When another program holds one of its
   files, the profile is kept, served as before, still signed in and with its keys, and the page
-  says what to close. While the
+  says what to close. Once removed, **Profiles** opens and says which folder went. While the
   profile's sync runs, it is refused: wait for the run to end, or stop it.
 
 A key or secret goes to the credential store alone: no answer or page shows it once sent. A sync that runs meanwhile goes on with the keys and settings it
@@ -235,20 +235,26 @@ read when it started.
 The **Sign-in** section of a profile's page signs it in as `steam-manager signin` does
 ([Signing in](signin.md)), and keeps the sign-in in the system's credential store:
 
-- **Sign in with a QR code** shows a code to scan with the Steam Mobile App (Steam Guard, then
-  the QR icon) and approve. Steam renews the code every 20 seconds or so, and the page shows each
-  new one. Once approved, the page says `Signed in; the sign-in is kept in the system's credential store.`
+- **Sign in with a QR code** ends the sign-in the profile has, then shows a code to scan with
+  the Steam Mobile App (Steam Guard, then the QR icon) and approve. Steam renews the code every 20
+  seconds or so, and the page shows each new one. Once approved, the page says
+  `Signed in; the sign-in is kept in the system's credential store.`
 - **Sign in with the password** takes the account name and password, then the Steam Guard code
   Steam asks for, from the email or the mobile app. When Steam also takes an approval in the app
   or by the email's link, **Approved instead** waits for it; when it takes only an approval, the
-  page says where and waits. The password box is emptied once sent, and a mistyped password keeps
-  the sign-in the profile had.
+  page says where and waits, as it does once a code is sent: `Waiting for Steam to confirm the sign-in…`.
+  The password box is emptied once sent, and a mistyped password keeps the sign-in the profile
+  had.
 - **Paste a token** takes the value of the `steamLoginSecure` cookie, as `signin --token` does
   ([By pasting a token](signin.md#by-pasting-a-token)). It lasts at most a day and isn't renewed.
 - **Sign out** ends the sign-in at Steam and forgets it, after asking.
+- **Cancel**, while a sign-in waits, stops it: the page stops asking Steam, and a sign-in can begin
+  again.
 
 A new sign-in ends the one before, at the moment the command ends it. While the profile's sync
-runs, signing in or out is refused: wait for the run to end, or stop it.
+runs, signing in or out is refused: wait for the run to end, or stop it. While a sign-in, a
+sign-out or a removal is on its way, a sync's start is refused the same way. A refused key or
+token is emptied from its box.
 
 ## Profiles
 
