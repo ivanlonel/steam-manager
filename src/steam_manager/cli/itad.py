@@ -18,7 +18,7 @@ from steam_manager.profiles import SETTINGS_FILE, read_settings
 from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
-    from steam_manager.cli.common import Context
+    from steam_manager.actions.context import Context
 
 __all__ = ["KEY", "register"]
 

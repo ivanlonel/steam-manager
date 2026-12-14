@@ -11,10 +11,9 @@ import httpx2
 import pytest
 from keyring.backends.fail import Keyring as NoStore
 
+from steam_manager.actions.context import Context
 from steam_manager.cli import ask_secret, make_app
-from steam_manager.cli.common import Context
 from steam_manager.profiles import SETTINGS_FILE, Settings, create_profile, read_settings
-from tests._fakes import MemoryStore
 from tests.steam_manager._steam import FakeSteam, fake_transport, recorded
 from tests.steam_manager._tokens import MODULUS, fake_token
 
@@ -26,6 +25,7 @@ if TYPE_CHECKING:
 
     from steam_manager.credentials import Credentials
     from steam_manager.transport import Transport
+    from tests._fakes import MemoryStore
 
 NOW: Final = datetime(2026, 11, 28, 12, tzinfo=UTC)
 """The time the commands run at."""
@@ -199,27 +199,6 @@ class Terminal(StringIO):
 
 # Fixtures are named apart from their functions, so tests can take them as arguments without
 # shadowing a module-level name (pylint's redefined-outer-name).
-@pytest.fixture(name="home")
-def home_fixture(tmp_path: Path) -> Path:
-    """
-    Name the data folder, not yet created, as on a first run.
-
-    :param tmp_path: pytest's temporary folder for the test.
-    :return: The data folder.
-    """
-    return tmp_path / "home"
-
-
-@pytest.fixture(name="store")
-def store_fixture() -> MemoryStore:
-    """
-    Make the credential store the commands use, empty.
-
-    :return: The store.
-    """
-    return MemoryStore()
-
-
 @pytest.fixture(name="run")
 def run_fixture(home: Path, store: MemoryStore) -> Run:
     """

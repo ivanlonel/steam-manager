@@ -18,7 +18,7 @@ from steam_manager.organize.common import app_count
 from steam_manager.steam.store import appid_from
 
 if TYPE_CHECKING:
-    from steam_manager.cli.common import Context
+    from steam_manager.actions.context import Context
     from steam_manager.organize.common import Changes
 
 __all__ = ["register"]

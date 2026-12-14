@@ -27,7 +27,7 @@ from steam_manager.transport import FetchError
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from steam_manager.cli.common import Context
+    from steam_manager.actions.context import Context
     from steam_manager.credentials import Credentials
 
 __all__ = ["commands"]

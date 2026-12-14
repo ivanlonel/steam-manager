@@ -22,9 +22,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import URL, create_engine, text
 from sqlalchemy.exc import OperationalError
 
+from steam_manager.actions.sync import run_sync
 from steam_manager.browse.app_page import STEAM_IMAGES
 from steam_manager.browse.grid import DEFAULT_COLUMNS, open_reader
-from steam_manager.cli.sync import PlainProgress, run_sync
+from steam_manager.cli.output import PlainProgress
 from steam_manager.db.engine import BUSY, open_database
 from steam_manager.db.reports import reports
 from steam_manager.export import Format, export_rows
@@ -50,7 +51,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Generator, Mapping
     from pathlib import Path
 
-    from steam_manager.cli.common import Context
+    from steam_manager.actions.context import Context
     from steam_manager.db.reports.scores import Report
     from steam_manager.transport import Transport
 

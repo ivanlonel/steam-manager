@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 
     from cyclopts import App
 
-    from steam_manager.cli.common import Context
+    from steam_manager.actions.context import Context
     from steam_manager.transport import Transport
 
 __all__ = ["code_display", "code_lines", "register", "sign_out"]
