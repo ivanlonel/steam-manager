@@ -36,6 +36,7 @@ from steam_manager.db.schema.library import AchievementProgress, GameNote, Owned
 from steam_manager.db.user_tables import CustomList, CustomListApp, TrackedApp
 from steam_manager.igdb import IGDB, TwitchApp
 from steam_manager.itad import ITAD, ItadKey
+from steam_manager.loader import LOAD_BATCH
 from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.webapi import STEAM
@@ -2051,12 +2052,13 @@ def test_many_chosen_apps_stay_under_sqlites_limit(tmp_path: Path) -> None:
         def count(  # SQLAlchemy's signature for the event
             _connection: object,
             _cursor: object,
-            statement: str,
+            _statement: str,
             parameters: Sequence[object],
             _context: object,
             executemany: bool,  # noqa: FBT001  # passed by position
         ) -> None:
-            if statement.lstrip().upper().startswith("SELECT") and not executemany:
+            # Every statement counts, not only a SELECT: a DELETE could bind the chosen apps too.
+            if not executemany:
                 bound.append(len(parameters))
 
         run(
@@ -2069,6 +2071,6 @@ def test_many_chosen_apps_stay_under_sqlites_limit(tmp_path: Path) -> None:
         )
 
     assert bound
-    # The loader reads 500 keys at a time (LOAD_BATCH), some in two forms each.
-    assert max(bound) <= 2 * 500 + 2
+    # The loader reads LOAD_BATCH keys at a time, some in two forms each.
+    assert max(bound) <= 2 * LOAD_BATCH + 2
     assert len(steam.items_asked("BR")) == 1200
