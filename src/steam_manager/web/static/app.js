@@ -3,7 +3,7 @@
 // of the ORDER BY, and a header filter asks it for its SQL, joined to the filter's by AND; either
 // then applies the boxes. The Columns list shows, hides and orders the columns, kept in the
 // profile. Organize gives the ticked rows' apps, or those of every row the filter keeps, a
-// tracking status or a custom list.
+// tracking status or a custom list; Sync asks every source about them again, on the Sync page.
 import { getJSON, reason, sendJSON } from "./request.js";
 
 const config = JSON.parse(document.getElementById("grid-config").textContent);
@@ -15,6 +15,7 @@ const error = document.getElementById("error");
 const message = document.getElementById("message");
 const chooser = document.getElementById("columns");
 const organizer = document.getElementById("organizing");
+const syncer = document.getElementById("syncing");
 let applying = false; // header filters are on their way into the filter box, then the page
 let refocus = null; // the Up or Down button a move came from, to focus in the new list
 let saving = Promise.resolve(); // the column choices, saved one after another
@@ -335,14 +336,13 @@ function fillNames(id, names) {
   );
 }
 
-// Give the ticked rows' apps, or every app the applied filter keeps once the user agrees, a
-// tracking status or a custom list, or take it away; then show the page again. Apply stays
-// disabled meanwhile: a second click would wait on the first's write lock, and could be told
-// another program holds it.
-async function organize(button) {
+// Run a menu's request with its button disabled: a second click of Apply would wait on the
+// first's write lock, and could be told another program holds it; one of Sync now, that a sync
+// is running.
+async function busy(button, work) {
   button.disabled = true;
   try {
-    await organizeApps();
+    await work();
   } finally {
     button.disabled = false;
     if (document.activeElement === document.body) {
@@ -351,31 +351,45 @@ async function organize(button) {
   }
 }
 
+// The apps a menu chose: the ticked rows', or every row's the applied filter keeps; null, said
+// why, when no row is ticked.
+function chosen(menu, verb) {
+  if (menu.elements.scope.value !== "ticked") {
+    return { grid: config.name, where: config.where };
+  }
+  const ticked = table.getSelectedData();
+  if (!ticked.length) {
+    showError(`tick the rows to ${verb} first`);
+    return null;
+  }
+  // Only whole numbers can be apps; the server skips those no app has, such as 0.
+  return { appids: ticked.map((row) => row.appid).filter(Number.isInteger) };
+}
+
+// Send a menu's request; the server asks before it changes every app a filter keeps, and the
+// request goes again once the user agrees. Null when the user doesn't.
+async function sendChosen(url, asked) {
+  const answer = await sendJSON("POST", url, asked);
+  if (!answer.question) {
+    return answer;
+  }
+  return window.confirm(answer.question)
+    ? sendJSON("POST", url, { ...asked, apply: true })
+    : null;
+}
+
+// Give the chosen apps a tracking status or a custom list, or take it away; then show the page
+// again.
 async function organizeApps() {
   const fields = organizer.elements;
-  const asked = { action: fields.action.value, target: fields.target.value };
   showError("");
   showMessage("");
   try {
-    let answer;
-    if (fields.scope.value === "ticked") {
-      const ticked = table.getSelectedData();
-      if (!ticked.length) {
-        showError("tick the rows to organize first");
-        return;
-      }
-      // Only whole numbers can be apps; the server skips those no app has, such as 0.
-      const appids = ticked.map((row) => row.appid).filter(Number.isInteger);
-      answer = await sendJSON("POST", config.organize, { ...asked, appids });
-    } else {
-      const search = { ...asked, grid: config.name, where: config.where };
-      answer = await sendJSON("POST", config.organize, search);
-      if (answer.question) {
-        if (!window.confirm(answer.question)) {
-          return;
-        }
-        answer = await sendJSON("POST", config.organize, { ...search, apply: true });
-      }
+    const apps = chosen(organizer, "organize");
+    const asked = { action: fields.action.value, target: fields.target.value, ...apps };
+    const answer = apps && (await sendChosen(config.organize, asked));
+    if (!answer) {
+      return;
     }
     showMessage(answer.message);
     if (answer.statuses) fillNames("statuses", answer.statuses);
@@ -397,11 +411,38 @@ if (organizer) {
   };
   action.addEventListener("change", followAction);
   followAction();
+  const tickedSync = document.getElementById("ticked-sync");
   table.on("rowSelectionChanged", (data) => {
     ticked.value = String(data.length);
+    tickedSync.value = String(data.length);
   });
   organizer.addEventListener("submit", (event) => {
     event.preventDefault();
-    organize(event.submitter);
+    busy(event.submitter, organizeApps);
   });
+  syncer.addEventListener("submit", (event) => {
+    event.preventDefault();
+    busy(event.submitter, syncApps);
+  });
+}
+
+// Ask every source about the chosen apps again, then show the run on the Sync page; a filter
+// that keeps no app says so instead.
+async function syncApps() {
+  showError("");
+  showMessage("");
+  try {
+    const apps = chosen(syncer, "sync");
+    const answer = apps && (await sendChosen(`${config.sync}/apps`, apps));
+    if (!answer) {
+      return;
+    }
+    if (answer.apps === 0) {
+      showMessage(answer.message);
+      return;
+    }
+    window.location.assign(config.sync);
+  } catch (failure) {
+    showError(failure.message);
+  }
 }

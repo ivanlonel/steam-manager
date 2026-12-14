@@ -27,7 +27,8 @@ nav details {
 nav details ul,
 #chooser ol,
 #download ul,
-#organizing {
+#organizing,
+#syncing {
   position: absolute;
   z-index: 20;
   max-height: 60vh;
@@ -76,23 +77,27 @@ h1 {
 
 #chooser,
 #download,
-#organize {
+#organize,
+#sync-apps {
   position: relative;
 }
 
-#organizing {
+#organizing,
+#syncing {
   display: grid;
   gap: 0.5rem;
   min-width: 18rem;
 }
 
-#organizing fieldset {
+#organizing fieldset,
+#syncing fieldset {
   display: grid;
   gap: 0.25rem;
   margin: 0;
 }
 
-#organizing button {
+#organizing button,
+#syncing button {
   justify-self: start;
 }
 

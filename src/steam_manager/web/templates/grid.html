@@ -64,6 +64,17 @@
         <button type="submit">Apply</button>
       </form>
     </details>
+    <details id="sync-apps">
+      <summary>Sync</summary>
+      <form id="syncing">
+        <fieldset>
+          <legend>Apps</legend>
+          <label><input type="radio" name="scope" value="ticked" checked> Ticked rows (<output id="ticked-sync">0</output>)</label>
+          <label><input type="radio" name="scope" value="filter"> Every row the filter keeps</label>
+        </fieldset>
+        <button type="submit">Sync now</button>
+      </form>
+    </details>
     {% endif %}
   </div>
   <datalist id="statuses">{% for status in statuses %}<option value="{{ status }}">{% endfor %}</datalist>

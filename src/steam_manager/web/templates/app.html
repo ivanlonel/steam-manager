@@ -28,6 +28,10 @@
     <a href="https://store.steampowered.com/app/{{ appid }}/">Store page</a>
     {% if deal %} · <a href="{{ deal }}">IsThereAnyDeal's best price</a>{% endif %}
   </p>
+  <form data-post="/p/{{ settings.steamid }}/sync/apps" data-go="/p/{{ settings.steamid }}/sync" data-arrays="appids">
+    <input type="hidden" name="appids" value="{{ appid }}">
+    <button>Sync this app</button>
+  </form>
   <section class="organize" id="organize-app" aria-labelledby="organize-app-title">
     <h2 id="organize-app-title">Organize</h2>
     <p id="error" role="alert"></p>
