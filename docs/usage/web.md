@@ -221,6 +221,29 @@ Stopping the sync of 76561197960287930: a load under way ends first
 
 A second Ctrl-C ends the server at once, but the command still stops the sync and waits for it.
 
+### Syncing chosen apps
+
+A sync can ask about chosen apps alone, instead of the account's: Steam's full entry, current
+players, review totals and histogram for each, and Augmented Steam, IsThereAnyDeal and IGDB when the
+profile asks them. Each is asked again whatever its answer's age, and the apps a chosen one points
+at, such as its DLC, aren't asked. IGDB then learns which apps you chose, even before the catalog is
+listed ([IGDB](igdb.md)).
+
+- **Sync this app**, on an app's page, syncs that app.
+
+- **Sync**, beside **Organize** on a grid whose rows name apps, syncs the **Ticked rows**, or
+  **Every row the filter keeps**. Before syncing a search, it counts the apps and asks, since each
+  is asked about again:
+
+  ```text
+  Sync 2 apps, every one the filter keeps? It asks every source the profile uses about each again.
+  ```
+
+  A custom list's apps are such a search: filter `v_games` by the list under its `custom_lists`
+  header, then sync every row the filter keeps.
+
+Either opens the Sync page, which shows the run as it shows a sync.
+
 ## Download
 
 **Download** writes what the grid shows: the rows the WHERE box keeps, in the ORDER BY box's
