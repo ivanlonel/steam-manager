@@ -92,13 +92,13 @@ deferred minor of parts 3 and 4, since milestone 2 has no part 6. Its plan is
 
 The owner's order (2026-12-12):
 
-| Part | Stage                                                                                  | Pull request |
-| ---: | -------------------------------------------------------------------------------------- | ------------ |
-|    1 | Browsing: the server and the grid, header filters and the column chooser, the app page | #63–#65      |
-|    2 | Organizing apps from rows, in bulk on a selection or a search                          | #66–#67      |
-|    3 | Syncs from the browser with progress, and syncing chosen apps on demand                | #70–#73      |
-|    4 | Sign-in, keys and profiles in the browser                                              |              |
-|    5 | Charts                                                                                 |              |
+| Part | Stage                                                                                  | Pull request          |
+| ---: | -------------------------------------------------------------------------------------- | --------------------- |
+|    1 | Browsing: the server and the grid, header filters and the column chooser, the app page | #63–#65               |
+|    2 | Organizing apps from rows, in bulk on a selection or a search                          | #66–#67               |
+|    3 | Syncs from the browser with progress, and syncing chosen apps on demand                | #70–#73               |
+|    4 | Sign-in, keys and profiles in the browser                                              | #74–#75, #81–#82, #85 |
+|    5 | Charts                                                                                 |                       |
 
 The owner's decisions of 2026-12-12: the browser is for browsing and filtering the reports,
 organizing apps, running syncs, sign-in, keys and profiles, charts, and syncing chosen apps on
@@ -182,7 +182,64 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 Milestone 3, part 3 fixed or dropped those of milestone 2, part 5 and milestone 3, parts 1 and 2;
-part 4's first two pull requests fixed part 3's. None is owed now.
+part 4's first two pull requests fixed part 3's.
+
+**Milestone 3, part 4**
+
+The syncs and the command line:
+
+- `Runs._run` starts its state at `ended`, so an `except` handler that raises (a broken
+  `__str__`) leaves the run ended with no summary; its `BaseException` branch logs nothing.
+- `_waiting`'s `:raise PermissionError:` line still says "after `REPLACE_SECONDS`"; off Windows it
+  raises at once.
+- The spec's progress paragraph says an open that loads nothing shows no part; it means one that
+  skips the load (a sync's open of an up-to-date archive still shows `opening: done`).
+- A sync of chosen apps skips `_genres`, so a chosen app's own unnamed genre waits for the next
+  whole sync; limiting the holders to the chosen apps would name it and still ask no other app.
+- CLAUDE.md's lazy-import example says `organizing` in `cli/common.py` returns `open_profile(...)`
+  because of a lazy `contextlib` import; that import moved to `actions/context.py`.
+- `cli/common.py`'s lazy import of `steam_manager.sync.showing` is moot: its plain import of
+  `cli.output` loads `steam_manager.sync` already.
+- No test fails if `stderr_progress` drops `_environ=context.environ`.
+- `Context`'s docstring still says the commands alone, and `actions/__init__`'s calls summaries an
+  action. `add_profile`'s `:param settings:` reads as a precondition that the SteamID is the
+  account's; its callers pass a stand-in it replaces.
+
+The web interface:
+
+- A settings save racing a removal can put the removed profile back in `served` (the save reads
+  outside `saving` and writes `served` unconditionally): the removal could hold `saving` too.
+- An open that fails after `add_profile` made the folder leaves a profile neither served nor
+  listed, a bare 500, and a retry says it exists: delete the new folder on failure.
+- `Runs._last` is never cleared, so a removed and re-added account's Sync page shows the old run.
+- A removal answers only `{"go": "/"}`: with one profile left, `/` opens its grid and says
+  nothing, where the command prints `Removed <folder>.`
+- `WebProfile.open` lists no `:raise:` for `open_database`'s `DatabaseError` and
+  `RuntimeError`, which an addition can now meet.
+- A refused key, or a refused pasted token, stays in its password box: `forms.js` reloads only on
+  success.
+- `request.js`'s `Array.isArray(body.detail)` branch read FastAPI's 422 and is dead.
+- `forms.js`' second comment line runs past 99 characters.
+- The sign-in's `_settle` reads, then writes, under its lock, but beginnings, tokens and
+  sign-outs write without it: a beginning in that microsecond window is undone.
+- A sync started while a sign-out runs can renew and keep a token the sign-out then forgets,
+  leaving it working at Steam; a sync started while a removal runs meets the same race.
+- `signin.js`: a QR beginning after a refused code leaves the code form beside the QR code; the
+  password paths show nothing while they poll; nothing cancels a sign-in but a reload, and an open
+  tab polls every 5 seconds as long as Steam renews the code.
+- The page doesn't say that beginning a QR sign-in ended the sign-in the profile had.
+
+The tests:
+
+- The actions and web tests import `GABEN`, `Auth`, `fake_context` and others from
+  `tests.steam_manager.cli.conftest`: move them to a shared helper module.
+- No test sends a malformed `igdb/keep` or `itad/keep` body to pin the 400 without its input; no
+  route test has a code offered with an approval, or an empty password.
+- `tests/steam_manager/actions/test_signin.py`'s docstring still says "ending a profile's sign-in".
+- `just check` shows two `ResourceWarning`s for unclosed SQLite connections. A run that collects
+  garbage after each test finds none, so their source is unknown; an earlier trace named
+  `test_web_dates_changes_by_the_local_date`, which sends requests after the command closed its
+  engines.
 
 ## The owner's to-dos
 
