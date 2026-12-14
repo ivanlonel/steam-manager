@@ -95,6 +95,26 @@ def test_run_sync_returns_its_summary_without_printing(
     assert outcome == SyncOutcome(0, printed, [])
 
 
+def test_a_run_of_chosen_apps_asks_them_alone_without_signing_in(
+    home: Path, store: MemoryStore
+) -> None:
+    """Chosen apps are asked again each run, alone, and the sign-in isn't renewed for them."""
+    folder = add_profile(home)
+    auth = Auth()
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    steam = FakeSteam(fail=auth, token=ACCESS, wishlist=[400], followed=[])
+    context = fake_context(home, steam, store)
+
+    for _ in range(2):
+        outcome = asyncio.run(
+            run_sync(context, folder, appids=[620], progress=PlainProgress(io.StringIO()))
+        )
+        assert outcome.code == 0
+
+    assert steam.items_asked("BR") == [620, 620]
+    assert not {"GenerateAccessTokenForApp", "GetWishlist"} & set(steam.methods())
+
+
 def test_sync_exits_1_when_it_stopped(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
