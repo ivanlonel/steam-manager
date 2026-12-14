@@ -203,6 +203,7 @@ def test_a_run_that_exits_ends_failed_and_frees_the_next_start() -> None:
     gate.set()
     assert runs.start(1, "sync", exiting) is None
     state = settled(runs, 1)
+    runs.stop_all()  # its thread's error is told here, where the warning is ignored
 
     assert (state["state"], state["summary"]) == ("failed", ["The sync failed: SystemExit"])
     assert runs.start(1, "sync", gated(gate)) is None
@@ -234,6 +235,7 @@ def test_a_run_whose_error_cant_be_told_ends_failed() -> None:
     runs = Runs()
     assert runs.start(1, "sync", untellable) is None
     state = settled(runs, 1)
+    runs.stop_all()  # its thread's error is told here, where the warning is ignored
 
     assert (state["state"], state["summary"]) == ("failed", ["The sync failed"])
 
@@ -251,6 +253,7 @@ def test_a_run_that_exits_is_logged(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.ERROR, logger="steam_manager.web.syncs"):
         assert runs.start(1, "sync", exiting) is None
         settled(runs, 1)
+        runs.stop_all()  # its thread's error is told here, where the warning is ignored
 
     assert "the sync of 1 failed" in caplog.text
     assert "SystemExit: 3" in caplog.text
