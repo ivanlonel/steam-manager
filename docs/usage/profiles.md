@@ -61,12 +61,14 @@ hours to fetch again, and its database holds your tracking statuses and custom l
 nothing can fetch again ([Tracking statuses and custom lists](tracking.md)), a script must confirm
 with `--yes`: without a terminal to ask on, the command refuses. A signed-in profile is signed
 out first, its sign-in ended at Steam, and its Twitch app is forgotten; when either fails, the
-profile is kept and the command says why.
+profile is kept and the command says why. The web interface adds and removes profiles too
+([Profiles](web.md#profiles)).
 
 ## The settings file
 
-`profile add` writes `settings.json`. No command changes it afterwards: edit it with any text
-editor, and the next command reads it. A typical file:
+`profile add` writes `settings.json`. No command changes it afterwards: edit it on the profile's
+page in the web interface ([A profile's page](web.md#a-profiles-page)), or with any text editor,
+and the next command reads it. A typical file:
 
 ```json
 {

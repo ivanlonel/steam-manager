@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Web interface: a Sync page starts a sync, with the command's steps and options, or a full catalog fetch, shows each part's progress while it runs, and stops it. One runs at a time, in the server, so closing the page leaves it running, and every profile's Sync page names the profile whose run goes on; Ctrl-C on the server stops it as it stops the command.
 - Web interface: an app's page syncs that app, and a grid's Sync menu syncs the ticked rows or, once asked, every row the filter keeps. Every source the profile asks is asked about the chosen apps again, and about no other app.
 - Web interface: a Profile page, linked from every page, shows a profile's folder and sign-in, saves its settings (the home and fallback countries, the language, Augmented Steam and IsThereAnyDeal, and each maximum age), checked as `profile add` checks them, and keeps and forgets its Twitch app and IsThereAnyDeal key, each checked by its service first. A Sync page whose run ended with errors links to it.
+- Web interface: a Profiles page lists the profiles and adds one, served at once, and a profile's page removes it, as `profile remove` does, after asking. `web` with no profile starts on the Profiles page instead of exiting.
 
 ### Changed
 

@@ -438,8 +438,10 @@ The builder's calls (2026-12-12):
   holds that's new and writes the views, then serves them through read-only engines. The server
   writes only the user's own tables, through a second engine per profile (part 2), and, from the
   Profile page (part 4), the views for a new home country, `settings.json` and the credential
-  store. It holds no archive: a sync it runs (part 3) opens the profile, archive included, in the run's own thread,
-  and closes it when the run ends. A profile created while it runs shows after a restart.
+  store, and, from the Profiles page and a profile's *Remove* (part 4), the profiles it adds and
+  removes. It holds no archive: a sync it runs (part 3) opens the profile, archive included, in the run's own thread,
+  and closes it when the run ends. A profile `profile add` creates while it runs shows after a
+  restart; one the browser adds shows at once (part 4).
 - It binds `127.0.0.1` itself, on port 8765 by default (`--port`, from 0 to 65535; 0 lets the
   system choose), and hands the socket to uvicorn: a taken port is refused, `port <port> is taken: choose another with --port`, and one the system keeps from the program, `port <port> is refused to this program: choose another with --port`, before any profile opens. The browser opens once the server answers, unless
   `--no-browser`. Without the extra, the command exits 1 with `the web interface needs the web extra: install steam-manager[web]`.
@@ -663,6 +665,25 @@ The builder's calls for part 4 (2026-12-14):
   input. Secret fields are `type=password` with `autocomplete="off"`.
 - The Sync page, once a run ends with code 1, shows a link under the summary,
   *Sign-in, keys and settings are on the Profile page.*; the summary keeps the command's lines.
+- Profiles: `GET /profiles` lists each profile (its grid, home country and Profile page) and
+  adds one; `/` shows it unless exactly one profile exists, which still opens that profile's
+  grid, and each page's SteamID links it. With no profile, `web` serves it instead of exiting.
+- Adding (`POST /profiles/add`) takes `account`, as `profile add` reads it, and the settings
+  form's fields, ticked boxes off. The settings are checked first, refused as the settings form's
+  are, before Steam is asked who the account is; then `profile add`'s work runs, with its
+  refusals (400), such as `no Steam profile matches '<text>'` and
+  `the account has a profile already: <folder>`. The profile is opened as `web` opens profiles
+  and served at once, and the answer, `{"go": "/p/<steamid>/profile"}`, opens its Profile page.
+- Removing (`POST /p/<steamid>/remove`) runs `profile remove`'s work after the page asks
+  `Remove <folder>, its archive, its database and its tracking statuses and custom lists?`: it
+  signs out, forgets both keys and deletes the folder, then answers `{"go": "/"}`. The server
+  first stops serving the profile and closes its connections, which on Windows would hold its
+  files; when the removal fails, as `profile remove` does, it serves the profile again and
+  answers 400 with the command's message. While the profile's sync runs, it answers 409,
+  `a sync is running for <steamid>: wait for it to end, or stop it`. Additions and removals
+  run one at a time.
+- Closing: the server's shutdown, and the command after a second Ctrl-C, stop a running sync and
+  wait for it, then close every profile it serves, those it added included.
 
 ### Later milestones
 

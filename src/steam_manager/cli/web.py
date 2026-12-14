@@ -120,7 +120,8 @@ def register(app: App, context: Context) -> None:
 
         Each profile is opened first, which loads what its archive holds that's new; after
         that, the server changes your tracking statuses and custom lists, keeps each profile's
-        settings and keys, and runs the syncs its Sync page starts, one at a time. Ctrl-C stops
+        settings and keys, adds and removes profiles, and runs the syncs its Sync page starts,
+        one at a time. With no profile, it starts on the page that adds the first. Ctrl-C stops
         it, and the sync it runs as the command's.
 
         :param port: The port to listen on.
