@@ -1,26 +1,20 @@
 """The ``igdb`` commands: keep and forget the Twitch app a profile asks IGDB with."""
 
-from contextlib import suppress
-from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from cyclopts import App
 
-from steam_manager.cli.common import fail, typed
-from steam_manager.credentials import (
-    CredentialStoreError,
-    DamagedTwitchAppError,
-    forget_twitch_app,
-    recall_twitch_app,
-    remember_twitch_app,
+from steam_manager.actions.keys import (
+    KeyRefusedError,
+    check_client_id,
+    keep_twitch_app,
+    twitch_app_store,
 )
-from steam_manager.igdb import TwitchApp, TwitchRefusedError, app_token, revoke_token
+from steam_manager.cli.common import fail, typed
+from steam_manager.credentials import CredentialStoreError, forget_twitch_app
 from steam_manager.profiles import read_settings
-from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from steam_manager.actions.context import Context
 
 __all__ = ["CLIENT_ID", "CLIENT_SECRET", "register"]
@@ -54,54 +48,20 @@ class _Igdb:
         :return: The exit code.
         """
         steamid = read_settings(self._context.profile(profile)).steamid
-        store = self._context.credentials()
         try:
-            # A store that can't keep the app fails before anything is asked; a damaged entry is
-            # replaced.
-            with suppress(DamagedTwitchAppError):
-                recall_twitch_app(store, steamid)
-            refusal = await self._checked(partial(remember_twitch_app, store, steamid))
-            if refusal is not None:
-                return fail(refusal)
-        except CredentialStoreError as error:
+            # A store that can't keep the app fails before anything is asked, and a client ID
+            # that can't be kept before the secret is.
+            twitch_app_store(self._context, steamid)
+            check_client_id(client_id := typed(CLIENT_ID) or "")
+            secret = self._context.read_secret(CLIENT_SECRET)
+            await keep_twitch_app(self._context, steamid, client_id, secret)
+        except (KeyRefusedError, CredentialStoreError) as error:
             return fail(str(error))
         print(
             f"Kept the Twitch app for {steamid}: "
             "each sync asks IGDB about every app in the catalog."
         )
         return 0
-
-    async def _checked(self, keep: Callable[[TwitchApp], None]) -> str | None:
-        """
-        Ask for a Twitch app's client ID and secret, have Twitch check them, then keep them.
-
-        The token that checked them is ended once they are kept: ending it can wait out
-        Twitch's retries, and an interruption then loses nothing.
-
-        :param keep: Keeps the Twitch app.
-        :return: Why nothing was kept, or ``None`` once it is.
-        """
-        if not (client_id := typed(CLIENT_ID)):
-            return "no client ID was given"
-        # httpx2 sends headers as ASCII, and each IGDB request sends the client ID in one.
-        if not (client_id.isascii() and client_id.isprintable()):
-            return (
-                "the client ID holds a character that isn't printable ASCII, as a file saved as "
-                "UTF-16 or with a byte order mark does: nothing was kept"
-            )
-        if not (secret := self._context.read_secret(CLIENT_SECRET).strip()):
-            return "no client secret was given"
-        app = TwitchApp(client_id, secret)
-        try:
-            async with self._context.connect() as transport:
-                token = await app_token(transport, app)
-                keep(app)
-                await revoke_token(transport, app, token)
-        except TwitchRefusedError as error:
-            return f"{error}: nothing was kept"
-        except FetchError as error:
-            return f"Twitch didn't answer ({error}): nothing was kept"
-        return None
 
     def forget(self, *, profile: str | None = None) -> int:
         """

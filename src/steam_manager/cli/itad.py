@@ -1,21 +1,13 @@
 """The ``itad`` commands: keep and forget the key a profile asks IsThereAnyDeal with."""
 
-from contextlib import suppress
 from typing import TYPE_CHECKING, Final
 
 from cyclopts import App
 
+from steam_manager.actions.keys import KeyRefusedError, itad_key_store, keep_itad_key
 from steam_manager.cli.common import fail
-from steam_manager.credentials import (
-    CredentialStoreError,
-    DamagedItadKeyError,
-    forget_itad_key,
-    recall_itad_key,
-    remember_itad_key,
-)
-from steam_manager.itad import ItadKey, ItadRefusedError, ItadUncheckedError, check_key
+from steam_manager.credentials import CredentialStoreError, forget_itad_key
 from steam_manager.profiles import SETTINGS_FILE, read_settings
-from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
     from steam_manager.actions.context import Context
@@ -49,26 +41,11 @@ class _Itad:
         :return: The exit code.
         """
         settings = read_settings(self._context.profile(profile))
-        store = self._context.credentials()
         try:
-            # A store that can't keep the key fails before it is asked; a damaged entry is
-            # replaced.
-            with suppress(DamagedItadKeyError):
-                recall_itad_key(store, settings.steamid)
-            if not (typed := self._context.read_secret(KEY).strip()):
-                return fail("no key was given")
-            # httpx2 sends headers as ASCII: anything else would end in a traceback, or be kept.
-            if not (typed.isascii() and typed.isprintable()):
-                return fail(
-                    "the key holds a character that isn't printable ASCII, as a file saved as "
-                    "UTF-16 or with a byte order mark does: nothing was kept"
-                )
-            key = ItadKey(typed)
-            refusal = await self._refusal(key)
-            if refusal is not None:
-                return fail(refusal)
-            remember_itad_key(store, settings.steamid, key)
-        except CredentialStoreError as error:
+            # A store that can't keep the key fails before it is asked.
+            itad_key_store(self._context, settings.steamid)
+            await keep_itad_key(self._context, settings.steamid, self._context.read_secret(KEY))
+        except (KeyRefusedError, CredentialStoreError) as error:
             return fail(str(error))
         hint = (
             ""
@@ -78,22 +55,6 @@ class _Itad:
         )
         print(f"Kept the IsThereAnyDeal key for {settings.steamid}.{hint}")
         return 0
-
-    async def _refusal(self, key: ItadKey) -> str | None:
-        """
-        Have IsThereAnyDeal check a key.
-
-        :param key: The key.
-        :return: Why it can't be kept, or ``None`` when IsThereAnyDeal accepts it.
-        """
-        try:
-            async with self._context.connect() as transport:
-                await check_key(transport, key)
-        except (ItadRefusedError, ItadUncheckedError) as error:
-            return f"{error}: nothing was kept"
-        except FetchError as error:
-            return f"IsThereAnyDeal didn't answer ({error}): nothing was kept"
-        return None
 
     def forget(self, *, profile: str | None = None) -> int:
         """
