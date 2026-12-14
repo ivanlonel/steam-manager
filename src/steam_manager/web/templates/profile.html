@@ -18,6 +18,7 @@
     <p>{{ sign_in }}</p>
     <p>Signed in, each sync also reads what only the account sees, such as its library and its playtime. The sign-in is kept in the system's credential store, nowhere else, and a new one ends the one before.</p>
     <button type="button" id="signin-qr">Sign in with a QR code</button>
+    <p>Beginning ends the sign-in the profile has, before the code is scanned.</p>
     <div id="signin-scan" hidden>
       <p>{{ scan }}</p>
       <img id="signin-image" alt="{{ scan }}">
@@ -33,6 +34,7 @@
       <button type="submit">Send the code</button>
       <button type="button" id="signin-approved" hidden>Approved instead</button>
     </form>
+    <button type="button" id="signin-cancel" hidden>Cancel</button>
     <form data-post="{{ base }}/signin/token">
       <label>Or paste the value of store.steampowered.com's steamLoginSecure cookie from a browser signed in there; it lasts at most a day and isn't renewed <input type="password" name="token" autocomplete="off" required></label>
       <button type="submit">Paste a token</button>

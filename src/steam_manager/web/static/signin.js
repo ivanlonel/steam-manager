@@ -2,7 +2,7 @@
 // with a Steam Guard code or approval, each a series of requests the server answers by asking
 // Steam. While a sign-in waits for its owner, it polls every interval Steam gave; signed in, the
 // page reloads and says so. A pasted token and the sign-out are form[data-post] forms. An error
-// shows in #error, stops the polls and lets a sign-in begin again.
+// shows in #error, stops the polls and lets a sign-in begin again, as Cancel does.
 import { sendJSON } from "./request.js";
 
 const MESSAGE = "steam-manager:message"; // where forms.js finds what to say after a reload
@@ -16,23 +16,38 @@ const password = document.getElementById("signin-password");
 const code = document.getElementById("signin-code");
 const approved = document.getElementById("signin-approved");
 const approve = document.getElementById("signin-approve");
+const cancel = document.getElementById("signin-cancel");
 const starts = [qr, password.querySelector("button")];
 let timer; // the one poll to come: a new one replaces it
 let interval = 5; // the seconds Steam asked to leave between polls
 let shown = 0; // the codes shown: a renewed one gets a new address, so the browser fetches it
+let current = 0; // the sign-in going on: what a poll for an older one hears is ignored
 
-function waits() {
+// Nothing of a sign-in shows any more, and no poll is to come.
+function cleared() {
   clearTimeout(timer);
+  current += 1;
+  scan.hidden = approve.hidden = code.hidden = cancel.hidden = true;
   error.textContent = "";
   message.textContent = "";
+}
+
+function waits() {
+  cleared();
+  cancel.hidden = false;
   for (const button of starts) button.disabled = true;
 }
 
 function failed(failure) {
-  clearTimeout(timer);
-  scan.hidden = approve.hidden = code.hidden = true;
+  cleared();
   error.textContent = failure.message;
   for (const button of starts) button.disabled = false;
+}
+
+// A password sign-in, its code sent or its approval given, waits for Steam to say so.
+function confirming() {
+  message.textContent = "Waiting for Steam to confirm the sign-in…";
+  poll();
 }
 
 function showCode() {
@@ -43,9 +58,11 @@ function showCode() {
 
 function poll() {
   clearTimeout(timer);
+  const polled = current;
   timer = setTimeout(async () => {
     try {
       const answer = await sendJSON("POST", `${base}/signin/poll`, {});
+      if (polled !== current) return;
       if (answer.state === "signed-in") {
         sessionStorage.setItem(MESSAGE, answer.message);
         window.location.reload();
@@ -54,7 +71,7 @@ function poll() {
       if (answer.state === "renewed") showCode();
       poll();
     } catch (failure) {
-      failed(failure);
+      if (polled === current) failed(failure);
     }
   }, interval * 1000);
 }
@@ -88,7 +105,7 @@ password.addEventListener("submit", async (event) => {
       code.elements.code.focus();
       return;
     }
-    poll(); // an approval alone, or nothing to confirm: Steam says when it is done
+    confirming(); // an approval alone, or nothing to confirm: Steam says when it is done
   } catch (failure) {
     failed(failure);
   }
@@ -101,7 +118,7 @@ code.addEventListener("submit", async (event) => {
   try {
     await sendJSON("POST", `${base}/signin/code`, { code: typed.value });
     code.hidden = approve.hidden = true;
-    poll();
+    confirming();
   } catch (failure) {
     // A wrong code can be typed again; a sign-in that ended can begin again.
     error.textContent = failure.message;
@@ -113,5 +130,15 @@ code.addEventListener("submit", async (event) => {
 
 approved.addEventListener("click", () => {
   code.hidden = true;
-  poll();
+  confirming();
+});
+
+cancel.addEventListener("click", async () => {
+  cleared();
+  for (const button of starts) button.disabled = false;
+  try {
+    await sendJSON("POST", `${base}/signin/cancel`, {});
+  } catch (failure) {
+    error.textContent = failure.message;
+  }
 });

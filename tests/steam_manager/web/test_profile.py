@@ -106,6 +106,15 @@ def test_profile_page_shows_settings_and_status(client: TestClient, profile: Web
     assert 'name="max_age:listing" value="" placeholder="P7D"' in page
 
 
+def test_profile_page_says_a_qr_sign_in_ends_the_old_one(client: TestClient) -> None:
+    """Under the QR button, the page says the old sign-in ends first; Cancel waits hidden."""
+    page = client.get(f"/p/{STEAMID}/profile").text
+
+    note = "<p>Beginning ends the sign-in the profile has, before the code is scanned.</p>"
+    assert page.index('id="signin-qr"') < page.index(note) < page.index('id="signin-scan"')
+    assert '<button type="button" id="signin-cancel" hidden>Cancel</button>' in page
+
+
 def test_settings_save_normalizes_and_keeps_columns(
     client: TestClient, profile: WebProfile
 ) -> None:
