@@ -2,7 +2,9 @@
 
 Milestone 1 is done; v0.1.0 is its release. Milestone 2 began with its interview with the owner
 on 2026-12-01, which set its parts below; it is done, and v0.2.0 is its release. Milestone 3, the
-web interface, began with its interview with the owner on 2026-12-12, which set its parts below.
+web interface, began with its interview with the owner on 2026-12-12, which set its parts below;
+it is done, and v0.3.0 is its release. Milestone 4, Steam writes, begins with its own interview
+with the owner.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -214,6 +216,18 @@ part 4's first two pull requests fixed part 3's.
 - While a sign-in polls, a sync started in another tab is refused or accepted by timing;
   `docs/usage/web.md` could say so.
 - The CHANGELOG's sign-in entry doesn't mention Cancel.
+- An infinite value (`1e999`) in a number column makes a histogram answer 500 (`OverflowError`
+  in `nice_step`), and a scatter chart write `Infinity` into its JSON, which `charts.js` can't
+  parse.
+- Bar labels use `:g`, so values past six significant digits (`0.8234561`, `0.8234562`) share
+  a label.
+- The Data table shows a scatter chart's figures raw (`393082.0`), not as a bar's are written.
+- `test_histogram_of_one_value_has_one_bin` keeps one row, not one value repeated in every row.
+- `read_chart` doesn't check the name itself, as `read_page` does; the route's `served_profile`
+  does.
+- The Chart page's refusal, like `#error`, is `#c00`: about 3.2:1 on the dark background.
+- The Chart page keeps Y enabled for a count, so the address carries a `y` nothing reads.
+- Not seen in a browser: the password sign-in's waiting message, and Chart.js's tooltips.
 
 ## The owner's to-dos
 
