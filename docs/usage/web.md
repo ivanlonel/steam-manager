@@ -200,8 +200,9 @@ gets the same answer as organizing apps.
   home_country: Value error, a country is two letters, such as BR, not 'B'
   ```
 
-  A new home country changes the reports' prices and currency at once. While a sync loads, it
-  gets the same answer as organizing apps and is not saved.
+  A new home country turns the reports to its prices and currency at once, empty until a sync
+  has fetched them. While a sync loads, it gets the same answer as organizing apps and is not
+  saved.
 
 - **IGDB** keeps the profile's Twitch app ([IGDB's time to beat](igdb.md)): **Keep** asks Twitch to
   check the client ID and secret, as `igdb keep` does, then keeps them in the system's credential
@@ -217,8 +218,7 @@ gets the same answer as organizing apps.
   and forgetting it while IsThereAnyDeal is on says to turn it off too, or each sync ends with an
   error asking for one.
 
-A key or secret goes to the credential store alone: no answer or page shows it once sent, and the
-browser doesn't offer to save it. A sync that runs meanwhile goes on with the keys and settings it
+A key or secret goes to the credential store alone: no answer or page shows it once sent. A sync that runs meanwhile goes on with the keys and settings it
 read when it started.
 
 ## Syncing

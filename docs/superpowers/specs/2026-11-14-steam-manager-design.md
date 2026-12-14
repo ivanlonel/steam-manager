@@ -640,9 +640,10 @@ The builder's calls for part 4 (2026-12-14):
   empty for the default, which the box shows as its placeholder. `Settings` validates it, and a
   refusal (400) names each field as `profile add` does, such as
   `home_country: Value error, a country is two letters, such as BR, not 'B'`; nothing is saved.
-  The save first writes the views for the home country it saves, through the profile's writer:
-  while another program holds the database, it answers 409 with organizing's message and saves
-  nothing. Saves and the column chooser share one lock, since both rewrite `settings.json`, and
+  The save first writes the views for the home country it saves, through the profile's writer,
+  all at once: while another program holds the database, it answers 409 with organizing's
+  message and saves nothing. A settings file that can't be replaced answers 500,
+  `can't save <file>: <reason>`, and the views go back to the country the file names. Saves and the column chooser share one lock, since both rewrite `settings.json`, and
   the server serves the new settings at once. It answers `Saved the settings.`
 - Keys: `POST …/igdb/keep` takes `client_id` and `secret`, `POST …/itad/keep` takes `key`, and
   each checks them as its command does, with its refusals, such as

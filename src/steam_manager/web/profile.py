@@ -17,6 +17,7 @@ from steam_manager.db.engine import BUSY, is_busy
 from steam_manager.db.reports import create_views
 from steam_manager.profiles import (
     MAX_AGES,
+    SETTINGS_FILE,
     Settings,
     SettingsError,
     read_settings,
@@ -168,7 +169,8 @@ def profile_routes(
         profile = served_profile(served, steamid)
         with saving:
             try:
-                settings = form_settings(fields, read_settings(profile.folder))
+                saved = read_settings(profile.folder)
+                settings = form_settings(fields, saved)
             except SettingsError as error:
                 return refused(error)
             try:
@@ -179,11 +181,33 @@ def profile_routes(
                 if not is_busy(error):
                     raise
                 return JSONResponse({"error": BUSY}, status_code=409)
-            save_settings(profile.folder, settings)
+            try:
+                save_settings(profile.folder, settings)
+            except OSError as error:
+                _restore_views(profile, saved.home_country)
+                reason = error.strerror or error
+                failed = f"can't save {profile.folder / SETTINGS_FILE}: {reason}"
+                return JSONResponse({"error": failed}, status_code=500)
             served[steamid] = replace(profile, settings=settings)
         return JSONResponse({"message": SAVED})
 
     _keys(app, served, context)
+
+
+def _restore_views(profile: WebProfile, home_country: str) -> None:
+    """
+    Put the views back on the home country the settings file still names, if the lock allows.
+
+    :param profile: The profile.
+    :param home_country: The file's home country.
+    :raise sqlalchemy.exc.OperationalError: When the database fails, other than being busy; busy,
+        the views wait for the profile's next open, which writes them.
+    """
+    try:
+        create_views(profile.writer, home_country=home_country)
+    except OperationalError as error:
+        if not is_busy(error):
+            raise
 
 
 def _keys(app: FastAPI, served: Mapping[int, WebProfile], context: Context) -> None:

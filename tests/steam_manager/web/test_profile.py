@@ -192,6 +192,41 @@ def test_a_new_home_country_while_locked_saves_nothing(tmp_path: Path) -> None:
         profile.writer.dispose()
 
 
+def test_settings_that_cant_be_saved_leave_the_views_as_they_were(
+    client: TestClient, profile: WebProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A settings file that can't be replaced is named, and the views keep the old country."""
+
+    def refuse(_folder: Path, _settings: Settings) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("steam_manager.web.profile.save_settings", refuse)
+    path = profile.folder / SETTINGS_FILE
+    before = (path.read_bytes(), view_sql(profile, "v_games"))
+
+    answer = save(client, FORM | {"home_country": "GB"})
+
+    assert answer == (500, {"error": f"can't save {path}: Permission denied"})
+    assert (path.read_bytes(), view_sql(profile, "v_games")) == before
+    assert 'name="home_country" value="BR"' in client.get(f"/p/{STEAMID}/profile").text
+
+
+def test_an_unchanged_home_country_saves_while_another_program_writes(tmp_path: Path) -> None:
+    """Views already current are only read, so a save that keeps the country waits for no lock."""
+    profile = web_profile(tmp_path)
+    busy = waiting_writer(profile)
+    try:
+        with (
+            TestClient(make_web_app([busy], web_context(tmp_path)), base_url=LOCAL) as client,
+            write_locked(profile.folder / DATABASE_FILE),
+        ):
+            assert save(client, FORM | {"language": "german"}) == (200, {"message": SAVED})
+        assert read_settings(profile.folder).language == "german"
+    finally:
+        busy.close()
+        profile.writer.dispose()
+
+
 @pytest.mark.parametrize(
     ("path", "body"),
     [
