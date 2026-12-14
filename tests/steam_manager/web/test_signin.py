@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, Final, override
 
 import httpx2
 
-from steam_manager.actions.signin import CODE, SCAN, SIGNED_IN
+from steam_manager.actions.signin import APPROVE, CODE, SCAN, SIGNED_IN
 from steam_manager.credentials import SignIn, recall, remember
 from steam_manager.steam.signin import Guard
 from steam_manager.web.signin import signin_routes
@@ -560,3 +560,27 @@ def test_a_sync_waits_for_a_sign_out(tmp_path: Path, store: MemoryStore) -> None
 
     assert signed_out.json() == {"message": "Signed out."}
     assert (starts[0].status_code, starts[0].json()) == (409, {"error": CHANGING})
+
+
+def test_password_with_a_code_or_an_approval(tmp_path: Path, store: MemoryStore) -> None:
+    """Offered a code and an approval, the page asks for the code and says where to approve."""
+    auth = Auth(account=STEAMID, confirmations=[Guard.DEVICE_CODE, Guard.DEVICE_CONFIRMATION])
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+        begun = sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
+
+    assert begun.json() == {
+        "state": "code",
+        "label": CODE[Guard.DEVICE_CODE],
+        "approval": APPROVE[Guard.DEVICE_CONFIRMATION],
+        "interval": 5,
+    }
+
+
+def test_an_empty_password_is_refused(tmp_path: Path, store: MemoryStore) -> None:
+    """A password sign-in with no password is refused before Steam is asked."""
+    steam = FakeSteam(fail=Auth(account=STEAMID))
+    with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
+        answer = sent(client, "signin/password", {"account_name": "gaben", "password": ""})
+
+    assert (answer.status_code, answer.json()) == (400, {"error": "no password was given"})
+    assert steam.methods() == []
