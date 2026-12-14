@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Annotated, Final, override
 
 # cyclopts reads the annotations of a command.
-lazy from collections.abc import Sequence
+lazy from collections.abc import Collection, Sequence
 lazy from pathlib import Path  # cyclopts reads the annotations of a command
 
 from cyclopts import App, Parameter
@@ -70,6 +70,8 @@ _SIGNED_IN: Final = (Step.IGNORED, Step.LIBRARY)
 """The steps that need a sign-in."""
 _TOKENED: Final = frozenset({Step.WISHLIST, *_SIGNED_IN})
 """The steps that use an access token: the wishlist reads more with one."""
+_PER_APP: Final = (Step.APPS, Step.AUGMENTED, Step.ITAD, Step.IGDB, Step.REVIEWS)
+"""The steps that ask about each app: the ones chosen apps get."""
 
 
 def _described(part: str) -> str:
@@ -487,6 +489,7 @@ async def run_sync(  # pylint: disable=too-many-locals  # the command's options,
     force: bool = False,
     catalog_reviews: bool = False,
     augmented_all: bool = False,
+    appids: Collection[int] | None = None,
     progress: Progress,
 ) -> SyncOutcome:
     """
@@ -498,9 +501,16 @@ async def run_sync(  # pylint: disable=too-many-locals  # the command's options,
     :param force: Fetch fresh answers too.
     :param catalog_reviews: Fetch exact review totals for every app with enough reviews.
     :param augmented_all: Ask Augmented Steam about every stale account app, 18 s apart.
+    :param appids: Chosen apps, which every per-app source the profile uses is asked about
+        again, in place of *steps*: no other app, and no sign-in renewal, which no per-app step
+        needs. ``None`` runs *steps*.
     :param progress: Shows the parts as they run.
     :return: What the run ended with; its code is the ``sync`` command's.
     """
+    every = tuple(Step)
+    if appids is not None:
+        # Every source the profile uses is checked for, as for a whole sync, and asked again.
+        steps, force, every = (), True, _PER_APP
     if augmented_all and steps:
         steps = (*steps, Step.AUGMENTED)  # the flag names the step it paces
     wants = Step.AUGMENTED in steps or augmented_all
@@ -520,7 +530,7 @@ async def run_sync(  # pylint: disable=too-many-locals  # the command's options,
         return _failed(itad)
     async with context.connect() as transport:
         token, sign_in = None, None
-        if not steps or _TOKENED & set(steps):
+        if _TOKENED & set(steps or every):
             steamid = read_settings(folder).steamid
             token, sign_in = await _access(context, transport, steamid, progress)
         named = [str(step) for step in _SIGNED_IN if step in steps]
@@ -536,7 +546,7 @@ async def run_sync(  # pylint: disable=too-many-locals  # the command's options,
             report = await sync_profile(
                 opened,
                 transport,
-                steps=steps or tuple(Step),
+                steps=steps or every,
                 force=force,
                 catalog_reviews=catalog_reviews,
                 augmented_all=augmented_all,
@@ -545,6 +555,7 @@ async def run_sync(  # pylint: disable=too-many-locals  # the command's options,
                 access_token=token,
                 igdb=twitch_app,
                 itad=itad_key,
+                apps=appids,
             )
             # Opening loaded what an interrupted sync archived: its findings are reported too.
             report.load.merge(opened.report)
