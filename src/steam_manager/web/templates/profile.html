@@ -12,7 +12,34 @@
   <section id="status" aria-labelledby="status-title">
     <h2 id="status-title">{{ settings.steamid }}</h2>
     <p>{{ folder }}</p>
+  </section>
+  <section id="signin" aria-labelledby="signin-title" data-base="{{ base }}">
+    <h2 id="signin-title">Sign-in</h2>
     <p>{{ sign_in }}</p>
+    <p>Signed in, each sync also reads what only the account sees, such as its library and its playtime. The sign-in is kept in the system's credential store, nowhere else, and a new one ends the one before.</p>
+    <button type="button" id="signin-qr">Sign in with a QR code</button>
+    <div id="signin-scan" hidden>
+      <p>{{ scan }}</p>
+      <img id="signin-image" alt="{{ scan }}">
+    </div>
+    <form id="signin-password">
+      <label>Steam account name <input name="account_name" autocomplete="username" required></label>
+      <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+      <button>Sign in with the password</button>
+    </form>
+    <p id="signin-approve" hidden></p>
+    <form id="signin-code" hidden>
+      <label><span id="signin-code-label"></span> <input name="code" autocomplete="one-time-code" required></label>
+      <button>Send the code</button>
+      <button type="button" id="signin-approved" hidden>Approved instead</button>
+    </form>
+    <form data-post="{{ base }}/signin/token">
+      <label>Or paste the value of store.steampowered.com's steamLoginSecure cookie from a browser signed in there; it lasts at most a day and isn't renewed <input type="password" name="token" autocomplete="off" required></label>
+      <button>Paste a token</button>
+    </form>
+    <form data-post="{{ base }}/signout" data-confirm="Sign out? Steam ends the sign-in; syncs read public data only until you sign in again.">
+      <button>Sign out</button>
+    </form>
   </section>
   <section id="settings" aria-labelledby="settings-title">
     <h2 id="settings-title">Settings</h2>
@@ -75,4 +102,5 @@
   </section>
 </main>
 <script type="module" src="/static/forms.js"></script>
+<script type="module" src="/static/signin.js"></script>
 {% endblock %}

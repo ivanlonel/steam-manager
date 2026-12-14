@@ -113,7 +113,8 @@ h1 {
 }
 
 #settings form > label,
-#add form > label {
+#add form > label,
+#signin form > label {
   display: block;
   margin-block-end: 0.5rem;
 }
