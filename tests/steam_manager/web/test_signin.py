@@ -11,6 +11,7 @@ from steam_manager.steam.signin import Guard
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.cli.conftest import Auth
+from tests.steam_manager.test_credentials import LockedStore
 from tests.steam_manager.web.conftest import (
     NOON,
     STEAMID,
@@ -250,13 +251,15 @@ def test_sign_in_while_its_sync_runs_answers_409(tmp_path: Path) -> None:
                 ("signin/qr", None),
                 ("signin/password", {"account_name": "gaben", "password": "pw"}),
                 ("signin/token", {"token": "secret-token"}),
+                ("signin/code", {"code": "BCDFG"}),
+                ("signin/poll", None),
                 ("signout", None),
             ]
         ]
 
     assert [(answer.status_code, answer.json()) for answer in answers] == [
         (409, {"error": RUNNING})
-    ] * 4
+    ] * 6
 
 
 def test_poll_with_nothing_pending_answers_409(client: TestClient) -> None:
@@ -353,3 +356,62 @@ def test_a_refused_token_leaves_a_waiting_sign_in(tmp_path: Path, store: MemoryS
 
     assert refused.json() == {"error": "that isn't a Steam sign-in token"}
     assert polled == {"state": "waiting"}
+
+
+def test_a_store_that_fails_refuses_a_sign_in_and_a_sign_out(tmp_path: Path) -> None:
+    """A credential store that can't be read keeps a sign-in from beginning, and a sign-out."""
+    store = LockedStore()
+    steam = FakeSteam(fail=Auth(account=STEAMID))
+    with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
+        answers = [sent(client, path) for path in ("signin/qr", "signout")]
+
+    assert [answer.status_code for answer in answers] == [400, 400]
+    assert all("credential store failed" in answer.json()["error"] for answer in answers)
+    assert steam.methods() == []
+
+
+def test_a_code_steam_refuses_otherwise_ends_the_sign_in(
+    tmp_path: Path, store: MemoryStore
+) -> None:
+    """A code Steam refuses for another reason than being wrong ends the sign-in, saying why."""
+    auth = Auth(account=STEAMID, confirmations=[Guard.EMAIL_CODE])
+
+    def ended(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path.startswith("/IAuthenticationService/UpdateAuthSessionWithSteamGuard"):
+            return httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "9"})
+        return auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=ended)) as client:
+        sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
+        code = sent(client, "signin/code", {"code": "BCDFG"})
+        polled = sent(client, "signin/poll")
+
+    assert (code.status_code, code.json()) == (
+        400,
+        {"error": "Steam refused the code (EResult 9)"},
+    )
+    assert (polled.status_code, polled.json()) == (409, NOTHING)
+
+
+def test_a_poll_that_lands_after_a_new_beginning_leaves_it(
+    tmp_path: Path, store: MemoryStore
+) -> None:
+    """A poll Steam answers after another tab began again doesn't replace the newer sign-in."""
+    auth = Auth(("poll_new_url", "poll_pending"), account=STEAMID)
+    clients: list[TestClient] = []
+    begun_again: list[int] = []
+
+    def racing(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path.startswith("/IAuthenticationService/PollAuth") and not begun_again:
+            begun_again.append(sent(clients[0], "signin/qr").status_code)
+        return auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        sent(client, "signin/qr")
+        renewed = sent(client, "signin/poll").json()
+        sent(client, "signin/poll")
+
+    assert begun_again == [200]
+    assert renewed == {"state": "renewed"}
+    assert auth.polled == [FIRST_CLIENT, FIRST_CLIENT]
