@@ -808,7 +808,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         """
         Fetch full entries for the account apps and what they point at, and their figures.
 
-        Chosen apps get theirs alone: the apps they point at aren't asked.
+        Chosen apps get theirs alone: the apps they point at aren't asked, nor any genre's
+        holder, which may be another app.
         """
         account = self._account_apps()
         await self._entries(account, "full entries")
@@ -817,7 +818,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         keys = self._stale(Kind.CURRENT_PLAYERS, map(str, sorted(account)))
         requests = [partial(current_players, self._transport, int(key)) for key in keys]
         await self._ask_each("players", requests)
-        await self._genres()
+        if self._chosen is None:
+            await self._genres()
 
     async def _entries(self, appids: AbstractSet[int], part: str) -> None:
         """
@@ -894,9 +896,11 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
 
     async def _genres(self) -> None:
         """
-        Ask one app per genre without a name, skipping genres an app asked before has.
+        Ask one app per genre without a name, skipping the genres an app asked before has.
 
-        Each app is asked in the store that described it: another store may not sell it.
+        An app asked in an earlier sync covers its genres too, unless forced: its answer left them
+        unnamed, as Steam leaves some genres out of the very apps that list them. Each app is
+        asked in the store that described it: another store may not sell it.
         """
         query = (
             select(AppGenre.genreid, AppGenre.appid, App.store_country)
@@ -914,7 +918,12 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                 holders.setdefault(genreid, []).append(appid)
                 held.setdefault(appid, set()).add(genreid)
                 stores[appid] = store or settings.home_country
-        covered: set[int] = set()
+        before = (
+            {}
+            if self._force
+            else self._profile.archive.fetched_at(STEAM, Kind.APP_GENRES, country="")
+        )
+        covered = {genre for app, genres in held.items() if str(app) in before for genre in genres}
         asked: list[int] = []
         for genreid, appids in holders.items():
             if genreid not in covered:
