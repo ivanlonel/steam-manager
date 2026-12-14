@@ -1633,8 +1633,8 @@ The builder's calls (2026-11-28):
   so those stay unnamed, and a report's `genres` leaves a genre without a name out (milestone 3,
   part 3). An app whose `app_genres` answer is fresh covers its genres too, unless forced, so such
   a genre's holder is asked once a month (`app_genres`' maximum age), not on every sync, and a
-  genre an app gained since its answer is named within that month; a sync of chosen apps asks no
-  genre's holder, which may be another app (milestone 3, part 4).
+  genre an app gained since its answer is named within that month; a sync of chosen apps asks only
+  the chosen apps about their own unnamed genres (milestone 3, parts 4 and 5).
 - **Reviews:** exact totals for the account apps above 100 reviews, or for every such app on
   request, the most reviewed first. Their staleness is read from the key of the purchase type
   the app's count matches: 1 if it is free, else 0. Then histograms for the account apps.
