@@ -2,35 +2,40 @@
 
 from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING, Final
-from urllib.parse import unquote
 
 import segno
 from rich.console import Console
 from rich.live import Live
 from rich.text import Text
 
-from steam_manager.actions.signin import sign_out
+from steam_manager.actions.signin import (
+    APPROVE,
+    CODE,
+    OR_APPROVED,
+    SCAN,
+    SIGNED_IN,
+    confirmations,
+    owned,
+    pasted_token,
+    sign_out,
+)
 from steam_manager.cli.common import fail, typed
 from steam_manager.credentials import (
     CredentialStoreError,
     DamagedSignInError,
     SignIn,
-    check_token,
     keep,
     recall,
     remember,
 )
 from steam_manager.profiles import read_settings
 from steam_manager.steam.signin import (
-    Guard,
     SignInError,
     begin_password,
     begin_qr,
     poll_password,
     poll_qr,
-    revoke,
     submit_code,
-    token_claims,
 )
 from steam_manager.transport import FetchError
 
@@ -44,29 +49,10 @@ if TYPE_CHECKING:
 
 __all__ = ["code_display", "code_lines", "register"]
 
-SCAN: Final = (
-    "Scan this code with the Steam Mobile App (Steam Guard, then the QR icon) and approve."
-)
-"""What a QR sign-in asks of the user."""
 PROMPT: Final = "Token (the value of store.steampowered.com's steamLoginSecure cookie): "
 """What a pasted sign-in asks of the user."""
 ACCOUNT: Final = "Steam account name: "
 """What a password sign-in asks first, shown as typed."""
-CODE: Final = {
-    Guard.EMAIL_CODE: "Steam Guard code from the email Steam sent",
-    Guard.DEVICE_CODE: "Steam Guard code from the Steam Mobile App",
-}
-"""What a password sign-in asks for each kind of Steam Guard code, in the order it prefers them."""
-OR_APPROVED: Final = {
-    Guard.DEVICE_CONFIRMATION: ", or Enter once approved in the app",
-    Guard.EMAIL_CONFIRMATION: ", or Enter once approved by the email's link",
-}
-"""What a code's prompt adds for each approval Steam would take instead."""
-APPROVE: Final = {
-    Guard.DEVICE_CONFIRMATION: "Approve the sign-in in the Steam Mobile App.",
-    Guard.EMAIL_CONFIRMATION: "Approve the sign-in by the link in the email Steam sent.",
-}
-"""What a password sign-in says when Steam Guard takes an approval instead of a code."""
 
 
 def code_lines(url: str) -> list[str]:
@@ -148,34 +134,7 @@ async def _scanned(transport: Transport, steamid: int, console: Console) -> str:
             if approval.challenge is not None:
                 challenge = approval.challenge
                 show(challenge.url)
-    return await _owned(transport, refresh, steamid)
-
-
-async def _owned(transport: Transport, refresh: str, steamid: int) -> str:
-    """
-    Check that a new sign-in is the profile's account's, ending it at Steam when it isn't.
-
-    :param transport: Talks to Steam.
-    :param refresh: The new sign-in's refresh token.
-    :param steamid: The profile's SteamID64.
-    :return: The refresh token, the profile's account's.
-    :raise SignInError: When another account approved: its sign-in is ended, or the error says
-        how to end it.
-    """
-    owner = token_claims(refresh).steamid
-    if owner != steamid:
-        wrong = f"the account that approved is {owner}, not this profile's {steamid}"
-        try:
-            await revoke(transport, refresh_token=refresh, steamid=owner)
-        except (SignInError, FetchError) as error:
-            message = (
-                f"{wrong}, and ending its sign-in failed ({error}): remove steam-manager from "
-                "that account's authorized devices on Steam"
-            )
-            raise SignInError(message) from error
-        message = f"{wrong}: nothing was kept"
-        raise SignInError(message)
-    return refresh
+    return await owned(transport, refresh, steamid)
 
 
 def _asked(prompt: str, what: str, *, empty: bool = False) -> str:
@@ -216,40 +175,22 @@ async def _typed(context: Context, transport: Transport, steamid: int) -> str:
         message = "no password was given"
         raise SignInError(message)
     challenge = await begin_password(transport, account_name=name, password=password)
-    if challenge.steamid != steamid:
-        message = (
-            f"the account name is account {challenge.steamid}'s, not this profile's {steamid}: "
-            "nothing was kept"
-        )
-        raise SignInError(message)
-    codes = [guard for guard in CODE if guard in challenge.guards]
-    approvals = [guard for guard in APPROVE if guard in challenge.guards]
-    if not challenge.guards:
-        message = "Steam offered no way to confirm the sign-in"
-        raise SignInError(message)
-    if not codes and not approvals and Guard.NONE not in challenge.guards:
-        numbers = ", ".join(map(str, sorted(challenge.guards)))
-        message = (
-            "Steam asks for a confirmation steam-manager can't give "
-            f"(EAuthSessionGuardType {numbers})"
-        )
-        raise SignInError(message)
+    guard, approval = confirmations(challenge, steamid)
     await sign_out(context, steamid)  # none left working out of reach
-    if codes:
-        guard = codes[0]
+    if guard is not None:
         # Offered an approval too, the app asks for it while this asks for the code (seen on
         # 2026-12-07): Enter once it is given waits for it.
-        prompt = f"{CODE[guard]}{OR_APPROVED[approvals[0]] if approvals else ''}: "
-        while code := _asked(prompt, "code", empty=bool(approvals)).upper():
+        prompt = f"{CODE[guard]}{OR_APPROVED[approval] if approval is not None else ''}: "
+        while code := _asked(prompt, "code", empty=approval is not None).upper():
             if await submit_code(transport, challenge, code, guard):
                 break
             print("Steam refused that code; try again.")
-    elif approvals:
-        print(APPROVE[approvals[0]])
+    elif approval is not None:
+        print(APPROVE[approval])
     refresh = None
     while refresh is None:
         refresh = await poll_password(transport, challenge)
-    return await _owned(transport, refresh, steamid)
+    return await owned(transport, refresh, steamid)
 
 
 class _Account:
@@ -294,9 +235,9 @@ class _Account:
             with suppress(DamagedSignInError):
                 recall(store, steamid)
             if token:
-                # The cookie holds "<steamid>||<token>", URL-encoded or not; a bare token passes.
-                pasted = unquote(self._context.read_secret(PROMPT).strip()).rpartition("||")[2]
-                check_token(pasted, steamid, now=self._context.now())
+                pasted = pasted_token(
+                    self._context.read_secret(PROMPT), steamid, now=self._context.now()
+                )
                 await sign_out(self._context, steamid)  # none left working out of reach
                 remember(store, steamid, SignIn(pasted, renewable=False))
             elif password:
@@ -313,7 +254,7 @@ class _Account:
                     await keep(transport, store, steamid, refresh)
         except (CredentialStoreError, SignInError, FetchError) as error:
             return fail(str(error))
-        print("Signed in; the sign-in is kept in the system's credential store.")
+        print(SIGNED_IN)
         return 0
 
     async def signout(self, *, profile: str | None = None) -> int:
