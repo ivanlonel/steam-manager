@@ -36,7 +36,9 @@ account and not just reading it; analysis the notebooks don't do.
 - No hosted, multi-user service, and no several accounts in one database.
 - No history that depends on when the application ran, except **change events** (ADR 0004).
 - No PyPI release for now: releases are GitHub Releases with the wheel attached.
-- No Node toolchain for the web interface.
+- No Node toolchain for the web interface: its pages load plain ES modules, with nothing to build.
+  Biome checks them from a Node environment prek makes for its hook, which the application never
+  needs.
 - The owner's two personal filter views (`v_add_to_most_wanted`, `v_add_to_backlog`) are not
   ported as fixed views; saved filters in milestone 6 replace them.
 

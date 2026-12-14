@@ -13,6 +13,10 @@ trim_trailing_whitespace = true
 [*.{css,html,js,json,jsonc,toml,yaml,yml}]
 indent_size = 2
 
+# Biome's formatter wraps code at 99 columns but leaves comments as they are.
+[*.{css,js}]
+max_line_length = 99
+
 # reStructuredText directives indent their options and content under the directive's name.
 [*.rst]
 indent_size = 3
