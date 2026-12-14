@@ -1,7 +1,7 @@
 [build-system]
 build-backend = "uv_build"
 requires = [
-  "uv-build>=0.13.8,<0.14",
+  "uv-build>=0.13.15,<0.14",
 ]
 
 [project]
@@ -25,16 +25,16 @@ classifiers = [
 # A runtime dependency is declared by the change that first imports it (deptry enforces this).
 dependencies = [
   "alembic~=1.20.1",
-  "cyclopts~=5.5.3",
+  "cyclopts~=5.7.5",
   "httpx2~=2.18.1",
   "keyring~=25.7.0",
-  "pydantic~=2.14.3",
+  "pydantic~=2.14.4",
   "rich~=15.0.0",
   "segno~=1.6.6",
-  "sqlalchemy~=2.1.8",
+  "sqlalchemy~=2.1.10",
 ]
 optional-dependencies.excel = [
-  "xlsxwriter~=3.3.4",
+  "xlsxwriter~=3.3.5",
 ]
 optional-dependencies.parquet = [
   "pyarrow~=26.0.1",
@@ -50,9 +50,9 @@ scripts.steam-manager = "steam_manager.cli:main"
 [dependency-groups]
 dev = [
   "deptry~=0.25.1",
-  "prek~=0.5.10",
-  "pylint~=4.1.3",
-  "ruff~=0.17.5",
+  "prek~=0.6.1",
+  "pylint~=4.2.0",
+  "ruff~=0.17.7",
   # In dev, not only beside it: the `uv run --exact` hooks would otherwise uninstall it, under a
   # running `just docs-live` too (on Windows a running .exe can't be removed, so they fail).
   { include-group = "doc" },
@@ -61,13 +61,13 @@ dev = [
 ]
 test = [
   "fastapi~=0.168.0",
-  "hypothesis~=6.170.15",
+  "hypothesis~=6.173.2",
   "jinja2~=3.1.6",
   "pyarrow~=26.0.1",
   "pytest~=9.2.0",
   "pytest-cov~=7.1.0",
   "uvicorn~=0.56.0",
-  "xlsxwriter~=3.3.4",
+  "xlsxwriter~=3.3.5",
 ]
 type = [
   "mypy[faster-cache]~=2.4.1",
@@ -79,7 +79,7 @@ doc = [
   "myst-parser[linkify]~=5.2.0",
   "sphinx~=9.2.0",
   "sphinx-autobuild~=2025.8.25",
-  "sphinx-autodoc-typehints~=3.17.5",
+  "sphinx-autodoc-typehints~=3.17.10",
   "sphinx-copybutton~=0.5.2",
   "sphinx-rtd-theme~=3.1.0",
   "uvicorn~=0.56.0",
@@ -93,7 +93,7 @@ hook = [
   "editorconfig-checker~=3.11.1",
   "flake8~=7.5.0",
   "flake8-cognitive-complexity~=0.1.0",
-  "flake8-rst-docstrings~=0.4.0",
+  "flake8-rst-docstrings~=0.4.1",
   "mdformat~=1.0.0",
   "mdformat-footnote~=0.1.3",
   "mdformat-frontmatter~=2.2.0",
@@ -102,13 +102,13 @@ hook = [
   "mdformat-toc~=0.5.0",
   "pre-commit-hooks~=6.0.0",
   "pydoclint[flake8]~=0.12.0",
-  "pyproject-fmt~=2.30.6",
+  "pyproject-fmt~=2.31.4",
   "rust-just~=1.59.0",
-  "sync-with-uv~=0.6.0",
+  "sync-with-uv~=0.7.0",
   "taplo~=0.9.3",
-  "typos~=1.52.2",
-  "uv~=0.13.8",
-  "zizmor~=1.32.0",
+  "typos~=1.53.0",
+  "uv~=0.13.15",
+  "zizmor~=1.33.1",
 ]
 
 [tool.uv]
