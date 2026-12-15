@@ -101,7 +101,7 @@ The owner's order (2026-12-12):
 |    3 | Syncs from the browser with progress, and syncing chosen apps on demand                | #70–#73               |
 |    4 | Sign-in, keys and profiles in the browser                                              | #74–#75, #81–#82, #85 |
 |    5 | Charts                                                                                 | #87–#88               |
-|    6 | The owner's follow-ups: names in two reports, page sizes, a wider `v_games`            |                       |
+|    6 | The owner's follow-ups: names in two reports, page sizes, a wider `v_games`            | #90                   |
 
 The owner's decisions of 2026-12-12: the browser is for browsing and filtering the reports,
 organizing apps, running syncs, sign-in, keys and profiles, charts, and syncing chosen apps on
