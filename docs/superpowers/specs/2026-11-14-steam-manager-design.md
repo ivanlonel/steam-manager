@@ -528,7 +528,7 @@ The builder's calls (2026-12-12):
 The owner's decisions for part 2, organizing apps (2026-12-13):
 
 - A grid's rows are ticked in a column of their own, with Shift+click ranges; turning the page
-  clears the ticks. A separate choice acts on every row the grid's filter keeps.
+  clears the ticks, as showing a column does, which says so: `Showing <column> read the page again: the ticks are cleared.` A separate choice acts on every row the grid's filter keeps.
 - A tracking status or custom list named for the first time is created on the way, in the
   browser only: the commands still refuse it.
 - A change to every row the filter keeps says how many apps it changes and asks first; ticked rows

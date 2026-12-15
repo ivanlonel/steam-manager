@@ -314,7 +314,11 @@ function listColumns() {
         }
         keepColumns();
         if (box.checked) {
+          const ticked = table.getSelectedData().length;
           table.setPage(table.getPage()); // the page holds no values for a column it didn't show
+          if (ticked) {
+            showMessage(`Showing ${field} read the page again: the ticks are cleared.`);
+          }
         }
       });
       const label = document.createElement("label");
@@ -404,12 +408,12 @@ async function sendChosen(url, asked) {
 // Give the chosen apps a tracking status or a custom list, or take it away; then show the page
 // again.
 async function organizeApps() {
-  const fields = organizer.elements;
+  const { action, target } = organizer.elements;
   showError("");
   showMessage("");
   try {
     const apps = chosen(organizer, "organize");
-    const asked = { action: fields.action.value, target: fields.target.value, ...apps };
+    const asked = { action: action.value, target: target.value, ...apps };
     const answer = apps && (await sendChosen(config.organize, asked));
     if (!answer) {
       return;
