@@ -730,9 +730,10 @@ The builder's calls for part 4 (2026-12-14):
 - Removing (`POST /p/<steamid>/remove`) runs `profile remove`'s work after the page asks
   `Remove <folder>, its archive, its database and its tracking statuses and custom lists?`: it
   signs out, forgets both keys and deletes the folder, forgets the profile's last run, then
-  answers `{"go": "/profiles", "message": "Removed <folder>."}`, the command's line. It holds
-  the settings' lock throughout, so a save meanwhile waits, then finds no profile. The server
-  first stops serving the profile and closes its connections, which on Windows would hold its
+  answers `{"go": "/profiles", "message": "Removed <folder>."}`, the command's line. The server
+  first stops serving the profile, under the settings' lock, so a save under way ends first and one
+  sent later finds no profile (404); Steam's answer to the sign-out keeps no other profile's save
+  waiting (milestone 4, part 1). It then closes its connections, which on Windows would hold its
   files; when the removal fails, as `profile remove` does, it serves the profile again and
   answers 400 with the command's message. The folder is moved aside before the sign-out, so files
   another program holds change nothing, the sign-in and keys included; a sign-out or credential

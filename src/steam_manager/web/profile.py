@@ -186,7 +186,7 @@ def profile_routes(
     @app.post("/p/{steamid}/settings")
     def save(steamid: int, fields: Annotated[dict[str, str], Body()]) -> Response:
         with saving:
-            # Found under the lock, which a removal holds too: a removed profile isn't put back.
+            # Found under the lock a removal takes it out under: a removed profile isn't put back.
             profile = served_profile(served, steamid)
             try:
                 saved = read_settings(profile.folder)
@@ -246,7 +246,8 @@ def _changing(
     :param context: What the server runs with: the data folder, the credential store, and the
         connection.
     :param runs: The syncs.
-    :param saving: Held while a profile's settings file is rewritten; a removal holds it too.
+    :param saving: Held while a profile's settings file is rewritten, and while a removal stops
+        serving its profile.
     """
     changing = threading.Lock()  # one addition or removal at a time: each changes `served`
 
@@ -275,13 +276,14 @@ def _changing(
 
     @app.post("/p/{steamid}/remove")
     def remove(steamid: int) -> Response:
-        with changing, saving:
-            profile = served_profile(served, steamid)
+        with changing:
+            served_profile(served, steamid)
             with changing_profile(runs, steamid) as refusal:
                 if refusal is not None:
                     return refusal
+                with saving:  # a save under way ends first, and none starts after
+                    profile = served.pop(steamid)
                 # Its files let go of first: on Windows the server's own connections hold them.
-                del served[steamid]
                 profile.close()
                 try:
                     asyncio.run(remove_profile(context, profile.folder))
