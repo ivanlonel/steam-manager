@@ -180,11 +180,15 @@ def test_histogram_bins_negative_numbers(tmp_path: Path) -> None:
     )
 
 
-def test_histogram_of_one_value_has_one_bin(reader: Engine) -> None:
+def test_histogram_of_one_value_has_one_bin(tmp_path: Path) -> None:
     """One value, however often it repeats, makes one bin."""
-    drawn = chart(reader, ChartAsk(ChartKind.HISTOGRAM, "score"), where="score = 5")
+    engine = made_reader(
+        tmp_path, TABLE, "INSERT INTO t (score) VALUES (5.0), (5.0), (5.0), (5.0), (5.0)"
+    )
+    drawn = chart(engine, ChartAsk(ChartKind.HISTOGRAM, "score"))
+    engine.dispose()
 
-    assert (drawn.labels, drawn.values) == (["5\N{EN DASH}6"], [1])
+    assert (drawn.labels, drawn.values) == (["5\N{EN DASH}6"], [5])
 
 
 @pytest.mark.parametrize(
