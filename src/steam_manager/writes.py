@@ -3,19 +3,24 @@ Preview a change to the account's lists on Steam, then send it, an app at a time
 
 The preview reads the lists as the last sync left them. The run fetches the list again first, so
 that it sends only what still changes and logs what the list really held, and again at the end,
-so that the database shows the result.
+so that the database shows the result. Each app is logged before it is sent: a removal loses its
+rank and date for good, so a run cut off must leave them in the log.
 """
 
 import json
 import math
 from collections import defaultdict
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import batched
 from typing import TYPE_CHECKING, Final, NamedTuple, override
 
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, update
+from sqlalchemy.exc import OperationalError
 
+from steam_manager.answers import Kind
+from steam_manager.db.engine import is_busy
 from steam_manager.db.schema.account import (
     FollowedApp,
     IgnoredApp,
@@ -24,8 +29,9 @@ from steam_manager.db.schema.account import (
     WishlistItemCategory,
 )
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.progress import LoadedAnswer
 from steam_manager.db.user_tables import SteamWrite
-from steam_manager.organize.common import BATCH, NOT_FETCHED, app_count, writing
+from steam_manager.organize.common import BATCH, NOT_FETCHED, UserDataError, app_count, writing
 from steam_manager.steam.writes import (
     IgnoreReason,
     StoreLogin,
@@ -39,7 +45,7 @@ from steam_manager.sync import Step, SyncReport, showing, sync
 from steam_manager.transport import FailureStreakError, RequestFailedError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Generator, Iterable, Sequence
     from datetime import datetime
 
     from sqlalchemy import Connection, Engine
@@ -62,6 +68,16 @@ _SHOWN: Final = 10
 """How many apps a preview or a report names."""
 _MINUTE: Final = 60
 """How many apps a run changes in a minute: more than these, and the preview says how long."""
+_UNANSWERED: Final = "unanswered"
+"""A logged app's outcome until Steam answers, and for good when the run is cut off first."""
+_LOCKED: Final = "another program is writing this profile's files"
+"""Why a run stopped when it couldn't log an app, or load the list it had fetched."""
+_LISTS: Final = {
+    Step.WISHLIST: (Kind.WISHLIST, "the wishlist"),
+    Step.FOLLOWED: (Kind.FOLLOWED_APPS, "the followed apps"),
+    Step.IGNORED: (Kind.STORE_USERDATA, "the ignored apps"),
+}
+"""The answer that holds each list, and what to call the list."""
 
 
 class WriteAction(StrEnum):
@@ -267,8 +283,7 @@ class WriteReport:
     @property
     def complete(self) -> bool:
         """Whether every app that would change did, and the database shows it."""
-        fetches = self.fetches
-        return not (self.failed or self.unsent or fetches.failed or fetches.stopped)
+        return not (self.failed or self.unsent or _unread(self.fetches))
 
     def lines(self) -> list[str]:
         """
@@ -293,6 +308,16 @@ class WriteReport:
         return lines
 
 
+def _unread(fetches: SyncReport) -> bool:
+    """
+    Tell whether fetching a list left the database without what Steam has.
+
+    :param fetches: What the fetches did and found.
+    :return: Whether a request failed, a host stopped, or an answer couldn't be read.
+    """
+    return bool(fetches.failed or fetches.stopped or fetches.load.malformed)
+
+
 def _held(connection: Connection, step: Step) -> dict[int, dict[str, object]]:
     """
     Read one of the account's lists, as the last sync left it.
@@ -300,7 +325,13 @@ def _held(connection: Connection, step: Step) -> dict[int, dict[str, object]]:
     :param connection: The profile database.
     :param step: The step that fetches the list.
     :return: What it holds for each app, as the log keeps it; nothing for a followed app.
+    :raise UserDataError: When no sync has fetched the list: it isn't known, rather than empty.
     """
+    kind, called = _LISTS[step]
+    loaded = select(LoadedAnswer.kind).where(LoadedAnswer.kind == str(kind)).limit(1)
+    if connection.scalar(loaded) is None:
+        message = f"no sync has fetched {called} yet"
+        raise UserDataError(message, advice=f"run steam-manager sync {step}")
     if step is Step.FOLLOWED:
         return {appid: {} for appid in connection.scalars(select(FollowedApp.appid))}
     if step is Step.IGNORED:
@@ -329,6 +360,7 @@ def plan_write(engine: Engine, write: Write, appids: Iterable[int]) -> WritePlan
     :param write: The write.
     :param appids: The apps, each counted once.
     :return: The apps it changes, and those already in place.
+    :raise UserDataError: When no sync has fetched the list.
     """
     wanted = list(dict.fromkeys(appids))
     names: dict[int, str | None] = {}
@@ -376,15 +408,15 @@ async def _send(transport: Transport, login: StoreLogin, write: Write, appid: in
             await ignore(transport, login, appid, None)
 
 
-def _log(engine: Engine, write: Write, planned: Planned, outcome: str, at: datetime) -> None:
+def _log(engine: Engine, write: Write, planned: Planned, at: datetime) -> int:
     """
-    Add a row to the write log, in a transaction of its own: nothing sent later can lose it.
+    Add an app to the write log before it is sent, in a transaction of its own.
 
     :param engine: The profile database.
     :param write: The change asked.
     :param planned: The app, with what the list held for it.
-    :param outcome: ``done``, or ``failed:`` and why.
-    :param at: When Steam answered, in UTC.
+    :param at: The time, in UTC.
+    :return: The row's ``writeid``, for :func:`_settle`.
     """
     before = planned.before
     row = {
@@ -392,11 +424,25 @@ def _log(engine: Engine, write: Write, planned: Planned, outcome: str, at: datet
         "action": str(write.action),
         "appid": planned.appid,
         "reason": write.reason.label if write.action is WriteAction.IGNORE else None,
-        "outcome": outcome,
+        "outcome": _UNANSWERED,
         "before": None if before is None else json.dumps(before, ensure_ascii=False),
     }
     with writing(engine) as connection:
-        connection.execute(insert(SteamWrite), [row])
+        added = connection.execute(insert(SteamWrite).returning(SteamWrite.writeid), row)
+        return added.scalar_one()
+
+
+def _settle(engine: Engine, writeid: int, outcome: str) -> None:
+    """
+    Log what Steam answered about an app.
+
+    :param engine: The profile database.
+    :param writeid: The app's row.
+    :param outcome: ``done``, or ``failed:`` and why.
+    """
+    row = update(SteamWrite).where(SteamWrite.writeid == writeid)
+    with writing(engine) as connection:
+        connection.execute(row.values(outcome=outcome))
 
 
 async def _change(
@@ -409,36 +455,57 @@ async def _change(
     now: Callable[[], datetime],
 ) -> None:
     """
-    Change one app, then log and report what Steam answered.
-
-    Nothing awaits between Steam's answer and its row, so a cancel can't part them.
+    Log one app, change it, then log and report what Steam answered.
 
     :param transport: Sends the request.
     :param login: The account's login.
     :param engine: The profile database.
     :param planned: The app.
-    :param report: The report, which gains the app.
+    :param report: The report, which gains the app once Steam answered.
     :param now: Tells the time, in UTC.
-    :raise FailureStreakError: When the host stopped: at this app, which is then logged as failed,
-        or before it, which is then neither sent nor logged.
+    :raise FailureStreakError: When the host stopped at this app, which is logged as failed.
+    :raise sqlalchemy.exc.OperationalError: When another program holds the database: before the
+        app is sent, or after, which leaves it logged as unanswered.
     """
+    writeid = _log(engine, report.write, planned, now())
     why: str | None = None
     stopped: FailureStreakError | None = None
     try:
         await _send(transport, login, report.write, planned.appid)
     except FailureStreakError as error:
-        if not isinstance(error.__cause__, RequestFailedError):
-            raise
-        stopped, why = error, error.__cause__.reason
+        cause = error.__cause__
+        stopped, why = error, cause.reason if isinstance(cause, RequestFailedError) else str(error)
     except (WriteRefusedError, RequestFailedError) as error:
         why = error.reason
-    _log(engine, report.write, planned, "done" if why is None else f"failed: {why}", now())
     if why is None:
         report.done.append(planned.appid)
     else:
         report.failed.append(f"{planned} ({why})")
+    _settle(engine, writeid, "done" if why is None else f"failed: {why}")
     if stopped is not None:
         raise stopped
+
+
+@contextmanager
+def _telling(fetches: SyncReport) -> Generator[None]:
+    """
+    End a part of the run that a host, or another program's lock, stops, and report why.
+
+    :param fetches: The report, which tells it once.
+    :yield: Nothing.
+    :raise sqlalchemy.exc.OperationalError: When the database fails for anything but a lock.
+    """
+    why: str | None = None
+    try:
+        yield
+    except FailureStreakError as error:
+        why = str(error)
+    except OperationalError as error:
+        if not is_busy(error):
+            raise
+        why = _LOCKED
+    if why is not None and why not in fetches.stopped:
+        fetches.stopped.append(why)
 
 
 def _merge(report: SyncReport, after: SyncReport) -> None:
@@ -465,11 +532,11 @@ async def apply_write(
     progress: Progress,
 ) -> WriteReport:
     """
-    Change the account's list on Steam, an app at a time, logging each as Steam answers.
+    Change the account's list on Steam, an app at a time, logging each.
 
-    An app Steam refuses, or whose request fails, doesn't stop the others; a host that stops
-    does. Without the list as Steam has it now, nothing is sent. Cancelled, it sends nothing
-    more, and the log keeps every app Steam answered about.
+    An app Steam refuses, or whose request fails, doesn't stop the others; a host that stops, or
+    another program holding the database, does. Without the list as Steam has it now, nothing is
+    sent. Cancelled, it sends nothing more, and the log keeps every app sent, with what it loses.
 
     :param profile: The open profile.
     :param transport: Sends the requests.
@@ -479,6 +546,8 @@ async def apply_write(
     :param now: Tells the time, in UTC.
     :param progress: Shows the fetches, and the write as a part named after its action.
     :return: What became of each app.
+    :raise sqlalchemy.exc.OperationalError: When another program holds the profile's files before
+        anything is sent.
     """
 
     async def fetch() -> SyncReport:
@@ -493,20 +562,18 @@ async def apply_write(
         )
 
     fetches = await fetch()
-    if fetches.failed or fetches.stopped:
+    if _unread(fetches):
         return WriteReport(write, [], len(set(appids)), fetches)
     plan = plan_write(profile.engine, write, appids)
     report = WriteReport(write, plan.unchanged, len(plan.changing), fetches)
     if not plan.changing:
         return report
     login = StoreLogin.new(profile.settings.steamid, token)
-    try:
-        with showing(progress, str(write.action), len(plan.changing)) as part:
-            for planned in plan.changing:
-                await _change(transport, login, profile.engine, planned, report, now=now)
-                part.advance(1)
-    except FailureStreakError as error:
-        fetches.stopped.append(str(error))
+    with _telling(fetches), showing(progress, str(write.action), len(plan.changing)) as part:
+        for planned in plan.changing:
+            await _change(transport, login, profile.engine, planned, report, now=now)
+            part.advance(1)
     report.unsent = len(plan.changing) - len(report.done) - len(report.failed)
-    _merge(fetches, await fetch())
+    with _telling(fetches):
+        _merge(fetches, await fetch())
     return report

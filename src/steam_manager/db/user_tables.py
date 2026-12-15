@@ -89,7 +89,7 @@ class CustomListApp(UserBase):
 
 class SteamWrite(UserBase):
     """
-    A change to one of the account's lists that Steam answered: the write log keeps each.
+    A change to one of the account's lists sent to Steam: the write log keeps each.
 
     No answer in the raw archive tells what the list held before it, so nothing could rebuild it.
     """
@@ -100,7 +100,7 @@ class SteamWrite(UserBase):
     writeid: Mapped[int] = mapped_column(primary_key=True)
     """Its place in the log: a later one has a higher number."""
     written_at: Mapped[str]
-    """When Steam answered, in UTC, as ``YYYY-MM-DD HH:MM:SS``, as the Steam tables have dates."""
+    """When it was sent, in UTC, as ``YYYY-MM-DD HH:MM:SS``, as the Steam tables have dates."""
     action: Mapped[str]
     """What was asked, such as ``wishlist remove``."""
     appid: Mapped[int]
@@ -108,7 +108,11 @@ class SteamWrite(UserBase):
     reason: Mapped[str | None]
     """Why the app was to be ignored, or ``None`` for any other action."""
     outcome: Mapped[str]
-    """``done``, or ``failed:`` and why."""
+    """
+    ``unanswered`` until Steam answers, then ``done``, or ``failed:`` and why.
+
+    A run cut off before the answer was logged leaves ``unanswered``: Steam may have changed it.
+    """
     before: Mapped[str | None]
     """
     What the change loses, as a JSON object: a wishlist item's priority, date and categories, or

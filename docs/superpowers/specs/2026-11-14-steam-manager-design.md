@@ -835,11 +835,16 @@ the web interface joins their sections as it lands.
     over 60 apps it says how many minutes the run takes.
   - The run renews the sign-in, fetches the list whatever its age, and works out the changes again from
     it: only those are sent, and what each loses is logged as the list really had it. Without that
-    fetch, nothing is sent and every app counts as not sent. An app Steam refuses, or whose request
-    fails, is logged and the run goes on, until ten requests in a row fail; a host that stops ends the
+    fetch, or with an answer of it the loader can't read, nothing is sent and every app counts as not
+    sent. An app Steam refuses, or whose request fails, is logged and the run goes on, until ten
+    requests in a row fail; a host that stops, or another program holding the database, ends the
     sending, and the apps left are counted as not sent.
-  - Each app's row in the log commits before anything else is awaited, so a Stop or Ctrl-C keeps the
-    row of every app Steam answered about. An app in place already is neither sent nor logged.
+  - Each app's row in the log commits before the app is sent, as `unanswered`, and gets its outcome once
+    Steam answers (the review of #92). A row written only after the answer would be lost with the answer
+    to a Ctrl-C, a Stop or a lock, and with it a removal's rank, date and categories, which Steam no
+    longer has. An app in place already is neither sent nor logged.
+  - A list no sync has fetched can't be previewed, nor told from an empty one: the write is refused,
+    with `no sync has fetched <the list> yet` and, on the command line, the sync to run.
   - A retried write whose first answer was lost finds its change made. Steam refuses a follow, an
     unfollow or a wishlist change that changes nothing, so such an app is logged as failed, with
     `nothing changed` or an `EResult`, though it changed; the list fetched at the end shows it did.
@@ -1054,8 +1059,8 @@ The builder's calls:
   `<action> needs a sign-in: run steam-manager signin`, or `: <why>` in place of the advice, which
   follows it only when Steam ended the sign-in. The summary says how many apps changed, were in place
   already, failed (naming ten, each with why) and weren't sent, then what fetching the list did, as
-  `sync` says it. The code is 1 when an app failed or wasn't sent, or when the list couldn't be fetched,
-  before or after. Bulk work from a filter is the browser's; a script passes appids as arguments. No
+  `sync` says it. The code is 1 when an app failed or wasn't sent, when the list couldn't be fetched,
+  read or loaded, before or after, or when no sync has fetched it yet. Bulk work from a filter is the browser's; a script passes appids as arguments. No
   command shows the write log: `export v_steam_writes` does, and its grid.
 - **Commands that never read the tables** (`profile`, `status`, `db path`, `db check`) don't
   open the profile, and don't load. `db check` opens the database file as it is.
@@ -1493,9 +1498,10 @@ The builder's calls:
   and nothing changes.
 
 - Milestone 4's part 1 adds the **write log**, `steam_write` (2026-12-15), a STRICT user table, by the
-  second migration: `writeid` (its INTEGER PRIMARY KEY), `written_at` (when Steam answered, in UTC, as the
+  second migration: `writeid` (its INTEGER PRIMARY KEY), `written_at` (when it was sent, in UTC, as the
   Steam tables have dates), `action` (such as `wishlist remove`), `appid`, `reason` (an ignore's, else
-  NULL), `outcome` (`done`, or `failed: <why>`) and `before`, a JSON object of what the change loses: a
+  NULL), `outcome` (`unanswered` until Steam answers, then `done` or
+  `failed: <why>`) and `before`, a JSON object of what the change loses: a
   wishlist item's `priority`, `date_added` and `wishlist_categories`, or an ignored app's `reason`, NULL
   when it loses nothing. Like the other user tables, it references no Steam table and outlives a
   rebuild (builder's calls).

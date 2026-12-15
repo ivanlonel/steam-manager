@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Command line: `wishlist add` and `wishlist remove`, `follow` and `unfollow`, and `ignore` and `unignore` change the signed-in account's lists on Steam. Each shows what it would change and what that loses, asks, sends an app a second, and fetches the list again.
-- Reports: `v_steam_writes` shows the write log, which the profile now keeps: every app those commands changed or failed to, when, and what the change lost, such as a wishlist item's rank, date and categories.
+- Reports: `v_steam_writes` shows the write log, which the profile now keeps: every app those commands sent, when, what became of it, and what the change lost, such as a wishlist item's rank, date and categories.
 - Reports: `v_achievement_status` names each app, and `v_wishlist_category_size` each category.
 - Reports: `v_games` shows every column the database holds once per app after its own: the store data, the short texts, the three review summaries, the best offer and its home price, the other sources' figures, and the library, achievement, wishlist and ignored details.
 - Reports: `v_games` lists each app's tags, the heaviest first, its genres, store categories, content descriptors, and the languages of its interface, full audio and subtitles; the header filter offers the tags' and languages' names.

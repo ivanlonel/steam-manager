@@ -55,7 +55,7 @@ async def run_write(
             report = await apply_write(
                 opened, transport, token, write, appids, now=context.now, progress=progress
             )
+            code = 0 if report.complete else 1  # told before another list's answers join it
             # Opening loaded what an interrupted sync archived: its findings are reported too.
             report.fetches.load.merge(opened.report)
-    summary = [*report.lines(), *sync_summary(report.fetches)]
-    return SyncOutcome(0 if report.complete else 1, summary, [])
+    return SyncOutcome(code, [*report.lines(), *sync_summary(report.fetches)], [])

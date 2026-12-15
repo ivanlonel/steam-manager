@@ -133,7 +133,7 @@ A change to one of the account's lists on Steam, sent once the user confirms its
 _Avoid_: Change event (that is a sync's), edit, action
 
 **Write log**:
-The profile's record of each app its Steam writes changed or failed to, with what each change lost.
+The profile's record of each app its Steam writes sent, with its outcome and what the change lost.
 _Avoid_: History, audit trail
 
 **Change event**:
