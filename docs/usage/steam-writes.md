@@ -33,7 +33,8 @@ without it, a command whose input isn't a terminal shows the preview, sends noth
 
 The preview shows your lists as the last sync left them. When you changed one on Steam since, run
 `steam-manager sync wishlist`, `followed` or `ignored` first: an app the database has in place already
-isn't sent when no other app would change.
+isn't sent when no other app would change. Before a list's first sync there is nothing to preview,
+so the command says which sync to run and exits 1.
 
 ## What a write does
 
@@ -53,17 +54,18 @@ An app Steam refuses doesn't stop the others. The summary names it, with why:
   answer was lost, so the second try found it made: the list fetched at the end shows which;
 - the HTTP error of a request that failed.
 
-When Steam stops answering, the apps left are counted as not sent. If the list can't be fetched at the
-start, nothing is sent. Ctrl-C sends nothing more; what was already sent stays changed, and the next
-sync brings the lists up to date.
+When Steam stops answering, or another program, such as a sync, holds the database for more than a few
+seconds, the apps left are counted as not sent. If the list can't be fetched or read at the start,
+nothing is sent. Ctrl-C sends nothing more; what was already sent stays changed, and the next sync
+brings the lists up to date.
 
-The command exits 0 when every app that would change did and the list was fetched again, and 1
-otherwise.
+The command exits 0 when every app that would change did and the database has the list as it is now,
+and 1 otherwise.
 
 ## The write log
 
-The profile keeps a **write log**: a row for each app Steam answered about, and each whose request
-failed. `v_steam_writes` shows it, newest first:
+The profile keeps a **write log**: a row for each app sent, written before it is, so a run cut off
+halfway keeps what each removal lost. `v_steam_writes` shows it, newest first:
 
 ```text
 steam-manager export v_steam_writes --output writes.csv
@@ -72,13 +74,16 @@ steam-manager export v_steam_writes --output writes.csv
 | Column       | What it holds                                                                                                                                   |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `writeid`    | The row's number, in the order sent                                                                                                             |
-| `written_at` | When Steam answered, in UTC                                                                                                                     |
+| `written_at` | When it was sent, in UTC                                                                                                                        |
 | `action`     | Such as `wishlist remove`                                                                                                                       |
 | `appid`      | The app                                                                                                                                         |
 | `name`       | Its name, blank until a sync fetches it                                                                                                         |
 | `reason`     | Why it was to be ignored: `not interested` or `owned elsewhere`                                                                                 |
-| `outcome`    | `done`, or `failed:` and why                                                                                                                    |
+| `outcome`    | `done`, `failed:` and why, or `unanswered`                                                                                                      |
 | `before`     | What the change lost, as JSON: a wishlist item's rank (`priority`), date and categories, or why the app was ignored; blank when it lost nothing |
+
+An `unanswered` app was sent when the run was cut off, by Ctrl-C say, before its answer was logged:
+Steam may have changed it or not, and the next sync shows which.
 
 The log is your own data, as tracking statuses are: a sync or `rebuild` never changes it, and
 `profile remove` deletes it with the profile.

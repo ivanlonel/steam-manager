@@ -1,4 +1,4 @@
-"""The write log's report: every change Steam answered about the account's lists, newest first."""
+"""The write log's report: every change to the account's lists sent to Steam, newest first."""
 
 from typing import TYPE_CHECKING
 

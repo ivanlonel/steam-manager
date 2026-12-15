@@ -1,4 +1,4 @@
-"""Create the write log, which keeps each change Steam answered about the account's lists."""
+"""Create the write log, which keeps each change to the account's lists sent to Steam."""
 
 from typing import Final
 

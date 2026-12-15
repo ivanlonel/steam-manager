@@ -7,13 +7,16 @@ import httpx2
 from sqlalchemy import func, select
 
 from steam_manager.actions.writes import run_write
+from steam_manager.answers import Kind
+from steam_manager.archive import Archive
 from steam_manager.credentials import SignIn, remember
 from steam_manager.db.user_tables import SteamWrite
-from steam_manager.profiles import open_profile
+from steam_manager.profiles import ARCHIVE_FILE, open_profile
 from steam_manager.writes import Write, WriteAction
 from tests.steam_manager._accounts import ACCESS, GABEN, NO_STORE, Auth, add_profile, fake_context
 from tests.steam_manager._progress import Recorder
 from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager.loader._archive import put
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -78,6 +81,22 @@ def test_run_write_renews_the_sign_in_then_tells_what_it_did(
     assert log_size(home) == 1
     assert next(iter(progress.totals)) == "sign-in"
     assert progress.totals["wishlist add"] == 1
+
+
+def test_run_write_ends_0_whatever_another_list_held(home: Path, store: MemoryStore) -> None:
+    """An answer of another kind that opening the profile can't read is told, and fails nothing."""
+    remember(store, GABEN, SignIn(ACCESS, renewable=False))
+    folder = add_profile(home)
+    with Archive(folder / ARCHIVE_FILE) as archive:
+        put(archive, Kind.LISTING, "", "BR", '{"appids": "not a list"}')
+    steam = FakeSteam(token=ACCESS, wishlist=[])
+
+    outcome = asyncio.run(
+        run_write(fake_context(home, steam, store), folder, ADD, [620], progress=Recorder())
+    )
+
+    assert outcome.code == 0
+    assert any("listing" in line for line in outcome.summary)
 
 
 def test_run_write_ends_1_when_an_app_failed(home: Path, store: MemoryStore) -> None:

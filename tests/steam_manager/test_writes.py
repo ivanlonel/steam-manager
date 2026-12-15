@@ -2,15 +2,17 @@
 
 import asyncio
 import json
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 import httpx2
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from steam_manager.db.user_tables import SteamWrite
-from steam_manager.profiles import open_profile
+from steam_manager.organize.common import UserDataError
+from steam_manager.profiles import DATABASE_FILE, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.writes import IgnoreReason
 from steam_manager.sync import Step, sync
@@ -25,6 +27,7 @@ from steam_manager.writes import (
 )
 from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._database import portal_profile
+from tests.steam_manager._locks import write_locked
 from tests.steam_manager._progress import Recorder
 from tests.steam_manager._steam import TOKEN, FakeSteam, fake_transport
 
@@ -433,24 +436,32 @@ def test_a_stopped_host_leaves_the_rest_unsent(profile: OpenProfile) -> None:
     assert not report.complete
 
 
-def test_a_cancelled_run_keeps_the_log_of_what_was_sent(profile: OpenProfile) -> None:
-    """Stopped at its third write, a run leaves a row for each of the two Steam answered."""
-    steam = FakeSteam(followed=[])
+@pytest.mark.parametrize("arrived", [True, False])
+def test_a_cancelled_run_keeps_the_log_of_what_was_sent(
+    profile: OpenProfile, *, arrived: bool
+) -> None:
+    """Stopped while its third write is out, a run keeps what that one loses, if Steam made it."""
+    steam = FakeSteam(wishlist=[620, 400, 70, 10])
     load(profile, steam)
 
     async def cancelling(request: httpx2.Request) -> httpx2.Response:
-        if steam.methods().count("followgame") == 2 and "followgame" in request.url.path:
-            task = asyncio.current_task()
-            assert task is not None
-            task.cancel()
-            await asyncio.sleep(0)  # where a cancel lands, as on a real connection
-        return steam(request)
+        third = steam.methods().count("RemoveFromWishlist") == 2
+        if not (third and "RemoveFromWishlist" in request.url.path):
+            return steam(request)
+        if arrived:
+            steam(request)
+        task = asyncio.current_task()
+        assert task is not None
+        task.cancel()
+        await asyncio.sleep(10)  # where a cancel lands, as on a real connection
+        message = "the request outlived its cancel"
+        raise AssertionError(message)
 
     sending = apply_write(
         profile,
         transport_for(cancelling, FakeClock()),
         TOKEN,
-        FOLLOW,
+        REMOVE,
         [620, 400, 70, 10],
         now=lambda: NOW,
         progress=Recorder(),
@@ -458,5 +469,150 @@ def test_a_cancelled_run_keeps_the_log_of_what_was_sent(profile: OpenProfile) ->
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(sending)
 
-    assert steam.followed == [620, 400]
-    assert logged(profile) == [("follow", 620, "done"), ("follow", 400, "done")]
+    assert steam.wishlist == ([10] if arrived else [70, 10])
+    assert logged(profile) == [
+        ("wishlist remove", 620, "done"),
+        ("wishlist remove", 400, "done"),
+        ("wishlist remove", 70, "unanswered"),
+    ]
+    with profile.engine.connect() as connection:
+        before = connection.scalars(select(SteamWrite.before).order_by(SteamWrite.writeid)).all()
+    assert json.loads(before[2] or "")["priority"] == 3
+
+
+def locked(
+    profile: OpenProfile, steam: FakeSteam, held: ExitStack, *, between: tuple[str, str]
+) -> None:
+    """
+    Have another program write the database from one request to another.
+
+    :param profile: The profile, which then waits for no lock.
+    :param steam: The fake Steam.
+    :param held: Holds the lock, and lets it go at the test's end at the latest.
+    :param between: The ends of the paths of the request it starts at, once the wishlist has
+        changed or is about to, and of the one it stops at.
+    """
+    first, last = between
+    event.listen(
+        profile.engine,
+        "checkout",
+        lambda connection, *_: connection.execute("PRAGMA busy_timeout = 0"),
+    )
+    locks = iter([write_locked(profile.folder / DATABASE_FILE)])
+
+    def fail(request: httpx2.Request) -> None:
+        if steam.methods().count("RemoveFromWishlist") and last in request.url.path:
+            held.close()
+        if steam.methods().count("RemoveFromWishlist") and first in request.url.path:
+            for lock in locks:
+                held.enter_context(lock)
+
+    steam.fail = fail
+
+
+def test_a_locked_log_stops_the_run_and_keeps_what_was_sent(profile: OpenProfile) -> None:
+    """With another program holding the database, no app is sent without its row."""
+    steam = FakeSteam(wishlist=[620, 400, 70])
+    load(profile, steam)
+
+    with ExitStack() as held:
+        locked(profile, steam, held, between=("RemoveFromWishlist", "GetWishlist/"))
+        report = applied(profile, steam, REMOVE, [620, 400, 70])
+
+    assert steam.wishlist == [400, 70]
+    assert logged(profile) == [("wishlist remove", 620, "unanswered")]
+    assert (report.done, report.unsent) == ([620], 2)
+    assert report.fetches.stopped == ["another program is writing this profile's files"]
+    assert not report.complete
+
+
+def test_a_lock_during_the_last_fetch_still_tells_what_changed(profile: OpenProfile) -> None:
+    """The changes are made and logged, so a load that can't be written doesn't hide them."""
+    steam = FakeSteam(wishlist=[620, 400])
+    load(profile, steam)
+
+    with ExitStack() as held:
+        locked(profile, steam, held, between=("GetWishlistCategories", "nothing"))
+        report = applied(profile, steam, REMOVE, [620])
+
+    assert report.lines() == ["Removed 1 app from the wishlist."]
+    assert logged(profile) == [("wishlist remove", 620, "done")]
+    assert report.fetches.stopped == ["another program is writing this profile's files"]
+    assert not report.complete
+
+
+UNREADABLE: Final[dict[str, dict[str, object]]] = {
+    "GetWishlist/": {"items": [{"appid": 400, "priority": "first"}]},
+    "GetWishlistCategories": {"categories": [{"categoryid": {"a": 1}, "name": 3}]},
+    "GetWishlistSortedFiltered": {"items": [{"appid": 400, "category_ids": "none"}]},
+}
+"""Answers about the wishlist that no model reads, by the method that gives each."""
+
+
+def unreadable(
+    method: str, steam: FakeSteam
+) -> Callable[[httpx2.Request], httpx2.Response | None]:
+    """
+    Give an answer nothing can read once app 620 is off the wishlist.
+
+    :param method: The method that gives it.
+    :param steam: The fake Steam.
+    :return: What :class:`FakeSteam` takes as ``fail``.
+    """
+
+    def fail(request: httpx2.Request) -> httpx2.Response | None:
+        if method not in request.url.path or 620 in (steam.wishlist or ()):
+            return None
+        return httpx2.Response(200, json={"response": UNREADABLE[method]})
+
+    return fail
+
+
+@pytest.mark.parametrize("method", UNREADABLE)
+def test_a_list_that_cant_be_read_sends_nothing(profile: OpenProfile, method: str) -> None:
+    """An answer no model reads leaves the last sync's list, which isn't what Steam has."""
+    steam = FakeSteam(wishlist=[620, 400])
+    load(profile, steam)
+    steam.wishlist = [400]
+    steam.fail = unreadable(method, steam)
+
+    report = applied(profile, steam, REMOVE, [620, 400])
+
+    assert steam.wishlist == [400]
+    assert logged(profile) == []
+    assert report.lines() == ["2 apps weren't sent."]
+    assert not report.complete
+
+
+@pytest.mark.parametrize("method", UNREADABLE)
+def test_a_list_that_cant_be_read_again_leaves_the_write_incomplete(
+    profile: OpenProfile, method: str
+) -> None:
+    """With the change made but the list unreadable since, the database doesn't show it."""
+    steam = FakeSteam(wishlist=[620, 400])
+    load(profile, steam)
+    steam.fail = unreadable(method, steam)
+
+    report = applied(profile, steam, REMOVE, [620])
+
+    assert report.lines() == ["Removed 1 app from the wishlist."]
+    assert not report.complete
+
+
+@pytest.mark.parametrize(
+    ("write", "message"),
+    [
+        (REMOVE, "no sync has fetched the wishlist yet"),
+        (Write(WriteAction.UNFOLLOW), "no sync has fetched the followed apps yet"),
+        (Write(WriteAction.UNIGNORE), "no sync has fetched the ignored apps yet"),
+    ],
+)
+def test_a_list_no_sync_has_fetched_cant_be_previewed(
+    profile: OpenProfile, write: Write, message: str
+) -> None:
+    """A list the database never had isn't an empty one: what would change isn't known."""
+    with pytest.raises(UserDataError) as caught:
+        plan_write(profile.engine, write, [620])
+
+    assert str(caught.value) == message
+    assert caught.value.advice == f"run steam-manager sync {write.step}"

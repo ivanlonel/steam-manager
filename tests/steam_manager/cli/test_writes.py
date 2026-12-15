@@ -43,6 +43,19 @@ def logged(folder: Path) -> list[tuple[str, int, str | None, str]]:
         return [tuple(row) for row in connection.exec_driver_sql(query)]
 
 
+def synced(run: Run, steam: FakeSteam, capsys: pytest.CaptureFixture[str]) -> None:
+    """
+    Sync the followed apps, then forget what was asked and printed.
+
+    :param run: Runs a command.
+    :param steam: The fake Steam.
+    :param capsys: Captures what is printed.
+    """
+    assert run("sync", "followed", steam=steam) == 0
+    steam.asked.clear()
+    capsys.readouterr()
+
+
 def test_wishlist_remove_prints_the_preview_then_the_summary(
     run: Run,
     folder: Path,
@@ -90,7 +103,7 @@ def test_each_command_sends_its_own_change(
     """With ``--yes`` nothing is asked, and each command's change reaches Steam and the log."""
     apps = [620] if before else []
     steam = FakeSteam(token=ACCESS, wishlist=[], followed=apps, ignored=apps)
-    assert run("sync", "followed", "ignored", steam=steam) == 0
+    assert run("sync", "wishlist", "followed", "ignored", steam=steam) == 0
 
     assert run(*tokens, "620", "--yes", steam=steam) == 0
 
@@ -101,7 +114,8 @@ def test_answering_no_sends_nothing(
     run: Run, folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Anything but a yes leaves Steam as it is, which the command says."""
-    steam = FakeSteam(token=ACCESS)
+    steam = FakeSteam(token=ACCESS, followed=[])
+    synced(run, steam, capsys)
     monkeypatch.setattr("sys.stdin", Terminal("n\n"))
 
     assert run("follow", "620", steam=steam) == 0
@@ -115,7 +129,8 @@ def test_a_write_without_a_terminal_needs_yes(
     run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A script can't answer, so without ``--yes`` the preview is shown and nothing is sent."""
-    steam = FakeSteam(token=ACCESS)
+    steam = FakeSteam(token=ACCESS, followed=[])
+    synced(run, steam, capsys)
 
     assert run("follow", "620", steam=steam) == 1
 
@@ -133,7 +148,8 @@ def test_a_write_without_a_sign_in_sends_nothing(
 ) -> None:
     """A profile that isn't signed in is told how to, and no request goes out."""
     folder = add_profile(home)
-    steam = FakeSteam()
+    steam = FakeSteam(followed=[])
+    synced(run, steam, capsys)
 
     assert run("follow", "620", "--yes", steam=steam) == 1
 
@@ -144,11 +160,29 @@ def test_a_write_without_a_sign_in_sends_nothing(
     assert logged(folder) == []
 
 
+def test_a_list_no_sync_has_fetched_is_refused(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Before the list's first sync, no preview can be shown, so nothing is asked or sent."""
+    steam = FakeSteam(token=ACCESS, ignored=[620])
+
+    assert run("unignore", "620", "--yes", steam=steam) == 1
+
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert output.err.splitlines()[-1] == (
+        "error: no sync has fetched the ignored apps yet: run steam-manager sync ignored"
+    )
+    assert not steam.asked
+    assert logged(folder) == []
+
+
 def test_nothing_to_change_exits_0_without_asking(
     run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """With every app in place already, no question is asked and nothing is sent."""
-    steam = FakeSteam(token=ACCESS)
+    steam = FakeSteam(token=ACCESS, followed=[])
+    synced(run, steam, capsys)
 
     assert run("unfollow", "620", steam=steam) == 0
 
