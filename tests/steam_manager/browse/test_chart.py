@@ -431,6 +431,14 @@ def test_read_chart_refuses(reader: Engine, ask: ChartAsk, message: str) -> None
     assert str(refused.value) == message
 
 
+def test_read_chart_refuses_an_unknown_grid(reader: Engine) -> None:
+    """A name that is no table or report is refused before it reaches any SQL, as a page's is."""
+    columns = grid_columns(reader, "t", report=None)
+
+    with pytest.raises(QueryError, match="no table or report 'nope'"):
+        read_chart(reader, "nope", columns, ChartAsk(ChartKind.BAR, "kind"), where="", order="")
+
+
 def test_chart_ask() -> None:
     """The address's text becomes a chart, with its defaults; no kind means no chart yet."""
     assert chart_ask({}) is None
