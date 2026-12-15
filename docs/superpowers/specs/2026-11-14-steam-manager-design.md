@@ -1507,8 +1507,9 @@ The owner's decisions of 2026-12-15 (milestone 3, part 6):
   category's `name` after `categoryid`: the notebook's views showed only the ids.
 - `v_games` shows, after the notebook's columns, every column of each table holding one row per
   app, read from the tables' models so that a column a later schema adds shows up by itself, its
-  keys left out: `app` (but the four the notebook's columns show), `app_text`'s short texts (not
-  the BBCode ones, which the app page shows), the filtered review summary's `review_score` and its
+  keys and BBCode texts left out: `app` (but the four the notebook's columns show), `app_text`'s
+  short texts (its BBCode ones the app page shows; an offer's purchase description in BBCode stays
+  out too), the filtered review summary's `review_score` and its
   label, the language and unfiltered summaries as the account reports name them (`language_*`,
   `unfiltered_*`, each with its label), `app_review_histogram` as `histogram_*`, the best offer and
   its `app_offer` row as `offer_*` (its kind and id included), the home price under the account

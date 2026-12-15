@@ -41,14 +41,9 @@ if TYPE_CHECKING:
 ACCOUNT_COLUMNS: Final = ("on_notion",)
 """The notebook's column that is the owner's own: Notion's flag, never shown."""
 
-BBCODE: Final = frozenset(
-    column.name for column in AppText.__table__.columns if column.name.endswith("_bbcode")
-)
-"""The long texts of ``app_text``, in BBCode."""
-
 ONE_PER_APP: Final[tuple[tuple[type[SteamBase], str, frozenset[str]], ...]] = (
     (App, "", frozenset()),
-    (AppText, "", BBCODE),
+    (AppText, "", frozenset()),
     (AppReviewSummary, "", frozenset()),
     (AppReviewSummary, "language_", frozenset()),
     (AppReviewSummary, "unfiltered_", frozenset()),
@@ -243,7 +238,9 @@ def test_games_shows_every_column_of_the_tables_one_per_app(tmp_path: Path) -> N
         f"{prefix}{column.name}"
         for model, prefix, left_out in ONE_PER_APP
         for column in model.__table__.columns
-        if not column.primary_key and column.name not in left_out
+        if not column.primary_key
+        and column.name not in left_out
+        and not column.name.endswith("_bbcode")
     ]
 
     assert [name for name in expected if name not in columns] == []
@@ -258,6 +255,13 @@ def test_games_leaves_out_the_bbcode_texts(tmp_path: Path) -> None:
 
     assert [text for text in texts if text.endswith("_bbcode") and text in columns] == []
     assert [text for text in texts if not text.endswith("_bbcode") and text not in columns] == []
+
+
+def test_games_shows_no_bbcode_text(tmp_path: Path) -> None:
+    """No BBCode text shows, whichever table holds it: the owner chose the short texts only."""
+    columns = report_view(tmp_path, "v_games", {}).columns
+
+    assert [column for column in columns if column.endswith("_bbcode")] == []
 
 
 def test_games_shows_an_apps_own_rows(tmp_path: Path) -> None:
