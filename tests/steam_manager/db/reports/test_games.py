@@ -1,5 +1,6 @@
 """Tests for the games report, compared with the notebook's view."""
 
+import json
 from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import insert, text, update
@@ -399,3 +400,82 @@ def test_a_new_home_country_replaces_the_views(tmp_path: Path) -> None:
     engine.dispose()
 
     assert prices == [36.99, 9.99]
+
+
+def test_games_lists_tags_heaviest_first(tmp_path: Path) -> None:
+    """An app's tags are a JSON list of names, the heaviest first, and nameless tags left out."""
+    sample: Sample = {
+        **FULL_GAME,
+        "tag": [{"tagid": 1, "name": "Puzzle"}, {"tagid": 2, "name": "Co-op"}, {"tagid": 3}],
+        "app_tag": [
+            {"appid": 620, "tagid": 1, "weight": 100},
+            {"appid": 620, "tagid": 2, "weight": 300},
+            {"appid": 620, "tagid": 3, "weight": 500},
+        ],
+        "app_review_total": [
+            *FULL_GAME["app_review_total"],
+            {"appid": 70, "positive": 1, "negative": 0, "counts_exact": 1},
+        ],
+    }
+
+    rows = {row["appid"]: row for row in report_view(tmp_path, "v_games", sample).rows}
+
+    assert json.loads(str(rows[620]["tags"])) == ["Co-op", "Puzzle"]
+    assert rows[70]["tags"] is None
+
+
+def test_games_lists_languages_by_how_each_is_supported(tmp_path: Path) -> None:
+    """The interface's, full audio's and subtitles' languages are JSON lists, in Steam's order."""
+    sample: Sample = {
+        **FULL_GAME,
+        "language": [
+            {"elanguage": 0, "name": "English"},
+            {"elanguage": 1, "name": "German"},
+            {"elanguage": 2, "name": "French"},
+        ],
+        "app_language": [
+            {
+                "appid": 620,
+                "elanguage": 2,
+                "eadditionallanguage": 0,
+                "supported": 1,
+                "subtitles": 1,
+            },
+            {"appid": 620, "elanguage": 1, "eadditionallanguage": 0, "subtitles": 1},
+            {
+                "appid": 620,
+                "elanguage": 0,
+                "eadditionallanguage": 0,
+                "supported": 1,
+                "full_audio": 1,
+                "subtitles": 1,
+            },
+        ],
+    }
+
+    (row,) = report_view(tmp_path, "v_games", sample).rows
+
+    assert [
+        json.loads(str(row[column]))
+        for column in ("interface_languages", "full_audio_languages", "subtitle_languages")
+    ] == [["English", "French"], ["English"], ["English", "German", "French"]]
+
+
+def test_games_lists_genres_categories_and_descriptors(tmp_path: Path) -> None:
+    """Genres, store categories and content descriptors show as the library report shows them."""
+    sample: Sample = {**FULL_GAME, "owned_game": [{"appid": 620}]}
+    columns = ("genres", "store_categories", "content_descriptorids")
+    (tmp_path / "games").mkdir()
+    (tmp_path / "owned").mkdir()
+
+    (games,) = report_view(tmp_path / "games", "v_games", sample).rows
+    owned = next(
+        row
+        for row in report_view(tmp_path / "owned", "v_owned", sample).rows
+        if row["appid"] == 620
+    )
+
+    assert {column: games[column] for column in columns} == {
+        column: owned[column] for column in columns
+    }
+    assert None not in {games[column] for column in columns}

@@ -2,28 +2,33 @@
 
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import Text, and_, case, exists, func, inspect, select
+from sqlalchemy import Text, aggregate_order_by, and_, case, exists, func, inspect, join, select
 from sqlalchemy.orm import aliased
 
 from steam_manager.db.reports.scores import labelled, merged, score_label, scores
 from steam_manager.db.reports.store_columns import (
+    content_descriptors,
+    genres,
     itad_columns,
     outside_columns,
+    store_categories,
     tracking_columns,
 )
 from steam_manager.db.schema.account import FollowedApp, IgnoredApp, WishlistItem
 from steam_manager.db.schema.apps import App, AppText
 from steam_manager.db.schema.augmented import AugmentedApp
+from steam_manager.db.schema.classification import AppLanguage, AppTag
 from steam_manager.db.schema.igdb import IgdbApp
 from steam_manager.db.schema.itad import ItadApp
 from steam_manager.db.schema.library import AchievementProgress, OwnedGame, Playtime, PrivateApp
+from steam_manager.db.schema.lookups import Language, Tag
 from steam_manager.db.schema.offers import AppOffer, Offer, OfferPrice
 from steam_manager.db.schema.reviews import AppReviewHistogram, AppReviewSummary, AppReviewTotal
 
 if TYPE_CHECKING:
     from collections.abc import Collection
 
-    from sqlalchemy import SQLColumnExpression
+    from sqlalchemy import ColumnElement, SQLColumnExpression
 
     from steam_manager.db.reports.scores import Columns, Report
     from steam_manager.db.schema import SteamBase
@@ -70,12 +75,48 @@ def _summary(summary: type[AppReviewSummary], prefix: str) -> dict[str, SQLColum
     return {**_every_column(summary, prefix=prefix), f"{prefix}review_score_label": label}
 
 
+def _tags(appid: SQLColumnExpression[int]) -> ColumnElement[Any]:
+    """
+    List an app's tags by name, the heaviest first, leaving out a tag without a name.
+
+    :param appid: The app's appid in the report.
+    :return: One JSON array, blank when the app has none.
+    """
+    names = aggregate_order_by(func.json_group_array(Tag.name), AppTag.weight.desc(), AppTag.tagid)
+    return (
+        select(func.nullif(names, "[]", type_=Text))
+        .select_from(join(AppTag, Tag, AppTag.tagid == Tag.tagid))
+        .where(AppTag.appid == appid, Tag.name.is_not(None))
+        .scalar_subquery()
+    )
+
+
+def _languages(
+    appid: SQLColumnExpression[int], flag: SQLColumnExpression[bool | None]
+) -> ColumnElement[Any]:
+    """
+    List the languages an app supports one way, by name, in Steam's order of languages.
+
+    :param appid: The app's appid in the report.
+    :param flag: The way: ``supported`` (the interface), ``full_audio`` or ``subtitles``.
+    :return: One JSON array, blank when the app has none; a language without a name is left out.
+    """
+    names = aggregate_order_by(func.json_group_array(Language.name), AppLanguage.elanguage)
+    return (
+        select(func.nullif(names, "[]", type_=Text))
+        .select_from(join(AppLanguage, Language, AppLanguage.elanguage == Language.elanguage))
+        .where(AppLanguage.appid == appid, flag.is_(True), Language.name.is_not(None))
+        .scalar_subquery()
+    )
+
+
 def games(home_country: str) -> Report:
     """
     Build the games report: one row per app with review totals, ordered by appid.
 
     The notebook's columns come first, then every column of each table holding one row per app,
-    the short texts but not the BBCode ones. The price shows only for apps the home store
+    the short texts but not the BBCode ones, then its tags, genres, store categories, content
+    descriptors and languages. The price shows only for apps the home store
     described, in its currency, as the notebook showed only Brazilian prices. The library and
     ignored apps are known only to a sync signed in. The tracking status and custom lists are
     the user's own data.
@@ -139,6 +180,15 @@ def games(home_country: str) -> Report:
         _every_column(AchievementProgress, prefix="achievements_"),
         _every_column(wished, prefix="wishlist_"),
         _every_column(ignored, prefix="ignored_"),
+        {
+            "tags": _tags(totals.appid),
+            "genres": genres(app),
+            "store_categories": store_categories(app),
+            "content_descriptorids": content_descriptors(app),
+            "interface_languages": _languages(totals.appid, AppLanguage.supported),
+            "full_audio_languages": _languages(totals.appid, AppLanguage.full_audio),
+            "subtitle_languages": _languages(totals.appid, AppLanguage.subtitles),
+        },
     )
     return (
         select(*labelled(columns))

@@ -99,6 +99,10 @@ _Avoid_: Feature, tag, category (unqualified)
 
 ### The account
 
+**Tag**:
+A label Steam's players give an app, such as roguelike, weighted by how many gave it.
+_Avoid_: Category, custom list
+
 **Account apps**:
 The apps tied to the account: on its wishlist, in its library, followed, ignored, or given a
 tracking status or custom list by the user.
