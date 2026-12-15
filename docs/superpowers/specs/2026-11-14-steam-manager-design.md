@@ -793,6 +793,31 @@ The builder's calls for part 5 (2026-12-14):
 - Left out until asked: clicking a bar to see its rows, downloading a chart, and a second series
   (it would need a second axis, or a second chart).
 
+### Steam writes (milestone 4)
+
+The owner's decisions of 2026-12-14 and 2026-12-15. What each part adds to the commands, the database and
+the web interface joins their sections as it lands.
+
+- What for: ranking the wishlist; pruning in bulk, by taking what a filter finds off the wishlist,
+  unfollowing it or ignoring it; sorting wishlist items into Steam's **wishlist categories**; changing
+  one app without opening the store; and managing the tags the user applies to apps on their store
+  pages.
+- Where: the commands and the browser both, as organizing is.
+- Order: the wishlist's additions and removals, following and ignoring; then ranking; then wishlist
+  categories; then the tags the user applies.
+- A write is a run, like a **sync**. It fetches the list it touches, sends one paced request per app with
+  progress and Stop, logs each app, then fetches the list again, so the reports show Steam's state.
+  Rejected: queueing changes for the next sync, which would do nothing when confirmed and let the
+  preview go stale; and sending inside the confirming request, which would hold the browser for
+  minutes with no progress and no Stop.
+- Each write previews what it changes, and nothing reaches Steam until the user confirms.
+- The profile records each confirmed change: when, what, the app, its outcome, and what Steam held
+  before (the rank, the date added, the wishlist categories, the reason an app is ignored).
+- Ranking sorts the wishlist report by any of its columns, previews the new ranks, then sends the whole
+  order to Steam. Kept ranges of ranks, such as `1-20` and `101-150`, leave the apps now at those ranks
+  where they are, and the rest fill the other ranks in the sort's order. The profile keeps one
+  ranking, the sort and its ranges, so ranking again after a sync is one action, still previewed.
+
 ### Later milestones
 
 Each starts with its own interview with the owner before any of its code.
@@ -805,7 +830,8 @@ Each starts with its own interview with the owner before any of its code.
    and one chart library, in five parts, the owner's order of 2026-12-12
    ([The web interface](#the-web-interface-milestone-3)).
 1. Steam writes: reorder the wishlist, add and remove wishlist items, edit **wishlist
-   categories**, follow and ignore. Each previews and changes nothing until confirmed.
+   categories**, follow and ignore, and the tags the user applies. Each previews and changes nothing
+   until confirmed ([Steam writes](#steam-writes-milestone-4)).
 1. Client protocol: licenses, PICS app and package info, PICS change feed, **library
    collections** (read-only).
 1. Extras: change feed, bundle advisor, saved filters and rankings, local Steam client data,
