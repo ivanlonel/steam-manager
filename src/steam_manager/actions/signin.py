@@ -21,6 +21,7 @@ __all__ = [
     "SCAN",
     "SIGNED_IN",
     "confirmations",
+    "discard",
     "owned",
     "pasted_token",
     "sign_out",
@@ -131,6 +132,26 @@ def pasted_token(text: str, steamid: int, *, now: datetime) -> str:
     return token
 
 
+async def discard(transport: Transport, refresh: str, steamid: int, *, why: str) -> None:
+    """
+    End at Steam a new sign-in that isn't kept.
+
+    :param transport: Talks to Steam.
+    :param refresh: The sign-in's refresh token.
+    :param steamid: Its account's SteamID64.
+    :param why: Why it isn't kept, beginning the error.
+    :raise SignInError: When Steam didn't end it, or didn't answer; it says how to end it.
+    """
+    try:
+        await revoke(transport, refresh_token=refresh, steamid=steamid)
+    except (SignInError, FetchError) as error:
+        message = (
+            f"{why}, and ending its sign-in failed ({error}): remove steam-manager from "
+            "that account's authorized devices on Steam"
+        )
+        raise SignInError(message) from error
+
+
 async def owned(transport: Transport, refresh: str, steamid: int) -> str:
     """
     Check that a new sign-in is the profile's account's, ending it at Steam when it isn't.
@@ -145,14 +166,7 @@ async def owned(transport: Transport, refresh: str, steamid: int) -> str:
     owner = token_claims(refresh).steamid
     if owner != steamid:
         wrong = f"the account that approved is {owner}, not this profile's {steamid}"
-        try:
-            await revoke(transport, refresh_token=refresh, steamid=owner)
-        except (SignInError, FetchError) as error:
-            message = (
-                f"{wrong}, and ending its sign-in failed ({error}): remove steam-manager from "
-                "that account's authorized devices on Steam"
-            )
-            raise SignInError(message) from error
+        await discard(transport, refresh, owner, why=wrong)
         message = f"{wrong}: nothing was kept"
         raise SignInError(message)
     return refresh

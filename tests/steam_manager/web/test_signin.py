@@ -401,6 +401,25 @@ def test_a_code_steam_refuses_otherwise_ends_the_sign_in(
     assert (polled.status_code, polled.json()) == (409, NOTHING)
 
 
+def test_a_code_steam_doesnt_answer_can_be_sent_again(tmp_path: Path, store: MemoryStore) -> None:
+    """A code Steam never took leaves the sign-in waiting for it."""
+    auth = Auth(account=STEAMID, confirmations=[Guard.EMAIL_CODE])
+    down: list[str] = []
+
+    def outage(request: httpx2.Request) -> int | httpx2.Response | None:
+        if "UpdateAuthSessionWithSteamGuard" in request.url.path and len(down) < 2:
+            down.append(request.url.path)
+            return 503
+        return auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=outage)) as client:
+        sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
+        codes = [sent(client, "signin/code", {"code": "BCDFG"}) for _ in range(2)]
+
+    assert [code.status_code for code in codes] == [400, 204]
+    assert "failed: HTTP 503 after 2 attempts" in codes[0].json()["error"]
+
+
 def test_a_beginning_during_a_poll_is_refused(tmp_path: Path, store: MemoryStore) -> None:
     """Another tab can't begin again while Steam answers a poll, whose sign-in goes on."""
     auth = Auth(("poll_new_url", "poll_pending"), account=STEAMID)
@@ -483,11 +502,68 @@ def test_an_approval_after_cancel_is_ended_at_steam(tmp_path: Path, store: Memor
     assert cancelled == [204]
     assert auth.revoked == [auth.refresh]
     assert recall(store, STEAMID) is None
-    assert (polled.status_code, polled.json()) == (409, NOTHING)
+    assert (polled.status_code, polled.json()) == (200, {"state": "cancelled"})
+
+
+@pytest.mark.parametrize("refused", [403, None])
+def test_an_approval_after_cancel_that_cant_be_ended_says_how(
+    tmp_path: Path, store: MemoryStore, refused: int | None
+) -> None:
+    """A cancelled sign-in Steam approved but wouldn't end is named, with how to end it."""
+    auth = Auth(("poll_approved",), account=STEAMID)
+    auth.revocation = "2"
+    clients: list[TestClient] = []
+
+    def racing(request: httpx2.Request) -> int | httpx2.Response | None:
+        if request.url.path.startswith("/IAuthenticationService/PollAuth"):
+            sent(clients[0], "signin/cancel")
+        if refused is not None and "RevokeToken" in request.url.path:
+            return refused
+        return auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        sent(client, "signin/qr")
+        polled = sent(client, "signin/poll")
+
+    assert polled.status_code == 400
+    assert polled.json()["error"].startswith(
+        f"the sign-in of {STEAMID} was cancelled once approved, and ending its sign-in failed ("
+    )
+    assert polled.json()["error"].endswith(
+        "): remove steam-manager from that account's authorized devices on Steam"
+    )
+    assert auth.refresh not in polled.text
+    assert recall(store, STEAMID) is None
+
+
+@pytest.mark.parametrize("failure", [503, None])
+def test_a_poll_steam_doesnt_answer_goes_on_waiting(
+    tmp_path: Path, store: MemoryStore, failure: int | None
+) -> None:
+    """A poll gives up after one retry, not minutes of them, and the sign-in still waits."""
+    auth = Auth(("poll_approved",), account=STEAMID)
+    down: list[str] = []
+
+    def outage(request: httpx2.Request) -> int | httpx2.Response | None:
+        if "PollAuth" in request.url.path and len(down) < 2:
+            down.append(request.url.path)
+            if failure is None:
+                message = "a simulated network error"
+                raise httpx2.ConnectError(message, request=request)
+            return failure
+        return auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=outage)) as client:
+        sent(client, "signin/qr")
+        polls = [sent(client, "signin/poll").json() for _ in range(2)]
+
+    assert polls == [{"state": "waiting"}, {"state": "signed-in", "message": SIGNED_IN}]
+    assert len(down) == 2
 
 
 @pytest.mark.parametrize(
-    ("answered", "status"), [("expired", 400), ("poll_new_url", 409), ("poll_pending", 409)]
+    ("answered", "status"), [("expired", 400), ("poll_new_url", 200), ("poll_pending", 200)]
 )
 def test_a_poll_answered_after_cancel_brings_nothing_back(
     tmp_path: Path, store: MemoryStore, answered: str, status: int

@@ -22,7 +22,7 @@ How long one connect, write or read may take before the attempt fails.
 It bounds each operation, not the attempt: an answer that keeps arriving slowly takes longer.
 """
 MAX_RETRIES: Final = 5
-"""Retries after the first attempt, as in the notebooks' ``Retry(total=5)``."""
+"""Retries after the first attempt, as in the notebooks' ``Retry(total=5)``, unless told fewer."""
 FIRST_BACKOFF_SECONDS: Final = 10.0
 """The wait before the first retry when the server gives no ``Retry-After``; it then doubles."""
 MAX_BACKOFF_SECONDS: Final = 120.0
@@ -182,6 +182,8 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         self._client = client
         self._clock = clock
         self._sleep = sleep
+        self.retries: int = MAX_RETRIES
+        """The retries after a request's first attempt: fewer where a person waits for it."""
         self._locks: dict[str, asyncio.Lock] = {}
         self._last_ended: dict[str, float] = {}
         self._failures_in_a_row: dict[str, int] = {}
@@ -402,7 +404,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
                     attempts=attempt,
                     refused_wait=wait,
                 )
-            if wait is None or attempt > MAX_RETRIES:
+            if wait is None or attempt > self.retries:
                 raise RequestFailedError(
                     request.method, endpoint, status=status, reason=reason, attempts=attempt
                 )
@@ -413,7 +415,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
                 reason,
                 wait,
                 attempt,
-                MAX_RETRIES,
+                self.retries,
             )
             await self._sleep(wait)
 

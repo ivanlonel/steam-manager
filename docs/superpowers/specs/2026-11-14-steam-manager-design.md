@@ -693,9 +693,12 @@ The builder's calls for part 4 (2026-12-14):
   after a QR beginning, after a code Steam accepted, once the user says they approved in the app
   or the email, or at once when Steam takes approvals alone or nothing. A poll answers
   `{"state": "waiting"}`, `{"state": "renewed"}` with a new QR code (Steam renewed one about
-  every 21 seconds, and hadn't ended it after 8 minutes, 2026-12-14), or
+  every 21 seconds, and hadn't ended it after 8 minutes, 2026-12-14),
   `{"state": "signed-in", "message"}` once the account that approved proves the profile's and
-  the sign-in is kept. A token answers `{"message"}`, and a sign-out `Signed out.` or
+  the sign-in is kept, or `{"state": "cancelled"}` when a cancel dropped it meanwhile. Each of these
+  requests to Steam is retried once, not five times, since somebody waits and the profile is held
+  until it ends. A poll Steam doesn't answer then, or answers with a 5xx, is `waiting`, as the page
+  asks again, and a code that didn't reach Steam can be sent again (the review of #91). A token answers `{"message"}`, and a sign-out `Signed out.` or
   `Not signed in.`, after asking
   `Sign out? Steam ends the sign-in; syncs read public data only until you sign in again.` Steam's
   refusals, no answer and the credential store's failures answer 400 with the command's messages,
@@ -713,7 +716,8 @@ The builder's calls for part 4 (2026-12-14):
   page's *Cancel*) drops the sign-in that waits and answers 204; Steam's side of it expires
   (milestone 3, part 5). It takes no hold and is never refused, as the page hides *Cancel* once
   clicked, so a poll under way checks that its sign-in still waits before it keeps an approval, and
-  ends at Steam one that doesn't.
+  ends at Steam one that doesn't. When Steam doesn't end it, the poll answers 400, which the page shows:
+  `the sign-in of <steamid> was cancelled once approved, and ending its sign-in failed (…): remove steam-manager from that account's authorized devices on Steam`.
 - The Sync page, once a run ends with code 1, shows a link under the summary,
   *Sign-in, keys and settings are on the Profile page.*; the summary keeps the command's lines.
 - Profiles: `GET /profiles` lists each profile (its grid, home country and Profile page) and
@@ -772,7 +776,8 @@ The builder's calls for part 5 (2026-12-14):
   largest first, ties by label; a number x keeps its own order, ascending, blank last, and shows
   its first 50 values.
 - Histogram: a number x in about `bins` bins of a round width, 1, 2 or 5 times a power of 10, at
-  least 1 when every value is an integer, from the minimum rounded down to that width. A bin holds
+  least 1 when every value is an integer, which are then binned exactly however large, from the
+  minimum rounded down to that width. A bin holds
   its lower bound but not its upper one; empty bins show 0; a blank, text in the column or a number
   past ±1e300, whose span could be infinite, is left out and counted.
 - Line: x's dates by year or month. Text that begins as a date (`YYYY-MM-DD`) is read by SQLite's
@@ -1257,7 +1262,8 @@ The builder's calls, where the owner set no value:
   a clock here that runs fast or slow doesn't change the wait. A `Retry-After` over five minutes
   stops the step at once: nothing more goes to that host, and the sync doesn't stall. An
   attempt times out when one connect, write or read takes over 120 s, so an answer that keeps
-  arriving slowly can take longer.
+  arriving slowly can take longer. The Profile page's sign-in requests are retried once (milestone
+  4, part 1).
 - A caller that waits the server out (`waits_out`) gets that long 429 or 5xx as a
   `ThrottledError` instead, and the host is neither stopped nor nearer its failures in a row. Only Augmented
   Steam's requests do, since its limit is an hour that ends (builder's call, 2026-11-30).

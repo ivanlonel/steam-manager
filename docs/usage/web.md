@@ -287,7 +287,9 @@ The **Sign-in** section of a profile's page signs it in as `steam-manager signin
   ([By pasting a token](signin.md#by-pasting-a-token)). It lasts at most a day and isn't renewed.
 - **Sign out** ends the sign-in at Steam and forgets it, after asking.
 - **Cancel**, while a sign-in waits, stops it: the page stops asking Steam, and a sign-in can begin
-  again.
+  again once any request already on its way to Steam ends. That takes a moment, or up to a few
+  minutes while Steam can't be reached. An approval that comes as you click is ended at Steam; if
+  that fails, the page says to remove steam-manager from the account's authorized devices.
 
 A new sign-in ends the one before, at the moment the command ends it. While the profile's sync
 runs, signing in or out is refused: wait for the run to end, or stop it. While a sign-in, a
@@ -296,6 +298,8 @@ them, from a second tab say: `the sign-in of 76561197960287930 is changing: try 
 A sync can still start while the page waits for your approval: the wait then ends with
 `a sync is running for 76561197960287930: wait for it to end, or stop it`, and you sign in again once
 the sync ends.
+While Steam can't be reached, the page goes on waiting for your approval, and a code that didn't
+reach Steam can be sent again.
 A refused key or token is emptied from its box.
 
 ## Profiles
