@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Web interface: removing a profile no longer keeps every other profile's settings and column choices waiting while Steam ends its sign-in.
 - Web interface: a chart of a column holding an infinite or enormous number leaves it out and counts it, instead of failing.
 - Web interface: a bar chart of a number column labels each bar with every digit, so two close values no longer share a label.
+- Web interface: error messages are readable in dark mode.
 
 ## [0.3.0] - 2026-12-14
 

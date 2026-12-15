@@ -2,11 +2,13 @@
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
   --series: #257de0;
+  --error: #cc0000;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --series: #338ced;
+    --error: #ff6b6b;
   }
 }
 
@@ -146,7 +148,7 @@ h1 {
 
 #error,
 .refusal {
-  color: #c00;
+  color: var(--error);
   white-space: pre-wrap;
 }
 
