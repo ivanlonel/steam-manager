@@ -24,6 +24,7 @@ from steam_manager.cli import (
     sync,
     tracking,
     web,
+    writes,
 )
 from steam_manager.cli.common import fail
 from steam_manager.profiles import default_home
@@ -53,6 +54,7 @@ __all__ = [
     "sync",
     "tracking",
     "web",
+    "writes",
 ]
 
 
@@ -84,7 +86,7 @@ def make_app(
         default_parameter=Parameter(negative_bool=(), negative_iterable=()),
     )
     app.command(profile.commands(context))
-    for module in (database, signin, sync, tracking, lists, export, igdb, itad, web):
+    for module in (database, signin, sync, tracking, lists, export, igdb, itad, web, writes):
         module.register(app, context)
     return app
 
