@@ -101,6 +101,7 @@ The owner's order (2026-12-12):
 |    3 | Syncs from the browser with progress, and syncing chosen apps on demand                | #70–#73               |
 |    4 | Sign-in, keys and profiles in the browser                                              | #74–#75, #81–#82, #85 |
 |    5 | Charts                                                                                 | #87–#88               |
+|    6 | The owner's follow-ups: names in two reports, page sizes, a wider `v_games`            |                       |
 
 The owner's decisions of 2026-12-12: the browser is for browsing and filtering the reports,
 organizing apps, running syncs, sign-in, keys and profiles, charts, and syncing chosen apps on
@@ -141,6 +142,14 @@ that draws the rows its filter keeps, with no fixed dashboard; the kinds are a b
 histogram, a line over dates and a scatter chart; a chart lives in its address alone, saved charts
 waiting for milestone 6's saved filters and rankings; and part 5 pays down all of part 4's deferred
 minors, since milestone 3 has no part 6. Its plan is `2026-12-14-m3-part5-web-charts.md`.
+
+The owner's decisions of 2026-12-15, for part 6, which follows the v0.3.0 release: `v_achievement_status`
+and `v_wishlist_category_size` name their apps and categories; the pager offers 100 rows by default, and
+500, 1000 and All besides; `v_games` shows every column the database holds once per app, the short texts
+but not the BBCode ones, and lists each app's tags by weight, genres, store categories, content
+descriptors and languages; a page carries only the columns the grid shows; and a header filter's `<>`
+stays as it is, the web guide saying that it leaves out blank values. Its plan is
+`2026-12-15-m3-part6-grid-and-games-columns.md`.
 
 ## How a stage runs
 
