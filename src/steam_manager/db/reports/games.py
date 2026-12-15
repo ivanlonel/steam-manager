@@ -37,17 +37,15 @@ __all__ = ["games"]
 
 _SHOWN_APP_COLUMNS: Final = ("name", "type", "is_listed", "steam_release_date")
 """The columns of ``app`` the notebook's columns show already."""
-_BBCODE: Final = tuple(
-    column.key for column in inspect(AppText).columns if column.key.endswith("_bbcode")
-)
-"""The long texts of ``app_text``, in BBCode, which the app page shows instead."""
 
 
 def _every_column(
     source: type[SteamBase], *, prefix: str = "", leave_out: Collection[str] = ()
 ) -> dict[str, SQLColumnExpression[Any]]:
     """
-    Name every column of a table holding one row per app, but its keys.
+    Name every column of a table holding one row per app, but its keys and its BBCode texts.
+
+    The BBCode texts are long: the app page shows them, and the owner chose the short ones only.
 
     :param source: The table's model, or its alias in the report.
     :param prefix: What each name starts with, where the column's own name would be unclear.
@@ -59,7 +57,9 @@ def _every_column(
     return {
         f"{prefix}{attribute.key}": getattr(source, attribute.key)
         for attribute in mapper.column_attrs
-        if attribute.key not in keys and attribute.key not in leave_out
+        if attribute.key not in keys
+        and attribute.key not in leave_out
+        and not attribute.key.endswith("_bbcode")
     }
 
 
@@ -161,7 +161,7 @@ def games(home_country: str) -> Report:
     columns = merged(
         notebook,
         _every_column(app, leave_out=_SHOWN_APP_COLUMNS),
-        _every_column(AppText, leave_out=_BBCODE),
+        _every_column(AppText),
         {"review_score": summary.review_score, "review_score_label": score_label(summary)},
         _summary(language, "language_"),
         _summary(unfiltered, "unfiltered_"),
