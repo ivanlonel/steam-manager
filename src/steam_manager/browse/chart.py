@@ -422,11 +422,15 @@ def _histogram(  # pylint: disable=too-many-locals  # the bounds, the step and t
         return [], [], 0
     whole = not reals
     step = nice_step(high - low, ask.bins, whole=whole)
-    if not whole:
+    if whole:
+        step = int(step)  # integers all through: past 2^53, a float holds only some of them
+        start = low // step * step
+        bins = (high - start) // step + 1
+    else:
         step = float(step)  # past SQLite's integers, an int can't be bound, nor labelled shortly
-    # Rounded first, so that 0.3 / 0.1 lands in bin 3, not 2.9999999999999996's.
-    start = math.floor(round(low / step, 9)) * step
-    bins = math.floor(round((high - start) / step, 9)) + 1
+        # Rounded first, so that 0.3 / 0.1 lands in bin 3, not 2.9999999999999996's.
+        start = math.floor(round(low / step, 9)) * step
+        bins = math.floor(round((high - start) / step, 9)) + 1
     binned = (
         f"SELECT CAST(round(({x} - ?) / ?, 9) AS INTEGER), count(*)"  # noqa: S608  # checked, run read-only
         f" FROM (\n{base}\n) AS g WHERE {numeric} GROUP BY 1"
