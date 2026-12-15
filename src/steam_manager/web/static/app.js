@@ -76,7 +76,8 @@ async function rows(url, _options, params) {
     }
     return { last_page: 1, last_row: 0, data: [] };
   }
-  // Only the shown columns, each in a parameter of its own, and the appid ticks need.
+  // Only the shown columns, each in a parameter of its own, and the appid ticks need; none when
+  // that is every column, which keeps a very wide grid's address short enough for the server.
   const query = new URLSearchParams({
     where: config.where,
     order: config.order,
@@ -84,7 +85,9 @@ async function rows(url, _options, params) {
     size: params.size === true ? 0 : params.size,
   });
   const asked = config.organize && !fields.includes("appid") ? [...fields, "appid"] : fields;
-  for (const field of asked) query.append("columns", field);
+  if (asked.length < config.columns.length) {
+    for (const field of asked) query.append("columns", field);
+  }
   try {
     const body = await getJSON(url, query);
     showError("");
