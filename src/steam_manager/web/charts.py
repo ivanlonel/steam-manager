@@ -22,6 +22,7 @@ from steam_manager.browse.chart import (
     Measure,
     Period,
     chart_ask,
+    number_text,
     read_chart,
 )
 from steam_manager.browse.grid import ColumnKind, grid_columns
@@ -151,7 +152,8 @@ def _drawn(
     :param drawn: The chart.
     :param ask: What was asked for.
     :param kinds: The grid's columns, by name.
-    :return: The figures, and the page's words: its label, caption and Data table.
+    :return: The figures, and the page's words: its label, caption and Data table, and what
+        writes a point's numbers there.
     """
     figures: dict[str, object] = {
         "kind": ask.kind,
@@ -166,6 +168,7 @@ def _drawn(
         "ask": ask,
         "described": _described(ask),
         "caption": _caption(drawn, ask, kinds),
+        "number": number_text,
         "rows": [
             (label, _figure(value))
             for label, value in zip(drawn.labels, drawn.values, strict=True)

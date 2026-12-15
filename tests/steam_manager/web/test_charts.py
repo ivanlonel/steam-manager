@@ -208,6 +208,13 @@ def test_another_sites_fetch_of_a_chart_is_refused(client: TestClient) -> None:
     )
 
 
+def test_scatter_data_table_writes_numbers_as_bars_do(client: TestClient) -> None:
+    """A scatter chart's Data table writes an integral number without a point, as labels are."""
+    page = client.get(CHART, params={"kind": "scatter", "x": "price", "y": "review_count"}).text
+
+    assert "<td>33.99</td><td>393082</td>" in page
+
+
 def test_a_scatter_point_names_its_app(client: TestClient) -> None:
     """A scatter chart's point carries its app and name, and the page the app's address."""
     page = client.get(CHART, params={"kind": "scatter", "x": "price", "y": "review_count"}).text

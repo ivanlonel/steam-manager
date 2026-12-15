@@ -44,6 +44,7 @@ __all__ = [
     "Point",
     "chart_ask",
     "nice_step",
+    "number_text",
     "read_chart",
 ]
 
@@ -214,9 +215,9 @@ def nice_step(span: float, bins: int, *, whole: bool) -> float:
     return max(step, 1) if whole else step
 
 
-def _number(value: float) -> str:
+def number_text(value: float) -> str:
     """
-    Write a number as a label, every digit kept: an integral one without a point.
+    Write a number, every digit kept: an integral one without a point.
 
     :param value: The number.
     :return: Its text.
@@ -236,7 +237,7 @@ def _label(value: object) -> str:
     if value is None:
         return BLANK
     if isinstance(value, (int, float)):
-        return _number(value)
+        return number_text(value)
     return str(value)
 
 
@@ -439,7 +440,9 @@ def _histogram(  # pylint: disable=too-many-locals  # the bounds, the step and t
         lower = round(start + place * step, decimals)
         upper = round(lower + step, decimals)
         one = whole and step == 1
-        labels.append(_number(lower) if one else f"{_number(lower)}{_DASH}{_number(upper)}")
+        labels.append(
+            number_text(lower) if one else f"{number_text(lower)}{_DASH}{number_text(upper)}"
+        )
     return labels, list(counts), counted
 
 
