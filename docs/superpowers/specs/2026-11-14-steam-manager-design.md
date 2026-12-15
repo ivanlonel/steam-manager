@@ -451,7 +451,10 @@ The builder's calls (2026-12-12):
   IsThereAnyDeal's amounts as sent, dates as text, so what the user sees is what their SQL
   compares. Pages hold 25, 50, 100 (the first), 250, 500, 1000, 2500, 5000 or 10000 rows, or every
   row the filter keeps (All, size 0 in the address and the request), the server counting the rows
-  for each. All runs under the same time limit as a page (owner's decision, 2026-12-15).
+  for each (owner's decision, 2026-12-15). All runs under the same time limit as a page, and is
+  refused, with what to do, when its rows times its columns pass 5 million values: the query's
+  limit ends before the answer is built, and every column of `v_games` was 1.6 GB of JSON, more
+  than a browser reads (builder's calls).
 - The user's SQL runs in layers of safety: a filter or an order holding a `;` outside strings and
   comments, unbalanced parentheses, or an unterminated string, quoted name or comment is refused
   with the reason; each runs on a line of its own inside parentheses; the connection is read-only

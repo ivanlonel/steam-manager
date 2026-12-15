@@ -51,7 +51,8 @@ The grid shows each value as the report or table holds it: `price` in whole unit
 ([Reports](reports.md#isthereanydeals-prices)), dates as text. What you see is what
 your SQL compares. The pager at the bottom turns the pages and chooses 25, 50, 100 (the first),
 250, 500, 1000, 2500, 5000 or 10000 rows a page, or **All**: every row the filter keeps, on one
-page, under the same 10-second limit. It counts the rows the filter keeps.
+page, under the same 10-second limit. All is refused past 5 million values, its rows times its
+shown columns: filter the rows or hide columns first. It counts the rows the filter keeps.
 
 ## Filtering and ordering
 
