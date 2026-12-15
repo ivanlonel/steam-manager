@@ -790,7 +790,9 @@ The builder's calls for part 5 (2026-12-14):
   against the grid's and quoted. A refusal shows under the form, with status 400, and nothing is
   drawn: a bad fragment, a column the grid lacks, a kind that needs a number column, the time limit
   or SQLite's own message. The page keeps no live region: nothing on it changes without a reload.
+- The form sends only the fields the kind uses, and no y while the measure is the count.
 - Look: one series, so one hue and no legend: `--series`, `#257de0`, or `#338ced` in dark mode.
+  A refusal is `--error`, as every page's errors are: `#cc0000`, or `#ff6b6b` in dark mode.
   Axis text takes the page's colour and grid lines its borders'. Bars have 4 px rounded data ends,
   histogram bins a 2 px gap, lines are 2 px and scatter markers 4 px in radius, with no animation.
   The canvas has `role="img"` and a label the server writes, such as

@@ -293,6 +293,9 @@ A new sign-in ends the one before, at the moment the command ends it. While the 
 runs, signing in or out is refused: wait for the run to end, or stop it. While a sign-in, a
 sign-out or a removal is on its way, a sync's start is refused the same way, and so is another of
 them, from a second tab say: `the sign-in of 76561197960287930 is changing: try again in a moment`.
+A sync can still start while the page waits for your approval: the wait then ends with
+`a sync is running for 76561197960287930: wait for it to end, or stop it`, and you sign in again once
+the sync ends.
 A refused key or token is emptied from its box.
 
 ## Profiles

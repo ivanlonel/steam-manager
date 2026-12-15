@@ -224,35 +224,8 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 ## Deferred minors
 
-Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
-Milestone 3, part 3 fixed or dropped those of milestone 2, part 5 and milestone 3, parts 1 and 2;
-part 4's first two pull requests fixed part 3's.
-
-**Milestone 3, part 5**
-
-- A poll's `keep` can land after a sign-out, a removal or Cancel: the holds keep syncs out, not
-  each other, so an approval at that moment leaves a token working at Steam. A per-profile lock
-  for the routes that change a sign-in, refusing with 409 while taken, would close it.
-- Only the sign-out's hold has a test: removing `changing_profile` from the removal or another
-  sign-in route passes the suite. `test_every_write_of_a_waiting_sign_in_holds_the_lock` asserts
-  no status and no write, and runs neither `code` nor `poll`.
-- A removal holds the server-wide `saving` lock across Steam's revoke, so every profile's settings
-  saves and column choices wait for it.
-- While a sign-in polls, a sync started in another tab is refused or accepted by timing;
-  `docs/usage/web.md` could say so.
-- The CHANGELOG's sign-in entry doesn't mention Cancel.
-- An infinite value (`1e999`) in a number column makes a histogram answer 500 (`OverflowError`
-  in `nice_step`), and a scatter chart write `Infinity` into its JSON, which `charts.js` can't
-  parse.
-- Bar labels use `:g`, so values past six significant digits (`0.8234561`, `0.8234562`) share
-  a label.
-- The Data table shows a scatter chart's figures raw (`393082.0`), not as a bar's are written.
-- `test_histogram_of_one_value_has_one_bin` keeps one row, not one value repeated in every row.
-- `read_chart` doesn't check the name itself, as `read_page` does; the route's `served_profile`
-  does.
-- The Chart page's refusal, like `#error`, is `#c00`: about 3.2:1 on the dark background.
-- The Chart page keeps Y enabled for a count, so the address carries a `y` nothing reads.
-- Not seen in a browser: the password sign-in's waiting message, and Chart.js's tooltips.
+Polish the reviews found and the owner chose not to fix yet, by the stage that found them. None is
+waiting: milestone 4, part 1's first pull request fixed those of milestone 3, parts 5 and 6.
 
 ## The owner's to-dos
 
