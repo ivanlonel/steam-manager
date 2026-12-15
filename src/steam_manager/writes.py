@@ -153,7 +153,8 @@ class Write:
         Count the apps already in place.
 
         :param count: How many.
-        :param was: Whether to tell it in the past, once the others are changed.
+        :param was: Whether to tell it in the past: as of the last sync, or before the others
+            changed.
         :return: Such as ``2 apps are already off the wishlist``.
         """
         one, many = ("was", "were") if was else ("is", "are")
@@ -218,15 +219,16 @@ class WritePlan:
             in place already or not in the database yet, what Steam forgets, and how long a long
             run takes; or one line when nothing would change.
         """
+        already = self.write.already(len(self.unchanged), was=True)
         if not self.changing:
-            return [f"Nothing to change: {self.write.already(len(self.unchanged))}."]
+            return [f"Nothing to change: at the last sync, {already}."]
         count = len(self.changing)
         lines = [f"{self.write.plan(count)}:"]
         lines += [f"  {planned.line()}" for planned in self.changing[:_SHOWN]]
         if count > _SHOWN:
             lines.append(f"  ...and {count - _SHOWN} more")
         if self.unchanged:
-            lines.append(f"{self.write.already(len(self.unchanged))}.")
+            lines.append(f"At the last sync, {already}.")
         if unnamed := sum(planned.name is None for planned in self.changing):
             are, them = ("isn't", "it") if unnamed == 1 else ("aren't", "them")
             lines.append(
@@ -253,7 +255,8 @@ class WriteReport:
     unchanged: list[int]
     """The apps found in place already, which weren't sent."""
     unsent: int
-    """How many apps that would change weren't sent, as the list or a host failed first."""
+    """How many apps weren't sent, as a host failed first: all of them when the list couldn't be
+    fetched, since which would change isn't known."""
     fetches: SyncReport
     """What fetching the list, before and after, did and found."""
     done: list[int] = field(default_factory=list)
@@ -263,8 +266,9 @@ class WriteReport:
 
     @property
     def complete(self) -> bool:
-        """Whether every app that would change did, and no host stopped."""
-        return not (self.failed or self.unsent or self.fetches.stopped)
+        """Whether every app that would change did, and the database shows it."""
+        fetches = self.fetches
+        return not (self.failed or self.unsent or fetches.failed or fetches.stopped)
 
     def lines(self) -> list[str]:
         """
@@ -489,9 +493,11 @@ async def apply_write(
         )
 
     fetches = await fetch()
+    if fetches.failed or fetches.stopped:
+        return WriteReport(write, [], len(set(appids)), fetches)
     plan = plan_write(profile.engine, write, appids)
     report = WriteReport(write, plan.unchanged, len(plan.changing), fetches)
-    if not plan.changing or fetches.failed or fetches.stopped:
+    if not plan.changing:
         return report
     login = StoreLogin.new(profile.settings.steamid, token)
     try:

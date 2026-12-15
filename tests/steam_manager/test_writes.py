@@ -203,7 +203,7 @@ def test_preview_names_ten_apps_and_the_time() -> None:
         "Add 300 apps to the wishlist:",
         *(f"  {appid} App {appid}" for appid in range(1, 11)),
         "  ...and 290 more",
-        "1 app is already on the wishlist.",
+        "At the last sync, 1 app was already on the wishlist.",
         "3 of them aren't in the database yet: the next sync fetches them.",
         "It takes about 5 minutes, at one app a second.",
     ]
@@ -247,7 +247,7 @@ def test_preview_of_no_change_says_so() -> None:
     """With every app in place already, the preview has one line."""
     plan = WritePlan(FOLLOW, [], [620, 400])
 
-    assert plan.lines() == ["Nothing to change: 2 apps are already followed."]
+    assert plan.lines() == ["Nothing to change: at the last sync, 2 apps were already followed."]
 
 
 def test_apply_fetches_before_and_after_and_logs_each_app(profile: OpenProfile) -> None:
@@ -382,6 +382,34 @@ def test_a_list_that_cant_be_fetched_sends_nothing(profile: OpenProfile) -> None
     assert steam.wishlist == [620, 400]
     assert (report.unsent, logged(profile)) == (2, [])
     assert report.lines() == ["2 apps weren't sent."]
+    assert not report.complete
+
+
+def test_a_list_that_cant_be_fetched_is_never_called_unchanged(profile: OpenProfile) -> None:
+    """What the last sync left isn't what Steam has: an app in place there isn't told as so."""
+    steam = FakeSteam(followed=[620])
+    load(profile, steam)
+    steam.fail = lambda _request: 403
+
+    report = applied(profile, steam, FOLLOW, [620, 620])
+
+    assert report.lines() == ["1 app wasn't sent."]
+    assert not report.complete
+
+
+def test_a_list_that_cant_be_fetched_again_leaves_the_write_incomplete(
+    profile: OpenProfile,
+) -> None:
+    """With the change made but the list not fetched again, the database doesn't show it."""
+    steam = FakeSteam(followed=[])
+    steam.fail = lambda request: (
+        403 if "GetGamesFollowed" in request.url.path and steam.followed else None
+    )
+
+    report = applied(profile, steam, FOLLOW, [620])
+
+    assert report.lines() == ["Followed 1 app."]
+    assert len(report.fetches.failed) == 1
     assert not report.complete
 
 
