@@ -1469,7 +1469,8 @@ The builder's calls:
   `itad_low_1y_amount_int` and `itad_low_3m_amount_int`. The table joins by appid and the
   home country, so no report gains a row, an app IsThereAnyDeal doesn't know shows blanks, and
   prices asked for a former home country stay hidden until a sync asks the new one.
-  `itad_game_id` stays in the table: a UUID tells a reader nothing.
+  `itad_game_id` stays out of the account reports: a UUID tells a reader little. `v_games` shows it
+  among every column held once per app (2026-12-15).
 - The user's own organization (milestone 2, part 3, the owner's decision of 2026-12-08):
   `v_games`, `v_wishlist`, `v_owned`, `v_followed` and `v_ignored` show
   `tracking_status`, `tracking_status_changed` and `custom_lists`, a JSON array of the lists'
@@ -1500,6 +1501,20 @@ The owner's decisions of 2026-12-15 (milestone 3, part 6):
 
 - `v_achievement_status` shows each app's `name` after `appid`, and `v_wishlist_category_size` each
   category's `name` after `categoryid`: the notebook's views showed only the ids.
+- `v_games` shows, after the notebook's columns, every column of each table holding one row per
+  app, read from the tables' models so that a column a later schema adds shows up by itself, its
+  keys left out: `app` (but the four the notebook's columns show), `app_text`'s short texts (not
+  the BBCode ones, which the app page shows), the filtered review summary's `review_score` and its
+  label, the language and unfiltered summaries as the account reports name them (`language_*`,
+  `unfiltered_*`, each with its label), `app_review_histogram` as `histogram_*`, the best offer and
+  its `app_offer` row as `offer_*` (its kind and id included), the home price under the account
+  reports' names but `fetched_at`, which is `price_fetched_at`, the rest of `augmented_app`,
+  `igdb_app` and `itad_app` (`itad_game_id`; not `country`), `owned_game`, `playtime`, whether the
+  app is private (`is_private`), `achievement_progress` as `achievements_*`, `wishlist_item` as
+  `wishlist_*` and `ignored_app` as `ignored_*`. Values show as stored, blank where the table has
+  no row. Lookups behind foreign keys, such as `rating_type`, stay out: they describe the agency
+  or the software, not the app. Two sets of columns naming the same column fail the build, never
+  one replacing the other (builder's calls: the order, the prefixes, the lookups).
 
 ### Loader
 

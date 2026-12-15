@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Reports: `v_achievement_status` names each app, and `v_wishlist_category_size` each category.
+- Reports: `v_games` shows every column the database holds once per app after its own: the store data, the short texts, the three review summaries, the best offer and its home price, the other sources' figures, and the library, achievement, wishlist and ignored details.
 - Web interface: the pager offers 500, 1000, 2500, 5000 and 10000 rows a page, and All, which shows every row the filter keeps on one page.
 
 ### Changed

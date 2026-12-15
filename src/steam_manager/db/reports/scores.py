@@ -45,6 +45,7 @@ __all__ = [
     "app_scores",
     "history_total",
     "labelled",
+    "merged",
     "score_label",
     "scores",
 ]
@@ -138,6 +139,27 @@ def scores(totals: type[AppReviewTotal]) -> dict[str, SQLColumnExpression[Any]]:
         "bayes_avg": case((total > 0, bayes)),
         "wilson_score": wilson,
     }
+
+
+def merged(*parts: Columns) -> dict[str, SQLColumnExpression[Any]]:
+    r"""
+    Join a report's sets of columns in order, refusing a name two sets share.
+
+    Merging dicts would keep the later column silently, so a column a later schema adds under a
+    name the report already shows would replace that one unnoticed.
+
+    :param \*parts: The sets of columns, in order.
+    :return: Their columns, in order, by name.
+    :raise ValueError: When two sets name the same column; the message names it.
+    """
+    joined: dict[str, SQLColumnExpression[Any]] = {}
+    for part in parts:
+        for name, column in part.items():
+            if name in joined:
+                message = f"two sets of columns name {name!r}"
+                raise ValueError(message)
+            joined[name] = column
+    return joined
 
 
 def score_label(summary: type[AppReviewSummary]) -> ColumnElement[Any]:

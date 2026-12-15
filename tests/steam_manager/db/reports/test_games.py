@@ -7,15 +7,21 @@ from sqlalchemy import insert, text, update
 from steam_manager.db.engine import open_database
 from steam_manager.db.reports import create_views
 from steam_manager.db.schema import SteamBase
-from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.account import IgnoredApp, WishlistItem
+from steam_manager.db.schema.apps import App, AppText
+from steam_manager.db.schema.augmented import AugmentedApp
+from steam_manager.db.schema.igdb import IgdbApp
+from steam_manager.db.schema.itad import ItadApp
+from steam_manager.db.schema.library import AchievementProgress, OwnedGame, Playtime
 from steam_manager.db.schema.offers import AppOffer, Offer, OfferPrice
-from steam_manager.db.schema.reviews import AppReviewTotal
+from steam_manager.db.schema.reviews import AppReviewHistogram, AppReviewSummary, AppReviewTotal
 from steam_manager.db.user_schema import upgrade_user_tables
 from tests.steam_manager.db.reports._parity import mismatches, notebook_view, report_view
 from tests.steam_manager.db.reports._samples import (
     AUGMENTED,
     AUGMENTED_COLUMNS,
     FALLBACK_WITH_HOME_PRICE,
+    FULL_GAME,
     IGDB,
     IGDB_COLUMNS,
     ITAD,
@@ -33,6 +39,78 @@ if TYPE_CHECKING:
 
 ACCOUNT_COLUMNS: Final = ("on_notion",)
 """The notebook's column that is the owner's own: Notion's flag, never shown."""
+
+BBCODE: Final = frozenset(
+    column.name for column in AppText.__table__.columns if column.name.endswith("_bbcode")
+)
+"""The long texts of ``app_text``, in BBCode."""
+
+ONE_PER_APP: Final[tuple[tuple[type[SteamBase], str, frozenset[str]], ...]] = (
+    (App, "", frozenset()),
+    (AppText, "", BBCODE),
+    (AppReviewSummary, "", frozenset()),
+    (AppReviewSummary, "language_", frozenset()),
+    (AppReviewSummary, "unfiltered_", frozenset()),
+    (AppReviewHistogram, "histogram_", frozenset()),
+    (AppOffer, "offer_", frozenset({"is_best"})),
+    (Offer, "offer_", frozenset()),
+    (OfferPrice, "", frozenset({"fetched_at"})),
+    (AugmentedApp, "", frozenset()),
+    (IgdbApp, "", frozenset()),
+    (ItadApp, "", frozenset({"country"})),
+    (OwnedGame, "", frozenset()),
+    (Playtime, "", frozenset()),
+    (AchievementProgress, "achievements_", frozenset()),
+    (WishlistItem, "wishlist_", frozenset()),
+    (IgnoredApp, "ignored_", frozenset()),
+)
+"""Each table holding one row per app, the prefix of its columns, and those left out."""
+
+WIDE: Final[Sample] = {
+    **FULL_GAME,
+    **ITAD,
+    "augmented_app": [{**AUGMENTED["augmented_app"][0], "wsgf_4k": "Gold"}],
+    "app_text": [
+        {
+            "appid": 620,
+            "short_description": "The sequel.",
+            "full_description_bbcode": "[b]Long[/b]",
+        }
+    ],
+    "app_review_histogram": [{"appid": 620, "rollup_type": "week"}],
+    "offer_price": [
+        {**FULL_GAME["offer_price"][0], "fetched_at": "2026-12-01 00:00:00"},
+        *FULL_GAME["offer_price"][1:],
+    ],
+    "owned_game": [{"appid": 620, "library_name": "Portal 2 (library)"}],
+    "playtime": [{"appid": 620, "playtime_forever": 600}],
+    "private_app": [{"appid": 620}],
+    "achievement_progress": [{"appid": 620, "unlocked": 51, "total": 51}],
+    "wishlist_item": [{"appid": 620, "position": 1, "priority": 3}],
+    "ignored_app": [{"appid": 620, "reason": "owned elsewhere"}],
+}
+"""Portal 2 with a row in every table holding one row per app."""
+
+WIDE_VALUES: Final = {
+    "store_url_path_override": "app/620/Portal_2_Override/",
+    "short_description": "The sequel.",
+    "language_review_count": 300000,
+    "unfiltered_review_score_label": "Overwhelmingly Positive",
+    "histogram_rollup_type": "week",
+    "offer_name": "Portal 2",
+    "offer_package_group": "default",
+    "final_price_in_cents": 3699,
+    "price_fetched_at": "2026-12-01 00:00:00",
+    "wsgf_4k": "Gold",
+    "itad_game_id": "018d937f-21e1-728e-86d7-9acb3c59f2bb",
+    "library_name": "Portal 2 (library)",
+    "playtime_forever": 600,
+    "is_private": 1,
+    "achievements_unlocked": 51,
+    "wishlist_priority": 3,
+    "ignored_reason": "owned elsewhere",
+}
+"""One column of each of those tables, and its value for Portal 2 in :data:`WIDE`."""
 
 
 def _priced(appid: int, store_country: str, prices: dict[str, tuple[int, int]]) -> Sample:
@@ -144,7 +222,7 @@ GAMES: Final[Sample] = {
 
 
 def test_games_has_the_notebooks_columns_less_the_owners_own(tmp_path: Path) -> None:
-    """The notebook's columns but Notion's flag, the tracking status's three in its place."""
+    """The notebook's columns lead, but Notion's flag, the tracking status's three in its place."""
     notebooks = list(notebook_view("v_games", {}).columns)
     status = notebooks.index("status")
     notebooks[status : status + 1] = TRACKING_COLUMNS
@@ -154,7 +232,45 @@ def test_games_has_the_notebooks_columns_less_the_owners_own(tmp_path: Path) -> 
     after = expected.index("steam_release_date") + 1
     expected[after:after] = OUTSIDE_COLUMNS
 
-    assert report_view(tmp_path, "v_games", {}).columns == expected
+    assert report_view(tmp_path, "v_games", {}).columns[: len(expected)] == expected
+
+
+def test_games_shows_every_column_of_the_tables_one_per_app(tmp_path: Path) -> None:
+    """Each table holding one row per app shows each column, prefixed where its name is unclear."""
+    columns = report_view(tmp_path, "v_games", {}).columns
+    expected = [
+        f"{prefix}{column.name}"
+        for model, prefix, left_out in ONE_PER_APP
+        for column in model.__table__.columns
+        if not column.primary_key and column.name not in left_out
+    ]
+
+    assert [name for name in expected if name not in columns] == []
+    assert {"offer_kind", "offer_id", "price_fetched_at", "is_private"} <= set(columns)
+    assert {"country", "fetched_at", "is_best", "offer_is_best"}.isdisjoint(columns)
+
+
+def test_games_leaves_out_the_bbcode_texts(tmp_path: Path) -> None:
+    """The short texts show and the BBCode ones don't: the app page and app_text hold those."""
+    columns = report_view(tmp_path, "v_games", {}).columns
+    texts = [column.name for column in AppText.__table__.columns if column.name != "appid"]
+
+    assert [text for text in texts if text.endswith("_bbcode") and text in columns] == []
+    assert [text for text in texts if not text.endswith("_bbcode") and text not in columns] == []
+
+
+def test_games_shows_an_apps_own_rows(tmp_path: Path) -> None:
+    """Each table's row for the app shows in its columns."""
+    (row,) = (row for row in report_view(tmp_path, "v_games", WIDE).rows if row["appid"] == 620)
+
+    assert {column: row[column] for column in WIDE_VALUES} == WIDE_VALUES
+
+
+def test_games_column_names_are_unique(tmp_path: Path) -> None:
+    """No two columns share a name, which SQLite would rename."""
+    columns = report_view(tmp_path, "v_games", {}).columns
+
+    assert len(set(columns)) == len(columns)
 
 
 def test_games_shows_the_tracking_status_after_followed(tmp_path: Path) -> None:

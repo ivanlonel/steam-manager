@@ -3,9 +3,9 @@
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from sqlalchemy import func
+from sqlalchemy import func, literal
 
-from steam_manager.db.reports.scores import labelled
+from steam_manager.db.reports.scores import labelled, merged
 from tests.steam_manager.db.reports._parity import mismatches, notebook_view, report_view
 
 if TYPE_CHECKING:
@@ -137,3 +137,16 @@ def test_a_column_of_unknown_type_is_refused() -> None:
     """A report column whose type SQLAlchemy can't tell is an error, not an untyped view column."""
     with pytest.raises(TypeError, match="'mystery'"):
         labelled({"mystery": func.mystery()})
+
+
+def test_merged_joins_column_sets_in_order() -> None:
+    """Column sets join in the order given, each column in its set's order."""
+    joined = merged({"a": literal(1), "b": literal(2)}, {"c": literal(3)})
+
+    assert list(joined) == ["a", "b", "c"]
+
+
+def test_merged_refuses_a_name_twice() -> None:
+    """A name two sets both hold is refused, not silently replaced by the later one."""
+    with pytest.raises(ValueError, match="'a'"):
+        merged({"a": literal(1)}, {"a": literal(2)})

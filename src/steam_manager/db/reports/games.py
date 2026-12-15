@@ -1,38 +1,84 @@
 """The games report: every app with review totals, with its scores, price and account flags."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import Text, and_, case, exists, func, select
+from sqlalchemy import Text, and_, case, exists, func, inspect, select
 from sqlalchemy.orm import aliased
 
-from steam_manager.db.reports.scores import labelled, scores
+from steam_manager.db.reports.scores import labelled, merged, score_label, scores
 from steam_manager.db.reports.store_columns import (
     itad_columns,
     outside_columns,
     tracking_columns,
 )
 from steam_manager.db.schema.account import FollowedApp, IgnoredApp, WishlistItem
-from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.apps import App, AppText
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.igdb import IgdbApp
 from steam_manager.db.schema.itad import ItadApp
-from steam_manager.db.schema.library import OwnedGame
-from steam_manager.db.schema.offers import AppOffer, OfferPrice
-from steam_manager.db.schema.reviews import AppReviewSummary, AppReviewTotal
+from steam_manager.db.schema.library import AchievementProgress, OwnedGame, Playtime, PrivateApp
+from steam_manager.db.schema.offers import AppOffer, Offer, OfferPrice
+from steam_manager.db.schema.reviews import AppReviewHistogram, AppReviewSummary, AppReviewTotal
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
+    from sqlalchemy import SQLColumnExpression
+
     from steam_manager.db.reports.scores import Columns, Report
+    from steam_manager.db.schema import SteamBase
 
 __all__ = ["games"]
+
+_SHOWN_APP_COLUMNS: Final = ("name", "type", "is_listed", "steam_release_date")
+"""The columns of ``app`` the notebook's columns show already."""
+_BBCODE: Final = tuple(
+    column.key for column in inspect(AppText).columns if column.key.endswith("_bbcode")
+)
+"""The long texts of ``app_text``, in BBCode, which the app page shows instead."""
+
+
+def _every_column(
+    source: type[SteamBase], *, prefix: str = "", leave_out: Collection[str] = ()
+) -> dict[str, SQLColumnExpression[Any]]:
+    """
+    Name every column of a table holding one row per app, but its keys.
+
+    :param source: The table's model, or its alias in the report.
+    :param prefix: What each name starts with, where the column's own name would be unclear.
+    :param leave_out: Columns not to name, such as those the report shows already.
+    :return: The columns, in the table's order, by name.
+    """
+    mapper = inspect(source).mapper
+    keys = {column.key for column in mapper.primary_key}
+    return {
+        f"{prefix}{attribute.key}": getattr(source, attribute.key)
+        for attribute in mapper.column_attrs
+        if attribute.key not in keys and attribute.key not in leave_out
+    }
+
+
+def _summary(summary: type[AppReviewSummary], prefix: str) -> dict[str, SQLColumnExpression[Any]]:
+    """
+    Name a review summary's columns, its score's label among them.
+
+    :param summary: The summary's alias.
+    :param prefix: What each name starts with: the summary's scope.
+    :return: The count, the percentage, the score and its label, by name.
+    """
+    label = score_label(summary)
+    return {**_every_column(summary, prefix=prefix), f"{prefix}review_score_label": label}
 
 
 def games(home_country: str) -> Report:
     """
     Build the games report: one row per app with review totals, ordered by appid.
 
-    The price shows only for apps the home store described, in its currency, as the notebook
-    showed only Brazilian prices. The library and ignored apps are known only to a sync signed
-    in. The tracking status and custom lists are the user's own data.
+    The notebook's columns come first, then every column of each table holding one row per app,
+    the short texts but not the BBCode ones. The price shows only for apps the home store
+    described, in its currency, as the notebook showed only Brazilian prices. The library and
+    ignored apps are known only to a sync signed in. The tracking status and custom lists are
+    the user's own data.
 
     :param home_country: The profile's home country.
     :return: The query behind ``v_games``.
@@ -40,9 +86,16 @@ def games(home_country: str) -> Report:
     totals = aliased(AppReviewTotal, name="s")
     app = aliased(App, name="a")
     summary = aliased(AppReviewSummary, name="f")
+    language = aliased(AppReviewSummary, name="l")
+    unfiltered = aliased(AppReviewSummary, name="u")
     best = aliased(AppOffer, name="o")
+    offer = aliased(Offer, name="x")
     price = aliased(OfferPrice, name="p")
-    columns: Columns = {
+    # Aliased, so that the flags' EXISTS below reads the tables, not these joins.
+    wished = aliased(WishlistItem, name="w")
+    library = aliased(OwnedGame, name="g")
+    ignored = aliased(IgnoredApp, name="i")
+    notebook: Columns = {
         "appid": totals.appid,
         "name": app.name,
         "type": app.type,
@@ -64,12 +117,42 @@ def games(home_country: str) -> Report:
         # Where the notebook had its status: the glossary's term, and when and in what lists.
         **tracking_columns(totals.appid),
     }
+    columns = merged(
+        notebook,
+        _every_column(app, leave_out=_SHOWN_APP_COLUMNS),
+        _every_column(AppText, leave_out=_BBCODE),
+        {"review_score": summary.review_score, "review_score_label": score_label(summary)},
+        _summary(language, "language_"),
+        _summary(unfiltered, "unfiltered_"),
+        _every_column(AppReviewHistogram, prefix="histogram_"),
+        {"offer_kind": offer.kind, "offer_id": offer.id},
+        _every_column(best, prefix="offer_", leave_out={"is_best"}),
+        _every_column(offer, prefix="offer_"),
+        _every_column(price, leave_out={"fetched_at"}),
+        {"price_fetched_at": price.fetched_at},
+        _every_column(AugmentedApp, leave_out=outside_columns()),
+        _every_column(IgdbApp, leave_out=outside_columns()),
+        _every_column(ItadApp, leave_out={*itad_columns(), "country"}),
+        _every_column(library),
+        _every_column(Playtime),
+        {"is_private": exists().where(PrivateApp.appid == totals.appid)},
+        _every_column(AchievementProgress, prefix="achievements_"),
+        _every_column(wished, prefix="wishlist_"),
+        _every_column(ignored, prefix="ignored_"),
+    )
     return (
         select(*labelled(columns))
         .select_from(totals)
         .join(app, app.appid == totals.appid)
+        .outerjoin(AppText, AppText.appid == totals.appid)
         .outerjoin(summary, and_(summary.appid == totals.appid, summary.scope == "filtered"))
+        .outerjoin(language, and_(language.appid == totals.appid, language.scope == "language"))
+        .outerjoin(
+            unfiltered, and_(unfiltered.appid == totals.appid, unfiltered.scope == "unfiltered")
+        )
+        .outerjoin(AppReviewHistogram, AppReviewHistogram.appid == totals.appid)
         .outerjoin(best, and_(best.appid == totals.appid, best.is_best.is_(True)))
+        .outerjoin(offer, and_(offer.kind == best.kind, offer.id == best.id))
         .outerjoin(
             price,
             and_(
@@ -82,5 +165,10 @@ def games(home_country: str) -> Report:
         .outerjoin(AugmentedApp, AugmentedApp.appid == totals.appid)
         .outerjoin(IgdbApp, IgdbApp.appid == totals.appid)
         .outerjoin(ItadApp, and_(ItadApp.appid == totals.appid, ItadApp.country == home_country))
+        .outerjoin(library, library.appid == totals.appid)
+        .outerjoin(Playtime, Playtime.appid == totals.appid)
+        .outerjoin(AchievementProgress, AchievementProgress.appid == totals.appid)
+        .outerjoin(wished, wished.appid == totals.appid)
+        .outerjoin(ignored, ignored.appid == totals.appid)
         .order_by(totals.appid)
     )
