@@ -146,6 +146,21 @@ def test_histogram_of_integers_bins_at_least_one_wide(reader: Engine) -> None:
     assert (drawn.labels, drawn.values, drawn.left_out) == (["1", "2", "3"], [1, 1, 1], 1)
 
 
+@pytest.mark.parametrize(
+    ("value", "bins"), [(76561197960287930, 20), (4716557433114954149, 10), (2**63 - 1, 50)]
+)
+def test_histogram_bins_integers_past_a_floats_precision(
+    tmp_path: Path, value: int, bins: int
+) -> None:
+    """Integers too large for a float, as a SteamID64 is, bin and label exactly."""
+    twice = f"INSERT INTO t (n) VALUES ({value}), ({value})"  # noqa: S608  # the test's own integer
+    engine = made_reader(tmp_path, TABLE, twice)
+    drawn = chart(engine, ChartAsk(ChartKind.HISTOGRAM, "n", bins=bins))
+    engine.dispose()
+
+    assert (drawn.labels, drawn.values) == ([str(value)], [2])
+
+
 def test_histogram_leaves_out_text_in_a_number_column(tmp_path: Path) -> None:
     """Text stored in a number column is left out and counted."""
     engine = made_reader(tmp_path, TABLE, ROWS, "INSERT INTO t (score) VALUES ('n/a')")
