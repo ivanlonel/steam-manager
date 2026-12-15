@@ -157,7 +157,7 @@ The owner's order (2026-12-15):
 
 | Part | Stage                                                                                                   | Pull request |
 | ---: | ------------------------------------------------------------------------------------------------------- | ------------ |
-|    1 | Add to and remove from the wishlist, follow and ignore: the minors, then the commands, then the browser | #91          |
+|    1 | Add to and remove from the wishlist, follow and ignore: the minors, then the commands, then the browser | #91, #92     |
 |    2 | Rank the wishlist                                                                                       |              |
 |    3 | Sort the wishlist into Steam's wishlist categories                                                      |              |
 |    4 | The tags the user applies to apps                                                                       |              |
