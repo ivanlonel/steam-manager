@@ -36,7 +36,11 @@ no sync has fetched yet is there too, its store data blank until one does.
 `v_games`
 : Every app with review totals: its type, whether the store lists it, its reviews and scores,
 its price, its release date, whether it is on the wishlist, owned, ignored or followed, and its
-tracking status and custom lists.
+tracking status and custom lists. Then every column the database holds once per app: its store
+data, its short texts (not the long descriptions, which its page in the web interface shows), its
+three review summaries, its best offer (`offer_*`) and home price, the other sources' figures, its
+play times, achievements (`achievements_*`), wishlist entry (`wishlist_*`) and why it is ignored
+(`ignored_reason`), each blank where the database has nothing.
 
 `v_app_scores`
 : Every app's review summary, totals and scores.
