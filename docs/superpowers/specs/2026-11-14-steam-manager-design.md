@@ -678,8 +678,8 @@ The builder's calls for part 4 (2026-12-14):
   `…/signin/token`, `…/signin/cancel`, `GET …/signin/qr.svg`, `POST …/signout`): the command's ways as a series of
   requests, each talking to Steam through connections of its own, a poll asking once. The
   challenge that waits for the account's owner stays in the server's memory, by profile, never a
-  token: a new beginning replaces it, an error or the end drops it unless a newer beginning
-  replaced it already, and a pasted token that is refused leaves it. The
+  token: a new beginning replaces it, an error, the end or a cancel drops it, and a pasted token
+  that is refused leaves it. The
   sign-in the profile had ends at the command's moments: before a QR code, once Steam accepts the
   password and offers a confirmation steam-manager can give, and once a pasted token checks out.
   A QR beginning answers `{"state": "scan", "interval"}`, and its code is an SVG image, black on
@@ -706,9 +706,14 @@ The builder's calls for part 4 (2026-12-14):
   The other way round, each of those requests, and a removal, holds the profile while it runs, and
   a sync started meanwhile answers 409
   `<steamid>'s sign-in or profile is changing: start the sync once that ends`: else the sync could
-  renew the sign-in a sign-out had just ended, and keep the new token working at Steam. Holds are
-  counted, so two tabs' may overlap. A cancel (`POST …/signin/cancel`, the page's *Cancel*)
-  drops the sign-in that waits and answers 204; Steam's side of it expires (milestone 3, part 5).
+  renew the sign-in a sign-out had just ended, and keep the new token working at Steam. One of
+  them holds a profile at a time, and any other sent meanwhile, from another tab say, answers 409
+  `the sign-in of <steamid> is changing: try again in a moment`: else a poll's approval could be
+  kept after a sign-out or a removal (milestone 4, part 1). A cancel (`POST …/signin/cancel`, the
+  page's *Cancel*) drops the sign-in that waits and answers 204; Steam's side of it expires
+  (milestone 3, part 5). It takes no hold and is never refused, as the page hides *Cancel* once
+  clicked, so a poll under way checks that its sign-in still waits before it keeps an approval, and
+  ends at Steam one that doesn't.
 - The Sync page, once a run ends with code 1, shows a link under the summary,
   *Sign-in, keys and settings are on the Profile page.*; the summary keeps the command's lines.
 - Profiles: `GET /profiles` lists each profile (its grid, home country and Profile page) and

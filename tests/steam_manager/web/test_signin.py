@@ -4,6 +4,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final, override
 
 import httpx2
+import pytest
 
 from steam_manager.actions.signin import APPROVE, CODE, SCAN, SIGNED_IN
 from steam_manager.credentials import SignIn, recall, remember
@@ -26,7 +27,6 @@ if TYPE_CHECKING:
     import threading
     from pathlib import Path
 
-    import pytest
     from fastapi.testclient import TestClient
     from httpx2 import Response
 
@@ -38,6 +38,8 @@ NOTHING: Final = {"error": f"no sign-in is going on for {STEAMID}"}
 """What a code or a poll says when no sign-in waits."""
 CHANGING: Final = f"{STEAMID}'s sign-in or profile is changing: start the sync once that ends"
 """What a sync's start says while the profile's sign-in or the profile changes."""
+BUSY: Final = {"error": f"the sign-in of {STEAMID} is changing: try again in a moment"}
+"""What another change of the sign-in, or a removal, says meanwhile."""
 FIRST_CLIENT: Final = "1000000000000000001"
 """The client id the recorded QR beginning gives."""
 
@@ -399,17 +401,15 @@ def test_a_code_steam_refuses_otherwise_ends_the_sign_in(
     assert (polled.status_code, polled.json()) == (409, NOTHING)
 
 
-def test_a_poll_that_lands_after_a_new_beginning_leaves_it(
-    tmp_path: Path, store: MemoryStore
-) -> None:
-    """A poll Steam answers after another tab began again doesn't replace the newer sign-in."""
+def test_a_beginning_during_a_poll_is_refused(tmp_path: Path, store: MemoryStore) -> None:
+    """Another tab can't begin again while Steam answers a poll, whose sign-in goes on."""
     auth = Auth(("poll_new_url", "poll_pending"), account=STEAMID)
     clients: list[TestClient] = []
-    begun_again: list[int] = []
+    begun_again: list[Response] = []
 
     def racing(request: httpx2.Request) -> httpx2.Response | None:
         if request.url.path.startswith("/IAuthenticationService/PollAuth") and not begun_again:
-            begun_again.append(sent(clients[0], "signin/qr").status_code)
+            begun_again.append(sent(clients[0], "signin/qr"))
         return auth(request)
 
     with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
@@ -418,37 +418,72 @@ def test_a_poll_that_lands_after_a_new_beginning_leaves_it(
         renewed = sent(client, "signin/poll").json()
         sent(client, "signin/poll")
 
-    assert begun_again == [200]
+    assert [(answer.status_code, answer.json()) for answer in begun_again] == [(409, BUSY)]
     assert renewed == {"state": "renewed"}
-    assert auth.polled == [FIRST_CLIENT, FIRST_CLIENT]
+    assert auth.polled == [FIRST_CLIENT, "1000000000000000002"]
 
 
-def test_a_failed_beginning_leaves_a_newer_one(tmp_path: Path, store: MemoryStore) -> None:
-    """A beginning that fails after another tab's succeeded leaves that newer sign-in waiting."""
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("signin/qr", {}),
+        ("signin/password", {"account_name": "gaben", "password": "pw"}),
+        ("signin/code", {"code": "BCDFG"}),
+        ("signin/poll", {}),
+        ("signin/token", {"token": "garbage"}),
+        ("signout", {}),
+        ("remove", {}),
+    ],
+)
+def test_every_route_that_changes_a_sign_in_refuses_while_another_holds_it(
+    tmp_path: Path, store: MemoryStore, path: str, body: dict[str, str]
+) -> None:
+    """While a sign-out ends the sign-in at Steam, any other change of it is refused, undone."""
+    old = old_sign_in(store)
     auth = Auth(account=STEAMID)
     clients: list[TestClient] = []
-    newer: list[int] = []
+    answers: list[tuple[int, object]] = []
+    kept: list[SignIn | None] = []
 
-    def racing(request: httpx2.Request) -> int | httpx2.Response | None:
-        if (
-            request.url.path.startswith("/IAuthenticationService/BeginAuthSessionViaQR")
-            and not newer
-        ):
-            newer.append(0)  # marked first: the newer beginning comes through here too
-            newer[0] = sent(clients[0], "signin/qr").status_code
-            return 403
+    def racing(request: httpx2.Request) -> httpx2.Response | None:
+        if "RevokeToken" in request.url.path and not answers:
+            answers.append((0, None))  # marked first: a change let through comes here too
+            answer = sent(clients[0], path, body)
+            answers[0] = (answer.status_code, answer.json())
+            kept.append(recall(store, STEAMID))
+        return auth(request)
+
+    steam = FakeSteam(fail=racing)
+    with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
+        clients.append(client)
+        signed_out = sent(client, "signout")
+
+    assert answers == [(409, BUSY)]
+    assert kept == [old]
+    assert signed_out.json() == {"message": "Signed out."}
+    assert auth.revoked == [old.token]
+
+
+def test_an_approval_after_cancel_is_ended_at_steam(tmp_path: Path, store: MemoryStore) -> None:
+    """Cancelled while Steam answers a poll with the approval, the sign-in is ended, not kept."""
+    auth = Auth(("poll_approved",), account=STEAMID)
+    clients: list[TestClient] = []
+    cancelled: list[int] = []
+
+    def racing(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path.startswith("/IAuthenticationService/PollAuth"):
+            cancelled.append(sent(clients[0], "signin/cancel").status_code)
         return auth(request)
 
     with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
         clients.append(client)
-        failed = sent(client, "signin/qr")
+        sent(client, "signin/qr")
         polled = sent(client, "signin/poll")
-        code = client.get(f"/p/{STEAMID}/signin/qr.svg")
 
-    assert newer == [200]
-    assert failed.status_code == 400
-    assert polled.json() == {"state": "waiting"}
-    assert code.status_code == 200
+    assert cancelled == [204]
+    assert auth.revoked == [auth.refresh]
+    assert recall(store, STEAMID) is None
+    assert (polled.status_code, polled.json()) == (409, NOTHING)
 
 
 class _CheckedWrites(dict[int, object]):
@@ -516,16 +551,26 @@ def test_every_write_of_a_waiting_sign_in_holds_the_lock(
         fields["_pending"] = checked[-1]
 
     monkeypatch.setattr("steam_manager.web.signin._SignIns.__init__", init)
-    auth = Auth(account=STEAMID, confirmations=[Guard.DEVICE_CODE])
+    polls = ("poll_new_url", "poll_approved")
+    auth = Auth(polls, account=STEAMID, confirmations=[Guard.DEVICE_CODE])
     token = fake_token(STEAMID, NOON + timedelta(hours=1))
     with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
-        sent(client, "signin/qr")
-        sent(client, "signin/cancel")
-        sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
-        sent(client, "signin/token", {"token": f"{STEAMID}%7C%7C{token}"})
-        sent(client, "signin/qr")
-        sent(client, "signout")
+        statuses = [
+            sent(client, path, body).status_code
+            for path, body in (
+                ("signin/qr", {}),
+                ("signin/poll", {}),  # renews its code
+                ("signin/cancel", {}),
+                ("signin/password", {"account_name": "gaben", "password": "pw"}),
+                ("signin/code", {"code": auth.code}),
+                ("signin/poll", {}),  # approved
+                ("signin/token", {"token": f"{STEAMID}%7C%7C{token}"}),
+                ("signin/qr", {}),
+                ("signout", {}),
+            )
+        ]
 
+    assert statuses == [200, 200, 204, 200, 204, 200, 200, 200, 200]
     assert checked[0].unlocked == []
 
 

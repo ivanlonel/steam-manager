@@ -313,19 +313,20 @@ def test_running_names_the_profile_whose_run_goes_on() -> None:
     assert runs.running() is None
 
 
-def test_a_held_profile_starts_once_every_hold_is_released() -> None:
-    """Holds overlap, as two tabs' may: a profile's sync starts only once each is released."""
+def test_a_second_hold_is_refused() -> None:
+    """One change holds a profile at a time, and its sync starts only once that one released it."""
     runs, gate = Runs(), threading.Event()
     gate.set()
-    assert runs.hold(STEAMID)
-    assert runs.hold(STEAMID)
 
-    runs.release(STEAMID)
+    held = [runs.hold(STEAMID), runs.hold(STEAMID)]
     with pytest.raises(ChangingError, match="sign-in or profile is changing"):
         runs.start(STEAMID, "sync", gated(gate))
     runs.release(STEAMID)
+    held.append(runs.hold(STEAMID))
+    runs.release(STEAMID)
     started = runs.start(STEAMID, "sync", gated(gate))
 
+    assert held == ["held", "changing", "held"]
     assert started is None
     assert settled(runs, STEAMID)["state"] == "ended"
 
@@ -338,5 +339,5 @@ def test_a_running_profile_cant_be_held() -> None:
     held = [runs.hold(STEAMID), runs.hold(STEAMID + 1)]
     gate.set()
 
-    assert held == [False, True]
+    assert held == ["running", "held"]
     settled(runs, STEAMID)

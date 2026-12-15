@@ -5,7 +5,6 @@ import contextlib
 import logging
 import threading
 from typing import Final, Literal, TypedDict, override
-lazy from collections import Counter  # used once a Runs is made
 lazy from collections.abc import Callable, Coroutine  # the docs read the type aliases
 
 from steam_manager.sync import Part, Progress
@@ -200,7 +199,7 @@ class Runs:
         self._lock = threading.Lock()
         self._current: _Run | None = None
         self._last: dict[int, _Run] = {}
-        self._held: Counter[int] = Counter()  # a count: two tabs' holds may overlap
+        self._held: set[int] = set()
 
     def start(self, steamid: int, what: What, work: Work) -> int | None:
         """
@@ -216,7 +215,7 @@ class Runs:
             current = self._current
             if current is not None and current.state == "running":
                 return current.steamid
-            if self._held[steamid]:
+            if steamid in self._held:
                 message = (
                     f"{steamid}'s sign-in or profile is changing: start the sync once that ends"
                 )
@@ -270,33 +269,35 @@ class Runs:
             with self._lock:
                 run.state, run.outcome, run.reason = state, outcome, reason
 
-    def hold(self, steamid: int) -> bool:
+    def hold(self, steamid: int) -> Literal["held", "running", "changing"]:
         """
-        Keep a profile's syncs from starting while its sign-in, or the profile itself, changes.
+        Hold a profile for one change of its sign-in, or of the profile itself, at a time.
 
         A run would read the sign-in as it starts and renew it, and keep the renewed token after
-        a sign-out forgot the old one, leaving it working at Steam. Each hold is released once.
+        a sign-out forgot the old one, leaving it working at Steam. So would a poll, whose
+        approval another change meanwhile would leave out of reach.
 
         :param steamid: The profile's SteamID64.
-        :return: Whether it is held: not while the profile's sync runs.
+        :return: ``held``, to be released once; or, holding nothing, ``running`` while the
+            profile's sync runs, or ``changing`` while another change holds it.
         """
         with self._lock:
             current = self._current
             if current is not None and current.state == "running" and current.steamid == steamid:
-                return False
-            self._held[steamid] += 1
-            return True
+                return "running"
+            if steamid in self._held:
+                return "changing"
+            self._held.add(steamid)
+            return "held"
 
     def release(self, steamid: int) -> None:
         """
-        Release one hold on a profile.
+        Release the hold on a profile.
 
         :param steamid: The profile's SteamID64.
         """
         with self._lock:
-            self._held[steamid] -= 1
-            if self._held[steamid] <= 0:
-                del self._held[steamid]
+            self._held.discard(steamid)
 
     def forget(self, steamid: int) -> None:
         """
