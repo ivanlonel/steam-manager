@@ -1492,6 +1492,11 @@ The builder's calls:
   price at home can belong to an offer that doesn't hold the app there, so an app another store
   described never borrows it.
 
+The owner's decisions of 2026-12-15 (milestone 3, part 6):
+
+- `v_achievement_status` shows each app's `name` after `appid`, and `v_wishlist_category_size` each
+  category's `name` after `categoryid`: the notebook's views showed only the ids.
+
 ### Loader
 
 - Input: archived answers. Output: rows. It never touches the network.

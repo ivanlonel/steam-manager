@@ -87,7 +87,7 @@ def test_v_wishlist_lists_each_items_categories(tmp_path: Path) -> None:
 
 
 def test_wishlist_category_size_matches_the_notebook(tmp_path: Path) -> None:
-    """Each category counts its items, an empty one 0, as the notebook's view does."""
+    """Each category shows its name and counts its items, an empty one 0, as the notebook does."""
     sample: Sample = {
         **WISHLIST,
         "wishlist_category": [{"categoryid": 1, "name": "Most Wanted"}, {"categoryid": 2}],
@@ -99,15 +99,12 @@ def test_wishlist_category_size_matches_the_notebook(tmp_path: Path) -> None:
     expected = notebook_view("v_wishlist_category_size", sample)
 
     found = report_view(tmp_path, "v_wishlist_category_size", sample)
-    assert found.columns == expected.columns
-    assert (
-        found.rows
-        == expected.rows
-        == [
-            {"categoryid": 1, "item_count": 2},
-            {"categoryid": 2, "item_count": 0},
-        ]
-    )
+    assert found.columns == ["categoryid", "name", "item_count"]
+    assert found.rows == [
+        {"categoryid": 1, "name": "Most Wanted", "item_count": 2},
+        {"categoryid": 2, "name": None, "item_count": 0},
+    ]
+    assert [{key: row[key] for key in expected.columns} for row in found.rows] == expected.rows
 
 
 def test_a_fallback_app_shows_its_store_but_no_price(tmp_path: Path) -> None:

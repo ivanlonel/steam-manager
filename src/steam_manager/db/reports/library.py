@@ -14,6 +14,7 @@ from sqlalchemy.sql.functions import coalesce
 from steam_manager.db.reports.scores import labelled
 from steam_manager.db.reports.store_columns import Store, content_descriptors
 from steam_manager.db.reports.wishlist import history_and_players, scored_store_columns
+from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.library import AchievementProgress, OwnedGame, Playtime, PrivateApp
 
 if TYPE_CHECKING:
@@ -72,13 +73,14 @@ def owned(home_country: str) -> Report:
 
 def achievement_status() -> Report:
     """
-    Build each owned app's achievement status: the share unlocked, and whether all are.
+    Build each owned app's achievement status: its name, the share unlocked, and whether all are.
 
     :return: The query behind ``v_achievement_status``.
     """
     progress = AchievementProgress
     columns: Columns = {
         "appid": progress.appid,
+        "name": App.name,
         "unlocked": progress.unlocked,
         "total": progress.total,
         "percentage": case(
@@ -86,4 +88,9 @@ def achievement_status() -> Report:
         ),
         "all_unlocked": and_(progress.total > 0, progress.unlocked == progress.total),
     }
-    return select(*labelled(columns)).order_by(progress.appid)
+    return (
+        select(*labelled(columns))
+        .select_from(progress)
+        .outerjoin(App, App.appid == progress.appid)
+        .order_by(progress.appid)
+    )
