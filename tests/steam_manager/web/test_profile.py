@@ -796,7 +796,7 @@ def test_profile_page_removes_after_asking(client: TestClient, profile: WebProfi
     page = client.get(f"/p/{STEAMID}/profile").text
 
     question = (
-        f"Remove {profile.folder}, its archive, its database and its tracking statuses and custom"
-        " lists?"
+        f"Remove {profile.folder}, its archive, its database and its tracking statuses, custom"
+        " lists and write log?"
     )
     assert f'<form data-post="/p/{STEAMID}/remove" data-confirm="{question}">' in page

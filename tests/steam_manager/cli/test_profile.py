@@ -216,8 +216,8 @@ def test_remove_at_end_of_input_keeps_the_profile(
     assert run("profile", "remove") == 0
     assert folder.exists()
     assert capsys.readouterr().out == (
-        f"Remove {folder}, its archive, its database and its tracking statuses and custom lists?"
-        f" [y/N] \nKept {folder}.\n"
+        f"Remove {folder}, its archive, its database and its tracking statuses, custom lists"
+        f" and write log? [y/N] \nKept {folder}.\n"
     )
 
 
@@ -240,7 +240,7 @@ def test_profile_remove_refuses_without_a_terminal(
     assert folder.exists()
     assert capsys.readouterr().err == (
         f"error: removing {folder} deletes its archive, which takes hours to fetch again, and its"
-        " tracking statuses and custom lists; confirm with --yes\n"
+        " tracking statuses, custom lists and write log; confirm with --yes\n"
     )
 
 

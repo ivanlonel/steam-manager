@@ -8,4 +8,5 @@ an app released, left Early Access, was delisted, changed its original price (di
 ignored), or gained DLC while owned.
 
 A tracking status keeps the date the user last changed it; that records a user action, not a
-run.
+run. The write log, likewise, records what the user did on Steam through steam-manager: a user
+action, not a run.

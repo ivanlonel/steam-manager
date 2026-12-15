@@ -1,0 +1,95 @@
+# Changing your lists on Steam
+
+Signed in ([Signing in](signin.md)), steam-manager changes three of the account's lists on Steam: its
+wishlist, the apps it follows and the apps it ignores. Each change is a **Steam write**.
+
+```text
+steam-manager wishlist add 620 https://store.steampowered.com/app/440/Team_Fortress_2/
+steam-manager wishlist remove 620
+steam-manager follow 620
+steam-manager unfollow 620
+steam-manager ignore 620                    # not interested
+steam-manager ignore 620 --owned-elsewhere  # played on another platform
+steam-manager unignore 620
+```
+
+Name an app by its appid, or paste its store page's address.
+
+## The preview
+
+Nothing reaches Steam until you agree. Each command first shows what it would change:
+
+```text
+Remove 2 apps from the wishlist:
+  620 Portal 2, rank 12, added 2023-11-14, in Co-op
+  400 Portal, unranked, added 2024-03-02
+At the last sync, 1 app was already off the wishlist.
+Steam forgets each one's rank, date and categories: added back, it comes unranked, dated that day.
+Go ahead? [y/N]
+```
+
+It names the first ten apps and counts the rest. A script can't answer, so it confirms with `--yes`;
+without it, a command whose input isn't a terminal shows the preview, sends nothing and exits 1.
+
+The preview shows your lists as the last sync left them. When you changed one on Steam since, run
+`steam-manager sync wishlist`, `followed` or `ignored` first: an app the database has in place already
+isn't sent when no other app would change.
+
+## What a write does
+
+Once you agree, the command renews the sign-in, fetches the list from Steam again, and sends only
+what still changes, an app a second. Then it fetches the list once more, so the reports show the
+result, and says what became of the apps:
+
+```text
+Removed 2 apps from the wishlist.
+1 app was already off the wishlist.
+```
+
+An app Steam refuses doesn't stop the others. The summary names it, with why:
+
+- `no such app`, or `EResult` and Steam's number for the reason;
+- `nothing changed`: the app was already so. It can also mean that the change was made but Steam's
+  answer was lost, so the second try found it made: the list fetched at the end shows which;
+- the HTTP error of a request that failed.
+
+When Steam stops answering, the apps left are counted as not sent. If the list can't be fetched at the
+start, nothing is sent. Ctrl-C sends nothing more; what was already sent stays changed, and the next
+sync brings the lists up to date.
+
+The command exits 0 when every app that would change did and the list was fetched again, and 1
+otherwise.
+
+## The write log
+
+The profile keeps a **write log**: a row for each app Steam answered about, and each whose request
+failed. `v_steam_writes` shows it, newest first:
+
+```text
+steam-manager export v_steam_writes --output writes.csv
+```
+
+| Column       | What it holds                                                                                                                                   |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `writeid`    | The row's number, in the order sent                                                                                                             |
+| `written_at` | When Steam answered, in UTC                                                                                                                     |
+| `action`     | Such as `wishlist remove`                                                                                                                       |
+| `appid`      | The app                                                                                                                                         |
+| `name`       | Its name, blank until a sync fetches it                                                                                                         |
+| `reason`     | Why it was to be ignored: `not interested` or `owned elsewhere`                                                                                 |
+| `outcome`    | `done`, or `failed:` and why                                                                                                                    |
+| `before`     | What the change lost, as JSON: a wishlist item's rank (`priority`), date and categories, or why the app was ignored; blank when it lost nothing |
+
+The log is your own data, as tracking statuses are: a sync or `rebuild` never changes it, and
+`profile remove` deletes it with the profile.
+
+## Undoing a write
+
+The opposite command undoes a write: `follow` undoes `unfollow`, and `unignore` undoes `ignore`. A
+changed reason comes back by ignoring the app again for the one in `before`.
+
+A wishlist removal comes back only in part. `wishlist add` puts the app back unranked and dated that
+day: Steam keeps neither its rank, its date nor its categories. The log's `before` has them, to rank
+and sort the app again on Steam.
+
+[Commands](../reference/generated/commands.rst) lists every command and its options.

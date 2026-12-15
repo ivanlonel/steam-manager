@@ -121,7 +121,7 @@ class _Profiles:
 
     async def remove(self, *, profile: str | None = None, yes: bool = False) -> int:
         """
-        Remove a profile, its archive and its database with its tracking statuses and custom lists.
+        Remove a profile, its archive and its database, the user's own data in it.
 
         It signs the profile out first, and forgets its Twitch app and its IsThereAnyDeal key.
 
@@ -131,14 +131,14 @@ class _Profiles:
         """
         folder = self._context.profile(profile)
         question = (
-            f"Remove {folder}, its archive, its database and its tracking statuses and custom"
-            " lists? [y/N] "
+            f"Remove {folder}, its archive, its database and its tracking statuses, custom lists"
+            " and write log? [y/N] "
         )
         agreed = asked(question, yes=yes)
         if agreed is None:
             return fail(
                 f"removing {folder} deletes its archive, which takes hours to fetch again, and its"
-                " tracking statuses and custom lists; confirm with --yes"
+                " tracking statuses, custom lists and write log; confirm with --yes"
             )
         if not agreed:
             print(f"Kept {folder}.")

@@ -27,7 +27,7 @@ _Avoid_: Provider, backend, fetcher
 
 **Sign-in**:
 The permission a profile keeps, in the system's credential store, to read what only its signed-in
-account sees.
+account sees, and to change the account's lists.
 _Avoid_: Login, session, token (for the sign-in itself)
 
 **Twitch app**:
@@ -127,6 +127,14 @@ _Avoid_: Category, list, collection, state
 **Custom list**:
 A named set of apps defined by the user in steam-manager; an app can be in many.
 _Avoid_: Category, collection, tag, tracking status
+
+**Steam write**:
+A change to one of the account's lists on Steam, sent once the user confirms its preview.
+_Avoid_: Change event (that is a sync's), edit, action
+
+**Write log**:
+The profile's record of each app its Steam writes changed or failed to, with what each change lost.
+_Avoid_: History, audit trail
 
 **Change event**:
 A persisted record that a sync saw an app released, leave Early Access, get delisted, change its
