@@ -189,6 +189,28 @@ def test_read_page_reads_every_row_at_size_0(reader: Engine) -> None:
     assert found.total == 60
 
 
+def test_read_page_refuses_every_row_past_the_cell_budget(reader: Engine) -> None:
+    """All is refused, with what to do, when its rows times its columns pass the budget."""
+    with pytest.raises(QueryError, match="60 rows of 1 column"):
+        read_page(
+            reader, "many", where="", order="", page=1, size=EVERY_ROW, columns=["x"], cells=59
+        )
+
+    found = read_page(
+        reader, "many", where="", order="", page=1, size=EVERY_ROW, columns=["x"], cells=60
+    )
+    assert len(found.rows) == 60
+
+
+def test_read_page_counts_every_column_against_the_budget(reader: Engine) -> None:
+    """With no columns asked, the budget counts every column the page would hold."""
+    whole = read_page(reader, "t", where="", order="", page=1, size=EVERY_ROW)
+    cells = whole.total * len(whole.columns)
+
+    with pytest.raises(QueryError, match=f"{whole.total} rows of {len(whole.columns)} columns"):
+        read_page(reader, "t", where="", order="", page=1, size=EVERY_ROW, cells=cells - 1)
+
+
 def test_read_page_reads_only_the_columns_asked(reader: Engine) -> None:
     """Asked for some columns, a page holds those alone, and counts every matching row."""
     found = read_page(reader, "v", where="n >= 3", order="", page=1, size=25, columns=["n"])

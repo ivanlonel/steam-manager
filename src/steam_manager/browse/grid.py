@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from steam_manager.db.reports.scores import Report
 
 __all__ = [
+    "ALL_CELLS",
     "DEFAULT_COLUMNS",
     "DEFAULT_PAGE_SIZE",
     "EVERY_ROW",
@@ -55,6 +56,13 @@ __all__ = [
     "select_text",
     "shown_columns",
 ]
+
+ALL_CELLS: Final = 5_000_000
+"""The most values All reads, its rows times its columns: past it, the answer would be too big.
+
+The default columns of a real ``v_games`` (16 of 227,960 rows) are 3.6 million, 80 MB of JSON in
+2.3 s; every column was 1.6 GB in 20 s, more than a browser reads (checked 2026-12-15).
+"""
 
 QUERY_SECONDS: Final = 10.0
 """How long the user's SQL may run for one page before it is stopped."""
@@ -396,7 +404,7 @@ def _check_place(page: int, size: int) -> None:
         raise QueryError(message)
 
 
-def _check_columns(engine: Engine, name: str, columns: Sequence[str]) -> None:
+def _check_columns(engine: Engine, name: str, columns: Sequence[str]) -> int:
     """
     Check that a table or a report has each of some columns, which SQLite doesn't.
 
@@ -406,6 +414,7 @@ def _check_columns(engine: Engine, name: str, columns: Sequence[str]) -> None:
     :param engine: The profile database.
     :param name: The table or report, already checked.
     :param columns: The columns.
+    :return: How many columns a page holds: those asked, or every one when none is.
     :raise steam_manager.browse.sql.QueryError: When it lacks one; the message names it.
     """
     with engine.connect() as connection:
@@ -414,6 +423,40 @@ def _check_columns(engine: Engine, name: str, columns: Sequence[str]) -> None:
         if column not in found:
             message = f"{name} has no column {column!r}"
             raise QueryError(message)
+    return len(columns) or len(found)
+
+
+def _count(connection: Connection, name: str, where: str) -> int:
+    """
+    Count the rows of a table or a report a filter keeps.
+
+    :param connection: The guarded connection.
+    :param name: The table or report, already checked.
+    :param where: The user's filter; empty for none.
+    :return: The count.
+    """
+    counted = select_text(name, columns=(), where=where, order="")
+    count = f"SELECT count(*) FROM (\n{counted}\n)"  # noqa: S608  # checked, run read-only
+    return int(connection.exec_driver_sql(count).scalar_one())
+
+
+def _check_all(size: int, total: int, width: int, cells: int) -> None:
+    """
+    Check that every row, when asked, isn't more values than a browser can take.
+
+    :param size: The rows a page holds.
+    :param total: The rows the filter keeps.
+    :param width: The columns a page holds.
+    :param cells: The most values :data:`EVERY_ROW` reads.
+    :raise steam_manager.browse.sql.QueryError: When it is; the message says what to do.
+    """
+    if size == EVERY_ROW and total * width > cells:
+        plural = "" if width == 1 else "s"
+        message = (
+            f"All would read {total} rows of {width} column{plural}, more than "
+            f"{cells:,} values: filter the rows, hide columns or choose a page size"
+        )
+        raise QueryError(message)
 
 
 def query_error(error: DBAPIError, seconds: float) -> QueryError:
@@ -438,6 +481,7 @@ def read_page(  # the page's name, filter, order, place, size, columns and time 
     page: int,
     size: int,
     columns: Sequence[str] = (),
+    cells: int = ALL_CELLS,
     seconds: float = QUERY_SECONDS,
 ) -> Page:
     """
@@ -450,21 +494,22 @@ def read_page(  # the page's name, filter, order, place, size, columns and time 
     :param page: The page, from 1.
     :param size: The rows a page holds: one of :data:`PAGE_SIZES`, or :data:`EVERY_ROW`.
     :param columns: The columns the page holds, in order; none holds every one.
+    :param cells: The most values :data:`EVERY_ROW` reads: its rows times its columns.
     :param seconds: How long the two queries may run together.
     :return: The page.
     :raise steam_manager.browse.sql.QueryError: When the name isn't a table or a report, it lacks a
         column asked, the page or its size isn't one offered, a fragment is refused, SQLite
-        refuses or fails the query, or it runs past the time limit; the message says which.
+        refuses or fails the query, it runs past the time limit, or every row would be more
+        values than ``cells``; the message says which.
     """
     _check_place(page, size)
     _check_name(engine, name)
-    _check_columns(engine, name, columns)
+    width = _check_columns(engine, name, columns)
     rows = select_text(name, columns=columns, where=where, order=order)
-    counted = select_text(name, columns=(), where=where, order="")
-    count = f"SELECT count(*) FROM (\n{counted}\n)"  # noqa: S608  # checked, run read-only
     with engine.connect() as connection, guarded(connection, seconds=seconds):
         try:
-            total = connection.exec_driver_sql(count).scalar_one()
+            total = _count(connection, name, where)
+            _check_all(size, total, width, cells)
             # SQLite reads a negative LIMIT as none: every row.
             result = connection.exec_driver_sql(
                 f"{rows}\nLIMIT ? OFFSET ?", (size or -1, (page - 1) * size)
