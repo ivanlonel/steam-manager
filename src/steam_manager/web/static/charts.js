@@ -2,8 +2,10 @@
 
 const config = JSON.parse(document.getElementById("chart-config").textContent);
 const kind = document.getElementById("kind");
+const measure = document.getElementById("measure");
 
-// Hidden fields are disabled too, so the address holds only what the chart uses.
+// Hidden fields are disabled too, and Y while rows are counted, so the address holds only what
+// the chart uses.
 function showFields() {
   for (const field of document.querySelectorAll("[data-kinds]")) {
     const used = field.dataset.kinds.split(" ").includes(kind.value);
@@ -12,9 +14,13 @@ function showFields() {
       control.disabled = !used;
     }
   }
+  if (kind.value !== "scatter" && measure.value === "count") {
+    document.getElementById("y").disabled = true;
+  }
 }
 
 kind.addEventListener("change", showFields);
+measure.addEventListener("change", showFields);
 showFields();
 
 // One series: one hue, no legend; text in the page's colour, grid lines like its borders.
