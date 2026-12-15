@@ -1129,6 +1129,19 @@ All on `api.steampowered.com` unless a host is given. None needs a credential.
 | Game notes           | `IUserGameNotesService/GetGamesWithNotes`, `GetNotesForGame` | POST only. The account checked had none, so their fixtures follow the notebook's columns.                                                                                                                                                                                        |
 | Ignored apps         | `store.steampowered.com/dynamicstore/userdata/`              | The login cookie. `rgIgnoredApps` maps an appid to a reason: 0 is "not interested", 2 "owned elsewhere" (Augmented Steam's docs).                                                                                                                                                |
 
+**Signed-in writes** (milestone 4, part 1; verified live 2026-12-15, each change undone). All POST, and
+each sets a state, so one sent again changes nothing more:
+
+| Purpose                           | Endpoint                                                   | Sent                                                                                                                  | Done                                                                            | Refused, with nothing changed                                                                                                                                   |
+| --------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add to, remove from, the wishlist | `IWishlistService/AddToWishlist`, `RemoveFromWishlist`     | `access_token` in the query string, `appid` in `input_json`                                                           | `x-eresult: 1` and `{"response": {"wishlist_count"}}`                           | 200 with another `x-eresult` and an empty `response`: 2 for an app already on the wishlist, 42 for one already off it, 8 for no such app. A refused token: 401. |
+| Follow, unfollow                  | `store.steampowered.com/explore/followgame/`               | The login cookie and a `sessionid` cookie; the form's `sessionid`, the same, `appid`, and `unfollow=1` to unfollow    | 200 `true`                                                                      | 500 `false` for an app already in that state, 404 `null` for no such app. No login or `sessionid` cookie: 401 `null`.                                           |
+| Ignore, unignore                  | `store.steampowered.com/recommended/ignorerecommendation/` | The same cookies; `sessionid`, `appid`, `remove` (0 or 1) and `ignore_reason` (0 or 2, as `rgIgnoredApps` gives them) | 200 `{"success": true}`, sent again too; another reason replaces the one it had | No login cookie: 400 `{"success": false}`.                                                                                                                      |
+
+The `sessionid` is any text, as long as the cookie and the form agree. Every list showed each change
+at its next read, within 3 seconds, and still did 30 seconds later. An app put back on the wishlist is
+unranked (`priority` 0) and dated the day it returns: Steam keeps neither its rank nor its date.
+
 The builder's calls (2026-12-02): a userdata answer with no owned app is a refused token, and
 fails as an error answer does, retried; an account that owns no app at all therefore can't load
 its ignored apps. Memberships are asked again from the number of items received until a page
