@@ -216,14 +216,14 @@ def nice_step(span: float, bins: int, *, whole: bool) -> float:
 
 def _number(value: float) -> str:
     """
-    Write a number as a label: an integral one without a point.
+    Write a number as a label, every digit kept: an integral one without a point.
 
     :param value: The number.
     :return: Its text.
     """
     if isinstance(value, int) or (value.is_integer() and abs(value) < 1e16):  # noqa: PLR2004  # past it, a float's last digits are noise
         return str(int(value))
-    return f"{value:g}"
+    return repr(value)
 
 
 def _label(value: object) -> str:
