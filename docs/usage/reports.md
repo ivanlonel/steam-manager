@@ -40,7 +40,9 @@ tracking status and custom lists. Then every column the database holds once per 
 data, its short texts (not the long descriptions, which its page in the web interface shows), its
 three review summaries, its best offer (`offer_*`) and home price, the other sources' figures, its
 play times, achievements (`achievements_*`), wishlist entry (`wishlist_*`) and why it is ignored
-(`ignored_reason`), each blank where the database has nothing.
+(`ignored_reason`), each blank where the database has nothing. Last come its lists: its tags, the
+heaviest first, its genres, store categories and content descriptors, and the languages of its
+interface, full audio and subtitles.
 
 `v_app_scores`
 : Every app's review summary, totals and scores.

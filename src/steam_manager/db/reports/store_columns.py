@@ -50,6 +50,7 @@ __all__ = [
     "json_rows",
     "outside_columns",
     "related_ids",
+    "store_categories",
     "store_columns",
     "tracking_columns",
 ]
@@ -440,7 +441,7 @@ def genres(app: type[App]) -> ColumnElement[Any]:
     )
 
 
-def _store_categories(app: type[App]) -> ColumnElement[Any]:
+def store_categories(app: type[App]) -> ColumnElement[Any]:
     """
     List an app's store categories by their internal names, in id order.
 
@@ -649,5 +650,5 @@ def store_columns(store: Store, home_country: str) -> dict[str, SQLColumnExpress
         "extra.anticheat.boot_protection": a.anticheat_boot_protection,
         "extra.anticheat.boot_protection_name": a.anticheat_boot_protection_name,
         "extra.season_pass.appid": _related_field(a, "season_pass", AppRelated.related_appid),
-        "store_categories": _store_categories(a),
+        "store_categories": store_categories(a),
     }

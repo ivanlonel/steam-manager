@@ -65,7 +65,16 @@ EVERY_ROW: Final = 0
 DEFAULT_PAGE_SIZE: Final = 100
 """The rows a page holds until the user chooses."""
 LIST_COLUMNS: Final[Mapping[str, str | None]] = MappingProxyType(
-    {"store_categories": None, "custom_lists": None, "wishlist_categories": None, "genres": ", "}
+    {
+        "store_categories": None,
+        "custom_lists": None,
+        "wishlist_categories": None,
+        "genres": ", ",
+        "tags": None,
+        "interface_languages": None,
+        "full_audio_languages": None,
+        "subtitle_languages": None,
+    }
 )
 """The report columns holding a list: a JSON array (``None``), or text joined by a separator."""
 

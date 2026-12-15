@@ -473,7 +473,8 @@ The builder's calls (2026-12-12):
 - The default columns: about a dozen for each report (`DEFAULT_COLUMNS` in
   `browse/grid.py`); a grid with no defaults shows every column. A column's kind, which shapes
   its header filter, comes from the report's or the table's type: a flag, a number, a list
-  (`genres`, `store_categories`, `custom_lists`, `wishlist_categories`) or text.
+  (`genres`, `store_categories`, `custom_lists`, `wishlist_categories`, `tags`,
+  `interface_languages`, `full_audio_languages`, `subtitle_languages`) or text.
 - Header filters: each writes its SQL into the filter box, joined by AND, and applies the box, so
   the box stays the grid's one filter. Text finds the value with `LIKE … ESCAPE '\'`, its `%`, `_`
   and `\` escaped, or compares it as text when it starts with `=`, `<>`, `!=`, `<`, `<=`, `>` or
@@ -1515,6 +1516,12 @@ The owner's decisions of 2026-12-15 (milestone 3, part 6):
   no row. Lookups behind foreign keys, such as `rating_type`, stay out: they describe the agency
   or the software, not the app. Two sets of columns naming the same column fail the build, never
   one replacing the other (builder's calls: the order, the prefixes, the lookups).
+- `v_games` ends with the lists the owner chose, each blank when the app has none: `tags`, a JSON
+  array of the tags' names, the heaviest first (then by `tagid`); `genres`, `store_categories` and
+  `content_descriptorids` as the other reports show them; and `interface_languages`,
+  `full_audio_languages` and `subtitle_languages`, JSON arrays of the names of the languages the app
+  supports that way, in Steam's order of languages. A tag or language without a name is left out.
+  Credits and related apps stay out.
 
 ### Loader
 

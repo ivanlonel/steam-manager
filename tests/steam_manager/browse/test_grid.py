@@ -369,6 +369,44 @@ def test_grid_columns_of_the_reports(tmp_path: Path) -> None:
     ]
 
 
+def test_v_games_lists_are_list_columns(tmp_path: Path) -> None:
+    """The tags and the three language lists of v_games filter and chart as lists."""
+    path = tmp_path / "steam.sqlite"
+    with first_opened(path) as engine:
+        create_views(engine, home_country="BR")
+    reader = open_reader(path)
+    built = reports(home_country="BR")
+    games = {
+        column.name: column.kind
+        for column in grid_columns(reader, "v_games", report=built["v_games"])
+    }
+    reader.dispose()
+
+    lists = ("tags", "interface_languages", "full_audio_languages", "subtitle_languages")
+    assert {name: games[name] for name in lists} == dict.fromkeys(lists, ColumnKind.LIST)
+
+
+def test_list_values_of_v_games_tags(tmp_path: Path) -> None:
+    """The tags filter offers each tag v_games lists, once, sorted."""
+    path = tmp_path / "steam.sqlite"
+    with first_opened(path) as engine:
+        create_views(engine, home_country="BR")
+        with engine.begin() as connection:
+            for statement in (
+                "INSERT INTO app (appid) VALUES (70), (620)",
+                "INSERT INTO app_review_total VALUES (70, 1, 0, 1), (620, 1, 0, 1)",
+                "INSERT INTO tag VALUES (1, 'Puzzle'), (2, 'Co-op')",
+                "INSERT INTO app_tag VALUES (620, 1, 10), (620, 2, 20), (70, 1, 5)",
+            ):
+                connection.exec_driver_sql(statement)
+    reader = open_reader(path)
+
+    found = list_values(reader, "v_games", "tags")
+
+    reader.dispose()
+    assert found == ["Co-op", "Puzzle"]
+
+
 def test_list_columns_are_report_columns() -> None:
     """Every list column is a column of some report."""
     names = {

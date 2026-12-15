@@ -110,8 +110,8 @@ What a filter takes depends on what its column holds:
   writes `"price" >= 10`, and `5` writes `"price" = 5`. Anything else is refused with the reason.
 - **Flags**, such as `owned`: `yes` writes `"owned" = 1`, and `no` writes
   `coalesce("owned", 0) = 0`, which keeps the rows without a value too.
-- **Lists**: `genres`, `store_categories`, `custom_lists` and `wishlist_categories` offer the names
-  the column holds. Choosing `Co-op` in `custom_lists` writes
+- **Lists**: `genres`, `store_categories`, `custom_lists`, `wishlist_categories`, `tags` and the
+  three language lists of `v_games` offer the names the column holds. Choosing `Co-op` in `custom_lists` writes
   `EXISTS (SELECT 1 FROM json_each("custom_lists") WHERE value = 'Co-op')`, and `Action` in
   `genres` writes `', ' || "genres" || ', ' LIKE '%, Action, %' ESCAPE '\'`, which leaves out
   `Action RPG`.
