@@ -484,7 +484,10 @@ The builder's calls (2026-12-12):
   `LIKE`. A list's names are the column's distinct values, read under the same guard and time
   limit as a page.
 - The column chooser: a Columns list shows, hides and orders the columns, as dragging a header
-  does. Each change is kept in `settings.json`'s `columns`, by grid and only for grids the user
+  does. A page carries only the shown columns, and the appid when the grid organizes apps, each
+  in a `columns` parameter of its own; a name the table lacks is refused, since SQLite would
+  read it as a string. Showing a column reads the page again (owner's decision, 2026-12-15).
+  Each change is kept in `settings.json`'s `columns`, by grid and only for grids the user
   changed: which columns show and their order, not their widths. An empty choice forgets the
   grid's entry. The file is replaced through a temporary one in the same folder, synced to disk
   first, so a save that fails leaves the old one whole. On Windows a file being read can't be

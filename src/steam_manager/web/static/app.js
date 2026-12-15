@@ -19,6 +19,9 @@ const syncer = document.getElementById("syncing");
 let applying = false; // header filters are on their way into the filter box, then the page
 let refocus = null; // the Up or Down button a move came from, to focus in the new list
 let saving = Promise.resolve(); // the column choices, saved one after another
+// The columns a page holds: the shown ones, kept up to date by keepColumns. The first page is
+// asked for before the table exists, so this starts from the server's list.
+let fields = config.columns.filter((column) => column.shown).map((column) => column.name);
 
 // The error and the message stay in the page, empty when there is nothing to say, so that a
 // screen reader reads what fills them.
@@ -73,13 +76,17 @@ async function rows(url, _options, params) {
     }
     return { last_page: 1, last_row: 0, data: [] };
   }
+  // Only the shown columns, each in a parameter of its own, and the appid ticks need.
+  const query = new URLSearchParams({
+    where: config.where,
+    order: config.order,
+    page: params.page,
+    size: params.size === true ? 0 : params.size,
+  });
+  const asked = config.organize && !fields.includes("appid") ? [...fields, "appid"] : fields;
+  for (const field of asked) query.append("columns", field);
   try {
-    const body = await getJSON(url, {
-      where: config.where,
-      order: config.order,
-      page: params.page,
-      size: params.size === true ? 0 : params.size,
-    });
+    const body = await getJSON(url, query);
     showError("");
     return body;
   } catch (failure) {
@@ -264,6 +271,7 @@ for (const button of document.querySelectorAll("#download button")) {
 // is saved after the one before, so the last one made is the one kept.
 function keepColumns() {
   const columns = shownFields();
+  fields = columns;
   saving = saving.then(async () => {
     try {
       await sendJSON("PUT", config.keep, { columns });
@@ -302,6 +310,9 @@ function listColumns() {
           column.hide();
         }
         keepColumns();
+        if (box.checked) {
+          table.setPage(table.getPage()); // the page holds no values for a column it didn't show
+        }
       });
       const label = document.createElement("label");
       label.append(box, " ", field);

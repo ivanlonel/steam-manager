@@ -367,6 +367,46 @@ def _check_name(engine: Engine, name: str) -> None:
         raise QueryError(message)
 
 
+def _check_place(page: int, size: int) -> None:
+    """
+    Check that a page exists and that the grid offers its size.
+
+    :param page: The page, from 1.
+    :param size: The rows it holds.
+    :raise steam_manager.browse.sql.QueryError: When the page is below 1 or the size isn't one of
+        :data:`PAGE_SIZES` or :data:`EVERY_ROW`.
+    """
+    if size not in (*PAGE_SIZES, EVERY_ROW):
+        message = (
+            f"the page size {size} isn't one of {', '.join(map(str, PAGE_SIZES))}, "
+            f"or {EVERY_ROW} for every row"
+        )
+        raise QueryError(message)
+    if page < 1:
+        message = f"there is no page {page}: pages count from 1"
+        raise QueryError(message)
+
+
+def _check_columns(engine: Engine, name: str, columns: Sequence[str]) -> None:
+    """
+    Check that a table or a report has each of some columns, which SQLite doesn't.
+
+    SQLite reads a double-quoted name that names no column as a string, so a page asked for a
+    column the table lacks would show the column's name in every row.
+
+    :param engine: The profile database.
+    :param name: The table or report, already checked.
+    :param columns: The columns.
+    :raise steam_manager.browse.sql.QueryError: When it lacks one; the message names it.
+    """
+    with engine.connect() as connection:
+        found = set(connection.execute(_COLUMNS, {"name": name}).scalars())
+    for column in columns:
+        if column not in found:
+            message = f"{name} has no column {column!r}"
+            raise QueryError(message)
+
+
 def query_error(error: DBAPIError, seconds: float) -> QueryError:
     """
     Say why SQLite refused or stopped the user's SQL.
@@ -380,7 +420,7 @@ def query_error(error: DBAPIError, seconds: float) -> QueryError:
     return QueryError(str(error.orig))
 
 
-def read_page(  # the page's name, filter, order, place, size and time limit
+def read_page(  # the page's name, filter, order, place, size, columns and time limit
     engine: Engine,
     name: str,
     *,
@@ -388,6 +428,7 @@ def read_page(  # the page's name, filter, order, place, size and time limit
     order: str,
     page: int,
     size: int,
+    columns: Sequence[str] = (),
     seconds: float = QUERY_SECONDS,
 ) -> Page:
     """
@@ -399,23 +440,17 @@ def read_page(  # the page's name, filter, order, place, size and time limit
     :param order: The user's ORDER BY, without the keywords; empty for none.
     :param page: The page, from 1.
     :param size: The rows a page holds: one of :data:`PAGE_SIZES`, or :data:`EVERY_ROW`.
+    :param columns: The columns the page holds, in order; none holds every one.
     :param seconds: How long the two queries may run together.
     :return: The page.
-    :raise steam_manager.browse.sql.QueryError: When the name isn't a table or a report, the page
-        or its size isn't one offered, a fragment is refused, SQLite refuses or fails the query,
-        or it runs past the time limit; the message says which.
+    :raise steam_manager.browse.sql.QueryError: When the name isn't a table or a report, it lacks a
+        column asked, the page or its size isn't one offered, a fragment is refused, SQLite
+        refuses or fails the query, or it runs past the time limit; the message says which.
     """
-    if size not in (*PAGE_SIZES, EVERY_ROW):
-        message = (
-            f"the page size {size} isn't one of {', '.join(map(str, PAGE_SIZES))}, "
-            f"or {EVERY_ROW} for every row"
-        )
-        raise QueryError(message)
-    if page < 1:
-        message = f"there is no page {page}: pages count from 1"
-        raise QueryError(message)
+    _check_place(page, size)
     _check_name(engine, name)
-    rows = select_text(name, columns=(), where=where, order=order)
+    _check_columns(engine, name, columns)
+    rows = select_text(name, columns=columns, where=where, order=order)
     counted = select_text(name, columns=(), where=where, order="")
     count = f"SELECT count(*) FROM (\n{counted}\n)"  # noqa: S608  # checked, run read-only
     with engine.connect() as connection, guarded(connection, seconds=seconds):
@@ -537,10 +572,7 @@ def list_values(engine: Engine, name: str, column: str) -> list[str]:
         message = f"{column!r} isn't a list column"
         raise QueryError(message)
     _check_name(engine, name)
-    with engine.connect() as connection:
-        if column not in connection.execute(_COLUMNS, {"name": name}).scalars().all():
-            message = f"{name} has no column {column!r}"
-            raise QueryError(message)
+    _check_columns(engine, name, [column])
     separator = LIST_COLUMNS[column]
     source, quoted = quote_name(name), quote_name(column)
     if separator is None:

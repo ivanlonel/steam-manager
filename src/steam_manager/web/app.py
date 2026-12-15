@@ -453,10 +453,19 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
         order: str = "",
         page: int = 1,
         size: int = DEFAULT_PAGE_SIZE,
+        columns: Annotated[list[str] | None, Query()] = None,
     ) -> Response:
         profile = served_profile(served, steamid, name)
         try:
-            found = read_page(profile.reader, name, where=where, order=order, page=page, size=size)
+            found = read_page(
+                profile.reader,
+                name,
+                where=where,
+                order=order,
+                page=page,
+                size=size,
+                columns=columns or (),
+            )
         except QueryError as error:
             return refused(error)
         data = [dict(zip(found.columns, row, strict=True)) for row in found.rows]

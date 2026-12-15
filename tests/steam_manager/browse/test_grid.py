@@ -23,6 +23,7 @@ from steam_manager.browse.grid import (
     EVERY_ROW,
     LIST_COLUMNS,
     PAGE_SIZES,
+    QUERY_SECONDS,
     ColumnKind,
     GridColumn,
     Page,
@@ -148,17 +149,17 @@ def apps_fixture(tmp_path: Path) -> Generator[Engine]:
     engine.dispose()
 
 
-def page(reader: Engine, where: str = "", order: str = "", **options: float) -> Page:
+def page(reader: Engine, where: str = "", order: str = "", seconds: float = QUERY_SECONDS) -> Page:
     """
     Read the first page of the table, 25 rows at most.
 
     :param reader: The reader.
     :param where: The filter.
     :param order: The order.
-    :param options: Other options ``read_page`` takes, such as ``seconds``.
+    :param seconds: How long it may run.
     :return: The page.
     """
-    return read_page(reader, "t", where=where, order=order, page=1, size=25, **options)
+    return read_page(reader, "t", where=where, order=order, page=1, size=25, seconds=seconds)
 
 
 def test_read_page_pages_and_counts(reader: Engine) -> None:
@@ -186,6 +187,20 @@ def test_read_page_reads_every_row_at_size_0(reader: Engine) -> None:
 
     assert [row[0] for row in found.rows] == list(range(1, 61))
     assert found.total == 60
+
+
+def test_read_page_reads_only_the_columns_asked(reader: Engine) -> None:
+    """Asked for some columns, a page holds those alone, and counts every matching row."""
+    found = read_page(reader, "v", where="n >= 3", order="", page=1, size=25, columns=["n"])
+
+    assert found.columns == ["n"]
+    assert found.total == 5
+
+
+def test_read_page_refuses_an_unknown_column(reader: Engine) -> None:
+    """A column the table doesn't have is refused, not read as a string, as SQLite would."""
+    with pytest.raises(QueryError, match="t has no column 'nope'"):
+        read_page(reader, "t", where="", order="", page=1, size=25, columns=["nope"])
 
 
 def test_read_page_refuses_other_sizes(reader: Engine) -> None:

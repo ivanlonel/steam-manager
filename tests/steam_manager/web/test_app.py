@@ -173,6 +173,18 @@ def test_rows_reads_every_row_at_size_0(client: TestClient, profile: WebProfile)
     assert [row["x"] for row in body["data"]] == list(range(11, 301))
 
 
+def test_rows_sends_only_the_columns_asked(client: TestClient, profile: WebProfile) -> None:
+    """Each column asked comes in its own parameter, a name holding a comma included."""
+    with profile.writer.begin() as connection:
+        connection.exec_driver_sql('CREATE TABLE "t" (appid INTEGER, "a,b" TEXT, c TEXT)')
+        connection.exec_driver_sql("INSERT INTO \"t\" VALUES (620, 'x', 'y')")
+
+    answer = client.get(f"/p/{STEAMID}/rows/t", params=[("columns", "appid"), ("columns", "a,b")])
+
+    assert answer.status_code == 200
+    assert answer.json()["data"] == [{"appid": 620, "a,b": "x"}]
+
+
 def test_rows_reports_sqlite_errors(client: TestClient) -> None:
     """A query SQLite refuses answers 400 with SQLite's message."""
     answer = client.get(f"/p/{STEAMID}/rows/v_games", params={"where": "nope = 1"})
