@@ -145,11 +145,11 @@ minors, since milestone 3 has no part 6. Its plan is `2026-12-14-m3-part5-web-ch
 
 The owner's decisions of 2026-12-15, for part 6, which follows the v0.3.0 release: `v_achievement_status`
 and `v_wishlist_category_size` name their apps and categories; the pager offers 100 rows by default, and
-500, 1000 and All besides; `v_games` shows every column the database holds once per app, the short texts
-but not the BBCode ones, and lists each app's tags by weight, genres, store categories, content
-descriptors and languages; a page carries only the columns the grid shows; and a header filter's `<>`
-stays as it is, the web guide saying that it leaves out blank values. Its plan is
-`2026-12-15-m3-part6-grid-and-games-columns.md`.
+500, 1000, 2500, 5000, 10000 and All besides; `v_games` shows every column the database holds once
+per app, the short texts but not the BBCode ones, and lists each app's tags by weight, genres, store
+categories, content descriptors and languages; a page carries only the columns the grid shows; and a
+header filter's `<>` stays as it is, the web guide saying that it leaves out blank values. Its plan
+is `2026-12-15-m3-part6-grid-and-games-columns.md`.
 
 ## How a stage runs
 

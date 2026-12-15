@@ -49,8 +49,9 @@ lists them.
 The grid shows each value as the report or table holds it: `price` in whole units, the
 `*_in_cents` columns in cents, IsThereAnyDeal's amounts in its own units
 ([Reports](reports.md#isthereanydeals-prices)), dates as text. What you see is what
-your SQL compares. The pager at the bottom turns the pages and chooses 25, 50, 100 or 250 rows a
-page, and counts the rows the filter keeps.
+your SQL compares. The pager at the bottom turns the pages and chooses 25, 50, 100 (the first),
+250, 500, 1000, 2500, 5000 or 10000 rows a page, or **All**: every row the filter keeps, on one
+page, under the same 10-second limit. It counts the rows the filter keeps.
 
 ## Filtering and ordering
 
@@ -116,6 +117,10 @@ What a filter takes depends on what its column holds:
   `Action RPG`.
 
 Typed filters apply on Enter, or on leaving the box, never halfway through typing.
+
+A comparison leaves out the rows without a value, as SQL does: a blank is neither equal nor
+unequal to anything. `<> played` on `tracking_status` keeps the apps with another status, not
+those with none. To keep those too, write `"tracking_status" IS NOT 'played'` in WHERE.
 
 ## Columns
 

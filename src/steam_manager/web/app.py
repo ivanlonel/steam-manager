@@ -32,6 +32,8 @@ from steam_manager.actions.context import reported
 from steam_manager.actions.sync import SyncOutcome, run_full_catalog, run_sync
 from steam_manager.browse.app_page import app_images, app_sections
 from steam_manager.browse.grid import (
+    DEFAULT_PAGE_SIZE,
+    EVERY_ROW,
     PAGE_SIZES,
     GridColumn,
     column_filter,
@@ -394,7 +396,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
         *,
         where: str = "",
         order: str = "",
-        size: int = 50,
+        size: int = DEFAULT_PAGE_SIZE,
     ) -> Response:
         profile = served_profile(served, steamid, name)
         names = exportable(profile.reader)
@@ -419,7 +421,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "sync": f"/p/{steamid}/sync" if "appid" in kinds else None,
             "where": where,
             "order": order,
-            "size": size if size in PAGE_SIZES else 50,
+            "size": size if size in (*PAGE_SIZES, EVERY_ROW) else DEFAULT_PAGE_SIZE,
             "page_sizes": PAGE_SIZES,
             "columns": [
                 *({"name": column, "kind": kinds[column], "shown": True} for column in shown),
@@ -444,7 +446,13 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
 
     @app.get("/p/{steamid}/rows/{name}")
     def rows(
-        steamid: int, name: str, *, where: str = "", order: str = "", page: int = 1, size: int = 50
+        steamid: int,
+        name: str,
+        *,
+        where: str = "",
+        order: str = "",
+        page: int = 1,
+        size: int = DEFAULT_PAGE_SIZE,
     ) -> Response:
         profile = served_profile(served, steamid, name)
         try:
@@ -452,7 +460,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
         except QueryError as error:
             return refused(error)
         data = [dict(zip(found.columns, row, strict=True)) for row in found.rows]
-        last_page = max(1, math.ceil(found.total / size))
+        last_page = 1 if size == EVERY_ROW else max(1, math.ceil(found.total / size))
         return JSONResponse({"last_page": last_page, "last_row": found.total, "data": data})
 
     @app.get("/p/{steamid}/order")

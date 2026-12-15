@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DEFAULT_COLUMNS",
+    "DEFAULT_PAGE_SIZE",
+    "EVERY_ROW",
     "LIST_COLUMNS",
     "PAGE_SIZES",
     "QUERY_SECONDS",
@@ -56,8 +58,12 @@ __all__ = [
 
 QUERY_SECONDS: Final = 10.0
 """How long the user's SQL may run for one page before it is stopped."""
-PAGE_SIZES: Final = (25, 50, 100, 250)
+PAGE_SIZES: Final = (25, 50, 100, 250, 500, 1000, 2500, 5000, 10000)
 """The rows a page may hold, as the grid offers them."""
+EVERY_ROW: Final = 0
+"""The page size that reads every row the filter keeps, which the grid offers as All."""
+DEFAULT_PAGE_SIZE: Final = 100
+"""The rows a page holds until the user chooses."""
 LIST_COLUMNS: Final[Mapping[str, str | None]] = MappingProxyType(
     {"store_categories": None, "custom_lists": None, "wishlist_categories": None, "genres": ", "}
 )
@@ -392,15 +398,18 @@ def read_page(  # the page's name, filter, order, place, size and time limit
     :param where: The user's filter; empty for none.
     :param order: The user's ORDER BY, without the keywords; empty for none.
     :param page: The page, from 1.
-    :param size: The rows a page holds: one of :data:`PAGE_SIZES`.
+    :param size: The rows a page holds: one of :data:`PAGE_SIZES`, or :data:`EVERY_ROW`.
     :param seconds: How long the two queries may run together.
     :return: The page.
     :raise steam_manager.browse.sql.QueryError: When the name isn't a table or a report, the page
         or its size isn't one offered, a fragment is refused, SQLite refuses or fails the query,
         or it runs past the time limit; the message says which.
     """
-    if size not in PAGE_SIZES:
-        message = f"the page size {size} isn't one of {', '.join(map(str, PAGE_SIZES))}"
+    if size not in (*PAGE_SIZES, EVERY_ROW):
+        message = (
+            f"the page size {size} isn't one of {', '.join(map(str, PAGE_SIZES))}, "
+            f"or {EVERY_ROW} for every row"
+        )
         raise QueryError(message)
     if page < 1:
         message = f"there is no page {page}: pages count from 1"
@@ -412,8 +421,9 @@ def read_page(  # the page's name, filter, order, place, size and time limit
     with engine.connect() as connection, guarded(connection, seconds=seconds):
         try:
             total = connection.exec_driver_sql(count).scalar_one()
+            # SQLite reads a negative LIMIT as none: every row.
             result = connection.exec_driver_sql(
-                f"{rows}\nLIMIT ? OFFSET ?", (size, (page - 1) * size)
+                f"{rows}\nLIMIT ? OFFSET ?", (size or -1, (page - 1) * size)
             )
             return Page(list(result.keys()), [tuple(row) for row in result], total)
         except DBAPIError as error:

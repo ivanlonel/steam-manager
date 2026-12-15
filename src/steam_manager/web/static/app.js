@@ -78,7 +78,7 @@ async function rows(url, _options, params) {
       where: config.where,
       order: config.order,
       page: params.page,
-      size: params.size,
+      size: params.size === true ? 0 : params.size,
     });
     showError("");
     return body;
@@ -86,6 +86,17 @@ async function rows(url, _options, params) {
     showError(failure.message);
     return { last_page: 1, last_row: 0, data: [] };
   }
+}
+
+// The rows the pager shows. Tabulator's own counter adds All's true to the first row's number.
+function countRows(size, row, _page, total) {
+  if (!total) {
+    return "Showing 0 rows";
+  }
+  if (size === true) {
+    return `Showing all ${total} rows`;
+  }
+  return `Showing ${row}-${Math.min(row + size - 1, total)} of ${total} rows`;
 }
 
 // Each kind's header filter: text and numbers are typed, a flag's yes or no or a list's name
@@ -152,9 +163,9 @@ const table = new Tabulator("#grid", {
   placeholder: "No rows match.",
   pagination: true,
   paginationMode: "remote",
-  paginationSize: config.size,
-  paginationSizeSelector: config.page_sizes,
-  paginationCounter: "rows",
+  paginationSize: config.size || true, // 0 is All, which Tabulator calls true
+  paginationSizeSelector: [...config.page_sizes, true],
+  paginationCounter: countRows,
   ajaxURL: config.rows,
   ajaxRequestFunc: rows,
   filterMode: "remote", // the header filters become SQL in the box; Tabulator filters nothing
@@ -323,7 +334,7 @@ table.on("columnMoved", () => {
 });
 // The page size goes with the next Apply, so the address keeps it.
 table.on("pageSizeChanged", (size) => {
-  sizeBox.value = size;
+  sizeBox.value = size === true ? 0 : size;
 });
 
 function fillNames(id, names) {
