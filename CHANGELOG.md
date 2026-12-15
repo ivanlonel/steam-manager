@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Web interface: a grid opens on 100 rows a page instead of 50.
+- Web interface: a page carries only the columns the grid shows, so a large page of a wide report loads faster; showing a column reads the page again.
 
 ## [0.3.0] - 2026-12-14
 
