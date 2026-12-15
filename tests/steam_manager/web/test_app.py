@@ -174,15 +174,15 @@ def test_rows_reads_every_row_at_size_0(client: TestClient, profile: WebProfile)
 
 
 def test_rows_sends_only_the_columns_asked(client: TestClient, profile: WebProfile) -> None:
-    """Each column asked comes in its own parameter, a name holding a comma included."""
+    """Each column asked comes in its own parameter, a name holding a comma or quote included."""
     with profile.writer.begin() as connection:
-        connection.exec_driver_sql('CREATE TABLE "t" (appid INTEGER, "a,b" TEXT, c TEXT)')
-        connection.exec_driver_sql("INSERT INTO \"t\" VALUES (620, 'x', 'y')")
+        connection.exec_driver_sql('CREATE TABLE t (appid INTEGER, "a,b" TEXT, "a""b" TEXT, c)')
+        connection.exec_driver_sql("INSERT INTO t VALUES (620, 'x', 'q', 'y')")
 
-    answer = client.get(f"/p/{STEAMID}/rows/t", params=[("columns", "appid"), ("columns", "a,b")])
+    answer = client.get(f"/p/{STEAMID}/rows/t", params={"columns": ["appid", "a,b", 'a"b']})
 
     assert answer.status_code == 200
-    assert answer.json()["data"] == [{"appid": 620, "a,b": "x"}]
+    assert answer.json()["data"] == [{"appid": 620, "a,b": "x", 'a"b': "q"}]
 
 
 def test_rows_reports_sqlite_errors(client: TestClient) -> None:

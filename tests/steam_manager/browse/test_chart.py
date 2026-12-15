@@ -2,7 +2,7 @@
 
 import json
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -20,7 +20,7 @@ from steam_manager.browse.chart import (
     nice_step,
     read_chart,
 )
-from steam_manager.browse.grid import grid_columns
+from steam_manager.browse.grid import LIST_COLUMNS, ColumnKind, grid_columns
 from steam_manager.browse.sql import FragmentError, QueryError
 from tests.steam_manager.browse.test_grid import made_reader
 
@@ -60,7 +60,7 @@ def reader_fixture(tmp_path: Path) -> Generator[Engine]:
 
 def chart(reader: Engine, ask: ChartAsk, *, where: str = "", order: str = "") -> Chart:
     """
-    Chart the test grid.
+    Chart the test grid as a report's, whose list columns hold lists.
 
     :param reader: Its reader.
     :param ask: The chart.
@@ -68,7 +68,10 @@ def chart(reader: Engine, ask: ChartAsk, *, where: str = "", order: str = "") ->
     :param order: The order.
     :return: The chart.
     """
-    columns = grid_columns(reader, "t", report=None)
+    columns = [
+        replace(column, kind=ColumnKind.LIST) if column.name in LIST_COLUMNS else column
+        for column in grid_columns(reader, "t", report=None)
+    ]
     return read_chart(reader, "t", columns, ask, where=where, order=order)
 
 

@@ -278,17 +278,14 @@ def guarded(connection: Connection, *, seconds: float | None) -> Generator[None]
         raw.set_progress_handler(None, 0)
 
 
-def _kind(name: str, sql_type: TypeEngine[Any] | None, declared: str) -> ColumnKind:
+def _kind(sql_type: TypeEngine[Any] | None, declared: str) -> ColumnKind:
     """
     Tell what a column holds, from its SQLAlchemy type when known, else its declared type.
 
-    :param name: The column's name.
     :param sql_type: Its type in the report or the table's model, or ``None``.
     :param declared: Its type as SQLite declares it.
     :return: Its kind.
     """
-    if name in LIST_COLUMNS:
-        return ColumnKind.LIST
     if sql_type is not None:
         if isinstance(sql_type, (Boolean, Flag)):
             return ColumnKind.FLAG
@@ -323,7 +320,14 @@ def grid_columns(engine: Engine, name: str, *, report: Report | None) -> list[Gr
         known = {}
     with engine.connect() as connection:
         found = connection.execute(_COLUMNS, {"name": name}).all()
-    return [GridColumn(row.name, _kind(row.name, known.get(row.name), row.type)) for row in found]
+    lists = () if report is None else LIST_COLUMNS  # a user's table may hold text by those names
+    return [
+        GridColumn(
+            row.name,
+            ColumnKind.LIST if row.name in lists else _kind(known.get(row.name), row.type),
+        )
+        for row in found
+    ]
 
 
 def shown_columns(

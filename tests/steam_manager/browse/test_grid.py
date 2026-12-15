@@ -360,6 +360,18 @@ def test_grid_columns_of_a_table(reader: Engine) -> None:
     ]
 
 
+def test_grid_columns_reads_a_tables_list_names_as_text(tmp_path: Path) -> None:
+    """Only a report's columns hold lists: a user's own table may hold plain text in ``tags``."""
+    engine = made_reader(tmp_path, "CREATE TABLE mine (appid INTEGER, tags TEXT)")
+    columns = grid_columns(engine, "mine", report=None)
+    engine.dispose()
+
+    assert columns == [
+        GridColumn("appid", ColumnKind.NUMBER),
+        GridColumn("tags", ColumnKind.TEXT),
+    ]
+
+
 def test_grid_columns_of_the_reports(tmp_path: Path) -> None:
     """A report's columns take their kind from the report, and its lists are lists."""
     path = tmp_path / "steam.sqlite"
