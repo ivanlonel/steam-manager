@@ -1886,7 +1886,7 @@ def test_a_rebuild_keeps_the_write_log(archive: Archive, engine: Engine) -> None
     """The log of Steam writes is the user's: no answer in the archive could bring it back."""
     with engine.begin() as connection:
         row = {
-            "written_at": "2026-12-15T20:11:00Z",
+            "written_at": "2026-12-15 20:11:00",
             "action": "follow",
             "appid": 620,
             "outcome": "done",

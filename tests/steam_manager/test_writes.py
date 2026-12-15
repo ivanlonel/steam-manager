@@ -1,0 +1,434 @@
+"""Tests for previewing a Steam write, then sending and logging it."""
+
+import asyncio
+import json
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Final
+
+import httpx2
+import pytest
+from sqlalchemy import select
+
+from steam_manager.db.user_tables import SteamWrite
+from steam_manager.profiles import open_profile
+from steam_manager.steam.community import INDIVIDUAL_BASE
+from steam_manager.steam.writes import IgnoreReason
+from steam_manager.sync import Step, sync
+from steam_manager.writes import (
+    Planned,
+    Write,
+    WriteAction,
+    WritePlan,
+    WriteReport,
+    apply_write,
+    plan_write,
+)
+from tests._fakes import FakeClock, transport_for
+from tests.steam_manager._database import portal_profile
+from tests.steam_manager._progress import Recorder
+from tests.steam_manager._steam import TOKEN, FakeSteam, fake_transport
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Generator, Sequence
+    from pathlib import Path
+
+    from steam_manager.profiles import OpenProfile
+
+NOW: Final = datetime(2026, 12, 15, 20, 11, 5, tzinfo=UTC)
+"""When every write of these tests is answered."""
+ADD: Final = Write(WriteAction.WISHLIST_ADD)
+"""Adding to the wishlist."""
+REMOVE: Final = Write(WriteAction.WISHLIST_REMOVE)
+"""Removing from it."""
+FOLLOW: Final = Write(WriteAction.FOLLOW)
+"""Following."""
+ADDED: Final = "2023-11-14 22:13:20"
+"""When the recorded wishlist dates app 620."""
+
+
+@pytest.fixture(name="profile")
+def profile_fixture(tmp_path: Path) -> Generator[OpenProfile]:
+    """
+    Open a profile that knows Portal 2 (620) by name; the recorded wishlist names Portal (400).
+
+    :param tmp_path: The data folder.
+    :yield: The open profile.
+    """
+    with open_profile(portal_profile(tmp_path, INDIVIDUAL_BASE + 1234)) as opened:
+        yield opened
+
+
+def load(profile: OpenProfile, steam: FakeSteam) -> None:
+    """
+    Load the account's lists as a sync leaves them, then forget what it asked.
+
+    :param profile: The profile.
+    :param steam: The fake Steam.
+    """
+    steps = {Step.WISHLIST, Step.FOLLOWED, Step.IGNORED}
+    asyncio.run(sync(profile, fake_transport(steam), steps=steps, access_token=TOKEN))
+    steam.asked.clear()
+
+
+def applied(
+    profile: OpenProfile,
+    steam: FakeSteam,
+    write: Write,
+    appids: Sequence[int],
+    progress: Recorder | None = None,
+) -> WriteReport:
+    """
+    Send a write to a fake Steam.
+
+    :param profile: The profile.
+    :param steam: The fake Steam.
+    :param write: The write.
+    :param appids: The apps.
+    :param progress: Records its parts, when given.
+    :return: The report.
+    """
+    return asyncio.run(
+        apply_write(
+            profile,
+            fake_transport(steam),
+            TOKEN,
+            write,
+            appids,
+            now=lambda: NOW,
+            progress=progress or Recorder(),
+        )
+    )
+
+
+def logged(profile: OpenProfile) -> list[tuple[str, int, str]]:
+    """
+    Read the write log.
+
+    :param profile: The profile.
+    :return: Each row's action, app and outcome, in order.
+    """
+    query = select(SteamWrite.action, SteamWrite.appid, SteamWrite.outcome)
+    with profile.engine.connect() as connection:
+        rows = connection.execute(query.order_by(SteamWrite.writeid))
+        return [(row.action, row.appid, row.outcome) for row in rows]
+
+
+def failing(
+    method: str, appid: int, answered: Callable[[], int | httpx2.Response]
+) -> Callable[[httpx2.Request], int | httpx2.Response | None]:
+    """
+    Make a fake Steam answer one app's write in another way.
+
+    :param method: The end of the write's path.
+    :param appid: The app.
+    :param answered: Gives the answer.
+    :return: What :class:`FakeSteam` takes as ``fail``.
+    """
+
+    def fail(request: httpx2.Request) -> int | httpx2.Response | None:
+        asks = method in request.url.path and str(appid) in request.content.decode()
+        return answered() if asks else None
+
+    return fail
+
+
+WISHLISTED: Final[dict[str, object]] = {
+    "priority": 1,
+    "date_added": ADDED,
+    "wishlist_categories": ["Category 1", "Category 2"],
+}
+"""What the recorded wishlist holds for app 620."""
+UNLISTED: Final[dict[str, object]] = {
+    "priority": 2,
+    "date_added": "2023-11-15 22:13:20",
+    "wishlist_categories": ["Category 1"],
+}
+"""And for app 400."""
+
+
+@pytest.mark.parametrize(
+    ("write", "changing", "unchanged"),
+    [
+        (ADD, [Planned(999, None, None)], [620, 400]),
+        (
+            REMOVE,
+            [Planned(620, "Portal 2", WISHLISTED), Planned(400, "Portal", UNLISTED)],
+            [999],
+        ),
+        (FOLLOW, [Planned(999, None, None)], [620, 400]),
+        (
+            Write(WriteAction.UNFOLLOW),
+            [Planned(620, "Portal 2", None), Planned(400, "Portal", None)],
+            [999],
+        ),
+        (
+            Write(WriteAction.IGNORE),
+            [Planned(400, "Portal", {"reason": "owned elsewhere"}), Planned(999, None, None)],
+            [620],
+        ),
+        (
+            Write(WriteAction.IGNORE, IgnoreReason.OWNED_ELSEWHERE),
+            [Planned(620, "Portal 2", {"reason": "not interested"}), Planned(999, None, None)],
+            [400],
+        ),
+        (
+            Write(WriteAction.UNIGNORE),
+            [
+                Planned(620, "Portal 2", {"reason": "not interested"}),
+                Planned(400, "Portal", {"reason": "owned elsewhere"}),
+            ],
+            [999],
+        ),
+    ],
+)
+def test_plan_splits_what_changes_from_what_is_in_place(
+    profile: OpenProfile, write: Write, changing: list[Planned], unchanged: list[int]
+) -> None:
+    """Each app named once, with what the list holds for it that the change would lose."""
+    load(profile, FakeSteam(ignored={620: 0, 400: 2}))
+
+    plan = plan_write(profile.engine, write, [620, 400, 999, 620])
+
+    assert (plan.changing, plan.unchanged) == (changing, unchanged)
+
+
+def test_preview_names_ten_apps_and_the_time() -> None:
+    """A long preview names ten apps, then counts the rest, those without a name and the time."""
+    changing = [Planned(appid, f"App {appid}", None) for appid in range(1, 298)]
+    changing += [Planned(appid, None, None) for appid in (298, 299, 300)]
+
+    lines = WritePlan(ADD, changing, [301]).lines()
+
+    assert lines == [
+        "Add 300 apps to the wishlist:",
+        *(f"  {appid} App {appid}" for appid in range(1, 11)),
+        "  ...and 290 more",
+        "1 app is already on the wishlist.",
+        "3 of them aren't in the database yet: the next sync fetches them.",
+        "It takes about 5 minutes, at one app a second.",
+    ]
+
+
+def test_preview_warns_that_a_removal_loses_the_date_added() -> None:
+    """A removal's preview says what each app loses, and that Steam won't give it back."""
+    bare: dict[str, object] = {"priority": None, "date_added": None, "wishlist_categories": []}
+
+    lines = WritePlan(
+        REMOVE, [Planned(620, "Portal 2", WISHLISTED), Planned(400, None, bare)], []
+    ).lines()
+
+    assert lines == [
+        "Remove 2 apps from the wishlist:",
+        "  620 Portal 2, rank 1, added 2023-11-14, in Category 1, Category 2",
+        "  400 (not fetched yet), unranked",
+        "1 of them isn't in the database yet: the next sync fetches it.",
+        (
+            "Steam forgets each one's rank, date and categories: added back, it comes unranked, "
+            "dated that day."
+        ),
+    ]
+
+
+def test_preview_tells_why_an_app_is_ignored() -> None:
+    """An app ignored for another reason shows the one it would lose."""
+    planned = Planned(620, "Portal 2", {"reason": "not interested"})
+
+    lines = WritePlan(
+        Write(WriteAction.IGNORE, IgnoreReason.OWNED_ELSEWHERE), [planned], []
+    ).lines()
+
+    assert lines == [
+        "Ignore 1 app as owned elsewhere:",
+        "  620 Portal 2, ignored as not interested",
+    ]
+
+
+def test_preview_of_no_change_says_so() -> None:
+    """With every app in place already, the preview has one line."""
+    plan = WritePlan(FOLLOW, [], [620, 400])
+
+    assert plan.lines() == ["Nothing to change: 2 apps are already followed."]
+
+
+def test_apply_fetches_before_and_after_and_logs_each_app(profile: OpenProfile) -> None:
+    """The list is fetched, each app sent and logged with what it lost, the list fetched again."""
+    steam = FakeSteam(wishlist=[620, 400, 70])
+    load(profile, steam)
+    progress = Recorder()
+
+    report = applied(profile, steam, REMOVE, [620, 400, 10], progress)
+
+    # The last one is asked until a page adds nothing.
+    fetch = ["GetWishlist", "GetWishlistCategories", *["GetWishlistSortedFiltered"] * 2]
+    assert steam.methods() == [*fetch, *["RemoveFromWishlist"] * 2, *fetch]
+    assert steam.wishlist == [70]
+    assert (report.done, report.unchanged) == ([620, 400], [10])
+    assert (report.failed, report.unsent) == ([], 0)
+    assert report.fetches.fetched["wishlist"] == 2
+    assert (progress.totals["wishlist remove"], progress.done["wishlist remove"]) == (2, 2)
+    with profile.engine.connect() as connection:
+        rows = connection.exec_driver_sql("SELECT * FROM steam_write ORDER BY writeid").all()
+    assert [tuple(row)[:6] for row in rows] == [
+        (1, "2026-12-15 20:11:05", "wishlist remove", 620, None, "done"),
+        (2, "2026-12-15 20:11:05", "wishlist remove", 400, None, "done"),
+    ]
+    assert json.loads(rows[0].before) == {
+        "priority": 1,
+        "date_added": ADDED,
+        "wishlist_categories": ["Category 1", "Category 2"],
+    }
+    assert not plan_write(profile.engine, REMOVE, [620, 400]).changing
+
+
+@pytest.mark.parametrize(
+    ("write", "followed", "ignored", "reason"),
+    [
+        (ADD, [], {}, None),
+        (FOLLOW, [620], {}, None),
+        (Write(WriteAction.UNFOLLOW), [], {}, None),
+        (Write(WriteAction.IGNORE), [], {620: 0}, "not interested"),
+        (
+            Write(WriteAction.IGNORE, IgnoreReason.OWNED_ELSEWHERE),
+            [],
+            {620: 2},
+            "owned elsewhere",
+        ),
+        (Write(WriteAction.UNIGNORE), [], {}, None),
+    ],
+)
+def test_apply_sends_each_action(
+    profile: OpenProfile,
+    write: Write,
+    followed: list[int],
+    ignored: dict[int, int],
+    reason: str | None,
+) -> None:
+    """Every action changes its own list on Steam, and the log keeps an ignore's reason."""
+    steam = FakeSteam(
+        wishlist=[],
+        followed=[620] if write.action is WriteAction.UNFOLLOW else [],
+        ignored=[620] if write.action is WriteAction.UNIGNORE else [],
+    )
+    load(profile, steam)
+
+    report = applied(profile, steam, write, [620])
+
+    assert report.done == [620]
+    assert steam.wishlist == ([620] if write is ADD else [])
+    assert steam.followed == followed
+    assert steam.ignored == ignored
+    with profile.engine.connect() as connection:
+        assert connection.scalar(select(SteamWrite.reason)) == reason
+
+
+def test_a_refused_app_is_logged_and_the_rest_go_on(profile: OpenProfile) -> None:
+    """An app Steam refuses, or a request that fails, is logged and told; the others are sent."""
+    refused = failing("followgame", 999, lambda: httpx2.Response(404, text="null"))
+    broken = failing("followgame", 620, lambda: 403)
+    steam = FakeSteam(followed=[], fail=lambda request: refused(request) or broken(request))
+    load(profile, steam)
+
+    report = applied(profile, steam, FOLLOW, [999, 620, 400])
+
+    assert logged(profile) == [
+        ("follow", 999, "failed: no such app"),
+        ("follow", 620, "failed: HTTP 403"),
+        ("follow", 400, "done"),
+    ]
+    assert report.lines()[:2] == [
+        "Followed 1 app.",
+        "2 apps failed: 999 (not fetched yet) (no such app), 620 Portal 2 (HTTP 403).",
+    ]
+    assert not report.complete
+
+
+def test_the_fresh_list_decides_what_is_sent(profile: OpenProfile) -> None:
+    """An app changed on Steam since the last sync is neither sent nor logged."""
+    steam = FakeSteam(wishlist=[620, 400])
+    load(profile, steam)
+    steam.wishlist = [400]
+
+    report = applied(profile, steam, REMOVE, [620, 400])
+
+    assert (report.done, report.unchanged) == ([400], [620])
+    assert logged(profile) == [("wishlist remove", 400, "done")]
+    assert report.lines() == [
+        "Removed 1 app from the wishlist.",
+        "1 app was already off the wishlist.",
+    ]
+    assert report.complete
+
+
+def test_a_run_with_nothing_to_change_sends_nothing(profile: OpenProfile) -> None:
+    """With every app in place, the list is fetched once and no write goes out."""
+    steam = FakeSteam(followed=[620])
+
+    report = applied(profile, steam, FOLLOW, [620])
+
+    assert steam.methods() == ["GetGamesFollowed"]
+    assert report.lines() == ["Nothing to change: 1 app is already followed."]
+    assert report.complete
+
+
+def test_a_list_that_cant_be_fetched_sends_nothing(profile: OpenProfile) -> None:
+    """Without the fresh list, what a write would change, or lose, isn't known."""
+    steam = FakeSteam(
+        wishlist=[620, 400],
+        fail=lambda request: 403 if "GetWishlistCategories" in request.url.path else None,
+    )
+
+    report = applied(profile, steam, REMOVE, [620, 400])
+
+    assert steam.wishlist == [620, 400]
+    assert (report.unsent, logged(profile)) == (2, [])
+    assert report.lines() == ["2 apps weren't sent."]
+    assert not report.complete
+
+
+def test_a_stopped_host_leaves_the_rest_unsent(profile: OpenProfile) -> None:
+    """Once the host stops, the app it stopped at is logged failed, and the rest only counted."""
+    pause = httpx2.Response(503, headers={"Retry-After": "3000"})
+    steam = FakeSteam(followed=[], fail=failing("followgame", 400, lambda: pause))
+    load(profile, steam)
+    progress = Recorder()
+
+    report = applied(profile, steam, FOLLOW, [620, 400, 70, 10], progress)
+
+    assert (report.done, report.unsent) == ([620], 2)
+    assert logged(profile) == [
+        ("follow", 620, "done"),
+        ("follow", 400, "failed: HTTP 503, Retry-After 3000 s"),
+    ]
+    assert len(report.fetches.stopped) == 1
+    assert steam.methods()[-1] == "GetGamesFollowed"
+    assert "fail" in progress.events
+    assert not report.complete
+
+
+def test_a_cancelled_run_keeps_the_log_of_what_was_sent(profile: OpenProfile) -> None:
+    """Stopped at its third write, a run leaves a row for each of the two Steam answered."""
+    steam = FakeSteam(followed=[])
+    load(profile, steam)
+
+    async def cancelling(request: httpx2.Request) -> httpx2.Response:
+        if steam.methods().count("followgame") == 2 and "followgame" in request.url.path:
+            task = asyncio.current_task()
+            assert task is not None
+            task.cancel()
+            await asyncio.sleep(0)  # where a cancel lands, as on a real connection
+        return steam(request)
+
+    sending = apply_write(
+        profile,
+        transport_for(cancelling, FakeClock()),
+        TOKEN,
+        FOLLOW,
+        [620, 400, 70, 10],
+        now=lambda: NOW,
+        progress=Recorder(),
+    )
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(sending)
+
+    assert steam.followed == [620, 400]
+    assert logged(profile) == [("follow", 620, "done"), ("follow", 400, "done")]

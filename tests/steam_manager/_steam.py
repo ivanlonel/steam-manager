@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -13,7 +14,7 @@ from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._tokens import fake_token
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Sequence
 
     from steam_manager.transport import Transport
 
@@ -97,7 +98,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         items: Mapping[tuple[int, str], Item] | None = None,
         reviews: Mapping[int, tuple[int, int]] | None = None,
         owned: Sequence[int] | None = None,
-        ignored: Sequence[int] | None = None,
+        ignored: Sequence[int] | Mapping[int, int] | None = None,
         private: Sequence[int] | None = None,
         envelope: Mapping[str, object] | None = None,
         token: str = TOKEN,
@@ -114,7 +115,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             neither isn't sold there.
         :param reviews: Each app's exact positive and negative totals; zero when missing.
         :param owned: The library's apps; the recorded library when ``None``.
-        :param ignored: The ignored apps; the recorded ones when ``None``.
+        :param ignored: The ignored apps, each with Steam's number for why, 0 for a list without
+            them; the recorded ones when ``None``.
         :param private: The private apps; the recorded ones when ``None``.
         :param envelope: Fields sent beside the items of every ``GetItems`` and
             ``GetAchievementsProgress`` answer.
@@ -136,8 +138,11 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """Each app's exact positive and negative totals."""
         self.owned = owned
         """The library's apps; the recorded library when ``None``."""
-        self.ignored = ignored
-        """The ignored apps; the recorded ones when ``None``."""
+        self.ignored: dict[int, int] | None = None
+        """Why each ignored app is, by Steam's number; the recorded ones when ``None``."""
+        if ignored is not None:
+            reasons = ignored if isinstance(ignored, Mapping) else dict.fromkeys(ignored, 0)
+            self.ignored = dict(reasons)
         self.private = private
         """The private apps; the recorded ones when ``None``."""
         self.envelope: dict[str, object] = dict(envelope or {})
@@ -183,7 +188,53 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             return httpx2.Response(
                 401, html="<html><head><title>401 Unauthorized</title></head></html>"
             )
+        if (written := self._write(path, params, request.headers.get("Cookie", ""))) is not None:
+            return written
         return httpx2.Response(200, json=self._answer(path, params))
+
+    def _write(self, path: str, params: Mapping[str, Any], cookie: str) -> httpx2.Response | None:
+        """
+        Change one of the account's lists, answering as Steam did live on 2026-12-15.
+
+        :param path: The request's path.
+        :param params: Its parameters.
+        :param cookie: Its cookies.
+        :return: The answer, or ``None`` for a request that only reads.
+        """
+        part = path.strip("/").split("/")[1]
+        if part in {"AddToWishlist", "RemoveFromWishlist"}:
+            return self._write_wishlist(params["input_json"]["appid"], on=part == "AddToWishlist")
+        if part not in {"followgame", "ignorerecommendation"}:
+            return None
+        if not cookie.endswith(f"%7C%7C{self.token}; sessionid={params['sessionid']}"):
+            return httpx2.Response(401, text="null")
+        appid = int(params["appid"])
+        if part == "ignorerecommendation":
+            self.ignored = {app: why for app, why in (self.ignored or {}).items() if app != appid}
+            if params["remove"] == "0":
+                self.ignored[appid] = int(params["ignore_reason"])
+            return httpx2.Response(200, json={"success": True})
+        apps, adding = list(self.followed or ()), "unfollow" not in params
+        changes = (appid in apps) != adding
+        if changes:
+            self.followed = [*apps, appid] if adding else [app for app in apps if app != appid]
+        return httpx2.Response(200 if changes else 500, json=changes)
+
+    def _write_wishlist(self, appid: int, *, on: bool) -> httpx2.Response:
+        """
+        Put an app on the wishlist or take it off, refusing one already so.
+
+        :param appid: The app.
+        :param on: Whether to put it on.
+        :return: The answer.
+        """
+        apps = list(self.wishlist or ())
+        if (appid in apps) == on:
+            refusal = {"x-eresult": "2" if on else "42"}
+            return httpx2.Response(200, json={"response": {}}, headers=refusal)
+        self.wishlist = [*apps, appid] if on else [app for app in apps if app != appid]
+        body = {"response": {"wishlist_count": len(self.wishlist)}}
+        return httpx2.Response(200, json=body, headers={"x-eresult": "1"})
 
     def methods(self) -> list[str]:
         """
@@ -325,11 +376,11 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """
         Make the store's userdata.
 
-        :return: The recorded one, with :attr:`ignored`'s apps as not interested when given.
+        :return: The recorded one, with :attr:`ignored`'s apps when given.
         """
         found = dict(recorded("account/store_userdata.json") or {})
         if self.ignored is not None:
-            found["rgIgnoredApps"] = {str(appid): 0 for appid in self.ignored}
+            found["rgIgnoredApps"] = {str(appid): why for appid, why in self.ignored.items()}
         return found
 
     @staticmethod

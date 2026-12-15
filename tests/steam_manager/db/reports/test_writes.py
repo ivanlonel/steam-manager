@@ -15,15 +15,15 @@ LOG: Final[Sample] = {
     "app": [{"appid": 620, "name": "Portal 2"}],
     "steam_write": [
         {
-            "written_at": "2026-12-15T20:11:00Z",
+            "written_at": "2026-12-15 20:11:00",
             "action": "wishlist remove",
             "appid": 620,
             "reason": None,
             "outcome": "done",
-            "before": '{"priority":3,"date_added":"2020-01-01T00:00:00Z"}',
+            "before": '{"priority":3,"date_added":"2020-01-01 00:00:00"}',
         },
         {
-            "written_at": "2026-12-15T20:11:01Z",
+            "written_at": "2026-12-15 20:11:01",
             "action": "ignore",
             "appid": 999,
             "reason": "not interested",

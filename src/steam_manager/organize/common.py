@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BATCH",
+    "NOT_FETCHED",
     "Changes",
     "CsvTable",
     "ImportFileError",
@@ -41,6 +42,8 @@ __all__ = [
 
 BATCH: Final = 500
 """How many apps one statement names at most, well within SQLite's limit on parameters."""
+NOT_FETCHED: Final = "(not fetched yet)"
+"""What stands for the name of an app no sync has fetched yet."""
 _SHOWN: Final = 10
 # Unicode files them as formatting (Cf), but they reorder what a terminal shows around them.
 _BIDI: Final = frozenset(
