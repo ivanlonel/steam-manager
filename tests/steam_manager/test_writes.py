@@ -207,7 +207,7 @@ def test_preview_names_ten_apps_and_the_time() -> None:
         *(f"  {appid} App {appid}" for appid in range(1, 11)),
         "  ...and 290 more",
         "At the last sync, 1 app was already on the wishlist.",
-        "3 of them aren't in the database yet: the next sync fetches them.",
+        "3 of them have no name in the database.",
         "It takes about 5 minutes, at one app a second.",
     ]
 
@@ -224,12 +224,25 @@ def test_preview_warns_that_a_removal_loses_the_date_added() -> None:
         "Remove 2 apps from the wishlist:",
         "  620 Portal 2, rank 1, added 2023-11-14, in Category 1, Category 2",
         "  400 (not fetched yet), unranked",
-        "1 of them isn't in the database yet: the next sync fetches it.",
+        "1 of them has no name in the database.",
         (
             "Steam forgets each one's rank, date and categories: added back, it comes unranked, "
             "dated that day."
         ),
     ]
+
+
+def test_preview_names_a_category_without_a_name() -> None:
+    """A wishlist category Steam sent no name for is told as one, not as None."""
+    before: dict[str, object] = {
+        "priority": 3,
+        "date_added": None,
+        "wishlist_categories": [None, "Co-op"],
+    }
+
+    line = Planned(620, "Portal 2", before).line()
+
+    assert line == "620 Portal 2, rank 3, in a category without a name, Co-op"
 
 
 def test_preview_tells_why_an_app_is_ignored() -> None:
@@ -343,6 +356,63 @@ def test_a_refused_app_is_logged_and_the_rest_go_on(profile: OpenProfile) -> Non
         "2 apps failed: 999 (not fetched yet) (no such app), 620 Portal 2 (HTTP 403).",
     ]
     assert not report.complete
+
+
+@pytest.mark.parametrize(
+    ("method", "refusal", "sent", "stopped"),
+    [
+        (
+            "AddToWishlist",
+            lambda: httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "84"}),
+            10,
+            ["Steam refused 10 changes in a row, the last one with: EResult 84"],
+        ),
+        (
+            "followgame",
+            lambda: httpx2.Response(500, json=False),
+            10,
+            ["Steam refused 10 changes in a row, the last one with: nothing changed"],
+        ),
+        ("followgame", lambda: httpx2.Response(404, text="null"), 12, []),
+    ],
+)
+def test_ten_refusals_in_a_row_end_the_run(
+    profile: OpenProfile,
+    method: str,
+    refusal: Callable[[], httpx2.Response],
+    sent: int,
+    stopped: list[str],
+) -> None:
+    """Steam refusing every change, as a rate limit does, isn't asked on; apps it lacks are."""
+    steam = FakeSteam(
+        wishlist=[],
+        followed=[],
+        fail=lambda request: refusal() if method in request.url.path else None,
+    )
+    write = ADD if method == "AddToWishlist" else FOLLOW
+    load(profile, steam)
+
+    report = applied(profile, steam, write, range(1, 13))
+
+    assert steam.methods().count(method) == sent
+    assert (len(report.failed), report.unsent) == (sent, 12 - sent)
+    assert report.fetches.stopped == stopped
+    assert not report.complete
+
+
+def test_a_change_between_refusals_goes_on(profile: OpenProfile) -> None:
+    """Only refusals in a row end a run: nine, a change, then nine more are all sent."""
+    steam = FakeSteam(followed=[])
+    steam.fail = lambda request: (
+        httpx2.Response(500, json=False)
+        if "followgame" in request.url.path and "appid=10&" not in f"{request.content.decode()}&"
+        else None
+    )
+    load(profile, steam)
+
+    report = applied(profile, steam, FOLLOW, range(1, 20))
+
+    assert (report.done, len(report.failed), report.unsent) == ([10], 18, 0)
 
 
 def test_the_fresh_list_decides_what_is_sent(profile: OpenProfile) -> None:

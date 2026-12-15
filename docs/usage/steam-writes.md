@@ -49,13 +49,15 @@ Removed 2 apps from the wishlist.
 
 An app Steam refuses doesn't stop the others. The summary names it, with why:
 
-- `no such app`, or `EResult` and Steam's number for the reason;
-- `nothing changed`: the app was already so. It can also mean that the change was made but Steam's
-  answer was lost, so the second try found it made: the list fetched at the end shows which;
+- `no such app`, or `EResult` and Steam's number for another reason;
+- `already on it` or `already off it`, for the wishlist, and `nothing changed`, for the other lists: the
+  app was already so. It can also mean that the change was made but Steam's answer was lost, so the
+  second try found it made: the list fetched at the end shows which;
 - the HTTP error of a request that failed.
 
-When Steam stops answering, or another program, such as a sync, holds the database for more than a few
-seconds, the apps left are counted as not sent. If the list can't be fetched or read at the start,
+When Steam stops answering, or refuses ten changes in a row for anything but `no such app`, the apps
+left are counted as not sent: run the command again later. So are they when another program, such as a
+sync, holds the database for more than a few seconds. If the list can't be fetched or read at the start,
 nothing is sent. Ctrl-C sends nothing more; what was already sent stays changed, and the next sync
 brings the lists up to date.
 

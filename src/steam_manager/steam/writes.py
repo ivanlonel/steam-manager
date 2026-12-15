@@ -3,7 +3,7 @@
 import secrets
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Final, Self
 
 import httpx2
 
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from steam_manager.transport import Transport
 
 __all__ = [
+    "NO_SUCH_APP",
     "IgnoreReason",
     "StoreLogin",
     "WriteRefusedError",
@@ -25,6 +26,11 @@ __all__ = [
     "ignore",
     "remove_from_wishlist",
 ]
+
+NO_SUCH_APP: Final = "no such app"
+"""Why Steam refuses an app it doesn't have."""
+_WISHLIST_REFUSALS: Final = {"2": "already on it", "42": "already off it", "8": NO_SUCH_APP}
+"""Why it refuses a wishlist write, by its ``x-eresult`` (recorded live on 2026-12-15)."""
 
 
 class IgnoreReason(IntEnum):
@@ -111,7 +117,8 @@ async def _write_wishlist(transport: Transport, method: str, token: str, appid: 
         post=True,
     )
     if (eresult := response.headers.get("x-eresult")) != "1":
-        raise WriteRefusedError(response, appid, f"EResult {eresult}")
+        reason = _WISHLIST_REFUSALS.get(eresult or "", f"EResult {eresult}")
+        raise WriteRefusedError(response, appid, reason)
 
 
 async def add_to_wishlist(transport: Transport, token: str, appid: int) -> None:
@@ -121,8 +128,8 @@ async def add_to_wishlist(transport: Transport, token: str, appid: int) -> None:
     :param transport: Sends the request.
     :param token: The account's access token.
     :param appid: The app.
-    :raise WriteRefusedError: When Steam refused it: it is on it already (EResult 2), or no such
-        app (8).
+    :raise WriteRefusedError: When Steam refused it: it is on it already, or there is no such
+        app.
     """
     await _write_wishlist(transport, "AddToWishlist", token, appid)
 
@@ -134,7 +141,7 @@ async def remove_from_wishlist(transport: Transport, token: str, appid: int) -> 
     :param transport: Sends the request.
     :param token: The account's access token.
     :param appid: The app.
-    :raise WriteRefusedError: When Steam refused it, such as one already off it (EResult 42).
+    :raise WriteRefusedError: When Steam refused it, such as one already off it.
     """
     await _write_wishlist(transport, "RemoveFromWishlist", token, appid)
 
@@ -190,7 +197,7 @@ async def follow(transport: Transport, login: StoreLogin, appid: int, *, on: boo
         allow=(absent, unchanged),
     )
     if response.json() is not True:
-        reason = "no such app" if response.status_code == absent else "nothing changed"
+        reason = NO_SUCH_APP if response.status_code == absent else "nothing changed"
         raise WriteRefusedError(response, appid, reason)
 
 
