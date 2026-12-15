@@ -97,11 +97,11 @@ _Avoid_: All-time low, ATL, record low
 A Steam store feature flag on an app, such as single-player or full controller support.
 _Avoid_: Feature, tag, category (unqualified)
 
-### The account
-
 **Tag**:
 A label Steam's players give an app, such as roguelike, weighted by how many gave it.
 _Avoid_: Category, custom list
+
+### The account
 
 **Account apps**:
 The apps tied to the account: on its wishlist, in its library, followed, ignored, or given a
