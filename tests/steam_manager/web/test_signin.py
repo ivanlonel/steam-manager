@@ -537,6 +537,23 @@ def test_an_approval_after_cancel_that_cant_be_ended_says_how(
     assert recall(store, STEAMID) is None
 
 
+def test_a_poll_steam_refuses_ends_the_sign_in(tmp_path: Path, store: MemoryStore) -> None:
+    """Asked again, Steam would refuse a 403 the same way, so the sign-in is over."""
+    auth = Auth(account=STEAMID)
+
+    def refusing(request: httpx2.Request) -> int | httpx2.Response | None:
+        return 403 if "PollAuth" in request.url.path else auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=refusing)) as client:
+        sent(client, "signin/qr")
+        refused = sent(client, "signin/poll")
+        again = sent(client, "signin/poll")
+
+    assert refused.status_code == 400
+    assert "failed: HTTP 403 after 1 attempt" in refused.json()["error"]
+    assert (again.status_code, again.json()) == (409, NOTHING)
+
+
 @pytest.mark.parametrize("failure", [503, None])
 def test_a_poll_steam_doesnt_answer_goes_on_waiting(
     tmp_path: Path, store: MemoryStore, failure: int | None
