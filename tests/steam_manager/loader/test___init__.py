@@ -1893,7 +1893,7 @@ def test_a_rebuild_keeps_the_write_log(archive: Archive, engine: Engine) -> None
         }
         connection.execute(insert(SteamWrite), [row])
 
-    load(archive, engine, countries=COUNTRIES)
+    rebuild(archive, engine, countries=COUNTRIES)
 
     assert sorted_values(engine, SteamWrite.appid) == [620]
 

@@ -33,6 +33,7 @@ from steam_manager.db.schema.progress import LoadedAnswer
 from steam_manager.db.user_tables import SteamWrite
 from steam_manager.organize.common import BATCH, NOT_FETCHED, UserDataError, app_count, writing
 from steam_manager.steam.writes import (
+    NO_SUCH_APP,
     IgnoreReason,
     StoreLogin,
     WriteRefusedError,
@@ -68,6 +69,8 @@ _SHOWN: Final = 10
 """How many apps a preview or a report names."""
 _MINUTE: Final = 60
 """How many apps a run changes in a minute: more than these, and the preview says how long."""
+_REFUSED: Final = 10
+"""How many changes in a row fail before a run ends, as a rate limit or a lost login fails all."""
 _UNANSWERED: Final = "unanswered"
 """A logged app's outcome until Steam answers, and for good when the run is cut off first."""
 _LOCKED: Final = "another program is writing this profile's files"
@@ -210,7 +213,8 @@ class Planned:
             case {"priority": rank, "date_added": added, "wishlist_categories": [*names]}:
                 parts = [str(self), f"rank {rank}" if rank else "unranked"]
                 parts += [f"added {str(added)[:10]}"] if added else []
-                parts += [f"in {', '.join(map(str, names))}"] if names else []
+                named = [str(name or "a category without a name") for name in names]
+                parts += [f"in {', '.join(named)}"] if named else []
                 return ", ".join(parts)
             case _:
                 return str(self)
@@ -232,8 +236,8 @@ class WritePlan:
         Tell the preview, for the user to agree to.
 
         :return: The change, the first ten apps with what each loses, how many more, how many are
-            in place already or not in the database yet, what Steam forgets, and how long a long
-            run takes; or one line when nothing would change.
+            in place already or have no name there, what Steam forgets, and how long a long run
+            takes; or one line when nothing would change.
         """
         already = self.write.already(len(self.unchanged), was=True)
         if not self.changing:
@@ -246,10 +250,8 @@ class WritePlan:
         if self.unchanged:
             lines.append(f"At the last sync, {already}.")
         if unnamed := sum(planned.name is None for planned in self.changing):
-            are, them = ("isn't", "it") if unnamed == 1 else ("aren't", "them")
-            lines.append(
-                f"{unnamed} of them {are} in the database yet: the next sync fetches {them}."
-            )
+            have = "has" if unnamed == 1 else "have"
+            lines.append(f"{unnamed} of them {have} no name in the database.")
         if self.write.action is WriteAction.WISHLIST_REMOVE:
             lines.append(
                 "Steam forgets each one's rank, date and categories: added back, it comes "
@@ -278,7 +280,7 @@ class WriteReport:
     done: list[int] = field(default_factory=list)
     """The apps Steam changed, in order."""
     failed: list[str] = field(default_factory=list)
-    """The apps it didn't, each with why, such as ``620 Portal 2 (EResult 8)``."""
+    """The apps it didn't, each with why, such as ``620 Portal 2 (no such app)``."""
 
     @property
     def complete(self) -> bool:
@@ -453,7 +455,7 @@ async def _change(
     report: WriteReport,
     *,
     now: Callable[[], datetime],
-) -> None:
+) -> str | None:
     """
     Log one app, change it, then log and report what Steam answered.
 
@@ -463,6 +465,7 @@ async def _change(
     :param planned: The app.
     :param report: The report, which gains the app once Steam answered.
     :param now: Tells the time, in UTC.
+    :return: Why it failed, or ``None`` when Steam changed it.
     :raise FailureStreakError: When the host stopped at this app, which is logged as failed.
     :raise sqlalchemy.exc.OperationalError: When another program holds the database: before the
         app is sent, or after, which leaves it logged as unanswered.
@@ -484,6 +487,41 @@ async def _change(
     _settle(engine, writeid, "done" if why is None else f"failed: {why}")
     if stopped is not None:
         raise stopped
+    return why
+
+
+async def _change_all(
+    transport: Transport,
+    login: StoreLogin,
+    engine: Engine,
+    changing: Sequence[Planned],
+    report: WriteReport,
+    *,
+    now: Callable[[], datetime],
+    progress: Progress,
+) -> None:
+    """
+    Change the apps in turn, until ten in a row fail for anything but Steam having no such app.
+
+    :param transport: Sends the requests.
+    :param login: The account's login.
+    :param engine: The profile database.
+    :param changing: The apps.
+    :param report: The report, which gains each app once Steam answered, and why the run ended.
+    :param now: Tells the time, in UTC.
+    :param progress: Shows the write as a part named after its action.
+    """
+    in_a_row = 0
+    with showing(progress, str(report.write.action), len(changing)) as part:
+        for planned in changing:
+            why = await _change(transport, login, engine, planned, report, now=now)
+            part.advance(1)
+            in_a_row = 0 if why in {None, NO_SUCH_APP} else in_a_row + 1
+            if in_a_row == _REFUSED:
+                report.fetches.stopped.append(
+                    f"Steam refused {in_a_row} changes in a row, the last one with: {why}"
+                )
+                return
 
 
 @contextmanager
@@ -534,9 +572,10 @@ async def apply_write(
     """
     Change the account's list on Steam, an app at a time, logging each.
 
-    An app Steam refuses, or whose request fails, doesn't stop the others; a host that stops, or
-    another program holding the database, does. Without the list as Steam has it now, nothing is
-    sent. Cancelled, it sends nothing more, and the log keeps every app sent, with what it loses.
+    An app Steam refuses, or whose request fails, doesn't stop the others; ten in a row do, unless
+    Steam has no such apps, and so does a host that stops, or another program holding the
+    database. Without the list as Steam has it now, nothing is sent. Cancelled, it sends nothing
+    more, and the log keeps every app sent, with what it loses.
 
     :param profile: The open profile.
     :param transport: Sends the requests.
@@ -569,10 +608,10 @@ async def apply_write(
     if not plan.changing:
         return report
     login = StoreLogin.new(profile.settings.steamid, token)
-    with _telling(fetches), showing(progress, str(write.action), len(plan.changing)) as part:
-        for planned in plan.changing:
-            await _change(transport, login, profile.engine, planned, report, now=now)
-            part.advance(1)
+    with _telling(fetches):
+        await _change_all(
+            transport, login, profile.engine, plan.changing, report, now=now, progress=progress
+        )
     report.unsent = len(plan.changing) - len(report.done) - len(report.failed)
     with _telling(fetches):
         _merge(fetches, await fetch())

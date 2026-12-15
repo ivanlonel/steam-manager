@@ -161,9 +161,10 @@ def test_writes_are_a_second_apart() -> None:
 
 
 REFUSALS: Final[dict[str, tuple[str, Callable[[], httpx2.Response], str]]] = {
-    "add, already on it": ("add", lambda: wishlist_answer("2"), "EResult 2"),
-    "remove, already off it": ("remove", lambda: wishlist_answer("42"), "EResult 42"),
-    "add, no such app": ("add", lambda: wishlist_answer("8"), "EResult 8"),
+    "add, already on it": ("add", lambda: wishlist_answer("2"), "already on it"),
+    "remove, already off it": ("remove", lambda: wishlist_answer("42"), "already off it"),
+    "add, no such app": ("add", lambda: wishlist_answer("8"), "no such app"),
+    "add, too many": ("add", lambda: wishlist_answer("84"), "EResult 84"),
     "add, no header": ("add", lambda: httpx2.Response(200, json={"response": {}}), "EResult None"),
     "follow, already followed": (
         "follow",

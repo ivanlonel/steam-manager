@@ -831,14 +831,15 @@ the web interface joins their sections as it lands.
   - The preview comes from the database, which holds each list as the last sync left it, and says so. It
     heads with the change and how many apps; names the first ten, a removal's with the rank, date and
     categories it loses, an ignored app's with its reason; and counts the rest, the apps in place
-    already and those no sync has fetched. A removal's says that Steam keeps none of what it loses, and
+    already and those without a name there. A removal's says that Steam keeps none of what it loses, and
     over 60 apps it says how many minutes the run takes.
   - The run renews the sign-in, fetches the list whatever its age, and works out the changes again from
     it: only those are sent, and what each loses is logged as the list really had it. Without that
     fetch, or with an answer of it the loader can't read, nothing is sent and every app counts as not
-    sent. An app Steam refuses, or whose request fails, is logged and the run goes on, until ten
-    requests in a row fail; a host that stops, or another program holding the database, ends the
-    sending, and the apps left are counted as not sent.
+    sent. An app Steam refuses, or whose request fails, is logged and the run goes on. Ten in a row
+    end the sending, as a rate limit (`EResult 84`) or a lost login fails them all, unless Steam has no
+    such apps. So does a host that stops, or another program holding the database. The apps left are
+    counted as not sent.
   - Each app's row in the log commits before the app is sent, as `unanswered`, and gets its outcome once
     Steam answers (the review of #92). A row written only after the answer would be lost with the answer
     to a Ctrl-C, a Stop or a lock, and with it a removal's rank, date and categories, which Steam no
@@ -847,7 +848,8 @@ the web interface joins their sections as it lands.
     with `no sync has fetched <the list> yet` and, on the command line, the sync to run.
   - A retried write whose first answer was lost finds its change made. Steam refuses a follow, an
     unfollow or a wishlist change that changes nothing, so such an app is logged as failed, with
-    `nothing changed` or an `EResult`, though it changed; the list fetched at the end shows it did.
+    `nothing changed`, `already on it` or `already off it`, though it changed; the list fetched at the end
+    shows it did.
 - Ranking sorts the wishlist report by any of its columns, previews the new ranks, then sends the whole
   order to Steam. Kept ranges of ranks, such as `1-20` and `101-150`, leave the apps now at those ranks
   where they are, and the rest fill the other ranks in the sort's order. The profile keeps one
@@ -1060,8 +1062,9 @@ The builder's calls:
   follows it only when Steam ended the sign-in. The summary says how many apps changed, were in place
   already, failed (naming ten, each with why) and weren't sent, then what fetching the list did, as
   `sync` says it. The code is 1 when an app failed or wasn't sent, when the list couldn't be fetched,
-  read or loaded, before or after, or when no sync has fetched it yet. Bulk work from a filter is the browser's; a script passes appids as arguments. No
-  command shows the write log: `export v_steam_writes` does, and its grid.
+  read or loaded, before or after, or when no sync has fetched it yet. Bulk work from a filter is the
+  browser's; a script passes appids as arguments. No command shows the write log:
+  `export v_steam_writes` does, and its grid.
 - **Commands that never read the tables** (`profile`, `status`, `db path`, `db check`) don't
   open the profile, and don't load. `db check` opens the database file as it is.
 - **`status`** reads the archive, never the database (opening it upgrades an older layout in
