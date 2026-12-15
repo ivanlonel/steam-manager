@@ -923,6 +923,34 @@ def test_scripts_are_served_as_javascript(
     assert client.get("/static/app.css").headers["content-type"].startswith("text/plain")
 
 
+def luminance(colour: str) -> float:
+    """
+    Work out a colour's relative luminance, as WCAG 2.1 defines it.
+
+    :param colour: The colour, as six hexadecimal digits.
+    :return: The luminance, 0 for black and 1 for white.
+    """
+    red, green, blue = (
+        channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+        for channel in (byte / 255 for byte in bytes.fromhex(colour))
+    )
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def test_error_text_has_enough_contrast(client: TestClient) -> None:
+    """Errors and refusals have WCAG AA's 4.5:1 contrast on the browser's light and dark pages."""
+    css = client.get("/static/app.css").text
+
+    colours = re.findall(r"--error: #([0-9a-f]{6});", css)
+    ratios = []
+    for colour, page in zip(colours, ("ffffff", "121212"), strict=True):
+        dark, light = sorted((luminance(colour), luminance(page)))
+        ratios.append((light + 0.05) / (dark + 0.05))
+
+    assert min(ratios) >= 4.5
+    assert "#error,\n.refusal {\n  color: var(--error);" in css.replace("\r\n", "\n")
+
+
 @pytest.mark.parametrize("appids", [[620, 0, -1, 2**63], [620, 620]])
 def test_organize_skips_ticked_rows_that_name_no_app(
     client: TestClient, profile: WebProfile, appids: list[int]
