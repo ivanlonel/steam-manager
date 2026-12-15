@@ -12,14 +12,15 @@ release dates, developers and publishers, platforms and Steam Deck support, age 
 Signed in, `wishlist_categories` lists the wishlist categories each app is in.
 
 `v_wishlist_category_size`
-: How many apps each wishlist category holds. Signed in.
+: Each wishlist category's name and how many apps it holds. Signed in.
 
 `v_owned`
 : Every app in the library, family-shared ones included, with the same store data, its play times
 in minutes, when it was last played, and whether it is private. Signed in.
 
 `v_achievement_status`
-: Each owned app's achievements: how many are unlocked, the share, and whether all are. Signed in.
+: Each owned app's name and achievements: how many are unlocked, the share, and whether all are.
+Signed in.
 
 `v_ignored`
 : Every app the account ignores in the store, why (`not interested` or `owned elsewhere`), and the

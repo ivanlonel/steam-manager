@@ -112,7 +112,7 @@ def wishlist(home_country: str) -> Report:
 
 def wishlist_category_size() -> Report:
     """
-    Build the category sizes: how many wishlisted apps each wishlist category holds.
+    Build the category sizes: each wishlist category's name and how many apps it holds.
 
     Steam's own count comes with each category, and the loader checks it against these.
 
@@ -120,6 +120,7 @@ def wishlist_category_size() -> Report:
     """
     columns: Columns = {
         "categoryid": WishlistCategory.categoryid,
+        "name": WishlistCategory.name,
         "item_count": func.count(WishlistItemCategory.appid),
     }
     return (
@@ -128,6 +129,6 @@ def wishlist_category_size() -> Report:
         .outerjoin(
             WishlistItemCategory, WishlistItemCategory.categoryid == WishlistCategory.categoryid
         )
-        .group_by(WishlistCategory.categoryid)
+        .group_by(WishlistCategory.categoryid, WishlistCategory.name)
         .order_by(WishlistCategory.categoryid)
     )
