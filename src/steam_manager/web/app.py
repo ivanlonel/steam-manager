@@ -667,10 +667,11 @@ def _choosing(app: FastAPI, served: Mapping[int, WebProfile], saving: threading.
     def keep_columns(
         steamid: int, name: str, columns: Annotated[list[str], Body(embed=True)]
     ) -> Response:
-        profile = served_profile(served, steamid, name)
-        existing = {column.name for column in _columns(profile, name)}
-        chosen = tuple(dict.fromkeys(column for column in columns if column in existing))
         with saving:
+            # Found under the lock a removal takes it out under, as a settings save finds it.
+            profile = served_profile(served, steamid, name)
+            existing = {column.name for column in _columns(profile, name)}
+            chosen = tuple(dict.fromkeys(column for column in columns if column in existing))
             try:
                 settings = read_settings(profile.folder)
             except SettingsError as error:

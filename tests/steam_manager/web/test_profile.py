@@ -2,7 +2,7 @@
 
 import json
 import threading
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, NoReturn
@@ -36,7 +36,7 @@ from steam_manager.profiles import (
     save_settings,
 )
 from steam_manager.web.app import make_web_app
-from steam_manager.web.common import WebProfile, changing_profile
+from steam_manager.web.common import WebProfile
 from tests._fakes import MemoryStore
 from tests.steam_manager._accounts import GABEN, NO_STORE, Auth
 from tests.steam_manager._locks import write_locked
@@ -55,11 +55,7 @@ from tests.steam_manager.web.conftest import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
-
-    from fastapi.responses import JSONResponse
-
-    from steam_manager.web.syncs import Runs
+    from collections.abc import Callable, Mapping
 
 
 SAVED: Final = "Saved the settings."
@@ -701,34 +697,80 @@ def test_a_save_racing_a_removal_serves_nothing(
     assert page.status_code == 404
 
 
-def test_a_save_after_a_removal_serves_nothing(
-    profile: WebProfile, tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+@pytest.fixture(name="during_revoke")
+def during_revoke_fixture(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> Callable[[Callable[[TestClient], None]], tuple[int, int]]:
+    """
+    Remove the signed-in profile, doing something else while Steam ends its sign-in.
+
+    :param profile: The profile.
+    :param tmp_path: The data folder.
+    :param store: The credential store.
+    :return: What takes that something, and gives the removal's status and the status of the
+        profile's page after it.
+    """
+
+    def remove(act: Callable[[TestClient], None]) -> tuple[int, int]:
+        auth = Auth(account=STEAMID)
+        remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+        clients: list[TestClient] = []
+
+        def racing(request: httpx2.Request) -> httpx2.Response | None:
+            if "RevokeToken" in request.url.path:
+                actor = threading.Thread(target=act, args=(clients[0],))
+                actor.start()
+                actor.join(2)  # done by then, unless it waits for the removal
+                waited.append(actor)
+            return auth(request)
+
+        waited: list[threading.Thread] = []
+        with serving(profile, tmp_path, store, FakeSteam(fail=racing)) as client:
+            clients.append(client)
+            assert added(client, str(GABEN))[0] == 200
+            answer = removed(client)
+            late = waited[0].is_alive()
+            waited[0].join()
+            page = client.get(f"/p/{STEAMID}/profile")
+        assert not late, "it waited for the removal"
+        return answer[0], page.status_code
+
+    return remove
+
+
+def test_a_save_during_a_removal_serves_nothing(
+    during_revoke: Callable[[Callable[[TestClient], None]], tuple[int, int]],
 ) -> None:
-    """A save sent as a removal begins waits for it, then finds no profile to save."""
-    real = changing_profile
-    saves: list[tuple[int, dict[str, Any]]] = []
-    clients: list[TestClient] = []
+    """Settings or columns sent while a removal signs out find no profile, and bring none back."""
+    saves: list[int] = []
 
-    @contextmanager
-    def racing(runs: Runs, steamid: int) -> Generator[JSONResponse | None]:
-        saver = threading.Thread(target=lambda: saves.append(save(clients[0], FORM)))
-        saver.start()
-        saver.join(0.5)  # it waits for the removal, as it must
-        threads.append(saver)
-        with real(runs, steamid) as refusal:
-            yield refusal
+    def act(client: TestClient) -> None:
+        answers = [
+            client.post(f"/p/{STEAMID}/settings", json=FORM, headers={"Origin": LOCAL}),
+            client.put(
+                f"/p/{STEAMID}/columns/v_games",
+                json={"columns": ["appid"]},
+                headers={"Origin": LOCAL},
+            ),
+        ]
+        saves.extend(answer.status_code for answer in answers)
 
-    threads: list[threading.Thread] = []
-    monkeypatch.setattr("steam_manager.web.profile.changing_profile", racing)
-    with serving(profile, tmp_path, store) as client:
-        clients.append(client)
-        answer = removed(client)
-        threads[0].join()
-        page = client.get(f"/p/{STEAMID}/profile")
+    assert during_revoke(act) == (200, 404)
+    assert saves == [404, 404]
 
-    assert answer[0] == 200
-    assert saves[0][0] == 404
-    assert page.status_code == 404
+
+def test_a_removal_lets_other_profiles_save_during_its_revoke(
+    during_revoke: Callable[[Callable[[TestClient], None]], tuple[int, int]],
+) -> None:
+    """Another profile's settings save doesn't wait for Steam to end the removed one's sign-in."""
+    saves: list[tuple[int, object]] = []
+
+    def act(client: TestClient) -> None:
+        answer = client.post(f"/p/{GABEN}/settings", json=FORM, headers={"Origin": LOCAL})
+        saves.append((answer.status_code, answer.json()))
+
+    assert during_revoke(act) == (200, 404)
+    assert saves == [(200, {"message": SAVED})]
 
 
 def test_close_releases_added_profiles(
