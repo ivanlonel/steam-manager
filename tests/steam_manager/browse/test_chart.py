@@ -115,6 +115,17 @@ def test_bar_of_a_number_keeps_its_order(reader: Engine) -> None:
     assert (drawn.labels, drawn.values) == (["1", "2", "3", "(blank)"], [1, 1, 1, 1])
 
 
+def test_bar_labels_keep_every_digit(tmp_path: Path) -> None:
+    """Two numbers that differ in their seventh digit are two bars, each labelled as it is."""
+    engine = made_reader(
+        tmp_path, TABLE, "INSERT INTO t (score) VALUES (0.8234561), (0.8234562), (1234567.5)"
+    )
+    drawn = chart(engine, ChartAsk(ChartKind.BAR, "score"))
+    engine.dispose()
+
+    assert drawn.labels == ["0.8234561", "0.8234562", "1234567.5"]
+
+
 def test_histogram_bins_of_a_round_width(reader: Engine) -> None:
     """A number's bins are a round width wide, from its minimum rounded down; empty ones are 0."""
     drawn = chart(reader, ChartAsk(ChartKind.HISTOGRAM, "score", bins=20))
