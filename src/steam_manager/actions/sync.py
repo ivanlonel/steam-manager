@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from steam_manager.sync import SyncReport
     from steam_manager.transport import Transport
 
-__all__ = ["SyncOutcome", "run_full_catalog", "run_sync"]
+__all__ = ["SyncOutcome", "access", "run_full_catalog", "run_sync"]
 
 _SIGNED_IN: Final = (Step.IGNORED, Step.LIBRARY)
 """The steps that need a sign-in."""
@@ -174,7 +174,7 @@ def _outcome(
     return SyncOutcome(code, summary, notes)
 
 
-async def _access(
+async def access(
     context: Context, transport: Transport, steamid: int, progress: Progress
 ) -> tuple[str | None, SignInError | CredentialStoreError | FetchError | None]:
     """
@@ -304,7 +304,7 @@ async def run_sync(  # pylint: disable=too-many-locals  # the command's options,
         token, sign_in = None, None
         if _TOKENED & set(steps or every):
             steamid = read_settings(folder).steamid
-            token, sign_in = await _access(context, transport, steamid, progress)
+            token, sign_in = await access(context, transport, steamid, progress)
         named = [str(step) for step in _SIGNED_IN if step in steps]
         if (
             named
