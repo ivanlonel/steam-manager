@@ -144,6 +144,15 @@ DEFAULT_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "v_tracked": _with_tail(
             ("appid", "name", "tracking_status", "tracking_status_changed", "custom_lists")
         ),
+        "v_steam_writes": (
+            "written_at",
+            "action",
+            "appid",
+            "name",
+            "reason",
+            "outcome",
+            "before",
+        ),
     }
 )
 """The columns a report shows until the user chooses; a grid not named here shows them all."""

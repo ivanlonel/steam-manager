@@ -1,5 +1,5 @@
 """
-The tables holding the user's own data: tracking statuses and custom lists.
+The tables holding the user's own data: tracking statuses, custom lists and the write log.
 
 They aren't Steam's: nothing rebuilds them, so the Steam schema's drop never sees them, and
 Alembic migrates them. None of them points at a Steam table, so an app can have a status before
@@ -11,9 +11,16 @@ from typing import ClassVar
 from sqlalchemy import ForeignKey, PrimaryKeyConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from steam_manager.db.schema.base import STRICT_WITHOUT_ROWID, SteamBase
+from steam_manager.db.schema.base import STRICT, STRICT_WITHOUT_ROWID, SteamBase
 
-__all__ = ["CustomList", "CustomListApp", "TrackedApp", "TrackingStatus", "UserBase"]
+__all__ = [
+    "CustomList",
+    "CustomListApp",
+    "SteamWrite",
+    "TrackedApp",
+    "TrackingStatus",
+    "UserBase",
+]
 
 
 class UserBase(DeclarativeBase):
@@ -78,3 +85,32 @@ class CustomListApp(UserBase):
     """The list: renamed with it, and deleted with it."""
     appid: Mapped[int]
     """The app, which no sync may have fetched yet."""
+
+
+class SteamWrite(UserBase):
+    """
+    A change to one of the account's lists that Steam answered: the write log keeps each.
+
+    No answer in the raw archive tells what the list held before it, so nothing could rebuild it.
+    """
+
+    __tablename__ = "steam_write"
+    __table_args__ = STRICT
+
+    writeid: Mapped[int] = mapped_column(primary_key=True)
+    """Its place in the log: a later one has a higher number."""
+    written_at: Mapped[str]
+    """When Steam answered, in UTC, as ``YYYY-MM-DDTHH:MM:SSZ``."""
+    action: Mapped[str]
+    """What was asked, such as ``wishlist remove``."""
+    appid: Mapped[int]
+    """The app, which no sync may have fetched yet."""
+    reason: Mapped[str | None]
+    """Why the app was to be ignored, or ``None`` for any other action."""
+    outcome: Mapped[str]
+    """``done``, or ``failed: `` and why."""
+    before: Mapped[str | None]
+    """
+    What the list held for the app before, as a JSON object: a wishlist item's priority, date and
+    categories, or why it was ignored. ``None`` when it held nothing.
+    """

@@ -9,6 +9,12 @@ def test_user_tables_reference_no_steam_table() -> None:
     tables = UserBase.metadata.tables
     targets = {key.column.table.name for table in tables.values() for key in table.foreign_keys}
 
-    assert set(tables) == {"tracking_status", "tracked_app", "custom_list", "custom_list_app"}
+    assert set(tables) == {
+        "tracking_status",
+        "tracked_app",
+        "custom_list",
+        "custom_list_app",
+        "steam_write",
+    }
     assert set(tables).isdisjoint(SteamBase.metadata.tables)
     assert targets <= set(tables)
