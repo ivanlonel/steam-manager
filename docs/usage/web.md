@@ -129,7 +129,7 @@ those with none. To keep those too, write `"tracking_status" IS NOT 'played'` in
 **Up** and **Down** move it; dragging a header moves it too. Each change is kept in the profile's
 `settings.json`, under `columns`, and the grid opens with it next time. Hiding every column
 returns the grid to its default columns. A page holds only the shown columns, so showing one
-reads the page again.
+reads the page again, which clears the ticks and says so.
 
 ## Charts
 
