@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Web interface: one sign-in, sign-out or removal of a profile goes on at a time, and another is refused until it ends. An approval that reached the server while another tab signed out or removed the profile was kept after it, and so stayed working at Steam. One that comes as Cancel is clicked is now ended at Steam.
 - Web interface: removing a profile no longer keeps every other profile's settings and column choices waiting while Steam ends its sign-in.
+- Web interface: a chart of a column holding an infinite or enormous number leaves it out and counts it, instead of failing.
 
 ## [0.3.0] - 2026-12-14
 

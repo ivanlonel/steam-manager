@@ -61,8 +61,8 @@ _DASH: Final = "\N{EN DASH}"
 """What joins a bin's bounds in its label."""
 _ISO_DATE: Final = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*"
 """How text a line chart reads as a date begins, as a GLOB pattern."""
-_NUMBERS: Final = "('integer', 'real')"
-"""The storage classes a number column's value is placed by; text in it is left out."""
+_LARGEST: Final = "1e300"
+"""The largest number a chart places: past it, a span or a sum could be infinite."""
 
 
 class ChartKind(StrEnum):
@@ -221,7 +221,9 @@ def _number(value: float) -> str:
     :param value: The number.
     :return: Its text.
     """
-    return str(int(value)) if float(value).is_integer() else f"{value:g}"
+    if isinstance(value, int) or (value.is_integer() and abs(value) < 1e16):  # noqa: PLR2004  # past it, a float's last digits are noise
+        return str(int(value))
+    return f"{value:g}"
 
 
 def _label(value: object) -> str:
@@ -298,6 +300,21 @@ def _check(ask: ChartAsk, kinds: Mapping[str, ColumnKind], name: str) -> None:
                 _numeric(ask.y, kinds, f"{noun} needs one")
 
 
+def _is_number(column: str) -> str:
+    """
+    Write the test of a value a chart can place: a number, not text, and not an infinite one.
+
+    SQLite stores ``1e999`` as infinity, which no bin holds and JSON can't carry. Its ``abs``
+    fails on the smallest integer, so the bounds are two.
+
+    :param column: The column, quoted.
+    :return: The condition.
+    """
+    return (
+        f"typeof({column}) IN ('integer', 'real') AND {column} BETWEEN -{_LARGEST} AND {_LARGEST}"
+    )
+
+
 def _measured_y(ask: ChartAsk) -> str:
     """
     Write the measured column of the grid's rows, as ``g``, a value that is no number as NULL.
@@ -308,7 +325,7 @@ def _measured_y(ask: ChartAsk) -> str:
     :return: The expression.
     """
     y = f"g.{quote_name(ask.y)}"
-    return f"CASE WHEN typeof({y}) IN {_NUMBERS} THEN {y} END"
+    return f"CASE WHEN {_is_number(y)} THEN {y} END"
 
 
 def _measured(ask: ChartAsk) -> str:
@@ -393,7 +410,7 @@ def _histogram(  # pylint: disable=too-many-locals  # the bounds, the step and t
     :return: The bins' labels, their counts, and the values counted.
     """
     x = f"g.{quote_name(ask.x)}"
-    numeric = f"typeof({x}) IN {_NUMBERS}"
+    numeric = _is_number(x)
     stats = (
         f"SELECT min({x}), max({x}), count(*), total(typeof({x}) = 'real')"  # noqa: S608  # checked, run read-only
         f" FROM (\n{base}\n) AS g WHERE {numeric}"
@@ -403,6 +420,8 @@ def _histogram(  # pylint: disable=too-many-locals  # the bounds, the step and t
         return [], [], 0
     whole = not reals
     step = nice_step(high - low, ask.bins, whole=whole)
+    if not whole:
+        step = float(step)  # past SQLite's integers, an int can't be bound, nor labelled shortly
     # Rounded first, so that 0.3 / 0.1 lands in bin 3, not 2.9999999999999996's.
     start = math.floor(round(low / step, 9)) * step
     bins = math.floor(round((high - start) / step, 9)) + 1
@@ -411,7 +430,8 @@ def _histogram(  # pylint: disable=too-many-locals  # the bounds, the step and t
         f" FROM (\n{base}\n) AS g WHERE {numeric} GROUP BY 1"
     )
     counts = [0] * bins
-    for place, count in connection.exec_driver_sql(binned, (start, step)):
+    origin = start if start >= -(2**63) else float(start)  # rounded down past SQLite's integers
+    for place, count in connection.exec_driver_sql(binned, (origin, step)):
         counts[min(max(place, 0), bins - 1)] += count  # clamped: a rounding at either end
     decimals = max(0, -math.floor(math.log10(step)))
     labels = []
@@ -514,7 +534,7 @@ def _scatter(  # pylint: disable=too-many-locals  # each point's four parts
     :param order: The user's ORDER BY.
     :return: The points, and the rows that have both numbers.
     """
-    both = " AND ".join(f"typeof({quote_name(column)}) IN {_NUMBERS}" for column in (ask.x, ask.y))
+    both = " AND ".join(_is_number(quote_name(column)) for column in (ask.x, ask.y))
     kept = and_condition(where, both)
     named = [column for column in ("appid", "name") if column in kinds]
     rows = select_text(name, columns=[ask.x, ask.y, *named], where=kept, order=order)
