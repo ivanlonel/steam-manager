@@ -1,10 +1,10 @@
-# Milestones 1 to 3: where they stand
+# Milestones 1 to 4: where they stand
 
 Milestone 1 is done; v0.1.0 is its release. Milestone 2 began with its interview with the owner
 on 2026-12-01, which set its parts below; it is done, and v0.2.0 is its release. Milestone 3, the
 web interface, began with its interview with the owner on 2026-12-12, which set its parts below;
-it is done, and v0.3.0 is its release. Milestone 4, Steam writes, begins with its own interview
-with the owner.
+it is done, and v0.3.0 is its release. Milestone 4, Steam writes, began with its interview with
+the owner on 2026-12-14, which set its parts below.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -151,6 +151,33 @@ categories, content descriptors and languages; a page carries only the columns t
 header filter's `<>` stays as it is, the web guide saying that it leaves out blank values. Its plan
 is `2026-12-15-m3-part6-grid-and-games-columns.md`.
 
+## Milestone 4
+
+The owner's order (2026-12-15):
+
+| Part | Stage                                                                                                   | Pull request |
+| ---: | ------------------------------------------------------------------------------------------------------- | ------------ |
+|    1 | Add to and remove from the wishlist, follow and ignore: the minors, then the commands, then the browser |              |
+|    2 | Rank the wishlist                                                                                       |              |
+|    3 | Sort the wishlist into Steam's wishlist categories                                                      |              |
+|    4 | The tags the user applies to apps                                                                       |              |
+
+The owner's decisions of 2026-12-14 and 2026-12-15, for the milestone: it ranks the wishlist, prunes in
+bulk what a filter finds (off the wishlist, unfollowed or ignored), sorts wishlist items into Steam's
+wishlist categories, edits one app without opening the store, and manages the tags the user applies to
+apps on their store pages, which are new to its scope. Both the commands and the browser write, as
+both organize. A write is a run, like a sync: it fetches the list it touches, sends paced requests with
+progress and Stop, logs each app, then fetches the list again. The profile keeps a write log: when, what,
+the app, the outcome, and what Steam held before.
+
+For part 1: the live spike uses Zup! S (appid 617670), and part 1 pays down every deferred minor of
+milestone 3, parts 5 and 6. Its plan is `2026-12-15-m4-part1-steam-writes.md`.
+
+For part 2: the wishlist report's columns sort it, a preview shows the new ranks, and the whole order then
+goes to Steam. Kept ranges, such as `1-20` and `101-150`, leave the apps at those ranks where they are,
+and the rest fill the other ranks in the sort's order. The profile keeps one ranking, the sort and its
+ranges, so ranking again after a sync is one action, still previewed.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
@@ -200,17 +227,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 Milestone 3, part 3 fixed or dropped those of milestone 2, part 5 and milestone 3, parts 1 and 2;
 part 4's first two pull requests fixed part 3's.
-
-**Milestone 3, part 4**
-
-- `just check` shows two `ResourceWarning`s for unclosed SQLite connections and one for an unclosed
-  temporary file. A run that collects garbage after each test finds none, so their source is
-  unknown. They show only in a run of the whole suite, where the collector reports them during
-  `web/test_app.py`'s and `cli/test_export.py`'s tests; a traced run (`PYTHONTRACEMALLOC`) of the web,
-  `cli/test_web.py` and `cli/test_export.py` tests alone (34 minutes, 2026-12-14) didn't reproduce
-  them, and one of the whole suite would take hours. An earlier trace named
-  `test_web_dates_changes_by_the_local_date`, which sends requests after the command closed its
-  engines.
 
 **Milestone 3, part 5**
 
