@@ -486,6 +486,32 @@ def test_an_approval_after_cancel_is_ended_at_steam(tmp_path: Path, store: Memor
     assert (polled.status_code, polled.json()) == (409, NOTHING)
 
 
+@pytest.mark.parametrize(
+    ("answered", "status"), [("expired", 400), ("poll_new_url", 409), ("poll_pending", 409)]
+)
+def test_a_poll_answered_after_cancel_brings_nothing_back(
+    tmp_path: Path, store: MemoryStore, answered: str, status: int
+) -> None:
+    """Cancelled while Steam answers a poll, a sign-in stays gone, whatever Steam answers."""
+    auth = Auth((answered, "poll_pending"), account=STEAMID)
+    clients: list[TestClient] = []
+
+    def racing(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path.startswith("/IAuthenticationService/PollAuth"):
+            sent(clients[0], "signin/cancel")
+        return auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        sent(client, "signin/qr")
+        polled = sent(client, "signin/poll")
+        later = sent(client, "signin/poll")
+
+    assert polled.status_code == status
+    assert (later.status_code, later.json()) == (409, NOTHING)
+    assert len(auth.polled) == 1
+
+
 class _CheckedWrites(dict[int, object]):
     """The sign-ins that wait, noting each write made while their lock is free."""
 
