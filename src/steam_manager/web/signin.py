@@ -2,11 +2,12 @@
 
 import asyncio
 import threading
-from contextlib import contextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass, replace
 from io import BytesIO
 from typing import TYPE_CHECKING, Final
 
+import httpx2
 import segno
 from fastapi import HTTPException, Response
 from fastapi.responses import JSONResponse
@@ -17,6 +18,7 @@ from steam_manager.actions.signin import (
     CODE,
     SIGNED_IN,
     confirmations,
+    discard,
     owned,
     pasted_token,
     sign_out,
@@ -38,18 +40,18 @@ from steam_manager.steam.signin import (
     begin_qr,
     poll_password,
     poll_qr,
-    revoke,
     submit_code,
 )
-from steam_manager.transport import FetchError
+from steam_manager.transport import FetchError, RequestFailedError
 from steam_manager.web.common import changing_profile, refused, served_profile
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import AsyncGenerator, Generator, Mapping
 
     from fastapi import FastAPI
 
-    from steam_manager.actions.context import Context
+    from steam_manager.actions.context import Connect, Context
+    from steam_manager.transport import Transport
     from steam_manager.web.common import WebProfile
     from steam_manager.web.syncs import Runs
 
@@ -115,6 +117,26 @@ def _begun(
     return JSONResponse(answer | {"interval": challenge.interval})
 
 
+def _hurried(connect: Connect) -> Connect:
+    """
+    Retry a request once where a sync would for minutes: somebody waits for it at the page.
+
+    Until it ends, it also keeps out every other change of the sign-in, the one begun after a
+    Cancel included.
+
+    :param connect: Opens the transport to Steam.
+    :return: What opens it so.
+    """
+
+    @asynccontextmanager
+    async def connecting() -> AsyncGenerator[Transport]:
+        async with connect() as transport:
+            transport.retries = 1
+            yield transport
+
+    return connecting
+
+
 class _SignIns:
     """The sign-in routes' work, around the sign-ins that wait for their owners."""
 
@@ -127,7 +149,7 @@ class _SignIns:
         :param runs: The syncs.
         """
         self._served = served
-        self._context = context
+        self._context = replace(context, connect=_hurried(context.connect))
         self._runs = runs
         self._pending: dict[int, _Pending] = {}
         # Cancel takes no hold: a poll's renewal or end must not undo it.
@@ -296,7 +318,8 @@ class _SignIns:
             try:
                 accepted = asyncio.run(submit())
             except _FAILURES as error:
-                self._settle(steamid, found, None)  # this one ended; a newer one goes on
+                if not isinstance(error, FetchError):  # else the code can be sent again
+                    self._settle(steamid, found, None)
                 return refused(error)
             if not accepted:
                 return JSONResponse({"error": _REFUSED_CODE}, status_code=400)
@@ -307,8 +330,9 @@ class _SignIns:
         Ask Steam once whether the sign-in that waits was approved, and keep it once it was.
 
         :param steamid: The profile's SteamID64.
-        :return: ``waiting``, ``renewed`` (a new QR code), or ``signed-in`` with the message. An
-            approval of a sign-in Cancel dropped meanwhile is ended at Steam, not kept.
+        :return: ``waiting``, also when Steam doesn't answer; ``renewed`` (a new QR code);
+            ``signed-in`` with the message; or ``cancelled`` when Cancel dropped it meanwhile: an
+            approval is then ended at Steam, not kept.
         """
         with self._checked(steamid) as refusal:
             if refusal is not None:
@@ -319,16 +343,22 @@ class _SignIns:
             async def ask() -> tuple[bool, QrChallenge | None]:
                 async with self._context.connect() as transport:
                     renewed = None
-                    if isinstance(sign_in.challenge, QrChallenge):
-                        approval = await poll_qr(transport, sign_in.challenge)
-                        refresh, renewed = approval.refresh_token, approval.challenge
-                    else:
-                        refresh = await poll_password(transport, sign_in.challenge)
+                    try:
+                        if isinstance(sign_in.challenge, QrChallenge):
+                            approval = await poll_qr(transport, sign_in.challenge)
+                            refresh, renewed = approval.refresh_token, approval.challenge
+                        else:
+                            refresh = await poll_password(transport, sign_in.challenge)
+                    except RequestFailedError as error:
+                        if error.status is None or httpx2.codes.is_server_error(error.status):
+                            return False, None  # Steam is out of reach: the page asks again
+                        raise
                     if refresh is None:
                         return False, renewed
                     refresh = await owned(transport, refresh, steamid)
-                    if self._pending.get(steamid) is not sign_in:  # cancelled meanwhile
-                        await revoke(transport, refresh_token=refresh, steamid=steamid)
+                    if not self._settle(steamid, sign_in, None):
+                        why = f"the sign-in of {steamid} was cancelled once approved"
+                        await discard(transport, refresh, steamid, why=why)
                         return False, None
                     await keep(transport, self._context.credentials(), steamid, refresh)
                     return True, None
@@ -339,15 +369,14 @@ class _SignIns:
                 self._settle(steamid, sign_in, None)
                 return refused(error)
             if signed_in:
-                self._settle(steamid, sign_in, None)
                 return JSONResponse({"state": "signed-in", "message": SIGNED_IN})
-            if isinstance(gone := self._waiting(steamid), Response):
-                return gone
+            state, then = "waiting", sign_in
             if renewed is not None:
-                self._settle(steamid, sign_in, replace(sign_in, challenge=renewed))
-            return JSONResponse({"state": "waiting" if renewed is None else "renewed"})
+                state, then = "renewed", replace(sign_in, challenge=renewed)
+            waits = self._settle(steamid, sign_in, then)
+            return JSONResponse({"state": state if waits else "cancelled"})
 
-    def _settle(self, steamid: int, polled: _Pending, then: _Pending | None) -> None:
+    def _settle(self, steamid: int, polled: _Pending, then: _Pending | None) -> bool:
         """
         Replace or drop a polled sign-in, unless Cancel dropped it meanwhile.
 
@@ -355,14 +384,16 @@ class _SignIns:
         :param polled: The sign-in the poll asked about.
         :param then: What waits from now on, such as it with a renewed QR code; ``None`` for
             nothing.
+        :return: Whether it still waited, so that Cancel can't drop it once it is taken to be kept.
         """
         with self._lock:
             if self._pending.get(steamid) is not polled:
-                return
+                return False
             if then is None:
                 del self._pending[steamid]
             else:
                 self._pending[steamid] = then
+            return True
 
     def token(self, steamid: int, body: _Token) -> Response:
         """

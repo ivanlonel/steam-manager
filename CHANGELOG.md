@@ -20,9 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Web interface: one sign-in, sign-out or removal of a profile goes on at a time, and another is refused until it ends. An approval that reached the server while another tab signed out or removed the profile was kept after it, and so stayed working at Steam. One that comes as Cancel is clicked is now ended at Steam.
+- Web interface: one sign-in, sign-out or removal of a profile goes on at a time, and another is refused until it ends. An approval that reached the server while another tab signed out or removed the profile was kept after it, and so stayed working at Steam. One that comes as Cancel is clicked is now ended at Steam, or the page says how to end it.
+- Web interface: a sign-in goes on waiting for its approval while Steam can't be reached, and each of its requests gives up after one retry instead of minutes of them.
 - Web interface: removing a profile no longer keeps every other profile's settings and column choices waiting while Steam ends its sign-in.
 - Web interface: a chart of a column holding an infinite or enormous number leaves it out and counts it, instead of failing.
+- Web interface: a histogram of integers as large as a SteamID64 bins and labels them exactly, instead of failing.
 - Web interface: a bar chart of a number column labels each bar with every digit, so two close values no longer share a label.
 - Web interface: error messages are readable in dark mode.
 - Web interface: a table you added to the database, with a text column named as a report's list, such as `tags`, filters that column as text instead of failing.

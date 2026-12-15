@@ -321,6 +321,19 @@ def test_the_backoff_doubles_up_to_two_minutes() -> None:
     assert clock.sleeps == [10.0, 20.0, 40.0, 80.0, 120.0]
 
 
+def test_a_transport_told_fewer_retries_gives_up_sooner() -> None:
+    """With one retry, as where a person waits, the second failure is the last."""
+    clock = FakeClock()
+    transport = transport_for(answers([503]), clock)
+    transport.retries = 1
+
+    with pytest.raises(RequestFailedError) as caught:
+        asyncio.run(transport.get(URL, interval=0))
+
+    assert caught.value.attempts == 2
+    assert clock.sleeps == [10.0]
+
+
 def test_retry_after_seconds_replace_the_backoff() -> None:
     """A Retry-After in seconds is the wait, instead of the backoff."""
     clock = FakeClock()

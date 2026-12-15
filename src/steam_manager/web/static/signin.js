@@ -21,7 +21,7 @@ const starts = [qr, password.querySelector("button")];
 let timer; // the one poll to come: a new one replaces it
 let interval = 5; // the seconds Steam asked to leave between polls
 let shown = 0; // the codes shown: a renewed one gets a new address, so the browser fetches it
-let current = 0; // the sign-in going on: what a poll for an older one hears is ignored
+let current = 0; // the sign-in going on: only an error of a poll for an older one shows
 
 // Nothing of a sign-in shows any more, and no poll is to come.
 function cleared() {
@@ -72,6 +72,7 @@ function poll() {
       poll();
     } catch (failure) {
       if (polled === current) failed(failure);
+      else error.textContent = failure.message; // such as an approval Steam wouldn't end
     }
   }, interval * 1000);
 }
