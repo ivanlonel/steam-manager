@@ -1286,9 +1286,9 @@ The builder's calls, where the owner set no value:
   some, a renewed login cookie could be one, and a kept one would go with every later request to
   that host. The userdata's login cookie is the request's own header.
 - POST sends a form body, or a text body such as an IGDB query (milestone 2, part 4), never
-  both, and is retried like GET: every POST the application sends reads, or does what repeating
-  it would do again, such as a sign-in poll or an IGDB query; a retried Twitch token request
-  only mints another token. One may not (part 1c): a renewal whose
+  both, and is retried like GET: every POST the application sends reads, sets a state, as a Steam
+  write does (milestone 4, part 1), or does what repeating it would do again, such as a sign-in
+  poll or an IGDB query; a retried Twitch token request only mints another token. One may not (part 1c): a renewal whose
   lost answer held a new refresh token. The retry sends the old one, which Steam can refuse, and the
   summary then says to sign in again; giving up instead would lose the sign-in too. The new token,
   which nobody then holds, can stay among the account's authorized devices until it expires or is

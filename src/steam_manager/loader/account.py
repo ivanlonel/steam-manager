@@ -12,6 +12,7 @@ from steam_manager.db.schema.account import (
 )
 from steam_manager.loader.rows import iso
 from steam_manager.steam.models.account import StoreUserdataAnswer
+from steam_manager.steam.writes import IgnoreReason
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 
 __all__ = ["IGNORED_REASONS", "categories", "followed", "ignored", "wishlist"]
 
-IGNORED_REASONS: Final = {0: "not interested", 2: "owned elsewhere"}
+IGNORED_REASONS: Final = {int(reason): reason.label for reason in IgnoreReason}
 """What an ignored app's reason means, as Augmented Steam documents it; others keep a number."""
 
 
