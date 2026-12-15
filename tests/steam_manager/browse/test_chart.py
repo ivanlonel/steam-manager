@@ -1,6 +1,8 @@
 """Tests for working out a grid's charts: bars, bins, periods and points of the rows kept."""
 
+import json
 import time
+from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 import pytest
@@ -172,6 +174,45 @@ def test_histogram_of_one_value_has_one_bin(reader: Engine) -> None:
     drawn = chart(reader, ChartAsk(ChartKind.HISTOGRAM, "score"), where="score = 5")
 
     assert (drawn.labels, drawn.values) == (["5\N{EN DASH}6"], [1])
+
+
+@pytest.mark.parametrize(
+    "ask",
+    [
+        ChartAsk(ChartKind.HISTOGRAM, "n"),
+        ChartAsk(ChartKind.SCATTER, "n", "n"),
+        ChartAsk(ChartKind.BAR, "kind", "n", Measure.SUM),
+        ChartAsk(ChartKind.BAR, "kind", "n", Measure.AVERAGE),
+        ChartAsk(ChartKind.LINE, "day", "n", Measure.SUM),
+    ],
+)
+def test_every_kind_leaves_out_infinite_values(tmp_path: Path, ask: ChartAsk) -> None:
+    """Infinities, and numbers whose span or sum would be one, are left out as text is."""
+    engine = made_reader(
+        tmp_path,
+        TABLE,
+        "INSERT INTO t (kind, day, n) SELECT 'game', '2020-01-01', column1 FROM (VALUES"
+        " (-9223372036854775808), (2), (1e999), (-1e999), (1.7e308), (-1.7e308))",
+    )
+    drawn = chart(engine, ask)
+    engine.dispose()
+
+    assert (drawn.rows, drawn.left_out) == (6, 4)
+    assert json.dumps(asdict(drawn), allow_nan=False)
+
+
+def test_histogram_bins_the_largest_numbers(tmp_path: Path) -> None:
+    """Numbers past SQLite's integers bin as any others do, each bin labelled shortly."""
+    engine = made_reader(tmp_path, TABLE, "INSERT INTO t (score) VALUES (-1e300), (1e300)")
+    drawn = chart(engine, ChartAsk(ChartKind.HISTOGRAM, "score", bins=10))
+    engine.dispose()
+
+    assert (drawn.values[0], drawn.values[-1], sum(value or 0 for value in drawn.values)) == (
+        1,
+        1,
+        2,
+    )
+    assert drawn.labels[0].startswith("-1e+300")
 
 
 def test_line_counts_every_year_between(reader: Engine) -> None:
