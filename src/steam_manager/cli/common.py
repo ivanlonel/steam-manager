@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
 
     from steam_manager.actions.context import Context
+    from steam_manager.actions.sync import SyncOutcome
     from steam_manager.profiles import OpenProfile
 
 __all__ = [
@@ -27,6 +28,7 @@ __all__ = [
     "confirm",
     "fail",
     "organizing",
+    "printed",
     "refusing",
     "replace_after_asking",
     "report_unknown",
@@ -114,6 +116,20 @@ def refusing[**P](command: Callable[P, int]) -> Callable[P, int]:
             return fail(str(error))
 
     return run
+
+
+def printed(outcome: SyncOutcome) -> int:
+    """
+    Print a run's outcome as its command does: the notes on standard error, then the summary.
+
+    :param outcome: The outcome.
+    :return: Its exit code.
+    """
+    for note in outcome.notes:
+        print(note, file=sys.stderr)
+    if outcome.summary:
+        print("\n".join(outcome.summary))
+    return outcome.code
 
 
 def organizing(context: Context, profile: str | None) -> AbstractContextManager[OpenProfile]:

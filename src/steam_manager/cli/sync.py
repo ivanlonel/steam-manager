@@ -1,6 +1,5 @@
 """The commands that fill the archive, ``sync`` and ``catalog``, with a bar per part."""
 
-import sys
 from typing import TYPE_CHECKING, Annotated
 
 # cyclopts reads the annotations of a command.
@@ -11,7 +10,7 @@ from cyclopts import App, Parameter
 
 from steam_manager.actions.summaries import import_summary
 from steam_manager.actions.sync import run_full_catalog, run_sync
-from steam_manager.cli.common import fail
+from steam_manager.cli.common import fail, printed
 from steam_manager.cli.output import stderr_progress
 from steam_manager.kaggle import ImportInputError, import_catalog
 from steam_manager.profiles import open_profile
@@ -19,24 +18,9 @@ from steam_manager.sync import Step, showing
 
 if TYPE_CHECKING:
     from steam_manager.actions.context import Context
-    from steam_manager.actions.sync import SyncOutcome
     from steam_manager.sync import Progress
 
 __all__ = ["register"]
-
-
-def _printed(outcome: SyncOutcome) -> int:
-    """
-    Print a run's outcome as its command does: the notes on standard error, then the summary.
-
-    :param outcome: The outcome.
-    :return: Its exit code.
-    """
-    for note in outcome.notes:
-        print(note, file=sys.stderr)
-    if outcome.summary:
-        print("\n".join(outcome.summary))
-    return outcome.code
 
 
 class _Steam:
@@ -96,7 +80,7 @@ class _Steam:
             augmented_all=augmented_all,
             progress=self._progress(),
         )
-        return _printed(outcome)
+        return printed(outcome)
 
     async def fetch(
         self, *, full: bool = False, profile: str | None = None, force: bool = False
@@ -119,7 +103,7 @@ class _Steam:
         outcome = await run_full_catalog(
             self._context, self._context.profile(profile), force=force, progress=self._progress()
         )
-        return _printed(outcome)
+        return printed(outcome)
 
     def import_(self, folder: Path, *, profile: str | None = None) -> int:
         """
