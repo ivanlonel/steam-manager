@@ -100,7 +100,7 @@ class SteamWrite(UserBase):
     writeid: Mapped[int] = mapped_column(primary_key=True)
     """Its place in the log: a later one has a higher number."""
     written_at: Mapped[str]
-    """When Steam answered, in UTC, as ``YYYY-MM-DDTHH:MM:SSZ``."""
+    """When Steam answered, in UTC, as ``YYYY-MM-DD HH:MM:SS``, as the Steam tables have dates."""
     action: Mapped[str]
     """What was asked, such as ``wishlist remove``."""
     appid: Mapped[int]
@@ -108,9 +108,9 @@ class SteamWrite(UserBase):
     reason: Mapped[str | None]
     """Why the app was to be ignored, or ``None`` for any other action."""
     outcome: Mapped[str]
-    """``done``, or ``failed: `` and why."""
+    """``done``, or ``failed:`` and why."""
     before: Mapped[str | None]
     """
-    What the list held for the app before, as a JSON object: a wishlist item's priority, date and
-    categories, or why it was ignored. ``None`` when it held nothing.
+    What the change loses, as a JSON object: a wishlist item's priority, date and categories, or
+    why the app was ignored. ``None`` when it loses nothing.
     """

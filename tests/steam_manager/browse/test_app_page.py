@@ -39,7 +39,7 @@ def reader_fixture(tmp_path: Path) -> Generator[Engine]:
         connection.execute(text("INSERT INTO custom_list_app VALUES ('Co-op', 620)"))
         write = (
             "INSERT INTO steam_write (written_at, action, appid, outcome)"
-            " VALUES ('2026-12-15T20:11:00Z', 'follow', 620, 'done')"
+            " VALUES ('2026-12-15 20:11:00', 'follow', 620, 'done')"
         )
         connection.execute(text(write))
     engine = open_reader(folder / DATABASE_FILE)

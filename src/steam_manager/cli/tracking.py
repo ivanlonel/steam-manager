@@ -7,14 +7,13 @@ lazy from pathlib import Path
 from cyclopts import App
 
 from steam_manager.cli.common import (
-    NOT_FETCHED,
     organizing,
     refusing,
     replace_after_asking,
     report_unknown,
 )
 from steam_manager.organize import statuses
-from steam_manager.organize.common import app_count
+from steam_manager.organize.common import NOT_FETCHED, app_count
 from steam_manager.steam.store import appid_from
 
 if TYPE_CHECKING:

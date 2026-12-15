@@ -2,7 +2,7 @@
 
 import functools
 import sys
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 # The docs evaluate refusing's annotations.
 lazy from collections.abc import Callable
@@ -23,7 +23,6 @@ if TYPE_CHECKING:
     from steam_manager.profiles import OpenProfile
 
 __all__ = [
-    "NOT_FETCHED",
     "asked",
     "confirm",
     "fail",
@@ -34,9 +33,6 @@ __all__ = [
     "shown_opening",
     "typed",
 ]
-
-NOT_FETCHED: Final = "(not fetched yet)"
-"""What a command shows for the name of an app no sync has fetched yet."""
 
 
 def fail(message: str) -> int:
