@@ -45,6 +45,7 @@ __all__ = [
     "ColumnKind",
     "GridColumn",
     "Page",
+    "check_name",
     "column_filter",
     "filtered_appids",
     "grid_columns",
@@ -371,7 +372,7 @@ def select_text(name: str, *, columns: Sequence[str], where: str, order: str) ->
     return query
 
 
-def _check_name(engine: Engine, name: str) -> None:
+def check_name(engine: Engine, name: str) -> None:
     """
     Check that a name is a table or a report of the database, before it reaches any SQL.
 
@@ -503,7 +504,7 @@ def read_page(  # the page's name, filter, order, place, size, columns and time 
         values than ``cells``; the message says which.
     """
     _check_place(page, size)
-    _check_name(engine, name)
+    check_name(engine, name)
     width = _check_columns(engine, name, columns)
     rows = select_text(name, columns=columns, where=where, order=order)
     with engine.connect() as connection, guarded(connection, seconds=seconds):
@@ -534,7 +535,7 @@ def filtered_appids(
         ``appid`` column, the filter is refused, SQLite refuses or fails the query, or it runs
         past the time limit.
     """
-    _check_name(engine, name)
+    check_name(engine, name)
     with engine.connect() as connection:
         if "appid" not in connection.execute(_COLUMNS, {"name": name}).scalars().all():
             message = f"{name} has no appid column"
@@ -625,7 +626,7 @@ def list_values(engine: Engine, name: str, column: str) -> list[str]:
     if column not in LIST_COLUMNS:
         message = f"{column!r} isn't a list column"
         raise QueryError(message)
-    _check_name(engine, name)
+    check_name(engine, name)
     _check_columns(engine, name, [column])
     separator = LIST_COLUMNS[column]
     source, quoted = quote_name(name), quote_name(column)

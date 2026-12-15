@@ -17,6 +17,7 @@ from steam_manager.browse.grid import (
     LIST_COLUMNS,
     QUERY_SECONDS,
     ColumnKind,
+    check_name,
     guarded,
     query_error,
     select_text,
@@ -580,10 +581,11 @@ def read_chart(  # pylint: disable=too-many-locals  # each kind's figures, kept 
     :param order: The user's ORDER BY, without the keywords; it chooses a scatter chart's points.
     :param seconds: How long the chart's queries may run together.
     :return: The chart.
-    :raise steam_manager.browse.sql.QueryError: When its columns can't draw the chart, a fragment
-        is refused, a line's dates span too many periods, SQLite
+    :raise steam_manager.browse.sql.QueryError: When the database holds no such grid, its columns
+        can't draw the chart, a fragment is refused, a line's dates span too many periods, SQLite
         refuses or fails a query, or they run past the time limit; the message says which.
     """
+    check_name(engine, name)
     kinds = {column.name: column.kind for column in columns}
     _check(ask, kinds, name)
     check_fragment(order, what="the order")
