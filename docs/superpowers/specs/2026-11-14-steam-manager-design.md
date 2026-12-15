@@ -732,8 +732,8 @@ The builder's calls for part 4 (2026-12-14):
   An open that fails deletes the new folder, so the addition can be tried again, and answers 500
   `can't open the new profile: <reason>` (milestone 3, part 5).
 - Removing (`POST /p/<steamid>/remove`) runs `profile remove`'s work after the page asks
-  `Remove <folder>, its archive, its database and its tracking statuses and custom lists?`: it
-  signs out, forgets both keys and deletes the folder, forgets the profile's last run, then
+  `Remove <folder>, its archive, its database and its tracking statuses, custom lists and write log?`:
+  it signs out, forgets both keys and deletes the folder, forgets the profile's last run, then
   answers `{"go": "/profiles", "message": "Removed <folder>."}`, the command's line. The server
   first stops serving the profile, under the settings' lock, so a save under way ends first and one
   sent later finds no profile (404); Steam's answer to the sign-out keeps no other profile's save
@@ -826,6 +826,23 @@ the web interface joins their sections as it lands.
 - Each write previews what it changes, and nothing reaches Steam until the user confirms.
 - The profile records each confirmed change: when, what, the app, its outcome, and what Steam held
   before (the rank, the date added, the wishlist categories, the reason an app is ignored).
+- Part 1 (builder's calls, 2026-12-15): adding to and removing from the wishlist, following and
+  unfollowing, ignoring (for either of Steam's reasons) and no longer ignoring.
+  - The preview comes from the database, which holds each list as the last sync left it, and says so. It
+    heads with the change and how many apps; names the first ten, a removal's with the rank, date and
+    categories it loses, an ignored app's with its reason; and counts the rest, the apps in place
+    already and those no sync has fetched. A removal's says that Steam keeps none of what it loses, and
+    over 60 apps it says how many minutes the run takes.
+  - The run renews the sign-in, fetches the list whatever its age, and works out the changes again from
+    it: only those are sent, and what each loses is logged as the list really had it. Without that
+    fetch, nothing is sent and every app counts as not sent. An app Steam refuses, or whose request
+    fails, is logged and the run goes on, until ten requests in a row fail; a host that stops ends the
+    sending, and the apps left are counted as not sent.
+  - Each app's row in the log commits before anything else is awaited, so a Stop or Ctrl-C keeps the
+    row of every app Steam answered about. An app in place already is neither sent nor logged.
+  - A retried write whose first answer was lost finds its change made. Steam refuses a follow, an
+    unfollow or a wishlist change that changes nothing, so such an app is logged as failed, with
+    `nothing changed` or an `EResult`, though it changed; the list fetched at the end shows it did.
 - Ranking sorts the wishlist report by any of its columns, previews the new ranks, then sends the whole
   order to Steam. Kept ranges of ranks, such as `1-20` and `101-150`, leave the apps now at those ranks
   where they are, and the rest fill the other ranks in the sort's order. The profile keeps one
@@ -881,6 +898,9 @@ steam-manager tracking statuses | add-status <name> | rename-status <name> <new>
 steam-manager lists create <name> | delete <name> [--yes] | rename <name> <new>
                     | add <list> <app>... | remove <list> <app>... | show [<list>]
                     | import <file> [--yes]      # custom lists; a CSV file replaces their apps
+steam-manager wishlist add <app>... | remove <app>... [--yes]   # the account's wishlist on Steam
+steam-manager follow <app>... | unfollow <app>... | unignore <app>... [--yes]
+steam-manager ignore <app>... [--owned-elsewhere] [--yes]
 ```
 
 A profile is chosen with `--profile` or `STEAM_MANAGER_PROFILE`; with a single profile it is
@@ -893,7 +913,8 @@ Decided with the owner (2026-11-28):
   lists them); 1 when it stopped early or its input was wrong, a command line that can't be
   parsed included (cyclopts' own code would be 2).
 - **`profile remove`** asks first, since the archive it deletes takes hours to fetch again, and
-  the database holds the tracking statuses and custom lists, which nothing can fetch (2026-12-08);
+  the database holds the tracking statuses, custom lists and write log, which nothing can fetch
+  (2026-12-08);
   `--yes` skips the question.
 
 Builder's calls (2026-11-29):
@@ -1024,6 +1045,18 @@ The builder's calls:
     then how many more, and nothing changes. It dates what it adds or changes today and reads
     no date. A list the file leaves out is kept, empty.
   - `lists delete` asks only when the list holds apps.
+- **`wishlist`, `follow`, `unfollow`, `ignore` and `unignore`** (milestone 4, part 1; builder's calls,
+  2026-12-15) change the account's lists on Steam ([Steam writes](#steam-writes-milestone-4)). Apps are
+  named as `tracking` names them. Each prints its preview, then asks `Go ahead? [y/N]`. `--yes` skips
+  the question; without a terminal it is required, and the command exits 1 with the preview shown. On
+  a no it says `Nothing was sent.` and exits 0, as it does, without asking, when nothing would change.
+  A profile without a sign-in that can serve exits 1 before any change is sent:
+  `<action> needs a sign-in: run steam-manager signin`, or `: <why>` in place of the advice, which
+  follows it only when Steam ended the sign-in. The summary says how many apps changed, were in place
+  already, failed (naming ten, each with why) and weren't sent, then what fetching the list did, as
+  `sync` says it. The code is 1 when an app failed or wasn't sent, or when the list couldn't be fetched,
+  before or after. Bulk work from a filter is the browser's; a script passes appids as arguments. No
+  command shows the write log: `export v_steam_writes` does, and its grid.
 - **Commands that never read the tables** (`profile`, `status`, `db path`, `db check`) don't
   open the profile, and don't load. `db check` opens the database file as it is.
 - **`status`** reads the archive, never the database (opening it upgrades an older layout in
@@ -1459,6 +1492,14 @@ The builder's calls:
   `the database was migrated by a newer release (revision <id>); upgrade steam-manager to open it`,
   and nothing changes.
 
+- Milestone 4's part 1 adds the **write log**, `steam_write` (2026-12-15), a STRICT user table, by the
+  second migration: `writeid` (its INTEGER PRIMARY KEY), `written_at` (when Steam answered, in UTC, as the
+  Steam tables have dates), `action` (such as `wishlist remove`), `appid`, `reason` (an ignore's, else
+  NULL), `outcome` (`done`, or `failed: <why>`) and `before`, a JSON object of what the change loses: a
+  wishlist item's `priority`, `date_added` and `wishlist_categories`, or an ignored app's `reason`, NULL
+  when it loses nothing. Like the other user tables, it references no Steam table and outlives a
+  rebuild (builder's calls).
+
 - A file records each Steam table it holds, with a SHA-256 fingerprint of the DDL that built
   them. Opening it with a release whose fingerprint differs drops the recorded and the declared
   Steam tables, and only those, creates them again and has the caller replay the archive. A
@@ -1537,6 +1578,8 @@ The builder's calls:
   custom list, by appid, those no sync has fetched included, with blank store columns: the appid
   and the name, the three columns, then `v_followed`'s. Each is looked up by appid, so no report
   gains a row, and the account reports join the app they list by an outer join.
+- The write log (milestone 4, part 1; builder's call, 2026-12-15): `v_steam_writes` is `steam_write`,
+  newest first, with each app's `name` after `appid`, blank until a sync fetches the app.
 - Each open compares every view with its report and rewrites only those that differ, after an
   upgrade or a change of home country. A current view is only read, so opening the database
   while a sync writes never waits for the sync's lock. Views of other names are left alone.

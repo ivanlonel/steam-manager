@@ -260,7 +260,7 @@ it changes what `profile add` set and keeps the keys:
 
 - **Remove** removes the profile as `steam-manager profile remove` does, after asking: it signs
   the profile out, forgets its Twitch app and IsThereAnyDeal key, and deletes its folder, archive,
-  database, tracking statuses and custom lists included. When another program holds one of its
+  database, tracking statuses, custom lists and write log included. When another program holds one of its
   files, the profile is kept, served as before, still signed in and with its keys, and the page
   says what to close. Once removed, **Profiles** opens and says which folder went. While the
   profile's sync runs, it is refused: wait for the run to end, or stop it.

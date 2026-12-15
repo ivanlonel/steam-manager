@@ -19,7 +19,7 @@ SteamID64, holding three files:
 - `settings.json`: the profile's settings, described below.
 - `steam.sqlite`: the database the reports and exports read.
 - `archive.sqlite`: the raw archive, the latest answer to each request, from Steam, Augmented
-  Steam or an import, as it was sent. The database is built from it, so `steam-manager rebuild` can fill the database again without asking Steam, all but your tracking statuses and custom lists, which only the database holds. It grows
+  Steam or an import, as it was sent. The database is built from it, so `steam-manager rebuild` can fill the database again without asking Steam, all but your tracking statuses, custom lists and write log, which only the database holds. It grows
   to gigabytes with a full catalog.
 
 `steam-manager profile show` prints a profile's folder, its settings, whether it asks IGDB and
@@ -57,9 +57,10 @@ export STEAM_MANAGER_PROFILE=76561197960287930
 `--profile` wins over the variable. `steam-manager profile list` shows the profiles there are.
 
 `steam-manager profile remove` deletes a profile's folder after asking. Since its archive can take
-hours to fetch again, and its database holds your tracking statuses and custom lists, which
-nothing can fetch again ([Tracking statuses and custom lists](tracking.md)), a script must confirm
-with `--yes`: without a terminal to ask on, the command refuses. When another program holds one
+hours to fetch again, and its database holds your tracking statuses, custom lists
+([Tracking statuses and custom lists](tracking.md)) and write log
+([Changing your lists on Steam](steam-writes.md#the-write-log)), which nothing can fetch again, a
+script must confirm with `--yes`: without a terminal to ask on, the command refuses. When another program holds one
 of the profile's files, nothing changes and the command says what to close. Otherwise a
 signed-in profile is signed out, its sign-in ended at Steam, and its Twitch app and
 IsThereAnyDeal key are forgotten; when either fails, the profile is kept and the command says

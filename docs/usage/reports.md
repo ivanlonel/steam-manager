@@ -47,6 +47,10 @@ interface, full audio and subtitles.
 `v_app_scores`
 : Every app's review summary, totals and scores.
 
+`v_steam_writes`
+: Every change to the account's lists sent to Steam through steam-manager, newest first, with its
+outcome and what it lost ([Changing your lists on Steam](steam-writes.md#the-write-log)).
+
 ### Prices
 
 The reports show the home country's prices only, in its currency. `price` in `v_games` is the

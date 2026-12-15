@@ -241,7 +241,7 @@ steam-manager sync reviews --catalog-reviews
 
 `steam-manager rebuild` empties the database's Steam tables and loads the whole archive into them
 again, asking Steam nothing. It prints what the load found, as a sync's summary does. Your
-tracking statuses and custom lists aren't Steam's, and a rebuild keeps them.
+tracking statuses, custom lists and write log aren't Steam's, and a rebuild keeps them.
 
 `steam-manager db check` runs SQLite's integrity and foreign-key checks on the database and exits
 1 when either fails.
