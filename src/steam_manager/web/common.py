@@ -92,15 +92,19 @@ def served_profile(
 @contextmanager
 def changing_profile(runs: Runs, steamid: int) -> Generator[JSONResponse | None]:
     """
-    Hold a profile against a sync's start while its sign-in, or the profile itself, changes.
+    Hold a profile while its sign-in, or the profile itself, changes: one change at a time.
 
     :param runs: The syncs.
     :param steamid: The profile's SteamID64.
-    :yield: A 409 naming the profile while its sync runs, holding nothing; otherwise ``None``,
-        the profile held until the block ends.
+    :yield: A 409 naming the profile while its sync runs or another change goes on, holding
+        nothing; otherwise ``None``, the profile held, so no sync starts, until the block ends.
     """
-    if not runs.hold(steamid):
-        message = f"a sync is running for {steamid}: wait for it to end, or stop it"
+    if (found := runs.hold(steamid)) != "held":
+        message = (
+            f"a sync is running for {steamid}: wait for it to end, or stop it"
+            if found == "running"
+            else f"the sign-in of {steamid} is changing: try again in a moment"
+        )
         yield JSONResponse({"error": message}, status_code=409)
         return
     try:

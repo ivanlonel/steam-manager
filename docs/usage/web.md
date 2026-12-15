@@ -290,8 +290,9 @@ The **Sign-in** section of a profile's page signs it in as `steam-manager signin
 
 A new sign-in ends the one before, at the moment the command ends it. While the profile's sync
 runs, signing in or out is refused: wait for the run to end, or stop it. While a sign-in, a
-sign-out or a removal is on its way, a sync's start is refused the same way. A refused key or
-token is emptied from its box.
+sign-out or a removal is on its way, a sync's start is refused the same way, and so is another of
+them, from a second tab say: `the sign-in of 76561197960287930 is changing: try again in a moment`.
+A refused key or token is emptied from its box.
 
 ## Profiles
 

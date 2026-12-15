@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Web interface: a grid opens on 100 rows a page instead of 50.
 - Web interface: a page carries only the columns the grid shows, so a large page of a wide report loads faster; showing a column reads the page again.
 
+### Fixed
+
+- Web interface: one sign-in, sign-out or removal of a profile goes on at a time, and another is refused until it ends. An approval that reached the server while another tab signed out or removed the profile was kept after it, and so stayed working at Steam. One that comes as Cancel is clicked is now ended at Steam.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

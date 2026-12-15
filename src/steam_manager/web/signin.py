@@ -38,6 +38,7 @@ from steam_manager.steam.signin import (
     begin_qr,
     poll_password,
     poll_qr,
+    revoke,
     submit_code,
 )
 from steam_manager.transport import FetchError
@@ -129,16 +130,16 @@ class _SignIns:
         self._context = context
         self._runs = runs
         self._pending: dict[int, _Pending] = {}
-        # A poll's renewal or end must not undo a beginning made meanwhile.
+        # Cancel takes no hold: a poll's renewal or end must not undo it.
         self._lock = threading.Lock()
 
     @contextmanager
     def _checked(self, steamid: int) -> Generator[Response | None]:
         """
-        Find the profile, then hold it against a sync's start, which would renew its sign-in.
+        Find the profile, then hold it against a sync's start and any other change of its sign-in.
 
         :param steamid: The profile's SteamID64.
-        :yield: A 409 while its sync runs, or ``None`` while it is held.
+        :yield: A 409 while its sync runs or another change goes on, or ``None`` while it is held.
         """
         served_profile(self._served, steamid)
         with changing_profile(self._runs, steamid) as refusal:
@@ -213,7 +214,7 @@ class _SignIns:
             try:
                 challenge = asyncio.run(begin())
             except _FAILURES as error:
-                return refused(error)  # set nothing; a newer beginning meanwhile still waits
+                return refused(error)
             self._set(steamid, _Pending(challenge))
             return JSONResponse({"state": "scan", "interval": challenge.interval})
 
@@ -267,7 +268,7 @@ class _SignIns:
             try:
                 challenge, guard, approval = asyncio.run(begin())
             except _FAILURES as error:
-                return refused(error)  # set nothing; a newer beginning meanwhile still waits
+                return refused(error)
             self._set(steamid, _Pending(challenge, guard))
             return _begun(challenge, guard, approval)
 
@@ -306,7 +307,8 @@ class _SignIns:
         Ask Steam once whether the sign-in that waits was approved, and keep it once it was.
 
         :param steamid: The profile's SteamID64.
-        :return: ``waiting``, ``renewed`` (a new QR code), or ``signed-in`` with the message.
+        :return: ``waiting``, ``renewed`` (a new QR code), or ``signed-in`` with the message. An
+            approval of a sign-in Cancel dropped meanwhile is ended at Steam, not kept.
         """
         with self._checked(steamid) as refusal:
             if refusal is not None:
@@ -325,6 +327,9 @@ class _SignIns:
                     if refresh is None:
                         return False, renewed
                     refresh = await owned(transport, refresh, steamid)
+                    if self._pending.get(steamid) is not sign_in:  # cancelled meanwhile
+                        await revoke(transport, refresh_token=refresh, steamid=steamid)
+                        return False, None
                     await keep(transport, self._context.credentials(), steamid, refresh)
                     return True, None
 
@@ -336,14 +341,15 @@ class _SignIns:
             if signed_in:
                 self._settle(steamid, sign_in, None)
                 return JSONResponse({"state": "signed-in", "message": SIGNED_IN})
+            if isinstance(gone := self._waiting(steamid), Response):
+                return gone
             if renewed is not None:
                 self._settle(steamid, sign_in, replace(sign_in, challenge=renewed))
-                return JSONResponse({"state": "renewed"})
-            return JSONResponse({"state": "waiting"})
+            return JSONResponse({"state": "waiting" if renewed is None else "renewed"})
 
     def _settle(self, steamid: int, polled: _Pending, then: _Pending | None) -> None:
         """
-        Replace or drop a polled sign-in, unless a newer beginning replaced it meanwhile.
+        Replace or drop a polled sign-in, unless Cancel dropped it meanwhile.
 
         :param steamid: The profile's SteamID64.
         :param polled: The sign-in the poll asked about.
@@ -387,6 +393,9 @@ class _SignIns:
         """
         Drop the sign-in that waits, as the page's Cancel does; Steam's side of it expires.
 
+        It is never refused, as the page hides Cancel once it is clicked: a poll going on
+        checks that its sign-in still waits before it keeps an approval.
+
         :param steamid: The profile's SteamID64.
         :return: 204.
         """
@@ -420,7 +429,7 @@ def signin_routes(
 
     Each talks to Steam through connections of its own; a poll asks once. The sign-in that waits
     for its owner stays in this server's memory, by profile, never a token; a new beginning
-    replaces it, and an error or the end drops it, unless a newer beginning replaced it already.
+    replaces it, and an error, the end or Cancel drops it.
 
     :param app: The application.
     :param served: The profiles, by SteamID64.
