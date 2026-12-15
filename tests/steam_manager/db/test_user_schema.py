@@ -8,15 +8,18 @@ of their own: Alembic runs them, and these tests run them through :func:`upgrade
 from typing import TYPE_CHECKING, Final
 
 import pytest
+from alembic import command
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Engine, delete, event, exc, insert, select, update
 
 from steam_manager.db.engine import open_database
-from steam_manager.db.user_schema import DatabaseVersionError, upgrade_user_tables
+from steam_manager.db.user_schema import MIGRATIONS, DatabaseVersionError, upgrade_user_tables
 from steam_manager.db.user_tables import (
     CustomList,
     CustomListApp,
+    SteamWrite,
     TrackedApp,
     TrackingStatus,
     UserBase,
@@ -29,10 +32,14 @@ if TYPE_CHECKING:
 
     from sqlalchemy import Connection
 
-USER_TABLES: Final = frozenset(
-    {"tracking_status", "tracked_app", "custom_list", "custom_list_app"}
-)
-"""Every table holding the user's own data."""
+USER_TABLES: Final = {
+    "tracking_status": 1,
+    "tracked_app": 1,
+    "custom_list": 1,
+    "custom_list_app": 1,
+    "steam_write": 0,
+}
+"""Every table holding the user's own data, and 1 for each stored in its key, WITHOUT ROWID."""
 
 
 @pytest.fixture(name="engine")
@@ -86,7 +93,7 @@ def test_a_new_database_gets_the_user_tables_and_the_default_statuses(engine: En
 
 
 def test_the_migrations_build_the_declared_tables(engine: Engine) -> None:
-    """The migrations build exactly the declared tables, STRICT and WITHOUT ROWID."""
+    """The migrations build exactly the declared tables, STRICT, and only the log with a rowid."""
     upgrade_user_tables(engine)
 
     with engine.connect() as connection:
@@ -97,7 +104,27 @@ def test_the_migrations_build_the_declared_tables(engine: Engine) -> None:
         }
 
     assert differences == []
-    assert {name: listed[name] for name in USER_TABLES} == dict.fromkeys(USER_TABLES, (1, 1))
+    assert {name: listed[name] for name in USER_TABLES} == {
+        name: (1, keyed) for name, keyed in USER_TABLES.items()
+    }
+
+
+def test_upgrade_creates_steam_write(engine: Engine) -> None:
+    """A database of milestone 3 gains the write log, and keeps its tracked apps."""
+    config = Config()
+    config.set_main_option("script_location", MIGRATIONS)
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0001")
+        _track(connection, 620, "playing")
+        connection.commit()
+
+    assert upgrade_user_tables(engine) is True
+
+    with engine.connect() as connection:
+        assert connection.scalar(select(TrackedApp.tracking_status)) == "playing"
+        assert connection.scalars(select(SteamWrite.writeid)).all() == []
 
 
 def test_a_current_database_is_left_alone(engine: Engine) -> None:

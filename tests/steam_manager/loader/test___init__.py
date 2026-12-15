@@ -45,7 +45,7 @@ from steam_manager.db.schema.reviews import (
     ReviewEvent,
     ReviewHistory,
 )
-from steam_manager.db.user_tables import TrackedApp
+from steam_manager.db.user_tables import SteamWrite, TrackedApp
 from steam_manager.igdb import IGDB
 from steam_manager.itad import ITAD
 from steam_manager.kaggle import KAGGLE
@@ -1880,6 +1880,22 @@ def test_merge_adds_every_field() -> None:
 
     assert report == other
     assert dict(report.mismatches) == {"x": 1, "y": 0}  # Counter's == reads a missing key as 0
+
+
+def test_a_rebuild_keeps_the_write_log(archive: Archive, engine: Engine) -> None:
+    """The log of Steam writes is the user's: no answer in the archive could bring it back."""
+    with engine.begin() as connection:
+        row = {
+            "written_at": "2026-12-15T20:11:00Z",
+            "action": "follow",
+            "appid": 620,
+            "outcome": "done",
+        }
+        connection.execute(insert(SteamWrite), [row])
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert sorted_values(engine, SteamWrite.appid) == [620]
 
 
 def test_a_broken_user_reference_doesnt_stop_a_load(archive: Archive, engine: Engine) -> None:

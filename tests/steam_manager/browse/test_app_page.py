@@ -37,6 +37,11 @@ def reader_fixture(tmp_path: Path) -> Generator[Engine]:
         connection.execute(text("INSERT INTO tracked_app VALUES (620, 'Testing', '2026-12-12')"))
         connection.execute(text("INSERT INTO custom_list VALUES ('Co-op')"))
         connection.execute(text("INSERT INTO custom_list_app VALUES ('Co-op', 620)"))
+        write = (
+            "INSERT INTO steam_write (written_at, action, appid, outcome)"
+            " VALUES ('2026-12-15T20:11:00Z', 'follow', 620, 'done')"
+        )
+        connection.execute(text(write))
     engine = open_reader(folder / DATABASE_FILE)
     yield engine
     engine.dispose()
@@ -75,6 +80,7 @@ def test_app_sections_gathers_every_table(reader: Engine) -> None:
         ("offer", "primary_appid"),
         ("tracked_app", "appid"),
         ("custom_list_app", "appid"),
+        ("steam_write", "appid"),
     } <= found
     assert all(section.rows for section in sections)
 

@@ -20,6 +20,7 @@ from steam_manager.db.reports import (
     store_columns,
     tracked,
     wishlist,
+    writes,
 )
 
 if TYPE_CHECKING:
@@ -38,6 +39,7 @@ __all__ = [
     "store_columns",
     "tracked",
     "wishlist",
+    "writes",
 ]
 
 
@@ -58,6 +60,7 @@ def reports(*, home_country: str) -> dict[str, Report]:
         "v_ignored": ignored.ignored(home_country),
         "v_followed": followed.followed(home_country),
         "v_tracked": tracked.tracked(home_country),
+        "v_steam_writes": writes.steam_writes(),
     }
 
 
