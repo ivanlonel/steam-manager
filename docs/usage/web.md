@@ -139,8 +139,9 @@ and draws the rows they keep. Choose a **Kind** and a column, **X**, then **Appl
 - A **bar chart** groups the rows by X's value, one bar each. A list column, such as `genres` or
   `custom_lists`, counts each of its names, so a row counts once under each; a blank value or an
   empty list counts under `(blank)`. A flag shows `yes` and `no`. **Measure** counts the rows, or
-  sums or averages a number column, **Y**, leaving out the rows whose Y holds no number. The 50 largest bars show, largest first; a number X
-  shows its first 50 values in order.
+  sums or averages a number column, **Y**, which is off for a count, leaving out the rows whose Y
+  holds no number. The 50 largest bars show, largest first; a number X shows its first 50 values in
+  order.
 - A **histogram** counts a number column's values in about **Bins** bins (10, 20 or 50) of a round
   width, such as 5 or 0.2.
 - A **line** measures a date column by year or month (**By**): every period from the first date to
