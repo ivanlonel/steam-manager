@@ -155,6 +155,24 @@ def test_rows_pages_filters_and_orders(client: TestClient) -> None:
     assert body["data"][0]["name"] == "Portal 2"
 
 
+def test_rows_reads_every_row_at_size_0(client: TestClient, profile: WebProfile) -> None:
+    """Size 0, the grid's All, sends every row the filter keeps on one page."""
+    with profile.writer.begin() as connection:
+        connection.exec_driver_sql('CREATE TABLE "many" (x INTEGER)')
+        connection.exec_driver_sql(
+            "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 300) "
+            'INSERT INTO "many" SELECT x FROM n'
+        )
+
+    answer = client.get(f"/p/{STEAMID}/rows/many", params={"where": "x > 10", "size": 0})
+
+    assert answer.status_code == 200
+    body = answer.json()
+    assert body["last_page"] == 1
+    assert body["last_row"] == 290
+    assert [row["x"] for row in body["data"]] == list(range(11, 301))
+
+
 def test_rows_reports_sqlite_errors(client: TestClient) -> None:
     """A query SQLite refuses answers 400 with SQLite's message."""
     answer = client.get(f"/p/{STEAMID}/rows/v_games", params={"where": "nope = 1"})
@@ -837,9 +855,21 @@ def test_grid_lists_the_statuses_and_lists(client: TestClient, profile: WebProfi
     assert options == {"statuses": STATUSES, "lists": ["Co-op"]}
 
 
-@pytest.mark.parametrize(("asked", "size"), [("100", 100), ("7", 50), ("", 50)])
+@pytest.mark.parametrize(
+    ("asked", "size"),
+    [
+        ("1000", 1000),
+        ("2500", 2500),
+        ("5000", 5000),
+        ("10000", 10000),
+        ("0", 0),
+        ("50", 50),
+        ("7", 100),
+        ("", 100),
+    ],
+)
 def test_grid_keeps_the_page_size(client: TestClient, asked: str, size: int) -> None:
-    """The page size the address carries is kept; one the pager doesn't offer reads as 50."""
+    """The page size the address carries is kept, 0 for All; any other reads as 100."""
     query = f"?size={asked}" if asked else ""
 
     config = grid_config(client.get(f"/p/{STEAMID}/grid/v_games{query}").text)

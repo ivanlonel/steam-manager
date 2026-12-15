@@ -22,6 +22,8 @@ The owner's decisions (2026-12-15, asked in plan mode):
 - `app_text`: the **short texts only**; the BBCode ones stay in `app_text` and on the app page.
 - The header filter's `<>` / `!=` **stays as is**; the web guide says blanks drop out and that `IS NOT` keeps them.
 - A page carries **only the columns the grid shows**; showing a hidden column reads the page again.
+- Added once the pull request was open: the pager also offers **2500, 5000 and 10000** rows. Task 2, below, keeps the
+  sizes first planned.
 
 Measured read-only on the owner's real profile (2026-12-15, SQLite 3.53.1): `v_games` has 227,960 rows and 48
 columns; `SELECT * … ORDER BY name LIMIT 100` takes 0.32 s, 0.36 s with three JSON-list subqueries added, 0.10 s

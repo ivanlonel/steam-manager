@@ -20,6 +20,7 @@ from sqlalchemy.exc import DatabaseError, OperationalError
 
 from steam_manager.browse.grid import (
     DEFAULT_COLUMNS,
+    EVERY_ROW,
     LIST_COLUMNS,
     PAGE_SIZES,
     ColumnKind,
@@ -179,8 +180,16 @@ def test_read_page_limits_the_page(reader: Engine) -> None:
     assert found.total == 60
 
 
+def test_read_page_reads_every_row_at_size_0(reader: Engine) -> None:
+    """The size the grid offers as All reads every row the filter keeps, in order."""
+    found = read_page(reader, "many", where="", order="x", page=1, size=EVERY_ROW)
+
+    assert [row[0] for row in found.rows] == list(range(1, 61))
+    assert found.total == 60
+
+
 def test_read_page_refuses_other_sizes(reader: Engine) -> None:
-    """Only the sizes the grid offers are read, so no request asks for the whole table."""
+    """Only the sizes the grid offers are read."""
     with pytest.raises(QueryError, match="page size"):
         read_page(reader, "t", where="", order="", page=1, size=1_000_000)
     with pytest.raises(QueryError, match="page"):
