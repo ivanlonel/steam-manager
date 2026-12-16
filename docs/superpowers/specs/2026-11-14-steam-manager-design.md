@@ -872,10 +872,28 @@ the web interface joins their sections as it lands.
   - A stopped write says
     `Stopped. v_steam_writes lists each app sent, and what became of it; the next sync brings the lists up to date.`
     and one a bug ends, `The Steam write failed: <type>: <message>`.
-- Ranking sorts the wishlist report by any of its columns, previews the new ranks, then sends the whole
-  order to Steam. Kept ranges of ranks, such as `1-20` and `101-150`, leave the apps now at those ranks
-  where they are, and the rest fill the other ranks in the sort's order. The profile keeps one
+- **Ranking** (part 2) sorts the wishlist report by any of its columns, previews the new ranks, then sends
+  the whole order to Steam. Kept ranges of ranks, such as `1-20` and `101-150`, leave the apps now at those
+  ranks where they are, and the rest fill the other ranks in the sort's order. The profile keeps one
   ranking, the sort and its ranges, so ranking again after a sync is one action, still previewed.
+  - The owner's decisions of 2026-12-16: the browser ranks from a page of its own, which shows every app's
+    new and current rank; both the commands and that page undo the last ranking, from the write log; and
+    the log keeps a row per app a ranking sends, with its old and new rank.
+  - Builder's calls (2026-12-16): a **rank** is the app's place as the store's wishlist page counts it: by
+    `priority`, the unranked (0) last, then by the date added, then by appid. Kept ranges count those
+    places, and `v_wishlist`'s `original_sort_order` is the same place. Steam's own numbers may skip some, so
+    a ranking numbers the whole list from 1, as the store's page does after a drag, and sends the apps whose
+    number changes. An app that keeps its place can be among them; the preview counts those apart.
+  - The sort is an ORDER BY over the report, as the grid's, read with SQLite's own rules: blanks come first
+    when ascending, unless `NULLS LAST` says otherwise. Ties keep their current order. A quoted name that no
+    column has is an error here, where SQLite would read it as text and sort nothing.
+  - The run sends the order previewed, as part 1's sends the apps previewed. After its fetch, the apps no
+    longer on the wishlist are skipped, and those that joined it go last, in their current order.
+  - The ranking is kept in the profile's settings once the user agrees to send it, beside the columns chosen
+    for each grid. Whatever a command or the page leaves out comes from it.
+  - An undo sorts by the numbers the log holds from before the last ranking, then previews and sends like any
+    ranking, and is logged as one, so undoing twice redoes. It puts back the order, not the numbers Steam
+    skipped nor an app's being unranked.
 
 ### Later milestones
 
@@ -893,7 +911,7 @@ Each starts with its own interview with the owner before any of its code.
    until confirmed ([Steam writes](#steam-writes-milestone-4)).
 1. Client protocol: licenses, PICS app and package info, PICS change feed, **library
    collections** (read-only).
-1. Extras: change feed, bundle advisor, saved filters and rankings, local Steam client data,
+1. Extras: change feed, bundle advisor, saved filters and more than one ranking, local Steam client data,
    Notion sync, MCP server, scheduled sync and notifications, family-sharing library.
 
 ## Milestone 1 in detail
@@ -1563,7 +1581,7 @@ The owner's decisions (2026-11-16):
 - An app the home store didn't describe shows the describing store's data, named in
   `store_country`, and every price blank, in every report.
 - `v_wishlist` has no `recommended_sort_order`: it ranked by the owner's own wishlist
-  category, and milestone 6's saved rankings replace it.
+  category, and the profile's ranking (milestone 4, part 2) replaces it.
 - `v_games` gains `owned`, `ignored` and the tracking status with their data in milestone 2,
   and never `on_notion`, which names the owner's personal Notion database. `owned` and
   `ignored` came with the signed-in sync (milestone 2, part 1), the tracking status with part 3.

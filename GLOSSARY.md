@@ -136,6 +136,14 @@ _Avoid_: Change event (that is a sync's), edit, action
 The profile's record of each app its Steam writes sent, with its outcome and what the change lost.
 _Avoid_: History, audit trail
 
+**Rank**:
+An app's place on the wishlist, counted from 1 as the store's wishlist page counts it.
+_Avoid_: Priority (the number Steam keeps, which may skip some), position
+
+**Ranking**:
+The sort and the kept ranges of ranks that a profile keeps, which give the wishlist a new order.
+_Avoid_: Order (alone), saved sort
+
 **Change event**:
 A persisted record that a sync saw an app released, leave Early Access, get delisted, change its
 original price, or gain DLC while owned.
