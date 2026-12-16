@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from steam_manager.credentials import SignIn, remember
-from steam_manager.profiles import DATABASE_FILE
+from steam_manager.profiles import DATABASE_FILE, Ranking, read_settings
 from tests.steam_manager._accounts import ACCESS, GABEN, add_profile
 from tests.steam_manager._database import first_opened
 from tests.steam_manager._steam import FakeSteam
@@ -201,3 +201,160 @@ def test_a_bad_app_is_refused_before_anything_opens(
 
     assert capsys.readouterr().err.startswith("error: ")
     assert not (folder / DATABASE_FILE).exists()
+
+
+RANKED = {620: 1, 400: 2, 70: 3, 10: 4}
+"""The wishlist the ranking's tests start from, each app with its rank."""
+
+
+def ranked(run: Run, capsys: pytest.CaptureFixture[str]) -> FakeSteam:
+    """
+    Sync a wishlist to rank, then forget what was asked and printed.
+
+    :param run: Runs a command.
+    :param capsys: Captures what is printed.
+    :return: The fake Steam that holds it.
+    """
+    steam = FakeSteam(token=ACCESS, wishlist=RANKED)
+    assert run("sync", "wishlist", steam=steam) == 0
+    steam.asked.clear()
+    capsys.readouterr()
+    return steam
+
+
+def test_wishlist_rank_shows_the_new_ranks_then_sends_the_order(
+    run: Run,
+    folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A yes to the preview sends the order, and the profile keeps the ranking for the next."""
+    steam = ranked(run, capsys)
+    monkeypatch.setattr("sys.stdin", Terminal("y\n"))
+
+    assert run("wishlist", "rank", "--by", "appid DESC", "--keep", "2", steam=steam) == 0
+
+    assert steam.wishlist == {620: 1, 400: 2, 70: 3, 10: 4}
+    assert capsys.readouterr().out.splitlines() == [
+        "Rank the wishlist by appid DESC, keeping ranks 2.",
+        "Nothing to change: the wishlist is in this order already.",
+    ]
+
+    assert run("wishlist", "rank", "--by", "appid", "--keep", "2", steam=steam) == 0
+
+    assert steam.wishlist == {10: 1, 400: 2, 70: 3, 620: 4}
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Rank the wishlist by appid, keeping ranks 2."
+    assert lines[1] == "2 of 4 apps change rank:"
+    assert lines[2].startswith("  1. 10 ")
+    assert lines[2].endswith(", now 4")
+    assert "Go ahead? [y/N] Ranked 2 apps." in lines
+    assert "2 apps were already in place." in lines
+    assert [row[:2] for row in logged(folder)] == [("wishlist rank", 10), ("wishlist rank", 620)]
+    assert read_settings(folder).ranking == Ranking(by="appid", keep="2")
+
+
+def test_wishlist_rank_goes_on_with_the_ranking_kept(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without options it ranks as the last time; an option given replaces only its own part."""
+    steam = ranked(run, capsys)
+    assert run("wishlist", "rank", "--by", "appid", "--keep", "1", "--yes", steam=steam) == 0
+    assert steam.wishlist == {620: 1, 10: 2, 70: 3, 400: 4}
+    steam.wishlist = RANKED
+    assert run("sync", "wishlist", "--force", steam=steam) == 0
+
+    assert run("wishlist", "rank", "--yes", steam=steam) == 0
+    assert steam.wishlist == {620: 1, 10: 2, 70: 3, 400: 4}
+
+    assert run("wishlist", "rank", "--keep", "", "--yes", steam=steam) == 0
+    assert steam.wishlist == {10: 1, 70: 2, 400: 3, 620: 4}
+    assert read_settings(folder).ranking == Ranking(by="appid")
+    assert "Rank the wishlist by appid.\n" in capsys.readouterr().out
+
+
+def test_wishlist_rank_undo_puts_the_order_back(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The undo previews and sends as a ranking does, keeps the profile's one, and redoes."""
+    steam = ranked(run, capsys)
+    assert run("wishlist", "rank", "--by", "appid", "--yes", steam=steam) == 0
+    kept = read_settings(folder).ranking
+    capsys.readouterr()
+
+    assert run("wishlist", "rank", "--undo", "--yes", steam=steam) == 0
+
+    assert steam.wishlist == RANKED
+    assert capsys.readouterr().out.startswith(
+        "Put back the wishlist's order from before the ranking of "
+    )
+    assert read_settings(folder).ranking == kept
+
+
+def test_wishlist_rank_answered_no_keeps_nothing(
+    run: Run, folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A no leaves Steam, the write log and the profile's ranking as they were."""
+    steam = ranked(run, capsys)
+    monkeypatch.setattr("sys.stdin", Terminal("n\n"))
+
+    assert run("wishlist", "rank", "--by", "appid", steam=steam) == 0
+
+    assert capsys.readouterr().out.endswith("Go ahead? [y/N] Nothing was sent.\n")
+    assert not steam.asked
+    assert logged(folder) == []
+    assert read_settings(folder).ranking is None
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ([], 'the profile keeps no ranking yet: give its order with --by, such as --by "name"'),
+        (["--keep", "1-2"], "the profile keeps no ranking yet"),
+        (["--undo"], "the write log holds no ranking to undo"),
+        (["--undo", "--by", "appid"], "--undo puts an old order back, so it takes no --by"),
+        (["--undo", "--keep", ""], "--undo puts an old order back, so it takes no --by"),
+        (["--by", "appid", "--keep", "9-1"], '"9-1" isn\'t a range of ranks'),
+        (["--by", '"wilson_rating"'], "no such column"),
+        (["--by", "appid; x"], "the order holds a ';'"),
+    ],
+)
+def test_wishlist_rank_refuses_what_it_cant_work_out(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str], options: list[str], message: str
+) -> None:
+    """What can't give an order ends the command with one line, before anything is asked."""
+    steam = ranked(run, capsys)
+
+    assert run("wishlist", "rank", *options, "--yes", steam=steam) == 1
+
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert output.err.splitlines()[-1].startswith(f"error: {message}")
+    assert not steam.asked
+    assert read_settings(folder).ranking is None
+
+
+def test_wishlist_rank_without_a_terminal_needs_yes(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A script sees the preview, and must confirm with ``--yes``."""
+    steam = ranked(run, capsys)
+
+    assert run("wishlist", "rank", "--by", "appid", steam=steam) == 1
+
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "error: wishlist rank changes the account on Steam; confirm with --yes"
+    )
+    assert logged(folder) == []
+
+
+def test_wishlist_rank_before_any_sync_says_what_to_run(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With no wishlist there is nothing to rank, and the command names the sync."""
+    assert run("wishlist", "rank", "--by", "appid", "--yes") == 1
+
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "error: there is no wishlist to rank yet: run steam-manager sync wishlist"
+    )
+    assert read_settings(folder).ranking is None
