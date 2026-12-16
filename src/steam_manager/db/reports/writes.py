@@ -27,6 +27,7 @@ def steam_writes() -> Report:
         "appid": SteamWrite.appid,
         "name": App.name,
         "reason": SteamWrite.reason,
+        "rank": SteamWrite.rank,
         "outcome": SteamWrite.outcome,
         "before": SteamWrite.before,
     }
