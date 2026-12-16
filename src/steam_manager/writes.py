@@ -832,14 +832,26 @@ def _unsorted(engine: Engine, report: WriteReport) -> int:
     """
     Count the apps Steam said it put in a category, or took out, that don't show so.
 
+    The category is found by its id: its name may have changed, or become another's too.
+
     :param engine: The profile database, with the wishlist as fetched after the write.
     :param report: The report.
     :return: How many; none of an app that left the wishlist since, or of a category that went.
     """
-    try:
-        return len(plan_write(engine, report.write, report.done).changing)
-    except UserDataError:
+    categoryid = report.categoryid
+    placed = select(WishlistItemCategory.appid).where(
+        WishlistItemCategory.categoryid == categoryid
+    )
+    with engine.connect() as connection:
+        listed = connection.scalar(
+            select(WishlistCategory.categoryid).where(WishlistCategory.categoryid == categoryid)
+        )
+        members = set(connection.scalars(placed))
+        wishlisted = set(connection.scalars(select(WishlistItem.appid)))
+    if listed is None:
         return 0
+    adding = report.write.action is WriteAction.CATEGORY_ADD
+    return sum(appid in wishlisted and (appid in members) != adding for appid in report.done)
 
 
 async def _fetch(
