@@ -1,4 +1,4 @@
-"""A Steam write as its command and the web server run it, saying how it ended."""
+"""A Steam write as its command and the web server run it, saying how it ended; and a ranking's."""
 
 from typing import TYPE_CHECKING
 
@@ -8,17 +8,52 @@ lazy from pathlib import Path
 
 from steam_manager.actions.summaries import sync_summary
 from steam_manager.actions.sync import SyncOutcome, access
-from steam_manager.profiles import open_profile, read_settings
+from steam_manager.browse.grid import sorted_appids
+from steam_manager.profiles import open_profile, read_settings, save_settings
+from steam_manager.ranking import RankPlan, keep_places, kept_ranks, plan_ranking
 from steam_manager.steam.signin import SignInError
 from steam_manager.sync import showing
 from steam_manager.writes import apply_write
 
 if TYPE_CHECKING:
+    from sqlalchemy import Engine
+
     from steam_manager.actions.context import Context
+    from steam_manager.profiles import Ranking
     from steam_manager.sync import Progress
     from steam_manager.writes import Write
 
-__all__ = ["run_write"]
+__all__ = ["keep_ranking", "ranking_plan", "run_write"]
+
+
+def ranking_plan(engine: Engine, ranking: Ranking) -> RankPlan:
+    """
+    Work out what a ranking would change on the wishlist, as the last sync left it.
+
+    :param engine: The profile database, which is only read.
+    :param ranking: The sort, over the columns of the wishlist's report, and the ranks to keep;
+        apps it leaves equal stay in the order they have.
+    :return: Every app with its new rank.
+    :raise steam_manager.browse.sql.QueryError: When the sort is empty, or SQLite refuses it.
+    :raise UserDataError: When the ranks to keep can't be read, or there is no wishlist.
+    """
+    kept = kept_ranks(ranking.keep)
+    wanted = sorted_appids(engine, "v_wishlist", order=ranking.by, ties="original_sort_order")
+    return plan_ranking(engine, keep_places(engine, wanted, kept))
+
+
+def keep_ranking(folder: Path, ranking: Ranking) -> None:
+    """
+    Keep a ranking in the profile's settings, for the next one to start from.
+
+    :param folder: The profile's folder.
+    :param ranking: The ranking, which the user agreed to send.
+    :raise SettingsError: When the profile's settings can't be read.
+    :raise OSError: When they can't be written.
+    """
+    settings = read_settings(folder)
+    if settings.ranking != ranking:
+        save_settings(folder, settings.model_copy(update={"ranking": ranking}))
 
 
 async def run_write(
@@ -30,7 +65,7 @@ async def run_write(
     :param context: What the run runs with.
     :param folder: The profile's folder.
     :param write: The change, which the user agreed to.
-    :param appids: The apps to change.
+    :param appids: The apps to change; for a ranking, the wishlist's whole new order.
     :param progress: Shows the parts as they run.
     :return: What the run ended with: code 1 when the profile has no sign-in that can serve, which
         sends nothing, when an app failed or wasn't sent, or when the list couldn't be fetched.

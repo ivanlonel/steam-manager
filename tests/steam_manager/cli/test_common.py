@@ -3,6 +3,7 @@
 import pytest
 
 from steam_manager.actions.context import ProfileChoiceError
+from steam_manager.browse.sql import QueryError
 from steam_manager.cli.common import asked, confirm, refusing
 from steam_manager.organize.common import UserDataError
 from steam_manager.profiles import SettingsError
@@ -43,6 +44,7 @@ def test_input_that_ends_answers_nothing(monkeypatch: pytest.MonkeyPatch) -> Non
         ProfileChoiceError("no profile yet"),
         SettingsError("settings.json isn't valid"),
         NotAnAppError("'x' isn't an appid"),
+        QueryError('no such column: "rating"'),
     ],
 )
 def test_refusing_turns_the_users_errors_into_a_line(

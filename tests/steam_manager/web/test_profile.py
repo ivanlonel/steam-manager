@@ -30,6 +30,7 @@ from steam_manager.itad import ItadKey
 from steam_manager.profiles import (
     DATABASE_FILE,
     SETTINGS_FILE,
+    Ranking,
     Settings,
     SettingsError,
     read_settings,
@@ -112,15 +113,15 @@ def test_profile_page_says_a_qr_sign_in_ends_the_old_one(client: TestClient) -> 
     assert '<button type="button" id="signin-cancel" hidden>Cancel</button>' in page
 
 
-def test_settings_save_normalizes_and_keeps_columns(
+def test_settings_save_normalizes_and_keeps_the_rest(
     client: TestClient, profile: WebProfile
 ) -> None:
-    """The settings are saved as profile add writes them; the columns chosen stay."""
+    """The settings are saved as profile add writes them; the columns and the ranking stay."""
     columns: frozendict[str, tuple[str, ...]] = frozendict({"v_games": ("appid", "name")})
+    ranking = Ranking(by="wilson_score DESC", keep="1-20")
     before = read_settings(profile.folder)
-    save_settings(
-        profile.folder, before.model_copy(update={"columns": columns, "augmented_steam": True})
-    )
+    kept = {"columns": columns, "ranking": ranking, "augmented_steam": True}
+    save_settings(profile.folder, before.model_copy(update=kept))
     fields = {
         "home_country": " gb ",
         "fallback_countries": "us, de",
@@ -139,6 +140,7 @@ def test_settings_save_normalizes_and_keeps_columns(
         itad=True,
         max_ages=frozendict({Kind.STORE_ITEM: timedelta(hours=12)}),
         columns=columns,
+        ranking=ranking,
     )
     assert 'name="home_country" value="GB"' in client.get(f"/p/{STEAMID}/profile").text
 

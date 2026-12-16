@@ -50,6 +50,7 @@ __all__ = [
     "REPLACE_SECONDS",
     "SETTINGS_FILE",
     "OpenProfile",
+    "Ranking",
     "Settings",
     "SettingsError",
     "create_profile",
@@ -161,6 +162,17 @@ def _aged(kind: Kind) -> Kind:
     return kind
 
 
+class Ranking(BaseModel):
+    """How a profile ranks its wishlist: the sort, and the ranks whose apps stay."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    by: str
+    """The SQL ORDER BY over the wishlist's report, such as ``wilson_score DESC``."""
+    keep: str = ""
+    """The ranks whose apps stay where they are, such as ``1-20,101-150``; empty for none."""
+
+
 class Settings(BaseModel):
     """What a profile is about, and how its sync behaves."""
 
@@ -187,6 +199,8 @@ class Settings(BaseModel):
         default_factory=frozendict, exclude_if=lambda columns: not columns
     )
     """The columns the user chose to show in each grid, in order; others show their defaults."""
+    ranking: Ranking | None = Field(default=None, exclude_if=lambda ranking: ranking is None)
+    """The ranking last sent to Steam, which the next one starts from."""
 
     @field_validator("home_country")
     @classmethod

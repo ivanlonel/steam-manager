@@ -24,6 +24,7 @@ from steam_manager.profiles import (
     ARCHIVE_FILE,
     DATABASE_FILE,
     SETTINGS_FILE,
+    Ranking,
     Settings,
     SettingsError,
     create_profile,
@@ -216,6 +217,23 @@ def test_settings_keep_columns(tmp_path: Path) -> None:
     assert read_settings(folder) == chosen
     assert json.loads((folder / SETTINGS_FILE).read_bytes())["columns"] == {
         "v_games": ["name", "appid"]
+    }
+
+
+def test_settings_keep_the_ranking(tmp_path: Path) -> None:
+    """The ranking round-trips through the settings file, and without one nothing is written."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    assert "ranking" not in json.loads((folder / SETTINGS_FILE).read_bytes())
+    chosen = Settings(
+        steamid=STEAMID, home_country="BR", ranking=Ranking(by="wilson_score DESC", keep="1-20")
+    )
+
+    save_settings(folder, chosen)
+
+    assert read_settings(folder) == chosen
+    assert json.loads((folder / SETTINGS_FILE).read_bytes())["ranking"] == {
+        "by": "wilson_score DESC",
+        "keep": "1-20",
     }
 
 
