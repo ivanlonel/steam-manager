@@ -278,7 +278,7 @@ def test_wishlist_rank_goes_on_with_the_ranking_kept(
 def test_wishlist_rank_undo_puts_the_order_back(
     run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The undo previews and sends as a ranking does, keeps the profile's one, and redoes."""
+    """The undo is sent as a ranking is, keeps the profile's one, and undone itself, redoes."""
     steam = ranked(run, capsys)
     assert run("wishlist", "rank", "--by", "appid", "--yes", steam=steam) == 0
     kept = read_settings(folder).ranking
@@ -291,6 +291,10 @@ def test_wishlist_rank_undo_puts_the_order_back(
         "Put back the wishlist's order from before the ranking of "
     )
     assert read_settings(folder).ranking == kept
+
+    assert run("wishlist", "rank", "--undo", "--yes", steam=steam) == 0
+
+    assert steam.wishlist == {10: 1, 70: 2, 400: 3, 620: 4}
 
 
 def test_wishlist_rank_undo_waits_for_the_wishlist_steam_has(
