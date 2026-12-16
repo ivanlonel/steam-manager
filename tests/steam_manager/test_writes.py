@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
@@ -131,8 +132,9 @@ def failing(
     """
 
     def fail(request: httpx2.Request) -> int | httpx2.Response | None:
-        asks = method in request.url.path and str(appid) in request.content.decode()
-        return answered() if asks else None
+        # As a whole number: the random sessionid sent beside it can hold the same digits.
+        named = re.search(rf"\b{appid}\b", request.content.decode())
+        return answered() if method in request.url.path and named else None
 
     return fail
 
