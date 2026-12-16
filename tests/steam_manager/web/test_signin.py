@@ -826,8 +826,8 @@ def test_cancel_drops_the_waiting_sign_in(tmp_path: Path, store: MemoryStore) ->
     assert (polled.status_code, polled.json()) == (409, NOTHING)
 
 
-def test_a_cancel_after_another_tabs_approval_says_so(tmp_path: Path, store: MemoryStore) -> None:
-    """The tab that cancels shows the profile signed in, as it is; signed out, it doesn't."""
+def test_every_tab_learns_of_an_approval(tmp_path: Path, store: MemoryStore) -> None:
+    """A tab that cancels or polls shows the profile signed in, as it is; signed out, none does."""
     auth = Auth(("poll_approved",), account=STEAMID)
     with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
         sent(client, "signin/qr")
@@ -836,13 +836,13 @@ def test_a_cancel_after_another_tabs_approval_says_so(tmp_path: Path, store: Mem
         kept = recall(store, STEAMID)
         polled = sent(client, "signin/poll")
         sent(client, "signout")
-        later = sent(client, "signin/cancel")
+        later = sent(client, "signin/cancel"), sent(client, "signin/poll")
 
     told = (200, {"state": "signed-in", "message": SIGNED_IN})
-    assert [(answer.status_code, answer.json()) for answer in cancels] == [told, told]
+    answers = [(answer.status_code, answer.json()) for answer in (*cancels, polled)]
+    assert answers == [told, told, told]
     assert kept == SignIn(auth.refresh, renewable=True)
-    assert (polled.status_code, polled.json()) == (409, NOTHING)
-    assert later.status_code == 204
+    assert [answer.status_code for answer in later] == [204, 409]
 
 
 def test_a_sync_waits_for_a_sign_out(tmp_path: Path, store: MemoryStore) -> None:

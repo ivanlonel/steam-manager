@@ -507,6 +507,42 @@ def test_a_key_is_kept_while_the_profiles_sync_runs(
     assert len(kept_keys(store)) == 1
 
 
+@pytest.mark.parametrize(("path", "body"), KEEPS)
+def test_a_key_waits_for_a_sign_in_beginning(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, path: str, body: Mapping[str, str]
+) -> None:
+    """One change of a profile goes on at a time: a key sent during another is refused."""
+    auth = Auth(account=STEAMID)
+    clients: list[TestClient] = []
+    answers: list[int] = []
+
+    def racing(request: httpx2.Request) -> httpx2.Response | None:
+        if not answers:
+            answers.append(sent(clients[0], path, body).status_code)
+        return auth(request)
+
+    with serving(profile, tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        begun = sent(client, "signin/qr")
+
+    assert answers == [409]
+    assert begun.status_code == 200
+    assert not kept_keys(store)
+
+
+@pytest.mark.parametrize(("path", "body"), KEEPS)
+def test_a_key_gives_up_on_a_silent_service_after_one_retry(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, path: str, body: Mapping[str, str]
+) -> None:
+    """Its check keeps every other change of the profile out, so it can't last minutes."""
+    with serving(profile, tmp_path, store, FakeSteam(fail=lambda _request: 503)) as client:
+        answer = sent(client, path, body)
+
+    assert answer.status_code == 400
+    assert "HTTP 503 after 2 attempts" in answer.json()["error"]
+    assert not kept_keys(store)
+
+
 @pytest.mark.parametrize("path", ["igdb/keep", "igdb/forget", "itad/keep", "itad/forget"])
 def test_without_a_credential_store_keys_say_why(
     profile: WebProfile, tmp_path: Path, path: str

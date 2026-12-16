@@ -2,7 +2,7 @@
 
 import asyncio
 import threading
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from io import BytesIO
 from itertools import count
@@ -44,15 +44,14 @@ from steam_manager.steam.signin import (
     submit_code,
 )
 from steam_manager.transport import FetchError, RequestFailedError
-from steam_manager.web.common import changing_profile, refused, served_profile
+from steam_manager.web.common import changing_profile, hurried, refused, served_profile
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Generator, Mapping
+    from collections.abc import Generator, Mapping
 
     from fastapi import FastAPI
 
-    from steam_manager.actions.context import Connect, Context
-    from steam_manager.transport import Transport
+    from steam_manager.actions.context import Context
     from steam_manager.web.common import WebProfile
     from steam_manager.web.syncs import Runs
 
@@ -60,6 +59,8 @@ __all__ = ["signin_routes"]
 
 _FAILURES: Final = (SignInError, FetchError, CredentialStoreError)
 """What ends a sign-in in the browser with a message: Steam's refusal, no answer, the store."""
+_SIGNED_IN: Final = {"state": "signed-in", "message": SIGNED_IN}
+"""What tells a page that the sign-in was approved and kept, by its own poll or another tab's."""
 _REFUSED_CODE: Final = "Steam refused that code; try again."
 """What a wrong Steam Guard code answers; the sign-in still waits for the right one."""
 
@@ -90,7 +91,7 @@ class _Beginning:
 
 
 class _Kept:
-    """The last sign-in was approved and kept: a Cancel from another tab comes too late."""
+    """The last sign-in was approved and kept, as every other tab that asks is told."""
 
 
 class _Password(BaseModel):
@@ -137,26 +138,6 @@ def _begun(
     return JSONResponse(answer | {"interval": challenge.interval})
 
 
-def _hurried(connect: Connect) -> Connect:
-    """
-    Retry a request once where a sync would for minutes: somebody waits for it at the page.
-
-    Until it ends, it also keeps out every other change of the sign-in, the one begun after a
-    Cancel included.
-
-    :param connect: Opens the transport to Steam.
-    :return: What opens it so.
-    """
-
-    @asynccontextmanager
-    async def connecting() -> AsyncGenerator[Transport]:
-        async with connect() as transport:
-            transport.retries = 1
-            yield transport
-
-    return connecting
-
-
 class _SignIns:
     """The sign-in routes' work, around the sign-ins that wait for their owners."""
 
@@ -169,7 +150,7 @@ class _SignIns:
         :param runs: The syncs.
         """
         self._served = served
-        self._context = replace(context, connect=_hurried(context.connect))
+        self._context = replace(context, connect=hurried(context.connect))
         self._runs = runs
         self._pending: dict[int, _Pending | _Beginning | _Kept] = {}
         self._codes = count(1)  # no number twice, so a tab never takes a new code for its own
@@ -207,9 +188,13 @@ class _SignIns:
         Find the sign-in that waits for the profile's owner.
 
         :param steamid: The profile's SteamID64.
-        :return: It, or a 409 saying there is none.
+        :return: It; ``signed-in`` when another tab's poll kept the last one; or a 409 saying
+            there is none.
         """
-        if not isinstance(sign_in := self._pending.get(steamid), _Pending):
+        sign_in = self._pending.get(steamid)
+        if isinstance(sign_in, _Kept):
+            return JSONResponse(_SIGNED_IN)
+        if not isinstance(sign_in, _Pending):
             message = f"no sign-in is going on for {steamid}"
             return JSONResponse({"error": message}, status_code=409)
         return sign_in
@@ -341,7 +326,8 @@ class _SignIns:
 
         :param steamid: The profile's SteamID64.
         :param body: The code.
-        :return: 204 once Steam took it; 400 for a wrong one, which can be typed again.
+        :return: 204 once Steam took it; ``signed-in`` when another tab's poll kept the approval
+            first; 400 for a wrong one, which can be typed again.
         """
         with self._checked(steamid) as refusal:
             if refusal is not None:
@@ -414,7 +400,7 @@ class _SignIns:
                 return refused(error)
             if signed_in:
                 self._set(steamid, _Kept())
-                return JSONResponse({"state": "signed-in", "message": SIGNED_IN})
+                return JSONResponse(_SIGNED_IN)
             return self._goes_on(steamid, sign_in, renewed)
 
     def _goes_on(self, steamid: int, sign_in: _Pending, renewed: QrChallenge | None) -> Response:
@@ -490,7 +476,7 @@ class _SignIns:
         served_profile(self._served, steamid)
         with self._lock:
             if isinstance(self._pending.get(steamid), _Kept):
-                return JSONResponse({"state": "signed-in", "message": SIGNED_IN})
+                return JSONResponse(_SIGNED_IN)
             self._pending.pop(steamid, None)
         return Response(status_code=204)
 

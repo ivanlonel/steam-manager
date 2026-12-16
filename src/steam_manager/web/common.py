@@ -1,6 +1,6 @@
 """What the server's routes share: the profiles it serves, and how a refusal is answered."""
 
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -13,15 +13,17 @@ from steam_manager.export import exportable
 from steam_manager.profiles import DATABASE_FILE
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import AsyncGenerator, Generator, Mapping
     from pathlib import Path
 
     from sqlalchemy import Engine
 
+    from steam_manager.actions.context import Connect
     from steam_manager.profiles import Settings
+    from steam_manager.transport import Transport
     from steam_manager.web.syncs import Runs
 
-__all__ = ["WebProfile", "changing_profile", "refused", "served_profile"]
+__all__ = ["WebProfile", "changing_profile", "hurried", "refused", "served_profile"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +89,26 @@ def served_profile(
     if name is not None and name not in exportable(profile.reader):
         raise HTTPException(404, f"no table or report {name!r}")
     return profile
+
+
+def hurried(connect: Connect) -> Connect:
+    """
+    Retry a request once where a sync would for minutes: somebody waits for it at the page.
+
+    Until it ends, it also keeps out every other change of the profile, the sign-in begun after
+    a Cancel included.
+
+    :param connect: Opens the transport.
+    :return: What opens it so.
+    """
+
+    @asynccontextmanager
+    async def connecting() -> AsyncGenerator[Transport]:
+        async with connect() as transport:
+            transport.retries = 1
+            yield transport
+
+    return connecting
 
 
 @contextmanager

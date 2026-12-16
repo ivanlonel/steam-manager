@@ -670,7 +670,8 @@ The builder's calls for part 4 (2026-12-14):
   the profile asks IsThereAnyDeal, by
   ` Turn IsThereAnyDeal off too, or each sync ends with an error asking for one.` Each *Forget*
   asks first. Keeping one holds the profile while its service checks the key, as a sign-in does, and finds the profile
-  once held: a removal waits for it, and a profile removed meanwhile answers 404 and gets no key. Only a sync of
+  once held: a removal is refused until it ends, and a profile removed meanwhile answers 404 and gets no key. Its
+  requests are retried once, as a sign-in's are, so a service that is down holds the profile for moments. Only a sync of
   the profile doesn't keep a key out, as nothing removes a profile while its sync runs (milestone 4, part 4).
   Without a credential store, each answers the command's error. Keys and settings
   are not refused while the profile's sync runs: the sync read them when it started.
@@ -727,8 +728,8 @@ The builder's calls for part 4 (2026-12-14):
   (milestone 3, part 5). It takes no hold and is never refused, as the page hides *Cancel* once
   clicked, so a poll under way checks that its sign-in still waits before it keeps an approval, and
   ends at Steam one that doesn't. A cancel that comes while the approval is being kept is too late:
-  the page then shows the profile signed in (part 3). So does another tab's cancel, which answers
-  `{"state": "signed-in", "message"}` once the approval is kept (part 4). When Steam doesn't end it, the poll answers 400, which the page shows:
+  the page then shows the profile signed in (part 3). So does any other tab's cancel, poll or code, which
+  answers `{"state": "signed-in", "message"}` once the approval is kept (part 4). When Steam doesn't end it, the poll answers 400, which the page shows:
   `the sign-in of <steamid> was cancelled once approved, and ending its sign-in failed (…): remove steam-manager from that account's authorized devices on Steam`.
 - The Sync page, once a run ends with code 1, shows a link under the summary,
   *Sign-in, keys and settings are on the Profile page.*; the summary keeps the command's lines.

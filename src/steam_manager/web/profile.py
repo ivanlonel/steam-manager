@@ -36,7 +36,13 @@ from steam_manager.profiles import (
 )
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.store import API_LANGUAGES
-from steam_manager.web.common import WebProfile, changing_profile, refused, served_profile
+from steam_manager.web.common import (
+    WebProfile,
+    changing_profile,
+    hurried,
+    refused,
+    served_profile,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Mapping, MutableMapping
@@ -333,6 +339,7 @@ def _keys(app: FastAPI, served: Mapping[int, WebProfile], context: Context, runs
     :param context: What the server runs with: the credential store, and the connection.
     :param runs: The syncs.
     """
+    context = replace(context, connect=hurried(context.connect))
 
     @app.post("/p/{steamid}/igdb/keep")
     def keep_igdb(steamid: int, asked: _TwitchApp) -> Response:
