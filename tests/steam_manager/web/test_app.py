@@ -10,6 +10,7 @@ import sqlite3
 import sys
 import threading
 from dataclasses import replace
+from datetime import timedelta
 from functools import partial
 from tempfile import SpooledTemporaryFile
 from typing import TYPE_CHECKING, Final, NoReturn, cast
@@ -23,6 +24,7 @@ from steam_manager.actions.sync import run_sync
 from steam_manager.browse.app_page import STEAM_IMAGES
 from steam_manager.browse.grid import DEFAULT_COLUMNS
 from steam_manager.cli.output import PlainProgress
+from steam_manager.credentials import SignIn, remember
 from steam_manager.db.engine import BUSY
 from steam_manager.db.reports import reports
 from steam_manager.export import Format, export_rows
@@ -38,15 +40,18 @@ from steam_manager.web import app as web_app
 from steam_manager.web.app import CONTENT_SECURITY_POLICY, make_web_app
 from steam_manager.web.syncs import STOPPED
 from tests._fakes import MemoryStore
-from tests.steam_manager._accounts import fake_context
+from tests.steam_manager._accounts import Auth, fake_context
 from tests.steam_manager._locks import write_locked
 from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.web.conftest import (
     LOCAL,
     NOON,
     STEAMID,
     TODAY,
     gated_context,
+    sent,
+    serving,
     settled,
     waiting_writer,
     web_context,
@@ -54,8 +59,10 @@ from tests.steam_manager.web.conftest import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Mapping
     from pathlib import Path
+
+    import httpx2
 
     from steam_manager.db.reports.scores import Report
     from steam_manager.web.common import WebProfile
@@ -1211,8 +1218,8 @@ def test_app_page_organizes_its_app(client: TestClient, profile: WebProfile) -> 
     assert options == {"statuses": STATUSES, "lists": ["Co-op"]}
     assert '<script type="module" src="/static/forms.js"></script>' in page
 
-    sent = {**forms[0], "target": "played", "appids": [620]}
-    assert organize(client, **sent)[0] == 200
+    asked = {**forms[0], "target": "played", "appids": [620]}
+    assert organize(client, **asked)[0] == 200
     assert tracked(profile) == [(620, "played", "2026-12-13")]
 
 
@@ -1380,7 +1387,9 @@ def test_one_sync_at_a_time_whatever_the_profile(tmp_path: Path) -> None:
     first, second = web_profile(tmp_path), web_profile(tmp_path, STEAMID + 1)
     gate = threading.Event()
     app = make_web_app([first, second], gated_context(tmp_path, gate))
-    running = f"a sync is already running for {STEAMID}: wait for it to end, or stop it"
+    running = (
+        f"a sync or a Steam write is already running for {STEAMID}: wait for it to end, or stop it"
+    )
     try:
         with TestClient(app, base_url=LOCAL) as client:
             sync = client.post(f"/p/{STEAMID}/sync/run", json={}, headers={"Origin": LOCAL})
@@ -1391,9 +1400,11 @@ def test_one_sync_at_a_time_whatever_the_profile(tmp_path: Path) -> None:
                     ("catalog", {}),
                     # Refused before the filter is read, which would ask first or count none.
                     ("apps", {"grid": "app"}),
+                    ("write", {"grid": "app", "action": "follow"}),
                 ):
+                    path = "steam" if what == "write" else f"sync/{what}"
                     answer = client.post(
-                        f"/p/{steamid}/sync/{what}", json=body, headers={"Origin": LOCAL}
+                        f"/p/{steamid}/{path}", json=body, headers={"Origin": LOCAL}
                     )
                     assert (answer.status_code, answer.json()) == (409, {"error": running})
             gate.set()
@@ -1422,7 +1433,7 @@ def test_stop_ends_the_sync_stopped(tmp_path: Path) -> None:
             answer = client.post(f"/p/{STEAMID}/sync/stop", headers={"Origin": LOCAL})
             assert (answer.status_code, answer.json()) == (
                 409,
-                {"error": f"no sync is running for {STEAMID}"},
+                {"error": f"nothing is running for {STEAMID}"},
             )
     finally:
         profile.close()
@@ -1470,10 +1481,16 @@ def test_a_sync_the_profile_refuses_ends_with_the_commands_error(
     ]
 
 
-def test_another_sites_page_cant_start_a_sync(client: TestClient) -> None:
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [("sync/run", {}), ("steam", {"action": "follow", "appids": [620], "apply": True})],
+)
+def test_another_sites_page_cant_start_a_run(
+    client: TestClient, path: str, body: dict[str, object]
+) -> None:
     """A start sent by another site's page is refused, and nothing runs."""
     answer = client.post(
-        f"/p/{STEAMID}/sync/run", json={}, headers={"Origin": "https://evil.example"}
+        f"/p/{STEAMID}/{path}", json=body, headers={"Origin": "https://evil.example"}
     )
 
     assert answer.status_code == 403
@@ -1601,3 +1618,179 @@ def test_syncing_apps_refuses_a_bad_request(
     """A request naming both or neither, or a grid or filter that can't run, starts nothing."""
     assert sync_apps(client, **body)[0] == status
     assert client.get(f"/p/{STEAMID}/sync/progress").json()["state"] == "idle"
+
+
+WEB_TOKEN: Final = fake_token(STEAMID, NOON + timedelta(days=1), audience=("web", "mobile"))
+"""The signed-in profile's access token."""
+LISTS: Final = ["wishlist", "followed", "ignored"]
+"""The steps of a sync that fetch the lists a Steam write changes."""
+
+
+@pytest.fixture(name="steam")
+def steam_fixture() -> FakeSteam:
+    """
+    Fake Steam for an account that wishlisted Portal 2 (620) and follows nothing.
+
+    :return: The fake Steam.
+    """
+    return FakeSteam(token=WEB_TOKEN, wishlist=[620], followed=[], ignored=[])
+
+
+@pytest.fixture(name="signed_in")
+def signed_in_fixture(
+    profile: WebProfile, tmp_path: Path, steam: FakeSteam
+) -> Generator[TestClient]:
+    """
+    Serve a profile that is signed in and has its three lists synced.
+
+    :param profile: The profile.
+    :param tmp_path: The data folder.
+    :param steam: The fake Steam.
+    :yield: A client of the server; what Steam was asked so far is forgotten.
+    """
+    store = MemoryStore()
+    remember(store, STEAMID, SignIn(WEB_TOKEN, renewable=False))
+    with serving(profile, tmp_path, store, steam) as client:
+        assert sent(client, "sync/run", {"steps": LISTS}).status_code == 202
+        state = settled(client)
+        assert state["code"] == 0, state
+        steam.asked.clear()
+        yield client
+
+
+def test_a_steam_write_asks_first_then_runs(
+    signed_in: TestClient, profile: WebProfile, steam: FakeSteam
+) -> None:
+    """Ticked rows too are previewed before anything is sent; agreed to, a run sends them."""
+    asked = {"action": "wishlist remove", "appids": [620, 0]}
+
+    preview = sent(signed_in, "steam", asked)
+    untouched = (list(steam.asked), steam.wishlist)
+    answer = sent(signed_in, "steam", {**asked, "apply": True})
+    state = settled(signed_in)
+
+    assert preview.status_code == 200
+    assert preview.json() == {
+        "apps": 1,
+        "question": (
+            "Remove 1 app from the wishlist:\n"
+            "  620 Portal 2, rank 1, added 2023-11-14, in Category 1, Category 2\n"
+            "Steam forgets each one's rank, date and categories: added back, it comes unranked, "
+            "dated that day.\n\nGo ahead?"
+        ),
+        "appids": [620],
+    }
+    assert untouched == ([], [620])
+    assert answer.status_code == 202
+    assert (state["state"], state["what"], state["code"]) == ("ended", "write", 0)
+    assert state["summary"][0] == "Removed 1 app from the wishlist."
+    assert "wishlist remove" in [part["name"] for part in state["parts"]]
+    assert steam.wishlist == []
+    with profile.reader.connect() as connection:
+        log = connection.execute(text("SELECT appid, outcome FROM steam_write")).all()
+    assert [tuple(row) for row in log] == [(620, "done")]
+
+
+def test_a_steam_write_of_a_search_previews_what_it_would_send(
+    signed_in: TestClient, steam: FakeSteam
+) -> None:
+    """A filter's preview names the apps it kept, for the page to send those and no others."""
+    asked = {"action": "ignore", "reason": 2, "grid": "v_games", "where": "appid = 620"}
+
+    preview = sent(signed_in, "steam", asked).json()
+    agreed = {"action": "ignore", "reason": 2, "appids": preview["appids"], "apply": True}
+    status = sent(signed_in, "steam", agreed).status_code
+    state = settled(signed_in)
+
+    assert preview == {
+        "apps": 1,
+        "question": "Ignore 1 app as owned elsewhere:\n  620 Portal 2\n\nGo ahead?",
+        "appids": [620],
+    }
+    assert status == 202
+    assert state["summary"][0] == "Ignored 1 app as owned elsewhere."
+    assert steam.ignored == {620: 2}
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            {"action": "wishlist add", "appids": [620]},
+            "Nothing to change: at the last sync, 1 app was already on the wishlist.",
+        ),
+        ({"action": "follow", "appids": [0]}, "The ticked rows name no app."),
+        (
+            {"action": "follow", "grid": "v_games", "where": "appid = 1"},
+            "The filter keeps no app.",
+        ),
+    ],
+)
+def test_a_steam_write_that_changes_nothing_starts_nothing(
+    signed_in: TestClient, steam: FakeSteam, body: dict[str, object], message: str
+) -> None:
+    """With every app in place already, or none chosen, the page says so and asks nothing."""
+    answer = sent(signed_in, "steam", body)
+
+    assert (answer.status_code, answer.json()) == (200, {"apps": 0, "message": message})
+    assert signed_in.get(f"/p/{STEAMID}/sync/progress").json()["what"] == "sync"
+    assert not steam.asked
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ({"action": "follow"}, 400),
+        ({"action": "follow", "appids": [620], "grid": "v_games"}, 400),
+        ({"action": "follow", "grid": "nope"}, 404),
+        ({"action": "follow", "grid": "v_games", "where": "1; DROP TABLE app"}, 400),
+        ({"action": "buy", "appids": [620]}, 400),
+        ({"action": "ignore", "reason": 1, "appids": [620]}, 400),
+    ],
+)
+def test_a_steam_write_refuses_a_bad_request(
+    client: TestClient, body: dict[str, object], status: int
+) -> None:
+    """A request that names no apps, no known change or a broken filter starts nothing."""
+    assert sent(client, "steam", body).status_code == status
+    assert settled(client)["state"] == "idle"
+
+
+def test_a_steam_write_of_a_list_never_synced_is_refused(client: TestClient) -> None:
+    """Before the list's first sync there is nothing to preview, and the page says so."""
+    answer = sent(client, "steam", {"action": "unfollow", "appids": [620]})
+
+    assert (answer.status_code, answer.json()) == (
+        400,
+        {"error": "no sync has fetched the followed apps yet"},
+    )
+
+
+def test_a_steam_write_without_a_sign_in_ends_as_the_command_does(client: TestClient) -> None:
+    """A profile that isn't signed in gets the command's error, and nothing is sent."""
+    sent(client, "steam", {"action": "follow", "appids": [620], "apply": True})
+
+    state = settled(client)
+    assert (state["what"], state["code"]) == ("write", 1)
+    assert state["notes"] == ["error: follow needs a sign-in: run steam-manager signin"]
+
+
+def test_a_steam_write_waits_for_the_sign_in_to_change(tmp_path: Path) -> None:
+    """While a sign-out ends the token at Steam, no write starts with it."""
+    store, auth = MemoryStore(), Auth(account=STEAMID)
+    remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+    clients: list[TestClient] = []
+    starts: list[httpx2.Response] = []
+
+    def racing(request: httpx2.Request) -> httpx2.Response | None:
+        if "RevokeToken" in request.url.path and not starts:
+            asked = {"action": "follow", "appids": [620], "apply": True}
+            starts.append(sent(clients[0], "steam", asked))
+        return auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        sent(client, "signout")
+
+    changing = f"{STEAMID}'s sign-in or profile is changing: try again once that ends"
+    assert (starts[0].status_code, starts[0].json()) == (409, {"error": changing})

@@ -460,7 +460,9 @@ def test_profile_page_keeps_and_forgets_keys(client: TestClient) -> None:
 
 ADD: Final = {"home_country": "US", "fallback_countries": "", "language": "english"}
 """The Profiles page's form, but for the account."""
-RUNNING: Final = f"a sync is running for {STEAMID}: wait for it to end, or stop it"
+RUNNING: Final = (
+    f"a sync or a Steam write is running for {STEAMID}: wait for it to end, or stop it"
+)
 """What a removal says while the profile's sync runs."""
 
 

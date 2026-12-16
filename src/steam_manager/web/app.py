@@ -30,6 +30,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 
 from steam_manager.actions.context import reported
 from steam_manager.actions.sync import SyncOutcome, run_full_catalog, run_sync
+from steam_manager.actions.writes import run_write
 from steam_manager.browse.app_page import app_images, app_sections
 from steam_manager.browse.grid import (
     DEFAULT_PAGE_SIZE,
@@ -61,12 +62,14 @@ from steam_manager.organize import custom_lists, statuses
 from steam_manager.organize.common import UserDataError, app_count, clean_name, unknown_apps
 from steam_manager.profiles import SettingsError, read_settings, save_settings
 from steam_manager.steam.store import API_LANGUAGES
+from steam_manager.steam.writes import IgnoreReason
 from steam_manager.sync import Step
 from steam_manager.web.charts import chart_routes
 from steam_manager.web.common import WebProfile, refused, served_profile
 from steam_manager.web.profile import profile_routes
 from steam_manager.web.signin import signin_routes
 from steam_manager.web.syncs import ChangingError, Runs
+from steam_manager.writes import Write, WriteAction, plan_write
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -194,6 +197,15 @@ class _Organizing(_Chosen):
     """What to do."""
     target: str = ""
     """The tracking status or custom list, as typed; unused to clear a status."""
+
+
+class _Writing(_Chosen):
+    """A change to the account's lists on Steam: the apps, ticked or kept by a grid's filter."""
+
+    action: WriteAction
+    """The change."""
+    reason: IgnoreReason = IgnoreReason.NOT_INTERESTED
+    """Why to ignore them, by Steam's number; no other change reads it."""
 
 
 class _Syncing(BaseModel):
@@ -353,6 +365,7 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     _setting(app, served, templates, context.today)
     _syncing(app, served, templates, context, runs)
     _syncing_apps(app, served, context, runs)
+    _writing_to_steam(app, served, context, runs)
     profile_routes(
         app, served=served, templates=templates, context=context, saving=saving, runs=runs
     )
@@ -932,7 +945,7 @@ def _stop_syncs(runs: Runs) -> None:
     running = runs.running()
     if running is not None:
         # Logged as a warning, which the console shows: the wait can take minutes.
-        _LOGGER.warning("Stopping the sync of %s: a load under way ends first", running)
+        _LOGGER.warning("Stopping what runs for %s: a load under way ends first", running)
     runs.stop_all()
 
 
@@ -1017,7 +1030,7 @@ def _syncing(
     def stop(steamid: int) -> Response:
         served_profile(served, steamid)
         if not runs.stop(steamid):
-            return JSONResponse({"error": f"no sync is running for {steamid}"}, status_code=409)
+            return JSONResponse({"error": f"nothing is running for {steamid}"}, status_code=409)
         return Response(status_code=204)
 
 
@@ -1059,7 +1072,9 @@ def _already_running(steamid: int) -> JSONResponse:
     :param steamid: The SteamID64 of the profile whose run goes on.
     :return: The 409.
     """
-    message = f"a sync is already running for {steamid}: wait for it to end, or stop it"
+    message = (
+        f"a sync or a Steam write is already running for {steamid}: wait for it to end, or stop it"
+    )
     return JSONResponse({"error": message}, status_code=409)
 
 
@@ -1097,4 +1112,49 @@ def _syncing_apps(
             steamid,
             "apps",
             lambda progress: run_sync(context, profile.folder, appids=appids, progress=progress),
+        )
+
+
+def _writing_to_steam(
+    app: FastAPI, served: Mapping[int, WebProfile], context: Context, runs: Runs
+) -> None:
+    """
+    Change chosen apps on the account's lists on Steam, once the user agreed to the preview.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param context: What the writes run with.
+    :param runs: The syncs and writes.
+    """
+
+    @app.post("/p/{steamid}/steam")
+    def steam(steamid: int, asked: _Writing) -> Response:
+        profile = served_profile(served, steamid, asked.grid)
+        if (refusal := _running_refusal(runs)) is not None:
+            return refusal  # before the preview, which a start couldn't follow
+        write = Write(asked.action, asked.reason)
+        try:
+            appids, none = _chosen_appids(profile, asked)
+            if not appids:
+                return JSONResponse({"apps": 0, "message": none})
+            if not asked.apply:
+                plan = plan_write(profile.reader, write, appids)
+                told = "\n".join(plan.lines())
+                if not plan.changing:
+                    return JSONResponse({"apps": 0, "message": told})
+                # The page sends these back, not the filter, which could keep others by then.
+                return JSONResponse(
+                    {
+                        "apps": len(plan.changing),
+                        "question": f"{told}\n\nGo ahead?",
+                        "appids": appids,
+                    }
+                )
+        except (UserDataError, QueryError) as error:
+            return refused(error)
+        return _started(
+            runs,
+            steamid,
+            "write",
+            lambda progress: run_write(context, profile.folder, write, appids, progress=progress),
         )
