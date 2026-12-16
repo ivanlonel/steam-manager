@@ -574,7 +574,11 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             return refused(error)
         data = [dict(zip(found.columns, row, strict=True)) for row in found.rows]
         last_page = 1 if size == EVERY_ROW else max(1, math.ceil(found.total / size))
-        return JSONResponse({"last_page": last_page, "last_row": found.total, "data": data})
+        # Back to a grid asks for its rows again: a run may have just changed them.
+        return JSONResponse(
+            {"last_page": last_page, "last_row": found.total, "data": data},
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/p/{steamid}/order")
     def reorder(steamid: int, column: str, order: str = "") -> Response:

@@ -256,7 +256,6 @@ Milestone 4, part 3, which paid down those of parts 1 and 2:
 - No test covers, on the pages, a category's name with markup or quotes, two categories of one name, the 404 of the two
   category routes, or a category change from a grid before any sync.
 - A category whose name is blank or holds a control character gets buttons that always answer an error.
-- In Firefox, Back to a grid shows its old rows, from the browser's page cache, until the page is turned.
 - A renewed sign-in QR code reaches only the tab whose poll got it, so a second tab can show an expired one.
 - A Cancel in one tab isn't told that another tab's poll kept the approval.
 - `igdb/keep` and `itad/keep` find the profile before anything holds it, so a key could be kept for a profile removed

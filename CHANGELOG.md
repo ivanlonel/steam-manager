@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Web interface: **Organize** and **Sync**, for every row the filter keeps, say `apply the filter first` while the WHERE box holds a filter not applied. They worked on the rows of the last one applied.
-- Web interface: after Back, **Organize** offers the lists again when it is set to change a custom list. It offered the statuses.
+- Web interface: Back to a grid reads its rows again, so it shows what a sync or a change just did; and **Organize** offers the lists again when it is set to change a custom list. It offered the statuses.
 - Command line: a question whose input ends without an answer, as with `< NUL` on Windows or Ctrl-D, exits 1 and says to confirm with `--yes`. It exited 0, as after a no.
 - Web interface: a page of a profile whose `settings.json` can't be read, or a column choice that can't be saved, says why instead of `Internal Server Error`.
 - Web interface: a sign-in cancelled before Steam answered its beginning no longer goes on waiting in the server, nor, begun with the password, ends the sign-in the profile had; and a sign-in waiting in two tabs no longer hides one tab's QR code.
