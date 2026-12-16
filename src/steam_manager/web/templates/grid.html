@@ -89,12 +89,12 @@
         <label>Change
           <select name="action">
             {% for write in writes %}
-            <option value="{{ write.action }}" data-reason="{{ write.reason }}">{{ write.label }}</option>
+            <option data-action="{{ write.action }}" data-reason="{{ write.reason }}">{{ write.label }}</option>
             {% endfor %}
             {% for sort in sorts %}
-            <option value="{{ sort.action }}">{{ sort.label }}</option>
+            <option data-action="{{ sort.action }}">{{ sort.label }}</option>
             {% endfor %}
-            <option value="{{ sorts[0].action }}" data-match>Match a wishlist category to the filter</option>
+            <option data-action="{{ sorts[0].action }}" data-match>Match a wishlist category to the filter</option>
           </select>
         </label>
         <label>Name <input name="category" list="categories" required disabled autocomplete="off" spellcheck="false"></label>

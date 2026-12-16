@@ -445,10 +445,11 @@ if (organizer) {
     event.preventDefault();
     busy(event.submitter, () => startRun(syncer, "sync", `${config.sync}/apps`));
   });
-  // Only a change to a wishlist category names one.
+  // Only a change to a wishlist category names one. An option holds no value but its label, which
+  // is its own: Firefox brings a choice back by its value, and two changes share an action.
   const { action: change, category } = writer.elements;
   const followChange = () => {
-    category.disabled = !change.value.startsWith("category ");
+    category.disabled = !change.selectedOptions[0].dataset.action.startsWith("category ");
   };
   change.addEventListener("change", followChange);
   followChange();
@@ -459,15 +460,19 @@ if (organizer) {
   });
   writer.addEventListener("submit", (event) => {
     event.preventDefault();
-    const { value, dataset } = change.selectedOptions[0];
-    const match = "match" in dataset;
-    if (match && writer.elements.scope.value === "ticked") {
+    const { action, reason, match } = change.selectedOptions[0].dataset;
+    const matching = match !== undefined;
+    if (matching && writer.elements.scope.value === "ticked") {
       showMessage("");
       showError("a match takes every row the filter keeps");
       return;
     }
-    const reason = Number(dataset.reason ?? 0);
-    const asked = { action: value, reason, category: category.value, match };
+    const asked = {
+      action,
+      reason: Number(reason ?? 0),
+      category: category.value,
+      match: matching,
+    };
     busy(event.submitter, () => startRun(writer, "change", config.steam, asked));
   });
 }
