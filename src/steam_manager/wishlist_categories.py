@@ -3,6 +3,7 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
+from unicodedata import normalize
 
 from sqlalchemy import select
 
@@ -62,9 +63,21 @@ def categories(engine: Engine) -> list[Category]:
     return sorted(found, key=lambda each: ((each.name or "").casefold(), each.categoryid))
 
 
+def _seen(name: str) -> str:
+    """
+    Reduce a category's name to what tells it from another's: not its case, nor its spaces.
+
+    :param name: The name.
+    :return: It in one case, its accents composed, each run of spaces as one and none around it.
+    """
+    return " ".join(normalize("NFC", name).split()).casefold()
+
+
 def find_category(engine: Engine, name: str) -> Category | None:
     """
-    Find a wishlist category by its name: the exact one, else one that differs by case alone.
+    Find a wishlist category by its name: the exact one, else one that looks the same.
+
+    Told that there is none, the user could create it again, which nothing undoes.
 
     :param engine: The profile database.
     :param name: The name.
@@ -74,7 +87,7 @@ def find_category(engine: Engine, name: str) -> Category | None:
     alike = [
         each
         for each in categories(engine)
-        if each.name is not None and each.name.casefold() == name.casefold()
+        if each.name is not None and _seen(each.name) == _seen(name)
     ]
     found = [each for each in alike if each.name == name] or alike
     if len(found) > 1:
@@ -159,7 +172,7 @@ def change_of(engine: Engine, name: str, *, to: str | bool) -> CategoryChange:
     if isinstance(to, str):
         to = clean_name(to, "wishlist category")
         for each in categories(engine):
-            if each != found and (each.name or "").casefold() == to.casefold():
+            if each != found and _seen(each.name or "") == _seen(to):
                 message = f"the wishlist has a category called {each.name} already"
                 raise UserDataError(message)
     return CategoryChange(found, to)
