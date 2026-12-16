@@ -1487,7 +1487,10 @@ def test_a_sync_run_again_within_the_hour_asks_no_list_again(profile: OpenProfil
     assert steam.methods() == []
 
 
-def test_a_sync_fetches_the_categories_with_the_wishlist(profile: OpenProfile) -> None:
+@pytest.mark.parametrize("action", ["wishlist add", "category add", "category remove"])
+def test_a_sync_fetches_the_categories_with_the_wishlist(
+    profile: OpenProfile, action: str
+) -> None:
     """A run cut off after it created a category left the list without it: its apps count on it."""
     run(
         profile,
@@ -1497,7 +1500,7 @@ def test_a_sync_fetches_the_categories_with_the_wishlist(profile: OpenProfile) -
     )
     with profile.engine.begin() as connection:
         written = f"{datetime.now(UTC):%Y-%m-%d %H:%M:%S}"
-        row = {"written_at": written, "action": "wishlist add", "appid": 620}
+        row = {"written_at": written, "action": action, "appid": 620}
         connection.execute(insert(SteamWrite).values(**row, outcome="unanswered"))
     steam = FakeSteam(wishlist=[620], categories={7: FakeCategory("Co-op", {620})})
 

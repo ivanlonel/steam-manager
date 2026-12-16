@@ -122,7 +122,13 @@ a host failing every one would otherwise add its backoff to each batch left.
 _NEVER: Final = datetime.min.replace(tzinfo=UTC)
 """When an answer never archived was fetched, for ordering: before any other."""
 _WRITES: Final = {
-    Kind.WISHLIST: ("wishlist add", "wishlist remove", "wishlist rank"),
+    Kind.WISHLIST: (
+        "wishlist add",
+        "wishlist remove",
+        "wishlist rank",
+        "category add",
+        "category remove",
+    ),
     Kind.FOLLOWED_APPS: ("follow", "unfollow"),
     Kind.STORE_USERDATA: ("ignore", "unignore"),
 }
