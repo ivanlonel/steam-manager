@@ -210,7 +210,8 @@ h1 {
 }
 
 .app table,
-.charting table {
+.charting table,
+.ranking table {
   border-collapse: collapse;
   font-size: 0.85rem;
 }
@@ -218,7 +219,9 @@ h1 {
 .app th,
 .app td,
 .charting th,
-.charting td {
+.charting td,
+.ranking th,
+.ranking td {
   padding: 0.15rem 0.5rem;
   border: 1px solid #8884;
   text-align: left;

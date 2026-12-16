@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Ranking · steam-manager{% endblock %}
+{% set base = "/p/" ~ settings.steamid %}
+{% block body %}
+<header>
+  {% with current = "" %}{% include "nav.html" %}{% endwith %}
+</header>
+<main class="ranking">
+  <h1>Rank the wishlist</h1>
+  <form id="query" method="get">
+    <label for="order">ORDER BY</label>
+    <input id="order" name="order" value="{{ order }}" placeholder="wilson_score DESC" required spellcheck="false">
+    <label for="keep">Keep ranks</label>
+    <input id="keep" name="keep" value="{{ keep }}" placeholder="1-20, 101-150" spellcheck="false">
+    <button type="submit">Preview</button>
+  </form>
+  <p>
+    <a href="{{ base }}/grid/v_wishlist">v_wishlist</a>
+    {% if before %} · <a href="{{ base }}/ranking?undo=1">Put back the order from before {{ before }} UTC</a>{% endif %}
+  </p>
+  <p id="error" role="alert"></p>
+  <p id="message" role="status"></p>
+  {% if refusal %}<p class="refusal">{{ refusal }}</p>{% endif %}
+  {% if to_sync %}<p><a href="{{ base }}/sync">Sync the wishlist</a> first.</p>{% endif %}
+  {% if plan %}
+  <h2>{% if undo %}The order from before {{ before }} UTC{% else %}By {{ order }}{% if keep %}, keeping ranks {{ keep }}{% endif %}{% endif %}</h2>
+  {% for line in plan.lines(named=0) %}<p>{{ line }}</p>
+  {% endfor %}
+  {% if plan.sent %}
+  <form data-post="{{ base }}/ranking" data-go="{{ base }}/sync" data-arrays="appids">
+    {% if not undo %}<input type="hidden" name="order" value="{{ order }}"><input type="hidden" name="keep" value="{{ keep }}">{% endif %}
+    {% for app in plan.apps %}<input type="hidden" name="appids" value="{{ app.appid }}">{% endfor %}
+    <button type="submit">Send to Steam</button>
+  </form>
+  {% endif %}
+  <table>
+    <thead><tr><th scope="col">New rank</th><th scope="col">Rank now</th><th scope="col">App</th><th scope="col">Name</th></tr></thead>
+    <tbody>
+      {% for app in plan.apps %}
+      <tr><td>{{ app.rank }}</td><td>{{ app.now }}</td><td><a href="{{ base }}/app/{{ app.appid }}">{{ app.appid }}</a></td><td>{{ app.name or "(not fetched yet)" }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</main>
+<script type="module" src="/static/forms.js"></script>
+{% endblock %}

@@ -185,6 +185,11 @@ def test_a_plan_shows_the_first_moves_and_counts_the_rest(engine: Engine) -> Non
         "The write log keeps the old order, which an undo puts back.",
     ]
     assert plan_ranking(engine, [*last[:3], *last[4:], last[3]]).lines()[11] == "  ...and 3 more"
+    assert plan_ranking(engine, last).lines(named=0) == [
+        "10 of 16 apps change rank.",
+        f"4 others {RENUMBERED}",
+        "The write log keeps the old order, which an undo puts back.",
+    ]
 
 
 def test_a_plan_that_moves_nothing_says_so(engine: Engine) -> None:

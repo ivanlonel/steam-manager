@@ -9,7 +9,7 @@ lazy from pathlib import Path
 from steam_manager.actions.summaries import sync_summary
 from steam_manager.actions.sync import SyncOutcome, access
 from steam_manager.browse.grid import sorted_appids
-from steam_manager.profiles import open_profile, read_settings, save_settings
+from steam_manager.profiles import Ranking, open_profile, read_settings, save_settings
 from steam_manager.ranking import RankPlan, keep_places, kept_ranks, plan_ranking
 from steam_manager.steam.signin import SignInError
 from steam_manager.sync import showing
@@ -19,11 +19,28 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
 
     from steam_manager.actions.context import Context
-    from steam_manager.profiles import Ranking
     from steam_manager.sync import Progress
     from steam_manager.writes import Write
 
-__all__ = ["keep_ranking", "ranking_plan", "run_write"]
+__all__ = ["asked_ranking", "keep_ranking", "ranking_plan", "run_write"]
+
+
+def asked_ranking(kept: Ranking | None, by: str | None, keep: str | None) -> Ranking | None:
+    """
+    Read the ranking asked, each part left out being the profile's own.
+
+    :param kept: The profile's ranking, if it keeps one.
+    :param by: The order given, if any.
+    :param keep: The ranks to keep given, if any.
+    :return: The ranking, or ``None`` when neither gives an order.
+    """
+    if by is None:
+        if kept is None:
+            return None
+        by = kept.by
+    if keep is None:
+        keep = kept.keep if kept else ""
+    return Ranking(by=by.strip(), keep=keep.strip())
 
 
 def ranking_plan(engine: Engine, ranking: Ranking) -> RankPlan:

@@ -12,6 +12,7 @@ import threading
 from dataclasses import replace
 from datetime import timedelta
 from functools import partial
+from html import unescape
 from tempfile import SpooledTemporaryFile
 from typing import TYPE_CHECKING, Final, NoReturn, cast
 
@@ -32,6 +33,7 @@ from steam_manager.organize import custom_lists, statuses
 from steam_manager.profiles import (
     DATABASE_FILE,
     SETTINGS_FILE,
+    Ranking,
     open_profile,
     read_settings,
 )
@@ -53,6 +55,7 @@ from tests.steam_manager.web.conftest import (
     sent,
     serving,
     settled,
+    syncing,
     waiting_writer,
     web_context,
     web_profile,
@@ -1930,3 +1933,185 @@ def test_the_form_fields_of_an_app_page_start_a_write(
     assert sent(signed_in, "steam", asked).status_code == 202
     settled(signed_in)
     assert steam.ignored == {620: 2}
+
+
+RANKED: Final = {620: 1, 400: 2, 70: 4}
+"""A wishlist to rank: Steam's numbers skip 3, so app 70 is third."""
+
+
+@pytest.fixture(name="ranking")
+def ranking_fixture(signed_in: TestClient, steam: FakeSteam) -> TestClient:
+    """
+    Serve a signed-in profile whose wishlist is :data:`RANKED`.
+
+    :param signed_in: A client of the server.
+    :param steam: The fake Steam.
+    :return: The client; what Steam was asked so far is forgotten.
+    """
+    steam.wishlist = RANKED
+    sent(signed_in, "sync/run", {"steps": ["wishlist"], "force": True})
+    assert settled(signed_in)["code"] == 0
+    steam.asked.clear()
+    return signed_in
+
+
+def ranks_shown(page: str) -> list[tuple[str, str, str]]:
+    """
+    Read the Ranking page's table.
+
+    :param page: The page.
+    :return: Each app's new rank, its rank now and its appid, in order.
+    """
+    link = rf'<a href="/p/{STEAMID}/app/\d+">(\d+)</a>'
+    return re.findall(rf"<tr><td>(\d+)</td><td>(\d+)</td><td>{link}</td>", page)
+
+
+def ranking_form(page: str) -> dict[str, object] | None:
+    """
+    Read what the Ranking page's *Send to Steam* sends, as its script does.
+
+    :param page: The page.
+    :return: The fields, the apps as a list of numbers, or ``None`` without the button.
+    """
+    opening = (
+        rf'<form data-post="/p/{STEAMID}/ranking" data-go="/p/{STEAMID}/sync"'
+        r' data-arrays="appids">(.*?)</form>'
+    )
+    if (form := re.search(opening, page, re.DOTALL)) is None:
+        return None
+    fields = re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', form[1])
+    body: dict[str, object] = {name: unescape(value) for name, value in fields}
+    body["appids"] = [int(value) for name, value in fields if name == "appids"]
+    return body
+
+
+def test_ranking_page_shows_every_new_rank_then_sends_them(
+    ranking: TestClient, profile: WebProfile, steam: FakeSteam
+) -> None:
+    """The page is the preview: every app with both ranks, and a button that sends that order."""
+    address = f"/p/{STEAMID}/ranking"
+
+    page = ranking.get(address, params={"order": "appid, '<'", "keep": "2"}).text
+    form = ranking_form(page)
+
+    assert ranks_shown(page) == [("1", "3", "70"), ("2", "2", "400"), ("3", "1", "620")]
+    assert "2 of 3 apps change rank." in page
+    assert form == {"order": "appid, '<'", "keep": "2", "appids": [70, 400, 620]}
+    assert not steam.asked
+
+    answer = sent(ranking, "ranking", form)
+    state = settled(ranking)
+
+    assert answer.status_code == 202
+    assert (state["what"], state["code"], state["summary"][0]) == ("write", 0, "Ranked 2 apps.")
+    assert steam.wishlist == {70: 1, 400: 2, 620: 3}
+    kept = Ranking(by="appid, '<'", keep="2")
+    assert read_settings(profile.folder).ranking == kept
+    again = ranking.get(address)
+    assert 'name="order" value="appid, &#39;&lt;&#39;"' in again.text
+    assert 'name="keep" value="2"' in again.text
+    assert "Nothing to change: the wishlist is in this order already." in again.text
+    assert ranking_form(again.text) is None
+    assert again.headers["cache-control"] == "no-store"
+
+
+def test_a_ranking_sent_is_the_one_shown(ranking: TestClient, steam: FakeSteam) -> None:
+    """A sync that ends after the page was drawn can't change what is sent."""
+    form = ranking_form(ranking.get(f"/p/{STEAMID}/ranking?order=appid").text)
+    steam.wishlist = {620: 1, 70: 2, 10: 3}
+
+    sent(ranking, "sync/run", {"steps": ["wishlist"], "force": True})
+    settled(ranking)
+    sent(ranking, "ranking", form)
+    settled(ranking)
+
+    assert steam.wishlist == {70: 1, 620: 2, 10: 3}
+
+
+def test_ranking_page_undoes_the_last_ranking(
+    ranking: TestClient, profile: WebProfile, steam: FakeSteam
+) -> None:
+    """Once the log holds a ranking, the page offers the order before it, previewed like any."""
+    address = f"/p/{STEAMID}/ranking"
+    assert "undo=1" not in ranking.get(address).text
+    sent(ranking, "ranking", ranking_form(ranking.get(f"{address}?order=appid").text))
+    settled(ranking)
+    kept = read_settings(profile.folder).ranking
+
+    assert (
+        f'<a href="{address}?undo=1">Put back the order from before ' in ranking.get(address).text
+    )
+    page = ranking.get(f"{address}?undo=1").text
+    form = ranking_form(page)
+
+    assert ranks_shown(page) == [("1", "3", "620"), ("2", "2", "400"), ("3", "1", "70")]
+    assert form == {"appids": [620, 400, 70]}
+    sent(ranking, "ranking", form)
+    settled(ranking)
+    assert steam.wishlist == {620: 1, 400: 2, 70: 3}
+    assert read_settings(profile.folder).ranking == kept
+
+
+@pytest.mark.parametrize(
+    ("query", "why"),
+    [
+        ("order=%22nope%22", "no such column"),
+        ("order=", "the order is empty"),
+        ("order=appid&keep=9-1", "isn&#39;t a range of ranks"),
+        ("undo=1", "the write log holds no ranking to undo"),
+    ],
+)
+def test_ranking_page_says_what_it_cant_work_out(
+    ranking: TestClient, query: str, why: str
+) -> None:
+    """What gives no order is refused on the page, whose form keeps what was typed."""
+    answer = ranking.get(f"/p/{STEAMID}/ranking?{query}")
+
+    assert answer.status_code == 400
+    assert '<p class="refusal">' in answer.text
+    assert why in answer.text
+    assert ranking_form(answer.text) is None
+    assert ranks_shown(answer.text) == []
+
+
+def test_ranking_page_without_a_ranking_asks_for_one(ranking: TestClient) -> None:
+    """Before the first ranking the form is empty, and nothing is previewed or refused."""
+    answer = ranking.get(f"/p/{STEAMID}/ranking")
+
+    assert answer.status_code == 200
+    assert 'name="order" value=""' in answer.text
+    assert 'class="refusal"' not in answer.text
+    assert ranks_shown(answer.text) == []
+
+
+def test_ranking_page_links_to_the_sync_it_needs(signed_in: TestClient, steam: FakeSteam) -> None:
+    """With no app on the wishlist there is nothing to rank until a sync brings one."""
+    steam.wishlist = []
+    sent(signed_in, "sync/run", {"steps": ["wishlist"], "force": True})
+    settled(signed_in)
+
+    answer = signed_in.get(f"/p/{STEAMID}/ranking?order=name")
+
+    assert answer.status_code == 400
+    assert "there is no wishlist to rank yet" in answer.text
+    assert f'<a href="/p/{STEAMID}/sync">Sync the wishlist</a>' in answer.text
+
+
+def test_a_ranking_waits_for_the_run_going_on(profile: WebProfile, tmp_path: Path) -> None:
+    """While a sync runs, a ranking is refused before anything is kept."""
+    with syncing(profile, tmp_path) as client:
+        answer = sent(client, "ranking", {"order": "appid", "keep": "", "appids": [620]})
+
+    assert answer.status_code == 409
+    assert "already running" in answer.json()["error"]
+    assert read_settings(profile.folder).ranking is None
+
+
+def test_only_the_wishlists_grid_links_to_its_ranking(client: TestClient) -> None:
+    """The link carries the order the grid applied; without one, the page has the profile's."""
+    ordered = client.get(f"/p/{STEAMID}/grid/v_wishlist?order=name+DESC").text
+
+    assert f'<a href="/p/{STEAMID}/ranking?order=name+DESC">Rank</a>' in ordered
+    plain = client.get(f"/p/{STEAMID}/grid/v_wishlist").text
+    assert f'<a href="/p/{STEAMID}/ranking">Rank</a>' in plain
+    assert "/ranking" not in client.get(f"/p/{STEAMID}/grid/v_games?order=name").text
