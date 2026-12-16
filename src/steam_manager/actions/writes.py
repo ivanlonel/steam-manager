@@ -15,7 +15,13 @@ from steam_manager.ranking import RankPlan, keep_places, kept_ranks, plan_rankin
 from steam_manager.steam.signin import SignInError
 from steam_manager.sync import SyncReport, showing
 from steam_manager.wishlist_categories import find_category
-from steam_manager.writes import Write, WriteAction, apply_write, plan_write
+from steam_manager.writes import (
+    Write,
+    WriteAction,
+    apply_category_change,
+    apply_write,
+    plan_write,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable
@@ -26,9 +32,17 @@ if TYPE_CHECKING:
     from steam_manager.profiles import OpenProfile
     from steam_manager.sync import Progress
     from steam_manager.transport import Transport
+    from steam_manager.wishlist_categories import CategoryChange
     from steam_manager.writes import WritePlan
 
-__all__ = ["asked_ranking", "keep_ranking", "match_category", "ranking_plan", "run_write"]
+__all__ = [
+    "asked_ranking",
+    "keep_ranking",
+    "match_category",
+    "ranking_plan",
+    "run_category_change",
+    "run_write",
+]
 
 
 def asked_ranking(kept: Ranking | None, by: str | None, keep: str | None) -> Ranking | None:
@@ -182,3 +196,36 @@ async def run_write(
         return complete, lines, fetches
 
     return await _signed_in(context, folder, writes[0][0].action, send, progress=progress)
+
+
+async def run_category_change(
+    context: Context, folder: Path, change: CategoryChange, *, progress: Progress
+) -> SyncOutcome:
+    """
+    Rename a wishlist category on Steam, or turn its notifications on or off, printing nothing.
+
+    :param context: What the run runs with.
+    :param folder: The profile's folder.
+    :param change: The change, which the user agreed to.
+    :param progress: Shows the parts as they run.
+    :return: What the run ended with: code 1 when the profile has no sign-in that can serve, which
+        sends nothing, when Steam didn't make the change, or when the wishlist couldn't be fetched
+        after it.
+    :raise SettingsError: When the profile's settings can't be read.
+    :raise sqlalchemy.exc.OperationalError: When another program holds the profile's files.
+    :raise sqlalchemy.exc.DatabaseError: When the profile's archive or database isn't SQLite.
+    :raise DatabaseVersionError: When a newer release migrated the profile's database.
+    :raise ArchiveVersionError: When a newer release wrote the profile's archive.
+    :raise ArchiveLayoutError: When the profile's archive holds tables an archive doesn't.
+    """
+
+    async def send(
+        opened: OpenProfile, transport: Transport, token: str
+    ) -> tuple[bool, list[str], SyncReport]:
+        why, fetches = await apply_category_change(
+            opened, transport, token, change, now=context.now, progress=progress
+        )
+        line = change.done() if why is None else f"Failed: {why}"
+        return why is None and not fetches.unread, [line], fetches
+
+    return await _signed_in(context, folder, change.action, send, progress=progress)

@@ -1,6 +1,7 @@
 """Tests for the wishlist's categories: reading them, and finding one by its name."""
 
 import asyncio
+import re
 from typing import TYPE_CHECKING
 
 import pytest
@@ -9,7 +10,13 @@ from steam_manager.organize.common import UserDataError
 from steam_manager.profiles import open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.sync import Step, sync
-from steam_manager.wishlist_categories import Category, categories, find_category
+from steam_manager.wishlist_categories import (
+    Category,
+    CategoryChange,
+    categories,
+    change_of,
+    find_category,
+)
 from tests.steam_manager._database import portal_profile
 from tests.steam_manager._steam import TOKEN, FakeCategory, FakeSteam, fake_transport
 
@@ -96,3 +103,73 @@ def test_a_name_two_categories_share_is_refused(
     assert str(caught.value) == (
         f"2 wishlist categories are called {asked}: rename one on the store's page"
     )
+
+
+COOP = Category(7, "Co-op", notifies=False, apps=frozenset({620}))
+"""A category, its notifications off."""
+
+
+@pytest.mark.parametrize(
+    ("to", "lines", "done"),
+    [
+        (
+            "Duo",
+            ["Rename the wishlist category Co-op to Duo."],
+            "Renamed the wishlist category Co-op to Duo.",
+        ),
+        (
+            True,
+            ["Turn the notifications of the wishlist category Co-op on."],
+            "Turned the notifications of the wishlist category Co-op on.",
+        ),
+    ],
+)
+def test_a_change_of_a_category_names_the_old_and_the_new(
+    *, to: str | bool, lines: list[str], done: str
+) -> None:
+    """A rename can be undone from what the preview says, as no log keeps it."""
+    change = CategoryChange(COOP, to)
+
+    assert (change.needed, change.lines(), change.done()) == (True, lines, done)
+
+
+@pytest.mark.parametrize(
+    ("to", "line"),
+    [
+        ("Co-op", "Nothing to change: at the last sync, it was already called Co-op."),
+        (False, "Nothing to change: at the last sync, its notifications were already off."),
+    ],
+)
+def test_a_category_already_so_needs_no_change(*, to: str | bool, line: str) -> None:
+    """The preview says so in one line, and nothing is to be sent."""
+    change = CategoryChange(COOP, to)
+
+    assert (change.needed, change.lines()) == (False, [line])
+
+
+def test_change_of_finds_the_category_and_cleans_the_name(profile: OpenProfile) -> None:
+    """Another case of its own name is a new name for a category."""
+    load(profile, {7: FakeCategory("Co-op", {620})})
+
+    assert change_of(profile.engine, " co-op ", to=" CO-OP ") == CategoryChange(COOP, "CO-OP")
+    assert change_of(profile.engine, "Co-op", to=True) == CategoryChange(COOP, to=True)
+
+
+@pytest.mark.parametrize(
+    ("name", "to", "message"),
+    [
+        ("Trio", "Four", "no wishlist category is called Trio"),
+        ("Trio", True, "no wishlist category is called Trio"),
+        ("Co-op", " ", "a wishlist category needs a name"),
+        ("Co-op", "duo", "the wishlist has a category called Duo already"),
+        ("Co-op", "a\x1bb", "a wishlist category's name can't hold a control character"),
+    ],
+)
+def test_change_of_refuses_what_cant_be(
+    profile: OpenProfile, name: str, *, to: str | bool, message: str
+) -> None:
+    """Two categories of one name couldn't be told apart, so Steam isn't asked for that."""
+    load(profile, {7: FakeCategory("Co-op", {620}), 8: FakeCategory("Duo", set())})
+
+    with pytest.raises(UserDataError, match=re.escape(message)):
+        change_of(profile.engine, name, to=to)

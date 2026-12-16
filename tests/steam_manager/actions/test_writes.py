@@ -1,6 +1,7 @@
 """Tests for a Steam write as its command and the server run it, printing nothing."""
 
 import asyncio
+from contextlib import ExitStack
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs
 
@@ -8,21 +9,24 @@ import httpx2
 import pytest
 from sqlalchemy import func, select
 
-from steam_manager.actions.writes import match_category, run_write
+from steam_manager.actions.writes import match_category, run_category_change, run_write
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.credentials import SignIn, remember
 from steam_manager.db.user_tables import SteamWrite
 from steam_manager.organize.common import UserDataError
-from steam_manager.profiles import ARCHIVE_FILE, open_profile
+from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE, open_profile
 from steam_manager.sync import Step, sync
+from steam_manager.wishlist_categories import Category, CategoryChange, categories, change_of
 from steam_manager.writes import Write, WriteAction
 from tests.steam_manager._accounts import ACCESS, GABEN, NO_STORE, Auth, add_profile, fake_context
+from tests.steam_manager._locks import write_locked
 from tests.steam_manager._progress import Recorder
 from tests.steam_manager._steam import FakeCategory, FakeSteam, fake_transport
 from tests.steam_manager.loader._archive import put
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from steam_manager.actions.sync import SyncOutcome
@@ -175,8 +179,8 @@ def coop(*apps: int) -> FakeSteam:
     :param \*apps: The apps in it.
     :return: The fake Steam.
     """
-    categories = {7: FakeCategory("Co-op", set(apps))}
-    return FakeSteam(token=ACCESS, wishlist=[620, 400, 70], categories=categories)
+    held = {7: FakeCategory("Co-op", set(apps))}
+    return FakeSteam(token=ACCESS, wishlist=[620, 400, 70], categories=held)
 
 
 def synced(home: Path, steam: FakeSteam) -> Path:
@@ -259,3 +263,124 @@ def test_a_match_sends_and_logs_both_halves(home: Path, store: MemoryStore, fail
         assert steam.categories[7].apps == {400, 70}
     assert len([line for line in outcome.summary if line.startswith("Fetched ")]) == 1
     assert log_size(home) == 2
+
+
+def changed(home: Path, store: Credentials, steam: FakeSteam, *, to: str | bool) -> SyncOutcome:
+    """
+    Rename the category Co-op, or turn its notifications on or off, in a new profile.
+
+    :param home: The data folder.
+    :param store: The credential store.
+    :param steam: The fake Steam.
+    :param to: The new name, or whether to turn the notifications on.
+    :return: The outcome.
+    """
+    failing, steam.fail = steam.fail, lambda _request: None
+    folder = synced(home, steam)
+    steam.fail = failing
+    with open_profile(folder) as opened:
+        change = change_of(opened.engine, "Co-op", to=to)
+    context = fake_context(home, steam, store)
+    return asyncio.run(run_category_change(context, folder, change, progress=Recorder()))
+
+
+def known(home: Path) -> Category | None:
+    """
+    Read the category from the profile's database.
+
+    :param home: The data folder, with one profile.
+    :return: The category Steam calls 7.
+    """
+    with open_profile(home / str(GABEN)) as opened:
+        found = [each for each in categories(opened.engine) if each.categoryid == 7]
+    return found[0] if found else None
+
+
+@pytest.mark.parametrize(
+    ("to", "method", "line"),
+    [
+        ("Duo", "RenameWishlistCategory", "Renamed the wishlist category Co-op to Duo."),
+        (
+            True,
+            "SetWishlistCategoryNotifications",
+            "Turned the notifications of the wishlist category Co-op on.",
+        ),
+    ],
+)
+def test_a_category_change_is_one_request_then_a_fetch(
+    home: Path, store: MemoryStore, *, to: str | bool, method: str, line: str
+) -> None:
+    """The wishlist fetched after it brings the database what Steam has, and nothing is logged."""
+    remember(store, GABEN, SignIn(ACCESS, renewable=False))
+    steam = coop(620)
+
+    outcome = changed(home, store, steam, to=to)
+
+    assert (outcome.code, outcome.summary[0], outcome.notes) == (0, line, [])
+    assert steam.methods()[:2] == [method, "GetWishlist"]
+    assert steam.methods().count(method) == 1
+    found = known(home)
+    assert found is not None
+    assert (found.name, found.notifies) == ((to, False) if isinstance(to, str) else ("Co-op", to))
+    assert log_size(home) == 0
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        (
+            lambda: httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "15"}),
+            "/IWishlistService/RenameWishlistCategory/v1/ refused category 7: EResult 15",
+        ),
+        (lambda: 403, "HTTP 403"),
+    ],
+)
+def test_a_category_change_steam_refuses_ends_1(
+    home: Path, store: MemoryStore, answer: Callable[[], int | httpx2.Response], why: str
+) -> None:
+    """The wishlist is fetched all the same: the answer may be all that was lost."""
+    remember(store, GABEN, SignIn(ACCESS, renewable=False))
+    steam = coop(620)
+    steam.fail = lambda request: answer() if "Rename" in request.url.path else None
+
+    outcome = changed(home, store, steam, to="Duo")
+
+    assert outcome.code == 1
+    assert outcome.summary[0].startswith("Failed: ")
+    assert why in outcome.summary[0]
+    assert ACCESS not in " ".join(outcome.summary)
+    assert "GetWishlistCategories" in steam.methods()
+
+
+def test_a_category_change_needs_a_sign_in(home: Path, store: MemoryStore) -> None:
+    """Without one nothing is sent, and the error names the change."""
+    steam = coop(620)
+
+    outcome = changed(home, store, steam, to="Duo")
+
+    assert outcome.code == 1
+    assert outcome.notes == ["error: category rename needs a sign-in: run steam-manager signin"]
+    assert not steam.asked
+
+
+def test_a_category_changed_under_a_lock_is_told(home: Path, store: MemoryStore) -> None:
+    """The change is made, so a load that another program blocks doesn't hide it."""
+    remember(store, GABEN, SignIn(ACCESS, renewable=False))
+    steam = coop(620)
+    folder = synced(home, steam)
+    change = CategoryChange(Category(7, "Co-op", notifies=False, apps=frozenset()), "Duo")
+
+    with ExitStack() as held:
+
+        def lock(request: httpx2.Request) -> None:
+            if "Rename" in request.url.path:
+                held.enter_context(write_locked(folder / DATABASE_FILE))
+
+        steam.fail = lock
+        context = fake_context(home, steam, store)
+        sending = run_category_change(context, folder, change, progress=Recorder())
+        outcome = asyncio.run(sending)
+
+    assert outcome.code == 1
+    assert outcome.summary[0] == "Renamed the wishlist category Co-op to Duo."
+    assert "Stopped: another program is writing this profile's files" in outcome.summary

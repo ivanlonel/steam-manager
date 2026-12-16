@@ -1,19 +1,20 @@
 """The categories the account sorts its wishlist into, as the last signed-in sync left them."""
 
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
 
 from sqlalchemy import select
 
 from steam_manager.answers import Kind
 from steam_manager.db.schema.account import WishlistCategory, WishlistItemCategory
-from steam_manager.organize.common import UserDataError, require_loaded
+from steam_manager.organize.common import UserDataError, clean_name, require_loaded
 from steam_manager.sync import Step
 
 if TYPE_CHECKING:
     from sqlalchemy import Engine
 
-__all__ = ["Category", "categories", "find_category"]
+__all__ = ["Category", "CategoryChange", "categories", "change_of", "find_category"]
 
 
 class Category(NamedTuple):
@@ -82,3 +83,83 @@ def find_category(engine: Engine, name: str) -> Category | None:
         )
         raise UserDataError(message)
     return found[0] if found else None
+
+
+@dataclass(frozen=True, slots=True)
+class CategoryChange:
+    """A new name for a wishlist category, or its notifications turned on or off."""
+
+    category: Category
+    """The category, as the last sync left it."""
+    to: str | bool
+    """Its new name, or whether its notifications are to be on."""
+
+    @property
+    def action(self) -> str:
+        """What the command line calls it, such as ``category rename``."""
+        return f"category {'rename' if isinstance(self.to, str) else 'notify'}"
+
+    @property
+    def needed(self) -> bool:
+        """Whether the category isn't so already."""
+        now = self.category.name if isinstance(self.to, str) else self.category.notifies
+        return now != self.to
+
+    def lines(self) -> list[str]:
+        """
+        Tell the preview, for the user to agree to.
+
+        :return: What it will do, or that nothing would change.
+        """
+        if self.needed:
+            return [self._told("Rename", "Turn")]
+        if isinstance(self.to, str):
+            return [f"Nothing to change: at the last sync, it was already called {self.to}."]
+        state = "on" if self.to else "off"
+        return [f"Nothing to change: at the last sync, its notifications were already {state}."]
+
+    def done(self) -> str:
+        """
+        Say what it did.
+
+        :return: Such as ``Renamed the wishlist category Co-op to Duo.``.
+        """
+        return self._told("Renamed", "Turned")
+
+    def _told(self, renaming: str, turning: str) -> str:
+        """
+        Name the category and what becomes of it.
+
+        :param renaming: The verb of a rename.
+        :param turning: The verb of the notifications.
+        :return: The sentence.
+        """
+        which = f"the wishlist category {self.category.name or 'without a name'}"
+        if isinstance(self.to, str):
+            return f"{renaming} {which} to {self.to}."
+        return f"{turning} the notifications of {which} {'on' if self.to else 'off'}."
+
+
+def change_of(engine: Engine, name: str, *, to: str | bool) -> CategoryChange:
+    """
+    Work out a change to one of the wishlist's categories.
+
+    :param engine: The profile database, which is only read.
+    :param name: The category's name.
+    :param to: Its new name, or whether its notifications are to be on.
+    :return: The change, which may not be needed.
+    :raise UserDataError: When there is no such category, the new name is blank or another
+        category's, or no signed-in sync has fetched them.
+    """
+    name = clean_name(name, "wishlist category")
+    found = find_category(engine, name)
+    if found is None:
+        message = f"no wishlist category is called {name}"
+        raise UserDataError(message)
+    if isinstance(to, str):
+        to = clean_name(to, "wishlist category")
+        for each in categories(engine):
+            if each != found and (each.name or "").casefold() == to.casefold():
+                message = f"the wishlist has a category called {each.name} already"
+                raise UserDataError(message)
+    return CategoryChange(found, to)

@@ -16,6 +16,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from functools import partial
 from itertools import batched
 from typing import TYPE_CHECKING, Final, NamedTuple, override
 
@@ -53,12 +54,14 @@ from steam_manager.steam.writes import (
     add_to_wishlist,
     follow,
     ignore,
+    notify_category,
     remove_from_wishlist,
+    rename_category,
     reorder_wishlist,
     sort_in_category,
 )
 from steam_manager.sync import Step, SyncReport, showing, sync
-from steam_manager.transport import FailureStreakError, RequestFailedError
+from steam_manager.transport import FailureStreakError, FetchError, RequestFailedError
 from steam_manager.wishlist_categories import find_category
 
 if TYPE_CHECKING:
@@ -70,6 +73,7 @@ if TYPE_CHECKING:
     from steam_manager.profiles import OpenProfile
     from steam_manager.sync import Progress
     from steam_manager.transport import Transport
+    from steam_manager.wishlist_categories import CategoryChange
 
 __all__ = [
     "Planned",
@@ -77,6 +81,7 @@ __all__ = [
     "WriteAction",
     "WritePlan",
     "WriteReport",
+    "apply_category_change",
     "apply_write",
     "plan_write",
 ]
@@ -781,6 +786,37 @@ def _misplaced(engine: Engine, sent: Iterable[Planned]) -> int:
     return sum(numbers.get(each.appid, each.rank) != each.rank for each in sent)
 
 
+async def _fetch(
+    profile: OpenProfile,
+    transport: Transport,
+    token: str,
+    step: Step,
+    *,
+    now: Callable[[], datetime],
+    progress: Progress,
+) -> SyncReport:
+    """
+    Fetch one of the account's lists, whatever its age.
+
+    :param profile: The open profile.
+    :param transport: Sends the requests.
+    :param token: The account's access token.
+    :param step: The step of a sync that fetches it.
+    :param now: Tells the time, in UTC.
+    :param progress: Shows the step.
+    :return: What it did and found.
+    """
+    return await sync(
+        profile,
+        transport,
+        steps={step},
+        force=True,
+        access_token=token,
+        now=now,
+        progress=progress,
+    )
+
+
 async def apply_write(
     profile: OpenProfile,
     transport: Transport,
@@ -809,18 +845,7 @@ async def apply_write(
     :param progress: Shows the fetches, and the write as a part named after its action.
     :return: What became of each app.
     """
-
-    async def fetch() -> SyncReport:
-        return await sync(
-            profile,
-            transport,
-            steps={write.step},
-            force=True,
-            access_token=token,
-            now=now,
-            progress=progress,
-        )
-
+    fetch = partial(_fetch, profile, transport, token, write.step, now=now, progress=progress)
     fetches = SyncReport()
     with _telling(fetches):
         fetches.merge(await fetch())
@@ -852,3 +877,43 @@ async def apply_write(
     if write.action is WriteAction.WISHLIST_RANK and report.done and not fetches.unread:
         report.misplaced = _misplaced(profile.engine, plan.changing)
     return report
+
+
+async def apply_category_change(
+    profile: OpenProfile,
+    transport: Transport,
+    token: str,
+    change: CategoryChange,
+    *,
+    now: Callable[[], datetime],
+    progress: Progress,
+) -> tuple[str | None, SyncReport]:
+    """
+    Rename a wishlist category, or turn its notifications on or off, then fetch the wishlist.
+
+    It names no app, so the log keeps nothing of it. The wishlist is fetched after a failure too,
+    as Steam's answer may be all that was lost.
+
+    :param profile: The open profile.
+    :param transport: Sends the requests.
+    :param token: The account's access token.
+    :param change: The change.
+    :param now: Tells the time, in UTC.
+    :param progress: Shows the fetch.
+    :return: Why it failed, or ``None`` when Steam made the change; and what the fetch did.
+    """
+    why: str | None = None
+    categoryid = change.category.categoryid
+    try:
+        if isinstance(change.to, str):
+            await rename_category(transport, token, categoryid, change.to)
+        else:
+            await notify_category(transport, token, categoryid, on=change.to)
+    except (WriteRefusedError, FetchError) as error:
+        why = str(error)
+    fetches = SyncReport()
+    with _telling(fetches):
+        fetches.merge(
+            await _fetch(profile, transport, token, Step.WISHLIST, now=now, progress=progress)
+        )
+    return why, fetches
