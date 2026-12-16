@@ -190,6 +190,12 @@ and their notifications turned on or off; and the live checks create no category
 Part 3 also pays down every deferred minor of parts 1 and 2. Its plan is
 `2026-12-16-m4-part3-wishlist-categories.md`.
 
+The owner's decisions of 2026-12-16, for part 4: it applies tags and withdraws them, in bulk from a filter and on one
+app, cleans up those applied before, and reports wrong tags; a tag name Steam doesn't list is refused unless the user
+says to create it; and the live checks use one tag that Zup! S already shows, so the first new name is the owner's.
+Part 4 also pays down every deferred minor of part 3, since milestone 4 has no part 5. Its plan is
+`2026-12-16-m4-part4-applied-tags.md`.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
