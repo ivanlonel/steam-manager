@@ -9,7 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Command line: `wishlist add` and `wishlist remove`, `follow` and `unfollow`, and `ignore` and `unignore` change the signed-in account's lists on Steam. Each shows what it would change and what that loses, asks, sends an app a second, and fetches the list again.
-- Reports: `v_steam_writes` shows the write log, which the profile now keeps: every app those commands sent, when, what became of it, and what the change lost, such as a wishlist item's rank, date and categories.
+- Command line: `wishlist rank` sorts the Steam wishlist by any columns of its report (`--by "wilson_score DESC"`), keeps the apps at chosen ranks (`--keep 1-20`), shows each new rank beside the current one, and sends the order once confirmed. The profile keeps the last ranking, so the next needs no options, and `--undo` puts back the order from before it.
+- Reports: `v_steam_writes` shows the write log, which the profile now keeps: every app those commands sent, when, what became of it, the rank a ranking gave it, and what the change lost, such as a wishlist item's rank, date and categories.
 - Web interface: a grid's Steam menu changes the ticked rows, or every row the filter keeps, on the account's lists on Steam, and an app's page shows which lists it is on and changes them. Each shows the preview and asks first, then runs on the Sync page.
 - Reports: `v_achievement_status` names each app, and `v_wishlist_category_size` each category.
 - Reports: `v_games` shows every column the database holds once per app after its own: the store data, the short texts, the three review summaries, the best offer and its home price, the other sources' figures, and the library, achievement, wishlist and ignored details.
@@ -18,11 +19,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Reports: `v_wishlist` orders the apps Steam keeps one number for, the unranked ones above all, by the date added and then the appid, as the store's page does, so its `original_sort_order` is the rank shown there.
 - Web interface: a grid opens on 100 rows a page instead of 50.
 - Web interface: a page carries only the columns the grid shows, so a large page of a wide report loads faster; showing a column reads the page again.
 
 ### Fixed
 
+- Command line: a question whose input ends without an answer, as with `< NUL` on Windows or Ctrl-D, exits 1 and says to confirm with `--yes`. It exited 0, as after a no.
 - Web interface: one sign-in, sign-out or removal of a profile goes on at a time, and another is refused until it ends. An approval that reached the server while another tab signed out or removed the profile was kept after it, and so stayed working at Steam. One that comes as Cancel is clicked is now ended at Steam, or the page says how to end it.
 - Web interface: a sign-in goes on waiting for its approval while Steam can't be reached, and each of its requests gives up after one retry instead of minutes of them.
 - Web interface: removing a profile no longer keeps every other profile's settings and column choices waiting while Steam ends its sign-in.

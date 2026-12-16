@@ -69,8 +69,8 @@ why. The web interface adds and removes profiles too
 
 ## The settings file
 
-`profile add` writes `settings.json`. No command changes it afterwards: edit it on the profile's
-page in the web interface ([A profile's page](web.md#a-profiles-page)), or with any text editor,
+`profile add` writes `settings.json`. Afterwards only `wishlist rank` changes it, to keep the ranking
+sent: edit the rest on the profile's page in the web interface ([A profile's page](web.md#a-profiles-page)), or with any text editor,
 and the next command reads it. A typical file:
 
 ```json
@@ -125,6 +125,10 @@ brings.
 `itad`
 : Whether a sync asks IsThereAnyDeal for the account apps' prices, with the key the profile keeps
 ([IsThereAnyDeal's prices](itad.md)). Off unless you turn it on, as `profile add --itad` does.
+
+`ranking`
+: How the wishlist was last ranked, as `{"by": "wilson_score DESC", "keep": "1-20"}`: `wishlist rank`
+starts from it ([Ranking the wishlist](steam-writes.md#ranking-the-wishlist)). Absent before the first.
 
 ## Maximum ages
 

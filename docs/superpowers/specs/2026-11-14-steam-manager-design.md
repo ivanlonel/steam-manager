@@ -839,8 +839,8 @@ the web interface joins their sections as it lands.
     fetch, or with an answer of it the loader can't read, nothing is sent and every app counts as not
     sent. An app Steam refuses, or whose request fails, is logged and the run goes on. Ten in a row
     end the sending, as a rate limit (`EResult 84`) or a lost login fails them all, unless Steam has no
-    such apps. So does a host that stops, or another program holding the database. The apps left are
-    counted as not sent.
+    such apps or they are so already (2026-12-16): that says nothing of the next. So does a host that
+    stops, or another program holding the database. The apps left are counted as not sent.
   - Each app's row in the log commits before the app is sent, as `unanswered`, and gets its outcome once
     Steam answers (the review of #92). A row written only after the answer would be lost with the answer
     to a Ctrl-C, a Stop or a lock, and with it a removal's rank, date and categories, which Steam no
@@ -888,12 +888,15 @@ the web interface joins their sections as it lands.
     when ascending, unless `NULLS LAST` says otherwise. Ties keep their current order. A quoted name that no
     column has is an error here, where SQLite would read it as text and sort nothing.
   - The run sends the order previewed, as part 1's sends the apps previewed. After its fetch, the apps no
-    longer on the wishlist are skipped, and those that joined it go last, in their current order.
+    longer on the wishlist are skipped, and those that joined it go last, in their current order. One
+    request holds every app whose number changes, so a ranking is done or fails whole. `…/steam` refuses
+    it: chosen apps aren't the whole order.
   - The ranking is kept in the profile's settings once the user agrees to send it, beside the columns chosen
     for each grid. Whatever a command or the page leaves out comes from it.
   - An undo sorts by the numbers the log holds from before the last ranking, then previews and sends like any
     ranking, and is logged as one, so undoing twice redoes. It puts back the order, not the numbers Steam
-    skipped nor an app's being unranked.
+    skipped nor an app's being unranked. The last ranking is the last one logged as `done`, or whose answer was
+    lost but whose rank the wishlist shows: Steam was sent only numbers it didn't have.
 
 ### Later milestones
 
@@ -946,6 +949,7 @@ steam-manager lists create <name> | delete <name> [--yes] | rename <name> <new>
                     | add <list> <app>... | remove <list> <app>... | show [<list>]
                     | import <file> [--yes]      # custom lists; a CSV file replaces their apps
 steam-manager wishlist add <app>... | remove <app>... [--yes]   # the account's wishlist on Steam
+steam-manager wishlist rank [--by <order>] [--keep <ranges>] [--undo] [--yes]   # in a new order
 steam-manager follow <app>... | unfollow <app>... | unignore <app>... [--yes]
 steam-manager ignore <app>... [--owned-elsewhere] [--yes]
 ```
@@ -1105,6 +1109,15 @@ The builder's calls:
   read or loaded, before or after, or when no sync has fetched it yet. Bulk work from a filter is the
   browser's; a script passes appids as arguments. No command shows the write log:
   `export v_steam_writes` does, and its grid.
+  - `wishlist rank` (part 2; builder's calls, 2026-12-16) heads its preview with the ranking, then counts
+    the apps whose rank changes, names the first ten with both ranks, and counts those only renumbered.
+    Without `--by` and `--keep` the profile's ranking says; one given replaces its own part alone, so
+    `--keep ""` keeps no rank. With no `--by` and none kept, with a sort SQLite refuses, with a range that
+    isn't one, or with `--undo` beside either, it exits 1 before any preview. `--undo` names when the
+    ranking it takes back was sent.
+- **A question whose input ends** without an answer, as at Ctrl-D, counts as one asked without a terminal:
+  the command exits 1, saying to confirm with `--yes` (2026-12-16). On Windows the null device passes for a
+  terminal, so `< NUL` reached the question and exited 0.
 - **Commands that never read the tables** (`profile`, `status`, `db path`, `db check`) don't
   open the profile, and don't load. `db check` opens the database file as it is.
 - **`status`** reads the archive, never the database (opening it upgrades an older layout in
@@ -1554,7 +1567,9 @@ The builder's calls:
   `failed: <why>`) and `before`, a JSON object of what the change loses: a
   wishlist item's `priority`, `date_added` and `wishlist_categories`, or an ignored app's `reason`, NULL
   when it loses nothing. Like the other user tables, it references no Steam table and outlives a
-  rebuild (builder's calls).
+  rebuild (builder's calls). Part 2 adds `rank` (2026-12-16), the rank a ranking gives the app and NULL for
+  any other change, by the third migration: one `ALTER TABLE … ADD COLUMN`, which a user's broken view
+  doesn't stop. A ranking's `before` holds `priority` alone, and its rows share one `written_at`.
 
 - A file records each Steam table it holds, with a SHA-256 fingerprint of the DDL that built
   them. Opening it with a release whose fingerprint differs drops the recorded and the declared
@@ -1635,7 +1650,8 @@ The builder's calls:
   and the name, the three columns, then `v_followed`'s. Each is looked up by appid, so no report
   gains a row, and the account reports join the app they list by an outer join.
 - The write log (milestone 4, part 1; builder's call, 2026-12-15): `v_steam_writes` is `steam_write`,
-  newest first, with each app's `name` after `appid`, blank until a sync fetches the app.
+  newest first, with each app's `name` after `appid`, blank until a sync fetches the app, and `rank` after
+  `reason` (part 2).
 - Each open compares every view with its report and rewrites only those that differ, after an
   upgrade or a change of home country. A current view is only read, so opening the database
   while a sync writes never waits for the sync's lock. Views of other names are left alone.
