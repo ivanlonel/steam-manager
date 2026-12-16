@@ -254,6 +254,10 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - `--keep ""` loses its empty argument in Windows PowerShell 5.1, and the usage page doesn't say that `--keep=`
   works there.
 - `wishlist rank` ends in a traceback, with nothing sent, while another program holds `settings.json`.
+- The Ranking page saves its ranking before it finds that the sign-in is being changed: the answer is a 409
+  and nothing is sent, but the profile keeps a ranking that never ran.
+- The Ranking page answers a bare 500 when `settings.json` is broken, as the grids do, or can't be written,
+  where the settings form says `can't save …` with the reason. Nothing is sent.
 - "Rank" still names Steam's number in a removal's preview, in `WishlistItem`'s docstring and in the usage page's
   `before` row. Where Steam's numbers skip some, it differs from the rank the store's page shows.
 

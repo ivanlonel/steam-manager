@@ -902,7 +902,8 @@ the web interface joins their sections as it lands.
     from the address, else from the profile's ranking, the preview's counts, and a table with every app's
     new and current rank. A sort or a range refused shows there, with a 400. *Send to Steam* posts the
     appids in the order shown, with the sort and the ranks for the profile to keep, or neither for an undo.
-    It asks nothing more, starts a run like any other write, and gets a 409 while one goes on. Only the
+    It asks nothing more, but refuses while a box holds something not previewed, starts a run like any
+    other write, and gets a 409 while one goes on. Only the
     grid of `v_wishlist` links to it, with the order applied there. No filter narrows it.
   - A ranking and an undo refuse a wishlist fetched before the last write the log has for it, and name the
     sync to run (the review of #94): a run cut off before its closing fetch leaves the old order, off which
