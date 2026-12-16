@@ -1,7 +1,7 @@
 """The commands that change the account's lists on Steam: its wishlist, follows and ignores."""
 
 import asyncio
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 # cyclopts reads the annotations of a command.
 lazy from collections.abc import Sequence
@@ -9,7 +9,15 @@ lazy from pathlib import Path
 
 from cyclopts import App
 
-from steam_manager.actions.writes import asked_ranking, keep_ranking, ranking_plan, run_write
+from steam_manager.actions.writes import (
+    asked_ranking,
+    keep_ranking,
+    match_category,
+    ranking_plan,
+    run_category_change,
+    run_write,
+)
+from steam_manager.browse.grid import filtered_appids
 from steam_manager.cli.common import asked, fail, organizing, printed, refusing
 from steam_manager.cli.output import stderr_progress
 from steam_manager.organize.common import UserDataError
@@ -17,11 +25,16 @@ from steam_manager.profiles import read_settings
 from steam_manager.ranking import last_ranking, order_before, plan_ranking
 from steam_manager.steam.store import appid_from
 from steam_manager.steam.writes import IgnoreReason
+from steam_manager.wishlist_categories import change_of
 from steam_manager.writes import Write, WriteAction, plan_write
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Coroutine
+
     from steam_manager.actions.context import Context
+    from steam_manager.actions.sync import SyncOutcome
     from steam_manager.profiles import Ranking
+    from steam_manager.sync import Progress
 
 __all__ = ["register"]
 
@@ -53,7 +66,7 @@ class _Writes:
         print("\n".join(plan.lines()))
         if not plan.changing:
             return 0
-        return self._send(opened.folder, [(write, appids)], yes=yes)
+        return self._send(opened.folder, [(plan.write, appids)], yes=yes)
 
     def _send(
         self,
@@ -72,17 +85,59 @@ class _Writes:
         :param ranking: The ranking that gave the order, which the profile then keeps.
         :return: The exit code.
         """
+
+        async def send(progress: Progress) -> SyncOutcome:
+            if ranking is not None:
+                keep_ranking(folder, ranking)
+            return await run_write(self._context, folder, writes, progress=progress)
+
+        return self._ask(writes[0][0].action, send, yes=yes)
+
+    def _change(self, name: str, *, to: str | bool, yes: bool, profile: str | None) -> int:
+        """
+        Show what becomes of a wishlist category, ask, then send it.
+
+        :param name: The category's name.
+        :param to: Its new name, or whether its notifications are to be on.
+        :param yes: Whether ``--yes`` was given.
+        :param profile: The profile's SteamID, or ``None`` for the only one.
+        :return: The exit code.
+        """
+        with organizing(self._context, profile) as opened:
+            change = change_of(opened.engine, name, to=to)
+        print("\n".join(change.lines()))
+        if not change.needed:
+            return 0
+
+        async def send(progress: Progress) -> SyncOutcome:
+            return await run_category_change(
+                self._context, opened.folder, change, progress=progress
+            )
+
+        return self._ask(change.action, send, yes=yes)
+
+    def _ask(
+        self,
+        action: str,
+        send: Callable[[Progress], Coroutine[None, None, SyncOutcome]],
+        *,
+        yes: bool,
+    ) -> int:
+        """
+        Ask about the preview just shown, and send the change on a yes.
+
+        :param action: The change, for the error without a terminal to name.
+        :param send: Sends it.
+        :param yes: Whether ``--yes`` was given.
+        :return: The exit code.
+        """
         agreed = asked("Go ahead? [y/N] ", yes=yes)
         if agreed is None:
-            action = writes[0][0].action
             return fail(f"{action} changes the account on Steam; confirm with --yes")
         if not agreed:
             print("Nothing was sent.")
             return 0
-        if ranking is not None:
-            keep_ranking(folder, ranking)
-        progress = stderr_progress(self._context)
-        return printed(asyncio.run(run_write(self._context, folder, writes, progress=progress)))
+        return printed(asyncio.run(send(stderr_progress(self._context))))
 
     @refusing
     def add(self, apps: Sequence[str], *, yes: bool = False, profile: str | None = None) -> int:
@@ -163,6 +218,117 @@ class _Writes:
         return self._send(opened.folder, writes, yes=yes, ranking=ranking)
 
     @refusing
+    def category_add(
+        self,
+        name: str,
+        apps: Sequence[str],
+        *,
+        create: bool = False,
+        yes: bool = False,
+        profile: str | None = None,
+    ) -> int:
+        """
+        Put wishlisted apps in a category of the wishlist, after showing what would change.
+
+        :param name: The category's name, whatever the case.
+        :param apps: The apps, each by appid or store URL; one off the wishlist is left out.
+        :param create: Create the category when the wishlist has none of that name. Steam can
+            rename one but not delete it.
+        :param yes: Send without asking.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code: 1 when nothing could be sent, or an app failed.
+        """
+        write = Write(WriteAction.CATEGORY_ADD, category=name, create=create)
+        return self._write(write, apps, yes=yes, profile=profile)
+
+    @refusing
+    def category_remove(
+        self, name: str, apps: Sequence[str], *, yes: bool = False, profile: str | None = None
+    ) -> int:
+        """
+        Take apps out of a category of the wishlist, after showing what would change.
+
+        They stay on the wishlist.
+
+        :param name: The category's name, whatever the case.
+        :param apps: The apps, each by appid or store URL.
+        :param yes: Send without asking.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code: 1 when nothing could be sent, or an app failed.
+        """
+        write = Write(WriteAction.CATEGORY_REMOVE, category=name)
+        return self._write(write, apps, yes=yes, profile=profile)
+
+    @refusing
+    def category_match(
+        self,
+        name: str,
+        *,
+        where: str,
+        create: bool = False,
+        yes: bool = False,
+        profile: str | None = None,
+    ) -> int:
+        """
+        Make a category of the wishlist hold exactly the apps a filter keeps.
+
+        It shows what would go in and what would come out, as of the last sync.
+
+        :param name: The category's name, whatever the case.
+        :param where: The filter, as an SQL condition over the columns of the ``v_wishlist``
+            report, such as ``"wilson_score >= 0.9"``; empty for the whole wishlist.
+        :param create: Create the category when the wishlist has none of that name. Steam can
+            rename one but not delete it.
+        :param yes: Send without asking.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code: 1 when nothing could be sent, or an app failed.
+        """
+        with organizing(self._context, profile) as opened:
+            appids = filtered_appids(opened.engine, "v_wishlist", where=where, strict=True)
+            plans = match_category(opened.engine, name, appids, create=create)
+        print("\n".join(line for plan in plans for line in plan.lines()))
+        if not plans[0].changing:
+            return 0
+        # The apps shown, and no other that the filter would keep by then.
+        writes = [(plan.write, [each.appid for each in plan.changing]) for plan in plans]
+        return self._send(opened.folder, writes, yes=yes)
+
+    @refusing
+    def category_rename(
+        self, name: str, new: str, *, yes: bool = False, profile: str | None = None
+    ) -> int:
+        """
+        Give a category of the wishlist another name.
+
+        :param name: The category's name, whatever the case.
+        :param new: Its new name, which no other category has.
+        :param yes: Send without asking.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code: 1 when it couldn't be sent, or Steam refused it.
+        """
+        return self._change(name, to=new, yes=yes, profile=profile)
+
+    @refusing
+    def category_notify(
+        self,
+        name: str,
+        state: Literal["on", "off"],
+        *,
+        yes: bool = False,
+        profile: str | None = None,
+    ) -> int:
+        """
+        Turn Steam's notifications about a wishlist category's apps on or off.
+
+        :param name: The category's name, whatever the case.
+        :param state: Whether they are to be on.
+        :param yes: Send without asking.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code: 1 when it couldn't be sent, or Steam refused it.
+        """
+        return self._change(name, to=state == "on", yes=yes, profile=profile)
+
+    @refusing
     def follow(self, apps: Sequence[str], *, yes: bool = False, profile: str | None = None) -> int:
         """
         Follow apps on Steam, after showing what would change.
@@ -237,6 +403,13 @@ def register(app: App, context: Context) -> None:
     wishlist.command(commands.add)
     wishlist.command(commands.remove)
     wishlist.command(commands.rank)
+    category = App(name="category", help="Sort the wishlist into Steam's wishlist categories.")
+    category.command(commands.category_add, name="add")
+    category.command(commands.category_remove, name="remove")
+    category.command(commands.category_match, name="match")
+    category.command(commands.category_rename, name="rename")
+    category.command(commands.category_notify, name="notify")
+    wishlist.command(category)
     app.command(wishlist)
     app.command(commands.follow)
     app.command(commands.unfollow)

@@ -8,7 +8,7 @@ from steam_manager.credentials import SignIn, remember
 from steam_manager.profiles import DATABASE_FILE, SETTINGS_FILE, Ranking, read_settings
 from tests.steam_manager._accounts import ACCESS, GABEN, add_profile
 from tests.steam_manager._database import first_opened
-from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager._steam import FakeCategory, FakeSteam
 from tests.steam_manager.cli.conftest import Terminal
 
 if TYPE_CHECKING:
@@ -412,3 +412,221 @@ def test_wishlist_rank_before_any_sync_says_what_to_run(
         "error: there is no wishlist to rank yet: run steam-manager sync wishlist"
     )
     assert read_settings(folder).ranking is None
+
+
+def sorted_wishlist(run: Run, capsys: pytest.CaptureFixture[str]) -> FakeSteam:
+    """
+    Sync a wishlist whose categories are Co-op, with 620 and 10, and Duo, then forget it all.
+
+    :param run: Runs a command.
+    :param capsys: Captures what is printed.
+    :return: The fake Steam.
+    """
+    steam = FakeSteam(
+        token=ACCESS,
+        wishlist=RANKED,
+        categories={
+            7: FakeCategory("Co-op", {620, 10}),
+            8: FakeCategory("Duo", set(), notifies=True),
+        },
+    )
+    assert run("sync", "wishlist", steam=steam) == 0
+    steam.asked.clear()
+    capsys.readouterr()
+    return steam
+
+
+def in_category(steam: FakeSteam, categoryid: int = 7) -> set[int]:
+    """
+    Tell which apps Steam has in a category.
+
+    :param steam: The fake Steam.
+    :param categoryid: The category.
+    :return: The apps.
+    """
+    assert steam.categories is not None
+    return steam.categories[categoryid].apps
+
+
+def test_wishlist_category_match_previews_both_halves_then_sends_them(
+    run: Run, folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One yes agrees to what goes in and what comes out."""
+    steam = sorted_wishlist(run, capsys)
+    monkeypatch.setattr("sys.stdin", Terminal("y\n"))
+
+    where = ("--where", "appid IN (620, 400)")
+    assert run("wishlist", "category", "match", "co-op", *where, steam=steam) == 0
+
+    assert in_category(steam) == {620, 400}
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Put 1 app in Co-op:"
+    assert lines[1].startswith("  400 ")
+    assert "At the last sync, 1 app was already in Co-op." in lines
+    out = lines.index("Take 1 app out of Co-op:")
+    assert lines[out + 1].startswith("  10 ")
+    assert "Go ahead? [y/N] Put 1 app in Co-op." in lines
+    assert "Took 1 app out of Co-op." in lines
+    assert logged(folder) == [
+        ("category add", 400, None, "done"),
+        ("category remove", 10, None, "done"),
+    ]
+
+
+def test_wishlist_category_match_with_nothing_to_change_asks_nothing(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A category that holds those apps already is left alone."""
+    steam = sorted_wishlist(run, capsys)
+
+    where = ("--where", "appid IN (620, 10)")
+    assert run("wishlist", "category", "match", "Co-op", *where, steam=steam) == 0
+
+    assert capsys.readouterr().out == (
+        "Nothing to change: at the last sync, 2 apps were already in Co-op.\n"
+    )
+    assert not steam.asked
+    assert logged(folder) == []
+
+
+def test_wishlist_category_add_and_remove(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The apps are named one by one, as for the other lists."""
+    steam = sorted_wishlist(run, capsys)
+
+    assert run("wishlist", "category", "add", "Co-op", "400", "70", "--yes", steam=steam) == 0
+    assert in_category(steam) == {620, 10, 400, 70}
+
+    assert run("wishlist", "category", "remove", "co-op", "620", "--yes", steam=steam) == 0
+    assert in_category(steam) == {10, 400, 70}
+    assert [row[:2] for row in logged(folder)] == [
+        ("category add", 400),
+        ("category add", 70),
+        ("category remove", 620),
+    ]
+
+
+@pytest.mark.parametrize(
+    "tokens", [["add", "Trio", "620"], ["match", "Trio", "--where", "appid = 620"]]
+)
+def test_a_wishlist_category_is_created_only_when_asked(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str], tokens: list[str]
+) -> None:
+    """Steam can't delete one, so a name mistyped is refused, and the option is named."""
+    steam = sorted_wishlist(run, capsys)
+
+    assert run("wishlist", "category", *tokens, "--yes", steam=steam) == 1
+
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "error: no wishlist category is called Trio: add --create to create it"
+    )
+    assert not steam.asked
+    assert logged(folder) == []
+
+    assert run("wishlist", "category", *tokens, "--create", "--yes", steam=steam) == 0
+
+    assert in_category(steam, 9) == {620}
+    said = "It creates the category Trio, which Steam can rename but not delete."
+    assert said in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("tokens", "message"),
+    [
+        (["remove", "Trio", "620"], "no wishlist category is called Trio"),
+        (["rename", "Trio", "Four"], "no wishlist category is called Trio"),
+        (["notify", "Trio", "on"], "no wishlist category is called Trio"),
+        (["rename", "Co-op", "duo"], "the wishlist has a category called Duo already"),
+        (["rename", "Co-op", " "], "a wishlist category needs a name"),
+        (["add", " ", "620", "--create"], "a wishlist category needs a name"),
+        (["match", "Co-op", "--where", "nope = 1"], "no such column: nope"),
+        (["match", "Co-op", "--where", '"nope" = 1'], 'no such column: "nope"'),
+    ],
+)
+def test_wishlist_category_refuses_what_it_cant_do(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str], tokens: list[str], message: str
+) -> None:
+    """One line says why, before anything is asked of the user or of Steam."""
+    steam = sorted_wishlist(run, capsys)
+
+    assert run("wishlist", "category", *tokens, "--yes", steam=steam) == 1
+
+    output = capsys.readouterr()
+    assert (output.out, output.err.splitlines()[-1]) == ("", f"error: {message}")
+    assert not steam.asked
+    assert logged(folder) == []
+
+
+@pytest.mark.usefixtures("folder")
+def test_wishlist_category_rename_and_notify(run: Run, capsys: pytest.CaptureFixture[str]) -> None:
+    """Each previews the category's change, then sends it."""
+    steam = sorted_wishlist(run, capsys)
+    assert steam.categories is not None
+
+    assert run("wishlist", "category", "rename", "co-op", "Trio", "--yes", steam=steam) == 0
+    assert steam.categories[7].name == "Trio"
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:2] == [
+        "Rename the wishlist category Co-op to Trio.",
+        "Renamed the wishlist category Co-op to Trio.",
+    ]
+
+    assert run("wishlist", "category", "notify", "Trio", "on", "--yes", steam=steam) == 0
+    assert steam.categories[7].notifies
+    assert run("wishlist", "category", "notify", "Duo", "off", "--yes", steam=steam) == 0
+    assert not steam.categories[8].notifies
+    capsys.readouterr()
+    steam.asked.clear()
+
+    assert run("wishlist", "category", "notify", "Duo", "off", steam=steam) == 0
+    assert capsys.readouterr().out == (
+        "Nothing to change: at the last sync, its notifications were already off.\n"
+    )
+    assert not steam.asked
+
+
+@pytest.mark.parametrize(
+    ("tokens", "action"),
+    [
+        (["add", "Co-op", "400"], "category add"),
+        (["match", "Co-op", "--where", "appid = 620"], "category remove"),
+        (["rename", "Co-op", "Trio"], "category rename"),
+        (["notify", "Co-op", "on"], "category notify"),
+    ],
+)
+def test_a_wishlist_category_change_is_asked_first(  # each fixture is used
+    run: Run,
+    folder: Path,
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tokens: list[str],
+    action: str,
+) -> None:
+    """Without a terminal it needs ``--yes``, and a no sends nothing."""
+    steam = sorted_wishlist(run, capsys)
+
+    assert run("wishlist", "category", *tokens, steam=steam) == 1
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        f"error: {action} changes the account on Steam; confirm with --yes"
+    )
+
+    monkeypatch.setattr("sys.stdin", Terminal("n\n"))
+    assert run("wishlist", "category", *tokens, steam=steam) == 0
+    assert capsys.readouterr().out.endswith("Go ahead? [y/N] Nothing was sent.\n")
+    assert not steam.asked
+    assert logged(folder) == []
+
+
+@pytest.mark.usefixtures("folder")
+def test_wishlist_categories_need_a_signed_in_sync(
+    run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Before one, whether the wishlist has the category isn't known."""
+    assert run("wishlist", "category", "rename", "Co-op", "Duo", "--yes") == 1
+
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "error: no signed-in sync has fetched the wishlist's categories yet: "
+        "run steam-manager sync wishlist"
+    )
