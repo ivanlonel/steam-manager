@@ -1861,10 +1861,14 @@ def test_grid_offers_steam_writes_only_with_appids(client: TestClient) -> None:
 
     menu = re.search(r'<details id="steam">(.*?)</details>', page, re.DOTALL)
     assert menu is not None
-    options = re.findall(r'<option value="([^"]*)" data-reason="(\d)">([^<]*)</option>', menu[1])
+    reasons = r'<option data-action="([^"]*)" data-reason="(\d)">([^<]*)</option>'
+    options = re.findall(reasons, menu[1])
     assert {(action, reason): label for action, reason, label in options} == STEAM_CHANGES
-    sorts = re.findall(r'<option value="(category \w+)"( data-match)?>([^<]*)</option>', menu[1])
-    assert sorts == CATEGORY_CHANGES
+    sorting = r'<option data-action="(category \w+)"( data-match)?>([^<]*)</option>'
+    assert re.findall(sorting, menu[1]) == CATEGORY_CHANGES
+    # Firefox restores a choice by its value, the last option's of those that share one: after
+    # Back, "Put in" would be "Match". Without a value, an option's is its label, its own.
+    assert "<option value=" not in menu[1]
     assert '<output id="ticked-steam">' in menu[1]
     assert grid_config(page)["steam"] == f"/p/{STEAMID}/steam"
     assert 'id="steam"' not in client.get(f"/p/{STEAMID}/grid/genre").text
@@ -2132,6 +2136,22 @@ def test_a_new_name_creates_a_category_once_agreed_to(
     assert "It creates the category Duo, which Steam can rename but not delete." in question
     assert state["code"] == 0
     assert members(steam)["Duo"] == {400}
+
+
+def test_a_category_renamed_since_the_preview_isnt_created(
+    sorting: TestClient, steam: FakeSteam
+) -> None:
+    """The preview put the app in a category there was: nobody agreed to a new one, for good."""
+    asked = {"action": "category add", "category": "Co-op", "appids": [400]}
+
+    preview = sent(sorting, "steam", asked).json()
+    assert steam.categories is not None
+    steam.categories[7].name = "Duo"
+    _, state = carried_out(sorting, asked)
+
+    assert preview["create"] is False
+    assert state["code"] == 1
+    assert members(steam) == {"Duo": {620}, "Later": set()}
 
 
 def test_grid_offers_the_wishlists_categories(sorting: TestClient) -> None:
