@@ -64,6 +64,28 @@ def test_wishlist_matches_the_notebook_on_the_same_rows(tmp_path: Path) -> None:
     assert expected[1]["hist_positive"] == 90
 
 
+def test_v_wishlist_breaks_ties_as_the_stores_page_does(tmp_path: Path) -> None:
+    """Unranked apps come last, by the date added, then by appid, whatever order Steam sent."""
+    listed: Sample = {
+        "app": [{"appid": appid, "name": f"App {appid}"} for appid in (10, 20, 30, 40)],
+        "wishlist_item": [
+            {"appid": 30, "position": 1, "priority": None, "date_added": "2026-01-02 00:00:00"},
+            {"appid": 20, "position": 2, "priority": None, "date_added": "2026-01-02 00:00:00"},
+            {"appid": 40, "position": 3, "priority": None, "date_added": "2025-01-02 00:00:00"},
+            {"appid": 10, "position": 4, "priority": 7, "date_added": "2026-05-05 00:00:00"},
+        ],
+    }
+
+    rows = report_view(tmp_path, "v_wishlist", listed).rows
+
+    assert {row["appid"]: row["original_sort_order"] for row in rows} == {
+        10: 1,
+        40: 2,
+        20: 3,
+        30: 4,
+    }
+
+
 def test_v_wishlist_lists_each_items_categories(tmp_path: Path) -> None:
     """An item's wishlist categories are one list of names, by category; blank with none."""
     categorized: Sample = {

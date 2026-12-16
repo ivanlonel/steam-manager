@@ -5,7 +5,7 @@ An app the home store didn't describe shows the store that did, named in ``store
 with no price, and counts as not sold at home.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Integer, case, exists, func, join, literal, select
 from sqlalchemy.orm import aliased
@@ -22,9 +22,17 @@ from steam_manager.db.schema.account import (
 from steam_manager.db.schema.reviews import ReviewHistory
 
 if TYPE_CHECKING:
+    from sqlalchemy import ColumnElement
+
     from steam_manager.db.reports.scores import Columns, Report
 
-__all__ = ["history_and_players", "scored_store_columns", "wishlist", "wishlist_category_size"]
+__all__ = [
+    "history_and_players",
+    "rank_order",
+    "scored_store_columns",
+    "wishlist",
+    "wishlist_category_size",
+]
 
 
 def scored_store_columns(store: Store, home_country: str) -> Columns:
@@ -68,9 +76,20 @@ def history_and_players(store: Store) -> Columns:
     }
 
 
+def rank_order(item: type[WishlistItem]) -> tuple[ColumnElement[Any], ...]:
+    """
+    Order the wishlist as the store's page does, which makes an app's place its rank.
+
+    :param item: The wishlist's items, or an alias of them.
+    :return: The priority, blank for an unranked app and so last, then the date added and the
+        appid, which break ties.
+    """
+    return (item.priority.asc().nulls_last(), item.date_added.asc(), item.appid.asc())
+
+
 def wishlist(home_country: str) -> Report:
     """
-    Build the wishlist report, ordered as Steam lists the wishlist: by priority, then position.
+    Build the wishlist report, in the order of the store's page, which numbers it.
 
     Filter it as a subquery: ``ROW_NUMBER`` runs after ``WHERE``, so a filter added to this query
     would number only the rows it keeps.
@@ -82,7 +101,7 @@ def wishlist(home_country: str) -> Report:
     store = Store.aliases()
     app, named = store.app, store.listed
     success = coalesce(app.success, 15)
-    order = (item.priority.asc().nulls_last(), item.position)
+    order = rank_order(item)
     columns: Columns = {
         "appid": item.appid,
         "priority": item.priority,
