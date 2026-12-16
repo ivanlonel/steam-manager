@@ -952,6 +952,19 @@ the web interface joins their sections as it lands.
     as not sent, rather than as an error, which would hide what the first half sent.
   - A rename or a change of notifications is one request, then a fetch of the wishlist even when it failed, as the
     answer may be what was lost. A new name that another category has, whatever the case, is refused.
+  - In the browser (builder's calls, 2026-12-16), the grid's *Steam* menu has three more changes: *Put in a wishlist
+    category*, *Take out of a wishlist category* and *Match a wishlist category to the filter*. They alone enable its
+    *Name* box, which offers the known categories. `POST /p/<steamid>/steam` then takes `category`, and `match` beside
+    the action `category add`. Every preview's answer also has `out`, the apps a match takes out, and `create`, whether
+    it creates the category. The page sends them back with `apply`, so nothing is created that the preview didn't
+    say. A match is refused for ticked rows, with `a match takes every row the filter keeps`, and for a filter sent
+    with `apply`, whose apps nobody saw.
+  - An app's page shows the categories of an app on the wishlist, each with *Take out*, and a box to put it in
+    another; `not fetched yet` before a signed-in sync. The *Statuses and lists* page has a *Wishlist categories*
+    section: each one's count of apps, *Rename*, and *Turn notifications on* or *off*, through
+    `POST /p/<steamid>/categories/rename` (`name`, `new`) and `…/categories/notify` (`name`, `on`). Without `apply` they
+    answer the question, as the writes do, or why nothing would change; with it, the run's state. A category Steam sent
+    without a name is listed with no button, as no request could name it.
 
 ### Later milestones
 
