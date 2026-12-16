@@ -4,7 +4,7 @@ import re
 from typing import TYPE_CHECKING, Final
 
 from steam_manager.answers import Answer, Kind
-from steam_manager.steam.webapi import call, response_answer
+from steam_manager.steam.webapi import call, refusal, response_answer
 
 if TYPE_CHECKING:
     import httpx2
@@ -121,7 +121,13 @@ async def wishlist(transport: Transport, steamid: int, *, token: str | None = No
     """
     params = {"steamid": str(steamid)} | ({} if token is None else {"access_token": token})
     response = await call(
-        transport, "IWishlistService", "GetWishlist", interval=LIST_INTERVAL, params=params
+        transport,
+        "IWishlistService",
+        "GetWishlist",
+        interval=LIST_INTERVAL,
+        params=params,
+        # Signed out, how Steam answers for a private profile's wishlist isn't known.
+        check=None if token is None else refusal,
     )
     return response_answer(Kind.WISHLIST, response, key=str(steamid))
 

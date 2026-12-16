@@ -8,6 +8,7 @@ from steam_manager.steam.webapi import (
     STORE,
     call,
     item_answer,
+    refusal,
     report_left_out,
     report_unknown,
     response_answer,
@@ -132,6 +133,7 @@ async def wishlist_categories(transport: Transport, steamid: int, token: str) ->
         "GetWishlistCategories",
         interval=ACCOUNT_INTERVAL,
         params={"access_token": token},
+        check=refusal,
     )
     return response_answer(Kind.WISHLIST_CATEGORIES, response, key=str(steamid))
 
@@ -167,6 +169,7 @@ async def wishlist_memberships(
                 "page_size": MEMBERSHIPS_PAGE,
             },
             params={"access_token": token},
+            check=refusal,
         )
         arrived = datetime.now(UTC)
         found = response.json()["response"]

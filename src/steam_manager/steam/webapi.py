@@ -88,6 +88,19 @@ def has_response(response: httpx2.Response) -> str | None:
     return "no response object"
 
 
+def refusal(response: httpx2.Response) -> str | None:
+    """
+    Tell whether Steam refused a Web API request, which it can do with a 200 and an empty answer.
+
+    Read as a list, such an answer is an empty one.
+
+    :param response: The answer.
+    :return: ``None`` when its ``x-eresult`` is 1 or it has none, else that result.
+    """
+    eresult = response.headers.get("x-eresult", "1")
+    return None if eresult == "1" else f"EResult {eresult}"
+
+
 async def call(
     transport: Transport,
     interface: str,
