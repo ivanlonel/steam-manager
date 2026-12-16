@@ -590,7 +590,7 @@ def test_wishlist_category_rename_and_notify(run: Run, capsys: pytest.CaptureFix
     ("tokens", "action"),
     [
         (["add", "Co-op", "400"], "category add"),
-        (["match", "Co-op", "--where", "appid = 620"], "category remove"),
+        (["match", "Co-op", "--where", "appid = 620"], "category match"),
         (["rename", "Co-op", "Trio"], "category rename"),
         (["notify", "Co-op", "on"], "category notify"),
     ],

@@ -94,8 +94,6 @@ _REFUSED: Final = 10
 """How many changes in a row fail before a run ends, as a rate limit or a lost login fails all."""
 _UNANSWERED: Final = "unanswered"
 """A logged app's outcome until Steam answers, and for good when the run is cut off first."""
-_PASSED_OVER: Final = "off the wishlist, or in too many categories"
-"""Why Steam left an app as it was, though it took the request: it names the apps alone."""
 _LOCKED: Final = "another program is writing this profile's files"
 """Why a run stopped when it couldn't log an app, or load the list it had fetched."""
 _LISTS: Final = {
@@ -131,6 +129,11 @@ class WriteAction(StrEnum):
 
 _SORTING: Final = frozenset({WriteAction.CATEGORY_ADD, WriteAction.CATEGORY_REMOVE})
 """The actions that change which apps a wishlist category holds."""
+_PASSED_OVER: Final = {
+    WriteAction.CATEGORY_ADD: "off the wishlist, or in too many categories",
+    WriteAction.CATEGORY_REMOVE: "off the wishlist",
+}
+"""Why Steam left an app as it was, though it took the request: it names the apps alone."""
 
 
 class _Words(NamedTuple):
@@ -146,6 +149,8 @@ class _Words(NamedTuple):
     """What an app already in place is."""
     label: str
     """What a button or menu calls it."""
+    asked: str = "{}"
+    """The apps it was to change; a category's say which way, as a match changes it both ways."""
 
 
 _WORDS: Final = {
@@ -172,6 +177,7 @@ _WORDS: Final = {
         "Put {} in {category}",
         "in {category}",
         "Put in a wishlist category",
+        "{} to go in {category}",
     ),
     WriteAction.CATEGORY_REMOVE: _Words(
         Step.WISHLIST,
@@ -179,6 +185,7 @@ _WORDS: Final = {
         "Took {} out of {category}",
         "out of {category}",
         "Take out of a wishlist category",
+        "{} to come out of {category}",
     ),
     WriteAction.FOLLOW: _Words(Step.FOLLOWED, "Follow {}", "Followed {}", "followed", "Follow"),
     WriteAction.UNFOLLOW: _Words(
@@ -221,6 +228,11 @@ class Write:
         return _WORDS[self.action].step
 
     @property
+    def state(self) -> str:
+        """What an app it changed is, such as ``off the wishlist``."""
+        return self._told(_WORDS[self.action].state, 0)
+
+    @property
     def label(self) -> str:
         """What a button or menu calls it, such as ``Ignore: not interested``."""
         return _WORDS[self.action].label.format(reason=self.reason.label)
@@ -243,6 +255,15 @@ class Write:
         """
         return self._told(_WORDS[self.action].done, count)
 
+    def asked(self, count: int) -> str:
+        """
+        Name the apps it was to change, and which way when a match changes others the other way.
+
+        :param count: How many.
+        :return: Such as ``3 apps``, or ``3 apps to go in Co-op``.
+        """
+        return self._told(_WORDS[self.action].asked, count)
+
     def _told(self, words: str, count: int) -> str:
         """
         Fill in an action's words.
@@ -263,8 +284,7 @@ class Write:
         :return: Such as ``2 apps are already off the wishlist``.
         """
         one, many = ("was", "were") if was else ("is", "are")
-        state = self._told(_WORDS[self.action].state, count)
-        return f"{app_count(count)} {one if count == 1 else many} already {state}"
+        return f"{app_count(count)} {one if count == 1 else many} already {self.state}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,7 +440,10 @@ class WriteReport:  # pylint: disable=too-many-instance-attributes  # a field pe
     failed: list[str] = field(default_factory=list)
     """The apps it didn't, each with why, such as ``620 Portal 2 (no such app)``."""
     misplaced: int = 0
-    """How many of a ranking's apps show another rank on Steam, though it took the order."""
+    """
+    How many apps Steam shows otherwise, though it took the change: with another rank after a
+    ranking, or still in or out of a category.
+    """
     off_wishlist: list[int] = field(default_factory=list)
     """The apps no category could take, as they aren't on the wishlist, which weren't sent."""
     categoryid: int | None = None
@@ -436,8 +459,8 @@ class WriteReport:  # pylint: disable=too-many-instance-attributes  # a field pe
         Tell what became of the apps.
 
         :return: How many changed, were in place already, are off the wishlist, failed, naming
-            the first ten, weren't sent, and show another rank on Steam: a line for each that
-            isn't none.
+            the first ten, weren't sent, and show otherwise on Steam, and whether it may have
+            created a category all the same: a line for each that isn't none.
         """
         if not (self.done or self.failed or self.unsent):
             already = self.write.already(len(self.unchanged))
@@ -449,12 +472,22 @@ class WriteReport:  # pylint: disable=too-many-instance-attributes  # a field pe
         if self.failed:
             more = len(self.failed) - _SHOWN
             named = ", ".join(self.failed[:_SHOWN]) + (f" and {more} more" if more > 0 else "")
-            lines.append(f"{app_count(len(self.failed))} failed: {named}.")
+            lines.append(f"{self.write.asked(len(self.failed))} failed: {named}.")
         if self.unsent:
             lines.append(
-                f"{app_count(self.unsent)} {'was' if self.unsent == 1 else 'were'}n't sent."
+                f"{self.write.asked(self.unsent)} {'was' if self.unsent == 1 else 'were'}n't sent."
             )
-        if self.misplaced:
+        if self.failed and self.write.create and self.categoryid is None:
+            lines.append(
+                f"Steam may have created the category {self.write.category} all the same: trying "
+                "again uses it if so."
+            )
+        if self.misplaced and self.write.action in _SORTING:
+            lines.append(
+                f"Steam doesn't show {app_count(self.misplaced)} {self.write.state}, though it "
+                "took the change: try again."
+            )
+        elif self.misplaced:
             lines.append(
                 f"Steam shows another rank for {app_count(self.misplaced)}: rank again to send "
                 "the rest, or undo."
@@ -700,7 +733,9 @@ async def _change(
         stopped, why = error, cause.reason if isinstance(cause, RequestFailedError) else str(error)
     except (WriteRefusedError, RequestFailedError) as error:
         why = error.reason
-    whys = [_PASSED_OVER if each.appid in passed_over else why for each in batch]
+    whys = [
+        _PASSED_OVER[report.write.action] if each.appid in passed_over else why for each in batch
+    ]
     for each, reason in zip(batch, whys, strict=True):
         if reason is None:
             report.done.append(each.appid)
@@ -793,6 +828,20 @@ def _misplaced(engine: Engine, sent: Iterable[Planned]) -> int:
     return sum(numbers.get(each.appid, each.rank) != each.rank for each in sent)
 
 
+def _unsorted(engine: Engine, report: WriteReport) -> int:
+    """
+    Count the apps Steam said it put in a category, or took out, that don't show so.
+
+    :param engine: The profile database, with the wishlist as fetched after the write.
+    :param report: The report.
+    :return: How many; none of an app that left the wishlist since, or of a category that went.
+    """
+    try:
+        return len(plan_write(engine, report.write, report.done).changing)
+    except UserDataError:
+        return 0
+
+
 async def _fetch(
     profile: OpenProfile,
     transport: Transport,
@@ -881,8 +930,11 @@ async def apply_write(
     report.unsent = len(plan.changing) - len(report.done) - len(report.failed)
     with _telling(fetches):
         fetches.merge(await fetch())
-    if write.action is WriteAction.WISHLIST_RANK and report.done and not fetches.unread:
-        report.misplaced = _misplaced(profile.engine, plan.changing)
+    if report.done and not fetches.unread:
+        if write.action is WriteAction.WISHLIST_RANK:
+            report.misplaced = _misplaced(profile.engine, plan.changing)
+        elif write.action in _SORTING:
+            report.misplaced = _unsorted(profile.engine, report)
     return report
 
 

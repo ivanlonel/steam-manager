@@ -58,7 +58,8 @@ An app Steam refuses doesn't stop the others. The summary names it, with why:
 - `already on it` or `already off it`, for the wishlist, and `nothing changed`, for the followed apps: the
   app was already so. It can also mean that the change was made but Steam's answer was lost, so the
   second try found it made: the list fetched at the end shows which;
-- `off the wishlist, or in too many categories`, for a wishlist category;
+- `off the wishlist, or in too many categories`, for a wishlist category, or `off the wishlist` alone for an app
+  to come out of one;
 - the HTTP error of a request that failed.
 
 When Steam stops answering, or refuses ten changes in a row, not counting apps it doesn't have or that were
@@ -163,6 +164,12 @@ Go ahead? [y/N]
 **Steam can't delete a category.** It can be renamed, and the store's page hides one that holds no app. So `add` and
 `match` refuse a name the wishlist doesn't have, unless `--create` says to create it. Steam holds an app to 16
 categories; it passes over one that is in as many already, and the summary names it.
+
+When the request that creates a category fails, Steam may have created it all the same, and the summary says so. Send
+the same command again: it uses the category if it is there.
+
+If the wishlist fetched at the end doesn't show some apps in the category, or still shows them in one they were taken
+out of, the summary counts them and the command exits 1.
 
 The opposite command undoes `add` and `remove`, and the write log says which apps a match moved. It keeps no rename and no
 change of notifications, which name no app: their preview shows what they replace.

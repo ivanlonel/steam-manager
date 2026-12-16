@@ -2,14 +2,19 @@
 
 import asyncio
 from contextlib import ExitStack
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 from urllib.parse import parse_qs
 
 import httpx2
 import pytest
 from sqlalchemy import func, select
 
-from steam_manager.actions.writes import match_category, run_category_change, run_write
+from steam_manager.actions.writes import (
+    MATCH,
+    match_category,
+    run_category_change,
+    run_write,
+)
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.credentials import SignIn, remember
@@ -133,6 +138,18 @@ def test_run_write_refuses_without_a_sign_in(home: Path, store: MemoryStore) -> 
     assert log_size(home) == 0
 
 
+def test_a_match_without_a_sign_in_is_named_as_one(home: Path, store: MemoryStore) -> None:
+    """Its one half can be a removal, which isn't what the user asked for."""
+    taking = [(Write(WriteAction.CATEGORY_REMOVE, category="Co-op"), [620])]
+    context = fake_context(home, FakeSteam(), store)
+
+    outcome = asyncio.run(
+        run_write(context, add_profile(home), taking, progress=Recorder(), what=MATCH)
+    )
+
+    assert outcome.notes == ["error: category match needs a sign-in: run steam-manager signin"]
+
+
 def refused(request: httpx2.Request) -> httpx2.Response | None:
     """
     Refuse to renew a sign-in, as Steam does for one that was revoked.
@@ -251,7 +268,27 @@ def test_a_match_creates_a_category_only_when_told(home: Path) -> None:
     assert (plan.write.create, [each.appid for each in plan.changing]) == (True, [620])
 
 
-@pytest.mark.parametrize("failing", ["", '"remove":false', '"remove":true'])
+MATCHED: Final = {
+    "": (["Put 1 app in Co-op.", "Took 1 app out of Co-op."], {400, 70}),
+    '"remove":false': (
+        [
+            "1 app to go in Co-op failed: 70 (not fetched yet) (HTTP 403).",
+            "Took 1 app out of Co-op.",
+        ],
+        {400},
+    ),
+    '"remove":true': (
+        [
+            "Put 1 app in Co-op.",
+            "1 app to come out of Co-op failed: 620 (not fetched yet) (HTTP 403).",
+        ],
+        {620, 400, 70},
+    ),
+}
+"""What a match says and leaves in the category, by the half that fails."""
+
+
+@pytest.mark.parametrize("failing", MATCHED)
 def test_a_match_sends_and_logs_both_halves(home: Path, store: MemoryStore, failing: str) -> None:
     """One half's failure doesn't stop the other, but the run ends well only when both do."""
     remember(store, GABEN, SignIn(ACCESS, renewable=False))
@@ -272,9 +309,8 @@ def test_a_match_sends_and_logs_both_halves(home: Path, store: MemoryStore, fail
 
     assert outcome.code == (1 if failing else 0)
     assert steam.categories is not None
-    if not failing:
-        assert outcome.summary[:2] == ["Put 1 app in Co-op.", "Took 1 app out of Co-op."]
-        assert steam.categories[7].apps == {400, 70}
+    said, left = MATCHED[failing]
+    assert (outcome.summary[:2], steam.categories[7].apps) == (said, left)
     assert len([line for line in outcome.summary if line.startswith("Fetched ")]) == 1
     assert log_size(home) == 2
 

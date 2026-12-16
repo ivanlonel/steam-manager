@@ -2077,6 +2077,16 @@ def test_a_match_can_have_one_half(
     assert members(steam)["Co-op"] == left
 
 
+def test_a_match_without_a_sign_in_is_named_as_one(client: TestClient) -> None:
+    """Its one half can be a removal, which isn't the change the page asked for."""
+    asked = {"action": "category add", "match": True, "category": "Co-op", "out": [620]}
+
+    sent(client, "steam", {**asked, "appids": [], "apply": True})
+
+    told = "error: category match needs a sign-in: run steam-manager signin"
+    assert settled(client)["notes"] == [told]
+
+
 @pytest.mark.parametrize(
     ("body", "message"),
     [
