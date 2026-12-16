@@ -56,6 +56,7 @@ __all__ = [
     "read_page",
     "select_text",
     "shown_columns",
+    "sorted_appids",
 ]
 
 ALL_CELLS: Final = 5_000_000
@@ -657,3 +658,40 @@ def list_values(engine: Engine, name: str, column: str) -> list[str]:
         found if separator is None else [part for text in found for part in text.split(separator)]
     )
     return sorted({str(each) for each in names if each not in {None, ""}})
+
+
+def sorted_appids(
+    engine: Engine, name: str, *, order: str, ties: str, seconds: float = QUERY_SECONDS
+) -> list[int]:
+    """
+    Put a report's apps in the user's order, every row of it.
+
+    Elsewhere SQLite reads a double-quoted name that no column has as a string, and a sort by one
+    would move nothing without a word; here it is an error.
+
+    :param engine: The profile database.
+    :param name: The table or report, whose rows each name one app in an ``appid`` column.
+    :param order: The user's ORDER BY, without the keywords.
+    :param ties: The column that orders the rows the user's order leaves equal.
+    :param seconds: How long the query may run.
+    :return: The appids, in order.
+    :raise steam_manager.browse.sql.QueryError: When the name isn't a table or a report, the order
+        is empty or refused, SQLite refuses or fails the query, or it runs past the time limit.
+    """
+    check_name(engine, name)
+    if not (order := check_fragment(order, what="the order")):
+        message = "the order is empty: name a column to sort by"
+        raise QueryError(message)
+    # On a line of its own, the last term outlives a comment, and breaks a LIMIT off the order.
+    query = select_text(name, columns=("appid",), where="", order=f"{order}\n, {quote_name(ties)}")
+    strings = sqlite3.SQLITE_DBCONFIG_DQS_DML
+    with engine.connect() as connection, guarded(connection, seconds=seconds):
+        raw = cast("sqlite3.Connection", connection.connection.driver_connection)
+        allowed = raw.getconfig(strings)
+        raw.setconfig(strings, False)  # noqa: FBT003  # sqlite3 takes it by place alone
+        try:
+            return list(connection.exec_driver_sql(query).scalars())
+        except DBAPIError as error:
+            raise query_error(error, seconds) from error
+        finally:
+            raw.setconfig(strings, allowed)

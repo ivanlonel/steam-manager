@@ -36,6 +36,7 @@ from steam_manager.browse.grid import (
     read_page,
     select_text,
     shown_columns,
+    sorted_appids,
 )
 from steam_manager.browse.sql import FragmentError, QueryError
 from steam_manager.db.reports import create_views, reports
@@ -650,3 +651,81 @@ def test_filtered_appids_stops_at_the_limit(apps: Engine) -> None:
         filtered_appids(apps, "a", where=forever, seconds=0.2)
 
     assert time.monotonic() - started < 5
+
+
+@pytest.fixture(name="listed")
+def listed_fixture(tmp_path: Path) -> Generator[Engine]:
+    """
+    Open, read-only, a database whose table ``w`` holds four apps, each with its place.
+
+    :param tmp_path: The folder.
+    :yield: Its reader.
+    """
+    path = tmp_path / "listed.sqlite"
+    made = create_engine(f"sqlite:///{path.as_posix()}")
+    with made.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE w (appid INTEGER, place INTEGER, score REAL)")
+        connection.exec_driver_sql(
+            "INSERT INTO w VALUES (620, 1, 0.9), (440, 3, 0.5), (570, 2, 0.5), (730, 4, NULL)"
+        )
+    made.dispose()
+    engine = open_reader(path)
+    yield engine
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [
+        ("score DESC", [620, 570, 440, 730]),
+        ("score", [730, 570, 440, 620]),  # SQLite puts blanks first when ascending
+        ("score NULLS LAST", [570, 440, 620, 730]),
+        ('"score" DESC, appid DESC', [620, 570, 440, 730]),
+        ("score DESC -- the best first", [620, 570, 440, 730]),
+    ],
+)
+def test_sorted_appids_orders_every_app(listed: Engine, order: str, expected: list[int]) -> None:
+    """Every app comes in the user's order, the tied ones by the column that breaks ties."""
+    assert sorted_appids(listed, "w", order=order, ties="place") == expected
+
+
+@pytest.mark.parametrize(
+    ("order", "message"),
+    [
+        ('"scor" DESC', "no such column"),  # elsewhere SQLite reads it as text, sorting nothing
+        ("scor DESC", "no such column"),
+        ("score LIMIT 2", "no such column"),  # the column breaking ties is no number of rows
+        ("score; DROP TABLE w", "the order holds a ';'"),
+        ("  ", "the order is empty"),
+        ("(SELECT appid", "the order leaves a parenthesis open"),
+    ],
+)
+def test_sorted_appids_refuses_a_bad_order(listed: Engine, order: str, message: str) -> None:
+    """An order that would sort nothing, or leave apps out, is an error rather than a surprise."""
+    with pytest.raises(QueryError, match=message):
+        sorted_appids(listed, "w", order=order, ties="place")
+
+
+def test_sorted_appids_leaves_the_grids_reading_of_names(listed: Engine) -> None:
+    """Only a sort refuses a quoted name no column has: the connection goes back as it was."""
+    with pytest.raises(QueryError):
+        sorted_appids(listed, "w", order='"scor"', ties="place")
+
+    assert read_page(listed, "w", where="\"scor\" = 'scor'", order="", page=1, size=25).total == 4
+
+
+def test_sorted_appids_stops_at_the_limit(listed: Engine) -> None:
+    """An order that runs on is interrupted at its time limit, and says so."""
+    forever = (
+        "(WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c)"
+        " SELECT count(*) FROM c WHERE x < 0)"
+    )
+
+    with pytest.raises(QueryError, match=r"longer than 0\.2 s"):
+        sorted_appids(listed, "w", order=forever, ties="place", seconds=0.2)
+
+
+def test_sorted_appids_refuses_unknown_names(listed: Engine) -> None:
+    """A name that is neither a table nor a view never reaches SQL."""
+    with pytest.raises(QueryError, match="no table or report"):
+        sorted_appids(listed, "nope", order="appid", ties="place")
