@@ -62,12 +62,13 @@ function poll() {
   timer = setTimeout(async () => {
     try {
       const answer = await sendJSON("POST", `${base}/signin/poll`, {});
-      if (polled !== current) return;
+      // Even cancelled meanwhile: the approval was kept before Cancel came.
       if (answer.state === "signed-in") {
         sessionStorage.setItem(MESSAGE, answer.message);
         window.location.reload();
         return;
       }
+      if (polled !== current) return;
       if (answer.state === "renewed") showCode();
       poll();
     } catch (failure) {
