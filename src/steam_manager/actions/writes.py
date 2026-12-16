@@ -117,7 +117,8 @@ def match_category(
     take_out = plan_write(engine, replace(put_in.write, action=WriteAction.CATEGORY_REMOVE), extra)
     if put_in.changing:
         return [put_in, take_out]
-    return [replace(take_out, off_wishlist=put_in.off_wishlist)]
+    off, empties = put_in.off_wishlist, not put_in.unchanged
+    return [replace(take_out, off_wishlist=off, empties=empties)]
 
 
 async def _signed_in(

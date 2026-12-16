@@ -227,6 +227,20 @@ def test_a_match_puts_in_what_is_missing_and_takes_out_the_rest(
     assert {plan.write.category for plan in found} == {"Co-op"}
 
 
+@pytest.mark.parametrize(
+    ("appids", "empties"), [([], True), ([999], True), ([400], False), ([620], False)]
+)
+def test_a_match_that_empties_the_category_says_why(
+    home: Path, appids: list[int], *, empties: bool
+) -> None:
+    """A filter with a mistake in it often keeps nothing, which the apps taken out don't tell."""
+    with open_profile(synced(home, coop(620, 70))) as opened:
+        plans = match_category(opened.engine, "Co-op", appids)
+
+    told = "The filter keeps no app of the wishlist: this leaves Co-op empty."
+    assert (told in plans[-1].lines()) == empties
+
+
 def test_a_match_creates_a_category_only_when_told(home: Path) -> None:
     """A new category holds nothing to take out."""
     with open_profile(synced(home, coop())) as opened:
