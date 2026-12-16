@@ -314,18 +314,20 @@ class WriteReport:
     """The apps Steam changed, in order."""
     failed: list[str] = field(default_factory=list)
     """The apps it didn't, each with why, such as ``620 Portal 2 (no such app)``."""
+    misplaced: int = 0
+    """How many of a ranking's apps show another rank on Steam, though it took the order."""
 
     @property
     def complete(self) -> bool:
         """Whether every app that would change did, and the database shows it."""
-        return not (self.failed or self.unsent or _unread(self.fetches))
+        return not (self.failed or self.unsent or self.misplaced or _unread(self.fetches))
 
     def lines(self) -> list[str]:
         """
         Tell what became of the apps.
 
-        :return: How many changed, were in place already, failed, naming the first ten, and
-            weren't sent: a line for each that isn't none.
+        :return: How many changed, were in place already, failed, naming the first ten, weren't
+            sent, and show another rank on Steam: a line for each that isn't none.
         """
         if not (self.done or self.failed or self.unsent):
             return [f"Nothing to change: {self.write.already(len(self.unchanged))}."]
@@ -339,6 +341,11 @@ class WriteReport:
         if self.unsent:
             lines.append(
                 f"{app_count(self.unsent)} {'was' if self.unsent == 1 else 'were'}n't sent."
+            )
+        if self.misplaced:
+            lines.append(
+                f"Steam shows another rank for {app_count(self.misplaced)}: rank again to send "
+                "the rest, or undo."
             )
         return lines
 
@@ -617,6 +624,22 @@ def _merge(report: SyncReport, after: SyncReport) -> None:
     report.load.merge(after.load)
 
 
+def _misplaced(engine: Engine, sent: Iterable[Planned]) -> int:
+    """
+    Count the apps a ranking sent that don't have their new rank.
+
+    Steam answers for the whole order at once, and nothing says that it took every app of it.
+
+    :param engine: The profile database, with the list as fetched after the ranking.
+    :param sent: The apps sent.
+    :return: How many are on the wishlist with another number.
+    """
+    with engine.connect() as connection:
+        items = connection.execute(select(WishlistItem.appid, WishlistItem.priority))
+        numbers = {row.appid: row.priority for row in items}
+    return sum(numbers.get(each.appid, each.rank) != each.rank for each in sent)
+
+
 async def apply_write(
     profile: OpenProfile,
     transport: Transport,
@@ -673,4 +696,6 @@ async def apply_write(
     report.unsent = len(plan.changing) - len(report.done) - len(report.failed)
     with _telling(fetches):
         _merge(fetches, await fetch())
+    if write.action is WriteAction.WISHLIST_RANK and report.done and not _unread(fetches):
+        report.misplaced = _misplaced(profile.engine, plan.changing)
     return report

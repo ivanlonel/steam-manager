@@ -647,6 +647,40 @@ def test_a_failed_ranking_is_logged_whole(
     assert report.fetches.fetched["wishlist"] == 2
 
 
+def test_a_ranking_steam_took_in_part_is_told(profile: OpenProfile) -> None:
+    """Steam saying yes isn't proof: the list fetched at the end has to show every new rank."""
+
+    def partly(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path != "/wishlist/action":
+            return None
+        steam.wishlist = {10: 1, 70: 2, 400: 3, 620: 4}  # asked for 620, 400, 70, 10
+        return httpx2.Response(200, json={"data": {"result": 1}})
+
+    steam = FakeSteam(wishlist=[10, 70, 400, 620], fail=partly)
+    load(profile, steam)
+
+    report = applied(profile, steam, RANK, [620, 400, 70, 10])
+
+    assert not report.complete
+    assert report.lines() == [
+        "Ranked 4 apps.",
+        "Steam shows another rank for 4 apps: rank again to send the rest, or undo.",
+    ]
+
+
+def test_a_ranking_isnt_blamed_for_an_app_gone_since(profile: OpenProfile) -> None:
+    """An app that left the wishlist during the run has no rank to show."""
+
+    def bought(request: httpx2.Request) -> None:
+        if request.url.path == "/wishlist/action":
+            steam.wishlist = {10: 1, 70: 2}
+
+    steam = FakeSteam(wishlist=[10, 70, 400], fail=bought)
+    load(profile, steam)
+
+    assert applied(profile, steam, RANK, [400, 70, 10]).complete
+
+
 def test_a_ranking_cut_off_stays_unanswered(profile: OpenProfile) -> None:
     """The rows are in the log before the request leaves, so a Stop loses no old rank."""
     steam = FakeSteam(wishlist={620: 2, 400: 7})

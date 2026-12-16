@@ -897,6 +897,13 @@ the web interface joins their sections as it lands.
     ranking, and is logged as one, so undoing twice redoes. It puts back the order, not the numbers Steam
     skipped nor an app's being unranked. The last ranking is the last one logged as `done`, or whose answer was
     lost but whose rank the wishlist shows: Steam was sent only numbers it didn't have.
+  - A ranking and an undo refuse a wishlist fetched before the last write the log has for it, and name the
+    sync to run (the review of #94): a run cut off before its closing fetch leaves the old order, off which
+    kept ranks and the ranking to undo would be read wrong. One fetched in the same second is the new one
+    when it shows a rank that write gave.
+  - Steam answers for an order at once, and nothing proves that it took every pair. So the run compares the
+    list its closing fetch brings with the ranks sent, counts the apps that show another, and isn't
+    complete (the review of #94).
 
 ### Later milestones
 
