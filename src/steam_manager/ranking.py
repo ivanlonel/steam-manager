@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Final, NamedTuple
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from steam_manager.answers import Kind
 from steam_manager.db.reports.wishlist import rank_order
@@ -91,10 +91,11 @@ class RankPlan:
         """
         moved, sent = self.moved, self.sent
         if not sent:
-            return ["Nothing to change: the wishlist is in this order already."]
-        lines = ["No app changes rank."]
+            return ["Nothing to change: at the last sync, the wishlist was in this order already."]
+        lines = ["As of the last sync, no app changes rank."]
         if moved:
-            lines = [f"{len(moved)} of {len(self.apps)} apps change rank{':' if named else '.'}"]
+            count = f"{len(moved)} of {len(self.apps)} apps"
+            lines = [f"As of the last sync, {count} change rank{':' if named else '.'}"]
             lines += [
                 f"  {app.rank}. {app.appid} {app.name or NOT_FETCHED}, now {app.now}"
                 for app in moved[:named]
@@ -246,6 +247,7 @@ def last_ranking(engine: Engine) -> str | None:
 
     One whose answer never came, logged as unanswered or failed, counts when the wishlist shows a
     rank it gave: an app is sent only for a number it doesn't have, so Steam took it after all.
+    One that Steam refused (with an ``EResult``) never does, whatever the wishlist shows.
 
     :param engine: The profile database.
     :return: When it was sent, in UTC, which names its rows in the write log; or ``None``.
@@ -255,7 +257,13 @@ def last_ranking(engine: Engine) -> str | None:
         .outerjoin(WishlistItem, WishlistItem.appid == SteamWrite.appid)
         .where(
             SteamWrite.action == RANK_ACTION,
-            or_(SteamWrite.outcome == "done", WishlistItem.priority == SteamWrite.rank),
+            or_(
+                SteamWrite.outcome == "done",
+                and_(
+                    WishlistItem.priority == SteamWrite.rank,
+                    SteamWrite.outcome.not_like("failed: EResult %"),
+                ),
+            ),
         )
         .order_by(SteamWrite.writeid.desc())
         .limit(1)

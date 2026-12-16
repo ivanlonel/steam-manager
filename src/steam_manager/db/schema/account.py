@@ -25,7 +25,7 @@ class WishlistItem(SteamBase):
     position: Mapped[int] = mapped_column(unique=True)
     """Its place in the order Steam answered with."""
     priority: Mapped[int | None]
-    """Its rank on the wishlist, or blank when unranked."""
+    """The number Steam keeps for its rank, which can skip some; blank when unranked."""
     date_added: Mapped[str | None]
     """When it was added."""
 

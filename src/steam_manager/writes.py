@@ -23,6 +23,7 @@ from sqlalchemy.exc import OperationalError
 
 from steam_manager.answers import Kind
 from steam_manager.db.engine import is_busy
+from steam_manager.db.reports.wishlist import rank_order
 from steam_manager.db.schema.account import (
     FollowedApp,
     IgnoredApp,
@@ -243,8 +244,13 @@ class Planned:
         match self.before:
             case {"reason": reason}:
                 return f"{self}, ignored as {reason}"
-            case {"priority": rank, "date_added": added, "wishlist_categories": [*names]}:
-                parts = [str(self), f"rank {rank}" if rank else "unranked"]
+            case {
+                "rank": rank,
+                "priority": priority,
+                "date_added": added,
+                "wishlist_categories": [*names],
+            }:
+                parts = [str(self), f"rank {rank}" if priority else "unranked"]
                 parts += [f"added {str(added)[:10]}"] if added else []
                 named = [str(name or "a category without a name") for name in names]
                 parts += [f"in {', '.join(named)}"] if named else []
@@ -384,13 +390,15 @@ def _held(connection: Connection, step: Step) -> dict[int, dict[str, object]]:
     for row in connection.execute(placed.order_by(WishlistCategory.name)):
         categories[row.appid].append(row.name)
     items = select(WishlistItem.appid, WishlistItem.priority, WishlistItem.date_added)
+    ranked = connection.execute(items.order_by(*rank_order(WishlistItem)))
     return {
         row.appid: {
+            "rank": rank,  # as the store's page counts it; Steam's own number can skip some
             "priority": row.priority,
             "date_added": row.date_added,
             "wishlist_categories": categories[row.appid],
         }
-        for row in connection.execute(items)
+        for rank, row in enumerate(ranked, start=1)
     }
 
 
