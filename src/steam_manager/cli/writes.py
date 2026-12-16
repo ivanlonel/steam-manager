@@ -9,11 +9,11 @@ lazy from pathlib import Path
 
 from cyclopts import App
 
-from steam_manager.actions.writes import keep_ranking, ranking_plan, run_write
+from steam_manager.actions.writes import asked_ranking, keep_ranking, ranking_plan, run_write
 from steam_manager.cli.common import asked, fail, organizing, printed, refusing
 from steam_manager.cli.output import stderr_progress
 from steam_manager.organize.common import UserDataError
-from steam_manager.profiles import Ranking, read_settings
+from steam_manager.profiles import read_settings
 from steam_manager.ranking import last_ranking, order_before, plan_ranking
 from steam_manager.steam.store import appid_from
 from steam_manager.steam.writes import IgnoreReason
@@ -21,30 +21,9 @@ from steam_manager.writes import Write, WriteAction, plan_write
 
 if TYPE_CHECKING:
     from steam_manager.actions.context import Context
+    from steam_manager.profiles import Ranking
 
 __all__ = ["register"]
-
-
-def _ranking(kept: Ranking | None, by: str | None, keep: str | None) -> Ranking:
-    """
-    Read the ranking asked, each part left out being the profile's own.
-
-    :param kept: The profile's ranking, if it keeps one.
-    :param by: The order given, if any.
-    :param keep: The ranks to keep given, if any.
-    :return: The ranking.
-    :raise UserDataError: When there is no order.
-    """
-    if by is None:
-        if kept is None:
-            message = (
-                'the profile keeps no ranking yet: give its order with --by, such as --by "name"'
-            )
-            raise UserDataError(message)
-        by = kept.by
-    if keep is None:
-        keep = kept.keep if kept else ""
-    return Ranking(by=by.strip(), keep=keep.strip())
 
 
 class _Writes:
@@ -169,7 +148,13 @@ class _Writes:
                     f"{last_ranking(opened.engine)} UTC."
                 )
             else:
-                ranking = _ranking(read_settings(opened.folder).ranking, by, keep)
+                ranking = asked_ranking(read_settings(opened.folder).ranking, by, keep)
+                if ranking is None:
+                    message = (
+                        "the profile keeps no ranking yet: give its order with --by, "
+                        'such as --by "name"'
+                    )
+                    raise UserDataError(message)
                 plan = ranking_plan(opened.engine, ranking)
                 keeping = f", keeping ranks {ranking.keep}" if ranking.keep else ""
                 heading = f"Rank the wishlist by {ranking.by}{keeping}."

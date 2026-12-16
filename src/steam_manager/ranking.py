@@ -81,25 +81,26 @@ class RankPlan:
         """The apps whose number changes, so the ones to send: one can keep its rank."""
         return [app for app in self.apps if app.rank != app.priority]
 
-    def lines(self) -> list[str]:
+    def lines(self, *, named: int = _SHOWN) -> list[str]:
         """
         Tell the preview, for the user to agree to.
 
-        :return: How many apps change rank, the first ten with both ranks, how many more, and how
-            many others are only renumbered; or one line when nothing would change.
+        :param named: How many of the apps that change rank to name; 0 leaves them to a table.
+        :return: How many apps change rank, the first of them with both ranks, how many more, and
+            how many others are only renumbered; or one line when nothing would change.
         """
         moved, sent = self.moved, self.sent
         if not sent:
             return ["Nothing to change: the wishlist is in this order already."]
         lines = ["No app changes rank."]
         if moved:
-            lines = [f"{len(moved)} of {len(self.apps)} apps change rank:"]
+            lines = [f"{len(moved)} of {len(self.apps)} apps change rank{':' if named else '.'}"]
             lines += [
                 f"  {app.rank}. {app.appid} {app.name or NOT_FETCHED}, now {app.now}"
-                for app in moved[:_SHOWN]
+                for app in moved[:named]
             ]
-        if len(moved) > _SHOWN:
-            lines.append(f"  ...and {len(moved) - _SHOWN} more")
+        if 0 < named < len(moved):
+            lines.append(f"  ...and {len(moved) - named} more")
         if still := sum(app.rank == app.now for app in sent):
             others = (
                 "other keeps its rank but is" if still == 1 else "others keep their rank but are"

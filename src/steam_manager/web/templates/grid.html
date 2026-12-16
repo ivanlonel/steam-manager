@@ -33,6 +33,7 @@
   </form>
   <div class="menus">
     <a href="{{ chart }}">Chart</a>
+    {% if ranking %}<a href="{{ ranking }}">Rank</a>{% endif %}
     <details id="chooser">
       <summary>Columns</summary>
       <ol id="columns"></ol>

@@ -25,12 +25,12 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, PackageLoader, StrictUndefined
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import DBAPIError, OperationalError
 
 from steam_manager.actions.context import reported
 from steam_manager.actions.sync import SyncOutcome, run_full_catalog, run_sync
-from steam_manager.actions.writes import run_write
+from steam_manager.actions.writes import asked_ranking, keep_ranking, ranking_plan, run_write
 from steam_manager.browse.app_page import STEAM_LISTS, app_images, app_sections, steam_lists
 from steam_manager.browse.grid import (
     DEFAULT_PAGE_SIZE,
@@ -60,7 +60,8 @@ from steam_manager.export import (
 )
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.organize.common import UserDataError, app_count, clean_name, unknown_apps
-from steam_manager.profiles import SettingsError, read_settings, save_settings
+from steam_manager.profiles import Ranking, SettingsError, read_settings, save_settings
+from steam_manager.ranking import last_ranking, order_before, plan_ranking
 from steam_manager.steam.store import API_LANGUAGES
 from steam_manager.steam.writes import IgnoreReason
 from steam_manager.sync import Step
@@ -88,6 +89,7 @@ if TYPE_CHECKING:
     from starlette.types import Scope
 
     from steam_manager.actions.context import Context
+    from steam_manager.ranking import RankPlan
     from steam_manager.sync import Progress
     from steam_manager.web.syncs import What, Work
 
@@ -221,6 +223,17 @@ class _Writing(_Chosen):
             message = "a ranking takes the whole wishlist, not chosen apps"
             raise ValueError(message)
         return action
+
+
+class _Ranked(BaseModel):
+    """The wishlist's new order, as the Ranking page showed it."""
+
+    appids: Annotated[list[int], Field(min_length=1)]
+    """Its apps, in that order."""
+    order: str = ""
+    """The ORDER BY that gave it, for the profile to keep; empty for an undo, which it doesn't."""
+    keep: str = ""
+    """The ranks whose apps stayed."""
 
 
 class _Syncing(BaseModel):
@@ -381,6 +394,7 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     _syncing(app, served, templates, context, runs)
     _syncing_apps(app, served, context, runs)
     _writing_to_steam(app, served, context, runs)
+    _ranking(app, served, templates, context, saving=saving, runs=runs)
     profile_routes(
         app, served=served, templates=templates, context=context, saving=saving, runs=runs
     )
@@ -470,6 +484,10 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "statuses": [each for each, _ in statuses.listed(profile.reader)],
             "lists": [each for each, _ in custom_lists.listed(profile.reader)],
             "chart": f"/p/{steamid}/chart/{quoted}?{urlencode({'where': where, 'order': order})}",
+            # The whole wishlist is ranked, whatever the filter keeps.
+            "ranking": f"/p/{steamid}/ranking{f'?{urlencode({"order": order})}' if order else ''}"
+            if name == "v_wishlist"
+            else None,
             "config": config,
         }
         return templates.TemplateResponse(request, "grid.html", context)
@@ -1178,4 +1196,86 @@ def _writing_to_steam(
             steamid,
             "write",
             lambda progress: run_write(context, profile.folder, write, appids, progress=progress),
+        )
+
+
+def _ranking(
+    app: FastAPI,
+    served: Mapping[int, WebProfile],
+    templates: Jinja2Templates,
+    context: Context,
+    *,
+    saving: threading.Lock,
+    runs: Runs,
+) -> None:
+    """
+    Serve the Ranking page, which previews a new order for the wishlist, and send that order.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param templates: The pages' templates.
+    :param context: What the writes run with.
+    :param saving: Held while the profile's settings file is rewritten.
+    :param runs: The syncs and writes.
+    """
+
+    @app.get("/p/{steamid}/ranking")
+    def ranking_page(
+        request: Request,
+        steamid: int,
+        *,
+        order: str | None = None,
+        keep: str | None = None,
+        undo: bool = False,
+    ) -> Response:
+        profile = served_profile(served, steamid)
+        ranking = asked_ranking(read_settings(profile.folder).ranking, order, keep)
+        plan: RankPlan | None = None
+        refusal, to_sync = "", False
+        try:
+            if undo:
+                plan = plan_ranking(profile.reader, order_before(profile.reader))
+            elif ranking is not None:
+                plan = ranking_plan(profile.reader, ranking)
+        except (UserDataError, QueryError) as error:
+            refusal = str(error)
+            to_sync = isinstance(error, UserDataError) and bool(error.advice)  # names that sync
+        page = {
+            "settings": profile.settings,
+            "order": ranking.by if ranking else "",
+            "keep": ranking.keep if ranking else "",
+            "undo": undo,
+            "before": last_ranking(profile.reader),
+            "plan": plan,
+            "refusal": refusal,
+            "to_sync": to_sync,
+        }
+        # Back from the Sync page asks for it again: the run just changed what it shows.
+        return templates.TemplateResponse(
+            request,
+            "ranking.html",
+            page,
+            status_code=400 if refusal else 200,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/p/{steamid}/ranking")
+    def rank(steamid: int, asked: _Ranked) -> Response:
+        if (refusal := _running_refusal(runs)) is not None:
+            return refusal  # before the ranking is kept, which a start couldn't follow
+        with saving:
+            # Found under the lock a removal takes it out under, as a settings save finds it.
+            folder = served_profile(served, steamid).folder
+            if asked.order:
+                try:
+                    keep_ranking(folder, Ranking(by=asked.order, keep=asked.keep))
+                except SettingsError as error:
+                    return refused(error)
+        write = Write(WriteAction.WISHLIST_RANK)
+        return _started(
+            runs,
+            steamid,
+            "write",
+            # The order shown, not its ORDER BY: a sync in between could make that give another.
+            lambda progress: run_write(context, folder, write, asked.appids, progress=progress),
         )
