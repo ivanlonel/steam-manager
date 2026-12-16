@@ -5,6 +5,7 @@
 import asyncio
 import json
 import re
+import time
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
@@ -255,6 +256,19 @@ def test_plan_sorts_the_apps_by_their_category(
     assert (plan.unchanged, plan.off_wishlist) == (unchanged, off)
     assert all(each.before is None for each in plan.changing)
     assert (plan.write.category, plan.write.create, plan.categoryid) == ("Co-op", False, 7)
+
+
+def test_a_category_is_planned_for_every_catalog_app(profile: OpenProfile) -> None:
+    """A wide filter over v_games, few of its apps on the wishlist, doesn't hold up the page."""
+    load(profile, sorted_wishlist(620))
+    began = time.monotonic()
+
+    plan = plan_write(profile.engine, PUT, range(1, 100_001))
+
+    took = time.monotonic() - began
+    assert ([each.appid for each in plan.changing], plan.unchanged) == ([70, 400], [620])
+    assert len(plan.off_wishlist) == 99_997
+    assert took < 10  # under 1 s, or over 20 s when each app is looked for in a list
 
 
 def test_only_a_write_told_to_creates_a_category(profile: OpenProfile) -> None:
