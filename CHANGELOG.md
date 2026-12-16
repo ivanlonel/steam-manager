@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Command line: `wishlist category add` and `remove` put wishlisted apps in one of Steam's wishlist categories and take them out; `match` makes a category hold exactly the apps an SQL filter keeps; `rename` renames one, and `notify` turns its notifications on or off. Steam can't delete a category, so a name the wishlist doesn't have is refused without `--create`.
 - Reports: `v_steam_writes` shows the write log, which the profile now keeps: every app those commands sent, when, what became of it, the rank a ranking gave it, the wishlist category it was put in or taken out of, and what the change lost, such as a wishlist item's rank, date and categories.
 - Web interface: a grid's Steam menu changes the ticked rows, or every row the filter keeps, on the account's lists on Steam, and an app's page shows which lists it is on and changes them. Each shows the preview and asks first, then runs on the Sync page.
+- Web interface: the same menu and an app's page put wishlisted apps in a wishlist category and take them out, and the menu makes a category match the filter. The Statuses and lists page renames the categories and switches their notifications.
 - Web interface: **Rank**, on the `v_wishlist` grid, opens the Ranking page, which shows every app's new and current rank for an ORDER BY and the ranks to keep, and sends that order to Steam or puts back the one from before the last ranking.
 - Reports: `v_achievement_status` names each app, and `v_wishlist_category_size` each category.
 - Reports: `v_games` shows every column the database holds once per app after its own: the store data, the short texts, the three review summaries, the best offer and its home price, the other sources' figures, and the library, achievement, wishlist and ignored details.
@@ -28,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Web interface: **Organize** and **Sync**, for every row the filter keeps, say `apply the filter first` while the WHERE box holds a filter not applied. They worked on the rows of the last one applied.
+- Web interface: after Back, **Organize** offers the lists again when it is set to change a custom list. It offered the statuses.
 - Command line: a question whose input ends without an answer, as with `< NUL` on Windows or Ctrl-D, exits 1 and says to confirm with `--yes`. It exited 0, as after a no.
 - Web interface: a page of a profile whose `settings.json` can't be read, or a column choice that can't be saved, says why instead of `Internal Server Error`.
 - Web interface: a sign-in cancelled before Steam answered its beginning no longer goes on waiting in the server, nor, begun with the password, ends the sign-in the profile had; and a sign-in waiting in two tabs no longer hides one tab's QR code.

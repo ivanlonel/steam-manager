@@ -193,16 +193,26 @@ another program is writing this profile's files: try again once it ends
 
 ## Changing your lists on Steam
 
-Signed in, the browser adds apps to the wishlist or removes them, follows or unfollows them, and
-ignores them or stops, as the commands do ([Changing your lists on Steam](steam-writes.md)):
+Signed in, the browser adds apps to the wishlist or removes them, sorts them into its categories,
+follows or unfollows them, and ignores them or stops, as the commands do ([Changing your lists on Steam](steam-writes.md)):
 
 - **Steam**, beside **Sync** on a grid whose rows name apps, changes the **Ticked rows**, or **Every
   row the filter keeps**. To prune the wishlist, filter `v_wishlist` down to what should go, then
   remove every row the filter keeps.
+- The same menu sorts wishlisted apps into Steam's
+  [wishlist categories](steam-writes.md#wishlist-categories). **Put in a wishlist category** and
+  **Take out of a wishlist category** take its **Name**. **Match a wishlist category to the filter**
+  makes it hold exactly the rows the filter keeps, so it never takes ticked rows: the filter's other
+  pages, and the rest of the category, would go unseen. A name the wishlist doesn't have creates the
+  category, and the preview says so first, as Steam can't delete one.
 - The **Steam** section of an app's page says whether the app is on the wishlist, followed or ignored,
-  and why, as the last sync left them, with a button for each change that would do something.
+  and why, as the last sync left them, with a button for each change that would do something. For an
+  app on the wishlist it also shows its categories, each with **Take out**, and a box to put it in
+  another.
+- [Statuses and lists](#statuses-and-lists) renames the wishlist's categories and turns Steam's
+  notifications about their apps on or off.
 
-Either first shows the command's preview and asks; nothing reaches Steam until you agree. A run then
+Each first shows the command's preview and asks; nothing reaches Steam until you agree. A run then
 sends exactly the apps previewed, on the Sync page, which shows its parts and ends with the command's
 summary. **Stop** there sends nothing more, but what was already sent stays changed:
 
@@ -259,6 +269,10 @@ commands do to the sets themselves ([Tracking statuses and custom lists](trackin
 - Each custom list, with how many apps it holds. **Rename** keeps its apps. **Delete** asks first
   when it holds apps, such as `Delete the list Co-op and its 12 apps?`.
 - **Create a list** creates an empty one.
+- Each [wishlist category](steam-writes.md#wishlist-categories), with how many apps it holds. **Rename**
+  renames it on Steam, and **Turn notifications on** or **off** switches Steam's notifications about
+  its apps. Each asks first, then runs on the Sync page. Putting an app in a category is what creates
+  one, from a grid or an app's page.
 
 A name taken, or one holding a control character, is refused with the reason, and a busy database
 gets the same answer as organizing apps.
