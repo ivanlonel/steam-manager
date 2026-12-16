@@ -105,7 +105,11 @@ So after a sync brought new apps and scores, `steam-manager wishlist rank` alone
 and an option given replaces only its own part: `--keep ""` keeps no rank.
 
 The order sent is the one you saw. An app that left the wishlist since the last sync is skipped, and one
-that joined it goes last. Steam takes or refuses an order whole.
+that joined it goes last. Steam answers for the whole order at once. If the list fetched at the end still
+shows another rank for some apps, the summary counts them and the command exits 1.
+
+A run cut off before it fetched the list again leaves the old order here. Until a sync brings the new one,
+`wishlist rank` and its `--undo` refuse: they would read the kept ranks, and what to undo, off the old one.
 
 ## The write log
 
