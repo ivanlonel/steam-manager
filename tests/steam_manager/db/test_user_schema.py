@@ -12,7 +12,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
-from sqlalchemy import Engine, delete, event, exc, insert, select, update
+from sqlalchemy import Engine, delete, event, exc, insert, select, text, update
 
 from steam_manager.db.engine import open_database
 from steam_manager.db.user_schema import MIGRATIONS, DatabaseVersionError, upgrade_user_tables
@@ -125,6 +125,38 @@ def test_upgrade_creates_steam_write(engine: Engine) -> None:
     with engine.connect() as connection:
         assert connection.scalar(select(TrackedApp.tracking_status)) == "playing"
         assert connection.scalars(select(SteamWrite.writeid)).all() == []
+
+
+def test_upgrade_adds_the_logs_rank(engine: Engine) -> None:
+    """A log part 1 wrote gains the rank, and keeps its rows, though a view names no table."""
+    config = Config()
+    config.set_main_option("script_location", MIGRATIONS)
+    row = {
+        "written_at": "2026-12-15 20:11:00",
+        "action": "wishlist remove",
+        "appid": 620,
+        "outcome": "done",
+        "before": '{"priority":3}',
+    }
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0002")
+        connection.exec_driver_sql("CREATE VIEW mine AS SELECT * FROM no_such_table")
+        connection.execute(
+            text(
+                "INSERT INTO steam_write (written_at, action, appid, outcome, before) "
+                "VALUES (:written_at, :action, :appid, :outcome, :before)"
+            ),
+            row,
+        )
+        connection.commit()
+
+    assert upgrade_user_tables(engine) is True
+
+    with engine.connect() as connection:
+        kept = connection.execute(select(SteamWrite)).one()
+    assert (kept.appid, kept.before, kept.rank) == (620, '{"priority":3}', None)
 
 
 def test_a_current_database_is_left_alone(engine: Engine) -> None:

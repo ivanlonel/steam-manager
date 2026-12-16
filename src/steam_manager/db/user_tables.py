@@ -118,3 +118,5 @@ class SteamWrite(UserBase):
     What the change loses, as a JSON object: a wishlist item's priority, date and categories, or
     why the app was ignored. ``None`` when it loses nothing.
     """
+    rank: Mapped[int | None]
+    """The rank a ranking gave the app, or ``None`` for any other action."""
