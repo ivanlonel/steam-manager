@@ -3,7 +3,7 @@
 import pytest
 
 from steam_manager.actions.context import ProfileChoiceError
-from steam_manager.cli.common import confirm, refusing
+from steam_manager.cli.common import asked, confirm, refusing
 from steam_manager.organize.common import UserDataError
 from steam_manager.profiles import SettingsError
 from steam_manager.steam.store import NotAnAppError
@@ -21,12 +21,19 @@ def test_confirm_agrees_on_a_yes(
     assert capsys.readouterr().out == "Go? [y/N] "
 
 
-@pytest.mark.parametrize("typed", ["n\n", "\n", "sure\n", ""])
+@pytest.mark.parametrize("typed", ["n\n", "\n", "sure\n"])
 def test_confirm_refuses_anything_else(monkeypatch: pytest.MonkeyPatch, typed: str) -> None:
-    """Anything but a yes, Enter alone or input that ended included, doesn't agree."""
+    """Anything but a yes, Enter alone included, is a no."""
     monkeypatch.setattr("sys.stdin", Terminal(typed))
 
-    assert not confirm("Go? [y/N] ")
+    assert confirm("Go? [y/N] ") is False
+
+
+def test_input_that_ends_answers_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On Windows the null device passes for a terminal, but nobody there can answer."""
+    monkeypatch.setattr("sys.stdin", Terminal(""))
+
+    assert asked("Go? [y/N] ", yes=False) is None
 
 
 @pytest.mark.parametrize(
