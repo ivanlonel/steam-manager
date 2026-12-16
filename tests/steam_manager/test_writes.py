@@ -367,13 +367,14 @@ def test_a_refused_app_is_logged_and_the_rest_go_on(profile: OpenProfile) -> Non
             10,
             ["Steam refused 10 changes in a row, the last one with: EResult 84"],
         ),
-        (
-            "followgame",
-            lambda: httpx2.Response(500, json=False),
-            10,
-            ["Steam refused 10 changes in a row, the last one with: nothing changed"],
-        ),
+        ("followgame", lambda: httpx2.Response(500, json=False), 12, []),
         ("followgame", lambda: httpx2.Response(404, text="null"), 12, []),
+        (
+            "AddToWishlist",
+            lambda: httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "2"}),
+            12,
+            [],
+        ),
     ],
 )
 def test_ten_refusals_in_a_row_end_the_run(
@@ -383,7 +384,7 @@ def test_ten_refusals_in_a_row_end_the_run(
     sent: int,
     stopped: list[str],
 ) -> None:
-    """Steam refusing every change, as a rate limit does, isn't asked on; apps it lacks are."""
+    """A refusal of every change, as a rate limit's, ends a run; one of one app alone doesn't."""
     steam = FakeSteam(
         wishlist=[],
         followed=[],
@@ -402,15 +403,16 @@ def test_ten_refusals_in_a_row_end_the_run(
 
 def test_a_change_between_refusals_goes_on(profile: OpenProfile) -> None:
     """Only refusals in a row end a run: nine, a change, then nine more are all sent."""
-    steam = FakeSteam(followed=[])
+    limited = httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "84"})
+    steam = FakeSteam(wishlist=[])
     steam.fail = lambda request: (
-        httpx2.Response(500, json=False)
-        if "followgame" in request.url.path and "appid=10&" not in f"{request.content.decode()}&"
+        limited
+        if "AddToWishlist" in request.url.path and b"%3A10%7D" not in request.content
         else None
     )
     load(profile, steam)
 
-    report = applied(profile, steam, FOLLOW, range(1, 20))
+    report = applied(profile, steam, ADD, range(1, 20))
 
     assert (report.done, len(report.failed), report.unsent) == ([10], 18, 0)
 

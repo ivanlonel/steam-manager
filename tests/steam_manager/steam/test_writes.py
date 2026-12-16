@@ -211,12 +211,12 @@ REFUSALS: Final[dict[str, tuple[str, Callable[[], httpx2.Response], str]]] = {
     "ignore": (
         "ignore",
         lambda: httpx2.Response(200, json={"success": False}),
-        "nothing changed",
+        "no reason given",
     ),
     "unignore, not the object asked for": (
         "unignore",
         lambda: httpx2.Response(200, json=[]),
-        "nothing changed",
+        "no reason given",
     ),
 }
 """Each refusal Steam gave, or could, with the write that meets it and the reason told."""

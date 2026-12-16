@@ -33,7 +33,7 @@ from steam_manager.db.schema.progress import LoadedAnswer
 from steam_manager.db.user_tables import SteamWrite
 from steam_manager.organize.common import BATCH, NOT_FETCHED, UserDataError, app_count, writing
 from steam_manager.steam.writes import (
-    NO_SUCH_APP,
+    ABOUT_ONE_APP,
     IgnoreReason,
     StoreLogin,
     WriteRefusedError,
@@ -523,7 +523,7 @@ async def _change_all(
     progress: Progress,
 ) -> None:
     """
-    Change the apps in turn, until ten in a row fail for anything but Steam having no such app.
+    Change the apps in turn, until ten in a row fail for more than what Steam says of one app.
 
     :param transport: Sends the requests.
     :param login: The account's login.
@@ -538,7 +538,7 @@ async def _change_all(
         for planned in changing:
             why = await _change(transport, login, engine, planned, report, now=now)
             part.advance(1)
-            in_a_row = 0 if why in {None, NO_SUCH_APP} else in_a_row + 1
+            in_a_row = 0 if why is None or why in ABOUT_ONE_APP else in_a_row + 1
             if in_a_row == _REFUSED:
                 report.fetches.stopped.append(
                     f"Steam refused {in_a_row} changes in a row, the last one with: {why}"
@@ -595,9 +595,9 @@ async def apply_write(
     Change the account's list on Steam, an app at a time, logging each.
 
     An app Steam refuses, or whose request fails, doesn't stop the others; ten in a row do, unless
-    Steam has no such apps, and so does a host that stops, or another program holding the
-    database. Without the list as Steam has it now, nothing is sent. Cancelled, it sends nothing
-    more, and the log keeps every app sent, with what it loses.
+    Steam has no such apps or they are so already, and so does a host that stops, or another
+    program holding the database. Without the list as Steam has it now, nothing is sent.
+    Cancelled, it sends nothing more, and the log keeps every app sent, with what it loses.
 
     :param profile: The open profile.
     :param transport: Sends the requests.
