@@ -13,13 +13,17 @@ from hypothesis import strategies as st
 
 from steam_manager.steam.writes import (
     IgnoreReason,
+    Sorted,
     StoreLogin,
     WriteRefusedError,
     add_to_wishlist,
     follow,
     ignore,
+    notify_category,
     remove_from_wishlist,
+    rename_category,
     reorder_wishlist,
+    sort_in_category,
 )
 from steam_manager.transport import RequestFailedError
 from tests._fakes import FakeClock, transport_for
@@ -44,7 +48,7 @@ IGNORE: Final = "https://store.steampowered.com/recommended/ignorerecommendation
 RANK: Final = "https://store.steampowered.com/wishlist/action"
 """Where ranking the wishlist goes."""
 
-type Send = Callable[[Transport, StoreLogin], Awaitable[None]]
+type Send = Callable[[Transport, StoreLogin], Awaitable[object]]
 """One write about :data:`APPID`, given what sends it and the login."""
 
 SENDS: Final[dict[str, Send]] = {
@@ -57,6 +61,17 @@ SENDS: Final[dict[str, Send]] = {
     ),
     "unignore": lambda transport, login: ignore(transport, login, APPID, None),
     "rank": lambda transport, login: reorder_wishlist(transport, login, {APPID: 1, 400: 2}),
+    "put in": lambda transport, login: sort_in_category(
+        transport, login.token, [APPID, 400], 100001, remove=False
+    ),
+    "create": lambda transport, login: sort_in_category(
+        transport, login.token, [APPID], "Co-op", remove=False
+    ),
+    "take out": lambda transport, login: sort_in_category(
+        transport, login.token, [APPID], 100001, remove=True
+    ),
+    "rename": lambda transport, login: rename_category(transport, login.token, 100001, "Duo"),
+    "notify": lambda transport, login: notify_category(transport, login.token, 100001, on=True),
 }
 """Every write."""
 
@@ -113,6 +128,105 @@ def test_a_wishlist_write_posts_the_appid_with_the_token(name: str, method: str)
     assert str(request.url.copy_with(query=None)) == f"{WISHLIST}/{method}/v1/"
     assert dict(request.url.params) == {"access_token": "secret-token"}
     assert json.loads(form(request)["input_json"]) == {"appid": APPID}
+
+
+def sorted_answer(**apps: list[int]) -> httpx2.Response:
+    r"""
+    Answer as Steam does to apps put in a category, recorded live on 2026-12-16.
+
+    :param \*\*apps: The lists it sends, ``appids_updated`` and ``appids_failed``: none when empty.
+    :return: The answer.
+    """
+    category = {
+        "categoryid": "100001",
+        "name": "Co-op",
+        "item_count": 2,
+        "notification_opt_in": False,
+    }
+    body = {"response": {"category": category, **apps}}
+    return httpx2.Response(200, json=body, headers={"x-eresult": "1"})
+
+
+@pytest.mark.parametrize(
+    ("name", "method", "asked"),
+    [
+        (
+            "put in",
+            "SetWishlistItemCategoryBulk",
+            {"appids": [APPID, 400], "categoryid": "100001", "remove": False},
+        ),
+        (
+            "create",
+            "SetWishlistItemCategoryBulk",
+            {"appids": [APPID], "category_name": "Co-op", "remove": False},
+        ),
+        (
+            "take out",
+            "SetWishlistItemCategoryBulk",
+            {"appids": [APPID], "categoryid": "100001", "remove": True},
+        ),
+        ("rename", "RenameWishlistCategory", {"categoryid": "100001", "name": "Duo"}),
+        (
+            "notify",
+            "SetWishlistCategoryNotifications",
+            {"categories": [{"categoryid": "100001", "notification_opt_in": True}]},
+        ),
+    ],
+)
+def test_a_category_write_posts_its_input_with_the_token(
+    name: str, method: str, asked: dict[str, object]
+) -> None:
+    """A category goes by its id, as text, and only one to create by its name."""
+    request = sent(SENDS[name], sorted_answer())
+
+    assert request.method == "POST"
+    assert str(request.url.copy_with(query=None)) == f"{WISHLIST}/{method}/v1/"
+    assert dict(request.url.params) == {"access_token": "secret-token"}
+    assert json.loads(form(request)["input_json"]) == asked
+
+
+@pytest.mark.parametrize(
+    ("lists", "failed"),
+    [
+        ({"appids_updated": [APPID, 400]}, set()),
+        ({"appids_updated": [400], "appids_failed": [APPID]}, {APPID}),
+        ({}, set()),  # a repeat: the apps were so already
+    ],
+)
+def test_sorting_tells_the_category_and_the_apps_steam_passed_over(
+    lists: dict[str, list[int]], failed: set[int]
+) -> None:
+    """The answer gives the id of a category just created, and the apps it didn't take."""
+
+    async def put_in() -> Sorted:
+        transport = transport_for(lambda _: sorted_answer(**lists), FakeClock())
+        return await sort_in_category(
+            transport, "secret-token", [APPID, 400], "Co-op", remove=False
+        )
+
+    assert asyncio.run(put_in()) == Sorted(100001, frozenset(failed))
+
+
+@pytest.mark.parametrize(
+    ("name", "answered", "said"),
+    [
+        ("put in", wishlist_answer("8"), "refused category 100001: EResult 8"),
+        ("create", wishlist_answer("84"), "refused category Co-op: EResult 84"),
+        ("take out", wishlist_answer("1"), "refused category 100001: no category in the answer"),
+        ("rename", wishlist_answer("15"), "refused category 100001: EResult 15"),
+        ("notify", wishlist_answer("15"), "refused category 100001: EResult 15"),
+    ],
+)
+def test_a_refused_category_write_names_the_category(
+    name: str, answered: httpx2.Response, said: str
+) -> None:
+    """The refusal is about the category, so its message names it and no app."""
+    with pytest.raises(WriteRefusedError) as caught:
+        sent(SENDS[name], answered)
+
+    assert str(caught.value).startswith(f"{WISHLIST}/")
+    assert str(caught.value).endswith(said)
+    assert said.endswith(caught.value.reason)
 
 
 @pytest.mark.parametrize(
@@ -178,7 +292,7 @@ def test_a_refused_ranking_names_no_app(answer: object, reason: str) -> None:
     with pytest.raises(WriteRefusedError) as caught:
         sent(SENDS["rank"], httpx2.Response(200, json=answer))
 
-    assert (caught.value.appid, caught.value.reason) == (None, reason)
+    assert caught.value.reason == reason
     assert str(caught.value) == f"{RANK} refused the order: {reason}"
 
 
@@ -230,7 +344,7 @@ def test_a_refusal_is_told_at_once(case: str) -> None:
     with pytest.raises(WriteRefusedError) as caught:
         sent(SENDS[name], answered())
 
-    assert (caught.value.appid, caught.value.reason) == (APPID, reason)
+    assert caught.value.reason == reason
     assert str(caught.value).startswith("https://")
     assert str(caught.value).endswith(f" refused app {APPID}: {reason}")
 

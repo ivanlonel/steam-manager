@@ -1,10 +1,11 @@
-"""Change the signed-in account's lists on Steam: its wishlist, followed and ignored apps."""
+"""Change the signed-in account's lists on Steam: its wishlist, its follows and its ignores."""
 
 import json
 import secrets
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import TYPE_CHECKING, Final, Self
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final, NamedTuple, Self
 
 import httpx2
 
@@ -13,20 +14,25 @@ from steam_manager.steam.webapi import STORE, call, is_json
 from steam_manager.transport import endpoint_of
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Collection, Mapping, Sequence
 
     from steam_manager.transport import Transport
 
 __all__ = [
     "ABOUT_ONE_APP",
+    "CATEGORY_BATCH",
     "IgnoreReason",
+    "Sorted",
     "StoreLogin",
     "WriteRefusedError",
     "add_to_wishlist",
     "follow",
     "ignore",
+    "notify_category",
     "remove_from_wishlist",
+    "rename_category",
     "reorder_wishlist",
+    "sort_in_category",
 ]
 
 _NO_SUCH_APP: Final = "no such app"
@@ -37,6 +43,8 @@ _WISHLIST_REFUSALS: Final = {"2": "already on it", "42": "already off it", "8": 
 """Why it refuses a wishlist write, by its ``x-eresult`` (recorded live on 2026-12-15)."""
 ABOUT_ONE_APP: Final = frozenset({_NO_CHANGE, *_WISHLIST_REFUSALS.values()})
 """The refusals that tell of one app alone, so that Steam may well take the next."""
+CATEGORY_BATCH: Final = 256
+"""The most apps one request sorts into a category, as the store's wishlist page sends them."""
 
 
 class IgnoreReason(IntEnum):
@@ -85,47 +93,64 @@ class StoreLogin:
         return {"Cookie": cookies}
 
 
-class WriteRefusedError(Exception):
-    """Steam refused to change one app, or the wishlist's order, which stays as it was."""
+class Sorted(NamedTuple):
+    """What Steam made of apps put in a category, or taken out of it."""
 
-    def __init__(self, response: httpx2.Response, appid: int | None, reason: str) -> None:
+    categoryid: int
+    """The category, which the request created when it named a new one."""
+    failed: frozenset[int]
+    """The apps it passed over, such as one off the wishlist; not those already so."""
+
+
+class WriteRefusedError(Exception):
+    """Steam refused to change an app, a category or the wishlist's order: it stays as it was."""
+
+    def __init__(self, response: httpx2.Response, what: str, reason: str) -> None:
         """
-        Name the endpoint and the app, never the URL's query string.
+        Name the endpoint and what it refused, never the URL's query string.
 
         :param response: Steam's answer.
-        :param appid: The app, or ``None`` for the whole order.
+        :param what: What it refused, such as ``app 620``.
         :param reason: Why, as far as the answer tells.
         """
-        what = "the order" if appid is None else f"app {appid}"
         super().__init__(f"{endpoint_of(response.url)} refused {what}: {reason}")
-        self.appid: int | None = appid
-        """The app, or ``None`` for the whole order."""
         self.reason: str = reason
         """Why, as far as the answer tells."""
 
 
-async def _write_wishlist(transport: Transport, method: str, token: str, appid: int) -> None:
+async def _write_wishlist(
+    transport: Transport,
+    method: str,
+    token: str,
+    asked: Mapping[str, object],
+    *,
+    what: str,
+    refusals: Mapping[str, str] = MappingProxyType({}),
+) -> httpx2.Response:
     """
     Send one of the wishlist's writes.
 
     :param transport: Sends the request.
     :param method: The method.
     :param token: The account's access token.
-    :param appid: The app.
-    :raise WriteRefusedError: When Steam refused the app.
+    :param asked: The method's input.
+    :param what: What it changes, for a refusal to name.
+    :param refusals: What is known of its refusals, by ``x-eresult``.
+    :return: Steam's answer.
+    :raise WriteRefusedError: When Steam refused it.
     """
     response = await call(
         transport,
         "IWishlistService",
         method,
         interval=ACCOUNT_INTERVAL,
-        input_json={"appid": appid},
+        input_json=asked,
         params={"access_token": token},
         post=True,
     )
     if (eresult := response.headers.get("x-eresult")) != "1":
-        reason = _WISHLIST_REFUSALS.get(eresult or "", f"EResult {eresult}")
-        raise WriteRefusedError(response, appid, reason)
+        raise WriteRefusedError(response, what, refusals.get(eresult or "", f"EResult {eresult}"))
+    return response
 
 
 async def add_to_wishlist(transport: Transport, token: str, appid: int) -> None:
@@ -138,7 +163,14 @@ async def add_to_wishlist(transport: Transport, token: str, appid: int) -> None:
     :raise WriteRefusedError: When Steam refused it: it is on it already, or there is no such
         app.
     """
-    await _write_wishlist(transport, "AddToWishlist", token, appid)
+    await _write_wishlist(
+        transport,
+        "AddToWishlist",
+        token,
+        {"appid": appid},
+        what=f"app {appid}",
+        refusals=_WISHLIST_REFUSALS,
+    )
 
 
 async def remove_from_wishlist(transport: Transport, token: str, appid: int) -> None:
@@ -150,7 +182,78 @@ async def remove_from_wishlist(transport: Transport, token: str, appid: int) -> 
     :param appid: The app.
     :raise WriteRefusedError: When Steam refused it, such as one already off it.
     """
-    await _write_wishlist(transport, "RemoveFromWishlist", token, appid)
+    await _write_wishlist(
+        transport,
+        "RemoveFromWishlist",
+        token,
+        {"appid": appid},
+        what=f"app {appid}",
+        refusals=_WISHLIST_REFUSALS,
+    )
+
+
+async def sort_in_category(
+    transport: Transport, token: str, appids: Sequence[int], category: int | str, *, remove: bool
+) -> Sorted:
+    """
+    Put wishlisted apps in a category, or take them out of it, all in one request.
+
+    :param transport: Sends the request.
+    :param token: The account's access token.
+    :param appids: The apps, up to :data:`CATEGORY_BATCH`.
+    :param category: The category's id, or the name of one to create. Steam can't delete a
+        category, so one that exists is never named.
+    :param remove: Whether to take them out.
+    :return: The category, and the apps Steam passed over.
+    :raise WriteRefusedError: When Steam refused the request whole.
+    """
+    which: dict[str, object] = (
+        {"category_name": category} if isinstance(category, str) else {"categoryid": str(category)}
+    )
+    what = f"category {category}"
+    response = await _write_wishlist(
+        transport,
+        "SetWishlistItemCategoryBulk",
+        token,
+        {"appids": list(appids), **which, "remove": remove},
+        what=what,
+    )
+    answer = response.json()["response"]
+    if "category" not in answer:
+        raise WriteRefusedError(response, what, "no category in the answer")
+    return Sorted(
+        int(answer["category"]["categoryid"]), frozenset(answer.get("appids_failed", ()))
+    )
+
+
+async def rename_category(transport: Transport, token: str, categoryid: int, name: str) -> None:
+    """
+    Give one of the wishlist's categories another name.
+
+    :param transport: Sends the request.
+    :param token: The account's access token.
+    :param categoryid: The category.
+    :param name: The new name.
+    :raise WriteRefusedError: When Steam refused it.
+    """
+    asked = {"categoryid": str(categoryid), "name": name}
+    what = f"category {categoryid}"
+    await _write_wishlist(transport, "RenameWishlistCategory", token, asked, what=what)
+
+
+async def notify_category(transport: Transport, token: str, categoryid: int, *, on: bool) -> None:
+    """
+    Turn the notifications about a category's apps on or off.
+
+    :param transport: Sends the request.
+    :param token: The account's access token.
+    :param categoryid: The category.
+    :param on: Whether to turn them on.
+    :raise WriteRefusedError: When Steam refused it.
+    """
+    asked = {"categories": [{"categoryid": str(categoryid), "notification_opt_in": on}]}
+    what = f"category {categoryid}"
+    await _write_wishlist(transport, "SetWishlistCategoryNotifications", token, asked, what=what)
 
 
 async def reorder_wishlist(
@@ -181,7 +284,7 @@ async def reorder_wishlist(
     answer = response.json()
     data = answer.get("data") if isinstance(answer, dict) else None
     if (result := data.get("result") if isinstance(data, dict) else None) != 1:
-        raise WriteRefusedError(response, None, f"EResult {result}")
+        raise WriteRefusedError(response, "the order", f"EResult {result}")
 
 
 async def _write_store(
@@ -236,7 +339,7 @@ async def follow(transport: Transport, login: StoreLogin, appid: int, *, on: boo
     )
     if response.json() is not True:
         reason = _NO_SUCH_APP if response.status_code == absent else _NO_CHANGE
-        raise WriteRefusedError(response, appid, reason)
+        raise WriteRefusedError(response, f"app {appid}", reason)
 
 
 async def ignore(
@@ -256,4 +359,4 @@ async def ignore(
         transport, "recommended/ignorerecommendation", login, appid, fields
     )
     if response.json() != {"success": True}:
-        raise WriteRefusedError(response, appid, "no reason given")
+        raise WriteRefusedError(response, f"app {appid}", "no reason given")
