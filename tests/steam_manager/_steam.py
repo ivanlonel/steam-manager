@@ -299,17 +299,17 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """
         Put apps in a category or take them out, as Steam did live on 2026-12-16.
 
-        An app already so is in neither list of the answer, and one off the wishlist failed. A name
-        no category has creates one; an id none has is refused, which wasn't tried live.
+        An app already so is in neither list of the answer, and one off the wishlist failed. Two
+        answers weren't tried live: an id no category has is refused, and a name always creates
+        one, even a name another has, so that a write which should send the id shows.
 
         :param asked: The request's ``input_json``.
         :return: The answer.
         """
         assert self.categories is not None
         if (name := asked.get("category_name")) is not None:
-            named = [each for each, category in self.categories.items() if category.name == name]
-            categoryid = named[0] if named else max(self.categories, default=100000) + 1
-            self.categories.setdefault(categoryid, FakeCategory(name, set()))
+            categoryid = max(self.categories, default=100000) + 1
+            self.categories[categoryid] = FakeCategory(name, set())
         elif (categoryid := int(asked["categoryid"])) not in self.categories:
             return httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "8"})
         apps = self.categories[categoryid].apps

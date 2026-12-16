@@ -9,7 +9,7 @@ import httpx2
 import pytest
 
 from steam_manager.answers import Kind
-from steam_manager.steam.webapi import call, has_response, item_answer, response_answer
+from steam_manager.steam.webapi import call, has_response, item_answer, refusal, response_answer
 from tests._fakes import FakeClock, answers, recorder, transport_for
 
 
@@ -164,3 +164,12 @@ def test_a_caller_check_runs_after_the_response_check() -> None:
 def test_has_response(body: str, problem: str | None) -> None:
     """A Web API answer must be JSON holding a ``response`` object."""
     assert has_response(httpx2.Response(200, text=body)) == problem
+
+
+@pytest.mark.parametrize(
+    ("headers", "why"),
+    [({}, None), ({"x-eresult": "1"}, None), ({"x-eresult": "84"}, "EResult 84")],
+)
+def test_refusal(headers: dict[str, str], why: str | None) -> None:
+    """A refused answer is told by its header alone: it comes as a 200, its response empty."""
+    assert refusal(httpx2.Response(200, json={"response": {}}, headers=headers)) == why

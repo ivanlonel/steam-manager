@@ -573,6 +573,37 @@ def test_a_category_takes_256_apps_a_request(profile: OpenProfile) -> None:
         assert set(connection.scalars(select(SteamWrite.before))) == {None}
 
 
+def test_a_known_category_goes_by_its_id(profile: OpenProfile) -> None:
+    """Sent by name, Steam could create a second one, which nothing can delete."""
+    steam = sorted_wishlist()
+    load(profile, steam)
+
+    write = Write(WriteAction.CATEGORY_ADD, category="co-op", create=True)
+    report = applied(profile, steam, write, [620])
+
+    sent = [params["input_json"] for path, params in steam.asked if SORT in path]
+    assert sent == [{"appids": [620], "categoryid": "7", "remove": False}]
+    assert report.complete
+
+
+@pytest.mark.parametrize(
+    "refused", ["GetWishlist/", "GetWishlistCategories/", "GetWishlistSortedFiltered/"]
+)
+def test_a_list_steam_refuses_to_give_isnt_empty(profile: OpenProfile, refused: str) -> None:
+    """A refusal comes as a 200 without a list: read as an empty one, it would create a second."""
+    load(profile, FakeSteam(wishlist=[620], categories={}))
+    steam = sorted_wishlist()
+    limited = httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "84"})
+    steam.fail = lambda request: limited if refused in request.url.path else None
+
+    write = Write(WriteAction.CATEGORY_ADD, category="Co-op", create=True)
+    report = applied(profile, steam, write, [620])
+
+    assert SORT not in steam.methods()
+    assert (report.unsent, report.complete) == (1, False)
+    assert len(steam.categories or {}) == 1
+
+
 def test_a_failed_creation_ends_the_run(profile: OpenProfile) -> None:
     """Its answer may be what was lost: asked by name again, Steam could create it twice."""
     apps = range(1, 301)
