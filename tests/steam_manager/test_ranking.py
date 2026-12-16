@@ -283,8 +283,8 @@ def test_a_wishlist_fetched_after_its_last_write_is_ranked(
     assert keep_places(engine, [50], [])[0] == 50
 
 
-LOST: Final = ("unanswered", "failed: HTTP 500")
-"""What the log says of a ranking whose answer never came: Steam may have taken it."""
+LOST: Final = ("unanswered", "failed: HTTP 500", "failed: EResult None")
+"""What the log says of a ranking with no answer, or one that tells nothing: it may be taken."""
 
 
 @pytest.mark.parametrize("outcome", [*LOST, "failed: EResult 15"])

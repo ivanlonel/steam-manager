@@ -73,8 +73,8 @@ had no plan. `main` is clean at 52f6e6b, level with `origin/main`; no pull reque
 
 **Files:** `web/signin.py`, `web/static/signin.js`, `tests/steam_manager/web/test_signin.py`. Each is seen failing first.
 
-- [ ] **Cancel comes too late:** `cancel` answers `{"dropped": false}` when no sign-in waited any more, and the page then reloads, so
-  it shows whether the profile is signed in.
+- [ ] **Cancel comes too late:** the poll that kept the sign-in answers `signed-in`, which the page obeys even once
+  cancelled: it reloads, so it shows the profile signed in.
 - [ ] **Cancel while one begins:** `qr` and `password` put a marker in `_pending` before they ask Steam, and replace it through
   `_settle`. If Cancel took the marker out, nothing is left waiting and the answer is `cancelled`.
 - [ ] **Profile removed meanwhile:** `_checked` looks the profile up again once it holds it, so a removed one answers 404 and keeps
