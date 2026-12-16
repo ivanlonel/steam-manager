@@ -386,8 +386,7 @@ async function busy(button, work) {
 // why, when no row is ticked, or the filter box holds one the rows don't show yet.
 function chosen(menu, verb) {
   if (menu.elements.scope.value !== "ticked") {
-    // A form sends a new line as CR LF, which the box reads back as LF.
-    if (whereBox.value !== config.where.replaceAll("\r\n", "\n")) {
+    if (whereBox.value !== whereBox.defaultValue) {
       showError("apply the filter first");
       return null;
     }
