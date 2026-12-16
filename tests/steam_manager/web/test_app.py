@@ -2010,7 +2010,7 @@ def test_ranking_page_shows_every_new_rank_then_sends_them(
     again = ranking.get(address)
     assert 'name="order" value="appid, &#39;&lt;&#39;"' in again.text
     assert 'name="keep" value="2"' in again.text
-    assert "Nothing to change: the wishlist is in this order already." in again.text
+    assert "Nothing to change: at the last sync, the wishlist was in this order" in again.text
     assert ranking_form(again.text) is None
     assert again.headers["cache-control"] == "no-store"
 
@@ -2055,15 +2055,69 @@ def test_ranking_page_undoes_the_last_ranking(
 def test_a_ranking_the_profile_cant_keep_isnt_sent(
     ranking: TestClient, profile: WebProfile, steam: FakeSteam
 ) -> None:
-    """Settings broken by hand since the preview are refused with why, before Steam is asked."""
+    """Settings broken by hand since the preview end the run with why, before Steam is asked."""
     form = ranking_form(ranking.get(f"/p/{STEAMID}/ranking?order=appid").text)
     (profile.folder / "settings.json").write_bytes(b"{")
 
-    answer = sent(ranking, "ranking", form)
+    assert sent(ranking, "ranking", form).status_code == 202
+    state = settled(ranking)
+
+    assert (state["what"], state["code"]) == ("write", 1)
+    assert "settings.json" in cast("list[str]", state["notes"])[0]
+    assert not steam.asked
+
+
+def test_a_ranking_refused_while_the_sign_in_changes_isnt_kept(tmp_path: Path) -> None:
+    """The profile keeps a ranking only once its run starts, not one a 409 turned away."""
+    store, auth = MemoryStore(), Auth(account=STEAMID)
+    remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+    clients: list[TestClient] = []
+    starts: list[int] = []
+
+    def racing(request: httpx2.Request) -> httpx2.Response | None:
+        if "RevokeToken" in request.url.path and not starts:
+            asked = {"order": "appid", "keep": "", "appids": [620]}
+            starts.append(sent(clients[0], "ranking", asked).status_code)
+        return auth(request)
+
+    profile = web_profile(tmp_path)
+    with serving(profile, tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        sent(client, "signout")
+
+    assert starts == [409]
+    assert read_settings(profile.folder).ranking is None
+
+
+@pytest.mark.parametrize("page", ["ranking", "grid/v_games"])
+def test_a_page_over_broken_settings_says_why(
+    client: TestClient, profile: WebProfile, page: str
+) -> None:
+    """A settings file broken by hand is named with its problem, not answered with a bare 500."""
+    path = profile.folder / SETTINGS_FILE
+    path.write_bytes(b"{not json")
+
+    answer = client.get(f"/p/{STEAMID}/{page}")
 
     assert answer.status_code == 400
-    assert "settings.json" in answer.json()["error"]
-    assert steam.wishlist == RANKED
+    assert str(path) in answer.json()["error"]
+
+
+def test_columns_that_cant_be_saved_say_why(
+    client: TestClient, profile: WebProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A settings file another program holds is named, as the settings form names it."""
+
+    def refuse(**_named: object) -> NoReturn:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("steam_manager.profiles.tempfile.mkstemp", refuse)
+    url = f"/p/{STEAMID}/columns/v_games"
+
+    answer = client.put(url, json={"columns": ["name"]}, headers={"Origin": LOCAL})
+
+    failed = f"can't save {profile.folder / SETTINGS_FILE}: Permission denied"
+    assert (answer.status_code, answer.json()) == (400, {"error": failed})
 
 
 @pytest.mark.parametrize(

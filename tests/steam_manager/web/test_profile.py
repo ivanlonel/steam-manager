@@ -213,10 +213,10 @@ def test_settings_that_cant_be_saved_leave_the_views_as_they_were(
 ) -> None:
     """A settings file that can't be replaced is named, and the views keep the old country."""
 
-    def refuse(_folder: Path, _settings: Settings) -> None:
+    def refuse(**_named: object) -> NoReturn:
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr("steam_manager.web.profile.save_settings", refuse)
+    monkeypatch.setattr("steam_manager.profiles.tempfile.mkstemp", refuse)
     path = profile.folder / SETTINGS_FILE
     before = (path.read_bytes(), view_sql(profile, "v_games"))
 
@@ -235,11 +235,11 @@ def test_a_failed_save_is_named_when_the_views_cant_go_back_yet(
     busy = waiting_writer(profile)
     with ExitStack() as held:
 
-        def refuse(_folder: Path, _settings: Settings) -> None:
+        def refuse(**_named: object) -> NoReturn:
             held.enter_context(write_locked(profile.folder / DATABASE_FILE))
             raise PermissionError(13, "Permission denied")
 
-        monkeypatch.setattr("steam_manager.web.profile.save_settings", refuse)
+        monkeypatch.setattr("steam_manager.profiles.tempfile.mkstemp", refuse)
         try:
             with TestClient(make_web_app([busy], web_context(tmp_path)), base_url=LOCAL) as client:
                 answer = save(client, FORM | {"home_country": "GB"})

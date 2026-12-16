@@ -1,11 +1,11 @@
 """Tests for the commands that change the account's lists on Steam."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 
 from steam_manager.credentials import SignIn, remember
-from steam_manager.profiles import DATABASE_FILE, Ranking, read_settings
+from steam_manager.profiles import DATABASE_FILE, SETTINGS_FILE, Ranking, read_settings
 from tests.steam_manager._accounts import ACCESS, GABEN, add_profile
 from tests.steam_manager._database import first_opened
 from tests.steam_manager._steam import FakeSteam
@@ -239,7 +239,7 @@ def test_wishlist_rank_shows_the_new_ranks_then_sends_the_order(
     assert steam.wishlist == {620: 1, 400: 2, 70: 3, 10: 4}
     assert capsys.readouterr().out.splitlines() == [
         "Rank the wishlist by appid DESC, keeping ranks 2.",
-        "Nothing to change: the wishlist is in this order already.",
+        "Nothing to change: at the last sync, the wishlist was in this order already.",
     ]
 
     assert run("wishlist", "rank", "--by", "appid", "--keep", "2", steam=steam) == 0
@@ -247,7 +247,7 @@ def test_wishlist_rank_shows_the_new_ranks_then_sends_the_order(
     assert steam.wishlist == {10: 1, 400: 2, 70: 3, 620: 4}
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "Rank the wishlist by appid, keeping ranks 2."
-    assert lines[1] == "2 of 4 apps change rank:"
+    assert lines[1] == "As of the last sync, 2 of 4 apps change rank:"
     assert lines[2].startswith("  1. 10 ")
     assert lines[2].endswith(", now 4")
     assert "Go ahead? [y/N] Ranked 2 apps." in lines
@@ -340,6 +340,24 @@ def test_wishlist_rank_answered_no_keeps_nothing(
     assert not steam.asked
     assert logged(folder) == []
     assert read_settings(folder).ranking is None
+
+
+def test_wishlist_rank_that_cant_be_kept_sends_nothing(
+    run: Run, folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """While another program holds settings.json, the command says so in one line."""
+    steam = ranked(run, capsys)
+
+    def refuse(**_named: object) -> NoReturn:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("steam_manager.profiles.tempfile.mkstemp", refuse)
+
+    assert run("wishlist", "rank", "--by", "appid", "--yes", steam=steam) == 1
+
+    failed = f"error: can't save {folder / SETTINGS_FILE}: Permission denied"
+    assert capsys.readouterr().err.splitlines()[-1] == failed
+    assert not steam.asked
 
 
 @pytest.mark.parametrize(

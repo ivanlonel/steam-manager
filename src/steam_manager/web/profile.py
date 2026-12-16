@@ -28,7 +28,6 @@ from steam_manager.db.engine import BUSY, is_busy
 from steam_manager.db.reports import create_views
 from steam_manager.profiles import (
     MAX_AGES,
-    SETTINGS_FILE,
     Settings,
     SettingsError,
     open_profile,
@@ -205,11 +204,9 @@ def profile_routes(
                 return JSONResponse({"error": BUSY}, status_code=409)
             try:
                 save_settings(profile.folder, settings)
-            except OSError as error:
+            except SettingsError as error:
                 _restore_views(profile, saved.home_country)
-                reason = error.strerror or error
-                failed = f"can't save {profile.folder / SETTINGS_FILE}: {reason}"
-                return JSONResponse({"error": failed}, status_code=500)
+                return JSONResponse({"error": str(error)}, status_code=500)
             served[steamid] = replace(profile, settings=settings)
         return JSONResponse({"message": SAVED})
 
