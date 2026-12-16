@@ -1,5 +1,7 @@
 """Tests for previewing a Steam write, then sending and logging it."""
 
+# pylint: disable=too-many-lines  # one module of tests per module of the package
+
 import asyncio
 import json
 import re
@@ -30,7 +32,7 @@ from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._database import portal_profile
 from tests.steam_manager._locks import write_locked
 from tests.steam_manager._progress import Recorder
-from tests.steam_manager._steam import TOKEN, FakeSteam, fake_transport
+from tests.steam_manager._steam import TOKEN, FakeCategory, FakeSteam, fake_transport
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
@@ -48,6 +50,16 @@ FOLLOW: Final = Write(WriteAction.FOLLOW)
 """Following."""
 RANK: Final = Write(WriteAction.WISHLIST_RANK)
 """Ranking the wishlist: the apps are its whole order."""
+PUT: Final = Write(WriteAction.CATEGORY_ADD, category="Co-op")
+"""Putting apps in a wishlist category."""
+TAKE: Final = Write(WriteAction.CATEGORY_REMOVE, category="Co-op")
+"""Taking them out of it."""
+SORT: Final = "SetWishlistItemCategoryBulk"
+"""The method that does either."""
+OFF_WISHLIST: Final = (
+    "Nothing to change: 2 apps aren't on the wishlist, so no category can hold them."
+)
+"""What is told when none of two apps can go in a category."""
 ADDED: Final = "2023-11-14 22:13:20"
 """When the recorded wishlist dates app 620."""
 
@@ -74,6 +86,28 @@ def load(profile: OpenProfile, steam: FakeSteam) -> None:
     steps = {Step.WISHLIST, Step.FOLLOWED, Step.IGNORED}
     asyncio.run(sync(profile, fake_transport(steam), steps=steps, access_token=TOKEN))
     steam.asked.clear()
+
+
+def sorted_wishlist(*apps: int, wishlist: Sequence[int] = (620, 400, 70)) -> FakeSteam:
+    r"""
+    Fake Steam for a wishlist with one category, Co-op (7).
+
+    :param \*apps: The apps in it.
+    :param wishlist: The wishlist's apps.
+    :return: The fake Steam.
+    """
+    return FakeSteam(wishlist=wishlist, categories={7: FakeCategory("Co-op", set(apps))})
+
+
+def category(steam: FakeSteam, name: str = "Co-op") -> set[int]:
+    """
+    Tell which apps Steam has in a category.
+
+    :param steam: The fake Steam.
+    :param name: The category.
+    :return: The apps.
+    """
+    return next(each.apps for each in (steam.categories or {}).values() if each.name == name)
 
 
 def applied(
@@ -199,6 +233,94 @@ def test_plan_splits_what_changes_from_what_is_in_place(
     plan = plan_write(profile.engine, write, [620, 400, 999, 620])
 
     assert (plan.changing, plan.unchanged) == (changing, unchanged)
+
+
+@pytest.mark.parametrize(
+    ("write", "changing", "unchanged", "off"),
+    [
+        (PUT, [400], [620], [999]),
+        (Write(WriteAction.CATEGORY_ADD, category=" co-OP ", create=True), [400], [620], [999]),
+        (TAKE, [620], [400, 999], []),
+    ],
+)
+def test_plan_sorts_the_apps_by_their_category(
+    profile: OpenProfile, write: Write, changing: list[int], unchanged: list[int], off: list[int]
+) -> None:
+    """The plan takes the category's name as Steam has it, its id, and no app off the wishlist."""
+    load(profile, sorted_wishlist(620))
+
+    plan = plan_write(profile.engine, write, [620, 400, 999])
+
+    assert [each.appid for each in plan.changing] == changing
+    assert (plan.unchanged, plan.off_wishlist) == (unchanged, off)
+    assert all(each.before is None for each in plan.changing)
+    assert (plan.write.category, plan.write.create, plan.categoryid) == ("Co-op", False, 7)
+
+
+def test_only_a_write_told_to_creates_a_category(profile: OpenProfile) -> None:
+    """Steam can't delete one, so a name it doesn't have is refused rather than created."""
+    load(profile, sorted_wishlist())
+
+    for action in (WriteAction.CATEGORY_ADD, WriteAction.CATEGORY_REMOVE):
+        with pytest.raises(UserDataError, match=r"^no wishlist category is called Duo$"):
+            plan_write(profile.engine, Write(action, category="Duo"), [620])
+    plan = plan_write(
+        profile.engine, Write(WriteAction.CATEGORY_ADD, category=" Duo ", create=True), [620]
+    )
+
+    assert (plan.write.category, plan.write.create, plan.categoryid) == ("Duo", True, None)
+    assert plan.lines() == [
+        "Put 1 app in Duo:",
+        "  620 Portal 2",
+        "It creates the category Duo, which Steam can rename but not delete.",
+    ]
+
+
+def test_a_category_needs_a_name(profile: OpenProfile) -> None:
+    """Nothing is created without one."""
+    load(profile, sorted_wishlist())
+
+    with pytest.raises(UserDataError, match=r"^a wishlist category needs a name$"):
+        plan_write(profile.engine, Write(WriteAction.CATEGORY_ADD, create=True), [620])
+
+
+def test_a_categorys_preview_counts_the_apps_off_the_wishlist() -> None:
+    """They are left out, and the time isn't told: up to 256 apps go in one request."""
+    changing = [Planned(appid, f"App {appid}", None) for appid in range(1, 301)]
+
+    lines = WritePlan(PUT, changing, [301, 302], off_wishlist=[999]).lines()
+
+    assert lines[0] == "Put 300 apps in Co-op:"
+    assert lines[-3:] == [
+        "  ...and 290 more",
+        "At the last sync, 2 apps were already in Co-op.",
+        "1 app isn't on the wishlist, so no category can hold it.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("unchanged", "off", "lines"),
+    [
+        (
+            [],
+            [998, 999],
+            ["Nothing to change: 2 apps aren't on the wishlist, so no category can hold them."],
+        ),
+        (
+            [620],
+            [999],
+            [
+                "Nothing to change: at the last sync, 1 app was already in Co-op.",
+                "1 app isn't on the wishlist, so no category can hold it.",
+            ],
+        ),
+    ],
+)
+def test_preview_of_a_category_that_stays_as_it_is(
+    unchanged: list[int], off: list[int], lines: list[str]
+) -> None:
+    """With nothing to put in, the preview says why for every app."""
+    assert WritePlan(PUT, [], unchanged, off_wishlist=off).lines() == lines
 
 
 def test_preview_names_ten_apps_and_the_time() -> None:
@@ -423,6 +545,131 @@ def test_ten_refusals_in_a_row_end_the_run(
     assert (len(report.failed), report.unsent) == (sent, 12 - sent)
     assert report.fetches.stopped == stopped
     assert not report.complete
+
+
+def test_a_category_takes_256_apps_a_request(profile: OpenProfile) -> None:
+    """300 apps go in two requests, and the second names the category by the id Steam gave it."""
+    apps = range(1, 301)
+    steam = sorted_wishlist(wishlist=apps)
+    load(profile, steam)
+    progress = Recorder()
+
+    write = Write(WriteAction.CATEGORY_ADD, category="Duo", create=True)
+    report = applied(profile, steam, write, apps, progress)
+
+    sent = [params["input_json"] for path, params in steam.asked if SORT in path]
+    assert [len(each["appids"]) for each in sent] == [256, 44]
+    assert [(each.get("category_name"), each.get("categoryid")) for each in sent] == [
+        ("Duo", None),
+        (None, "8"),
+    ]
+    assert category(steam, "Duo") == set(apps)
+    assert (report.complete, report.done) == (True, list(apps))
+    assert report.lines() == ["Put 300 apps in Duo."]
+    assert (progress.totals["category add"], progress.done["category add"]) == (300, 300)
+    assert {outcome for *_, outcome in logged(profile)} == {"done"}
+    with profile.engine.connect() as connection:
+        assert set(connection.scalars(select(SteamWrite.category))) == {"Duo"}
+        assert set(connection.scalars(select(SteamWrite.before))) == {None}
+
+
+def test_a_failed_creation_ends_the_run(profile: OpenProfile) -> None:
+    """Its answer may be what was lost: asked by name again, Steam could create it twice."""
+    apps = range(1, 301)
+    steam = sorted_wishlist(wishlist=apps)
+    steam.fail = lambda request: 500 if SORT in request.url.path else None
+    load(profile, steam)
+
+    write = Write(WriteAction.CATEGORY_ADD, category="Duo", create=True)
+    report = applied(profile, steam, write, apps)
+
+    assert steam.methods().count(SORT) == 1
+    assert (len(report.failed), report.unsent, report.complete) == (256, 44, False)
+    assert {outcome for *_, outcome in logged(profile)} == {"failed: HTTP 500"}
+
+
+def test_an_app_steam_passes_over_fails_alone(profile: OpenProfile) -> None:
+    """The rest of its request is done, and the log tells them apart."""
+    steam = sorted_wishlist(620)
+    load(profile, steam)
+
+    def passing_over(request: httpx2.Request) -> None:
+        if SORT in request.url.path:
+            steam.wishlist = [620, 70]  # 400 was bought since the list was fetched
+
+    steam.fail = passing_over
+
+    report = applied(profile, steam, PUT, [620, 400, 70, 999])
+
+    assert logged(profile) == [
+        ("category add", 400, "failed: off the wishlist, or in too many categories"),
+        ("category add", 70, "done"),
+    ]
+    assert report.lines() == [
+        "Put 1 app in Co-op.",
+        "1 app was already in Co-op.",
+        "1 app isn't on the wishlist, so no category can hold it.",
+        "1 app failed: 400 Portal (off the wishlist, or in too many categories).",
+    ]
+    assert not report.complete
+
+
+def test_apps_passed_over_dont_end_the_run(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Steam took the request, so ten in a row say nothing of the next."""
+    monkeypatch.setattr("steam_manager.writes.CATEGORY_BATCH", 1)
+    steam = sorted_wishlist(wishlist=range(1, 13))
+    load(profile, steam)
+
+    def passing_over(request: httpx2.Request) -> None:
+        if SORT in request.url.path:
+            steam.wishlist = []
+
+    steam.fail = passing_over
+
+    report = applied(profile, steam, PUT, range(1, 13))
+
+    assert (len(report.failed), report.unsent, report.fetches.stopped) == (12, 0, [])
+
+
+def test_apps_come_out_of_a_category(profile: OpenProfile) -> None:
+    """They stay on the wishlist, and one not in the category isn't sent."""
+    steam = sorted_wishlist(620, 400)
+    load(profile, steam)
+
+    report = applied(profile, steam, TAKE, [620, 70])
+
+    assert (category(steam), steam.wishlist) == ({400}, (620, 400, 70))
+    assert report.lines() == ["Took 1 app out of Co-op.", "1 app was already out of Co-op."]
+    assert report.complete
+    assert logged(profile) == [("category remove", 620, "done")]
+
+
+def test_a_category_gone_since_the_preview_changes_nothing(profile: OpenProfile) -> None:
+    """Deleted by some means of Steam's own, it isn't created again: nobody agreed to that."""
+    steam = sorted_wishlist()
+    load(profile, steam)
+    steam.categories = {}
+
+    report = applied(profile, steam, PUT, [620, 400])
+
+    assert SORT not in steam.methods()
+    assert (report.unsent, report.complete) == (2, False)
+    assert report.fetches.stopped == ["no wishlist category is called Co-op"]
+    assert logged(profile) == []
+
+
+def test_a_category_run_with_every_app_off_the_wishlist_says_so(profile: OpenProfile) -> None:
+    """Bought since the preview, an app leaves nothing to send, which isn't a failure."""
+    steam = sorted_wishlist()
+    load(profile, steam)
+    steam.wishlist = [70]
+
+    report = applied(profile, steam, PUT, [620, 400])
+
+    assert report.lines() == [OFF_WISHLIST]
+    assert report.complete
 
 
 def test_a_change_between_refusals_goes_on(profile: OpenProfile) -> None:
@@ -740,12 +987,18 @@ def test_a_sync_after_a_cut_off_run_fetches_its_list(
     profile: OpenProfile, action: WriteAction
 ) -> None:
     """The run fetched the list before it changed it: however fresh, the next sync asks again."""
-    adds = action in {WriteAction.WISHLIST_ADD, WriteAction.FOLLOW, WriteAction.IGNORE}
+    adds = action in {
+        WriteAction.WISHLIST_ADD,
+        WriteAction.FOLLOW,
+        WriteAction.IGNORE,
+        WriteAction.CATEGORY_ADD,
+    }
     held = [] if adds else [620, 400]
-    wishlist = {} if adds else {400: 1, 620: 2}
-    steam = FakeSteam(wishlist=wishlist, followed=held, ignored=held)
+    wishlist = {} if adds and action is not WriteAction.CATEGORY_ADD else {400: 1, 620: 2}
+    coop = {7: FakeCategory("Co-op", set(held))}
+    steam = FakeSteam(wishlist=wishlist, categories=coop, followed=held, ignored=held)
     load(profile, steam)
-    write = Write(action)
+    write = Write(action, category="Co-op")
 
     async def cancelling(request: httpx2.Request) -> httpx2.Response:
         answer = steam(request)
@@ -771,7 +1024,9 @@ def test_a_sync_after_a_cut_off_run_fetches_its_list(
 
     asyncio.run(sync(profile, fake_transport(steam), steps={write.step}, access_token=TOKEN))
 
-    left = [] if action is WriteAction.WISHLIST_RANK else [400]  # sent whole, in one request
+    # The ranking and the categories' changes are sent whole, in one request.
+    whole = {WriteAction.WISHLIST_RANK, WriteAction.CATEGORY_ADD, WriteAction.CATEGORY_REMOVE}
+    left = [] if action in whole else [400]
     assert [each.appid for each in plan_write(profile.engine, write, [620, 400]).changing] == left
 
 
@@ -840,6 +1095,24 @@ def test_a_locked_log_stops_the_run_and_keeps_what_was_sent(profile: OpenProfile
     assert (report.done, report.unsent) == ([620], 2)
     assert report.fetches.stopped == ["another program is writing this profile's files"]
     assert not report.complete
+
+
+def test_a_lock_during_the_first_fetch_sends_nothing(profile: OpenProfile) -> None:
+    """It is told, not raised: a match's second half would hide what the first one sent."""
+    steam = FakeSteam(wishlist=[620])
+    load(profile, steam)
+    event.listen(
+        profile.engine,
+        "checkout",
+        lambda connection, *_: connection.execute("PRAGMA busy_timeout = 0"),
+    )
+
+    with write_locked(profile.folder / DATABASE_FILE):
+        report = applied(profile, steam, REMOVE, [620])
+
+    assert (steam.wishlist, report.unsent, report.complete) == ([620], 1, False)
+    assert report.lines() == ["1 app wasn't sent."]
+    assert report.fetches.stopped == ["another program is writing this profile's files"]
 
 
 def test_a_lock_during_the_last_fetch_still_tells_what_changed(profile: OpenProfile) -> None:

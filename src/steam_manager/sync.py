@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import partial
-from typing import TYPE_CHECKING, Final, Protocol, override
+from typing import TYPE_CHECKING, Final, Protocol, Self, override
 
 from sqlalchemy import func, select, union
 
@@ -341,6 +341,22 @@ class SyncReport:  # pylint: disable=too-many-instance-attributes  # a field per
     """
     chosen: bool = False
     """Whether chosen apps stood in for the account apps: only a sync of them asks what waits."""
+
+    @property
+    def unread(self) -> bool:
+        """Whether a request failed, a host stopped, or an answer couldn't be read."""
+        return bool(self.failed or self.stopped or self.load.malformed)
+
+    def merge(self, after: Self) -> None:
+        """
+        Add a later fetch of the same lists; a host that stopped before is told once.
+
+        :param after: The report of the later one.
+        """
+        self.fetched.update(after.fetched)
+        self.failed += after.failed
+        self.stopped += [line for line in after.stopped if line not in self.stopped]
+        self.load.merge(after.load)
 
 
 def _now() -> datetime:

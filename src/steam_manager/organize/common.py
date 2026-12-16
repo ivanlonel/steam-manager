@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Final
 from sqlalchemy import func, select, update
 
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.progress import LoadedAnswer
 from steam_manager.steam.store import appid_from
 
 if TYPE_CHECKING:
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
     from sqlalchemy import Connection, Engine
     from sqlalchemy.orm import InstrumentedAttribute
 
+    from steam_manager.answers import Kind
     from steam_manager.db.user_tables import UserBase
 
 __all__ = [
@@ -36,6 +38,7 @@ __all__ = [
     "clean_name",
     "name_problem",
     "read_csv",
+    "require_loaded",
     "unknown_apps",
     "writing",
 ]
@@ -250,6 +253,21 @@ def clean_name(text: str, what: str) -> str:
     if (problem := name_problem(name, what)) is not None:
         raise UserDataError(problem)
     return name
+
+
+def require_loaded(connection: Connection, kind: Kind, message: str, *, sync: str) -> None:
+    """
+    Refuse to read what no sync has fetched: it isn't known, rather than empty.
+
+    :param connection: The profile database.
+    :param kind: The answers that give it.
+    :param message: What isn't known.
+    :param sync: The step of a sync that fetches it.
+    :raise UserDataError: When no answer of that kind was ever loaded.
+    """
+    loaded = select(LoadedAnswer.kind).where(LoadedAnswer.kind == str(kind)).limit(1)
+    if connection.scalar(loaded) is None:
+        raise UserDataError(message, advice=f"run steam-manager sync {sync}")
 
 
 def unknown_apps(engine: Engine, appids: Iterable[int]) -> list[int]:

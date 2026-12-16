@@ -1,7 +1,8 @@
 """
 Preview a change to the account's lists on Steam, then send it, and log each app it changes.
 
-An app goes in a request of its own, but a ranking, which is one order, goes whole in one.
+An app goes in a request of its own, but a ranking, which is one order, goes whole in one, and a
+wishlist category takes up to 256 apps at a time.
 
 The preview reads the lists as the last sync left them. The run fetches the list again first, so
 that it sends only what still changes and logs what the list really held, and again at the end,
@@ -13,7 +14,7 @@ import json
 import math
 from collections import defaultdict
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from itertools import batched
 from typing import TYPE_CHECKING, Final, NamedTuple, override
@@ -32,12 +33,20 @@ from steam_manager.db.schema.account import (
     WishlistItemCategory,
 )
 from steam_manager.db.schema.apps import App
-from steam_manager.db.schema.progress import LoadedAnswer
 from steam_manager.db.user_tables import SteamWrite
-from steam_manager.organize.common import BATCH, NOT_FETCHED, UserDataError, app_count, writing
+from steam_manager.organize.common import (
+    BATCH,
+    NOT_FETCHED,
+    UserDataError,
+    app_count,
+    clean_name,
+    require_loaded,
+    writing,
+)
 from steam_manager.ranking import RANK_ACTION, plan_ranking
 from steam_manager.steam.writes import (
     ABOUT_ONE_APP,
+    CATEGORY_BATCH,
     IgnoreReason,
     StoreLogin,
     WriteRefusedError,
@@ -46,12 +55,14 @@ from steam_manager.steam.writes import (
     ignore,
     remove_from_wishlist,
     reorder_wishlist,
+    sort_in_category,
 )
 from steam_manager.sync import Step, SyncReport, showing, sync
 from steam_manager.transport import FailureStreakError, RequestFailedError
+from steam_manager.wishlist_categories import find_category
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable, Sequence
+    from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
     from datetime import datetime
 
     from sqlalchemy import Connection, Engine
@@ -78,6 +89,8 @@ _REFUSED: Final = 10
 """How many changes in a row fail before a run ends, as a rate limit or a lost login fails all."""
 _UNANSWERED: Final = "unanswered"
 """A logged app's outcome until Steam answers, and for good when the run is cut off first."""
+_PASSED_OVER: Final = "off the wishlist, or in too many categories"
+"""Why Steam left an app as it was, though it took the request: it names the apps alone."""
 _LOCKED: Final = "another program is writing this profile's files"
 """Why a run stopped when it couldn't log an app, or load the list it had fetched."""
 _LISTS: Final = {
@@ -97,6 +110,10 @@ class WriteAction(StrEnum):
     """Take apps off it."""
     WISHLIST_RANK = RANK_ACTION
     """Put it in a new order: the apps are the whole order, sent in one request."""
+    CATEGORY_ADD = "category add"
+    """Put wishlisted apps in one of its categories."""
+    CATEGORY_REMOVE = "category remove"
+    """Take them out of it."""
     FOLLOW = "follow"
     """Follow apps."""
     UNFOLLOW = "unfollow"
@@ -105,6 +122,10 @@ class WriteAction(StrEnum):
     """Ignore apps in the store, for a reason."""
     UNIGNORE = "unignore"
     """Stop ignoring them."""
+
+
+_SORTING: Final = frozenset({WriteAction.CATEGORY_ADD, WriteAction.CATEGORY_REMOVE})
+"""The actions that change which apps a wishlist category holds."""
 
 
 class _Words(NamedTuple):
@@ -140,6 +161,20 @@ _WORDS: Final = {
     WriteAction.WISHLIST_RANK: _Words(
         Step.WISHLIST, "Rank {}", "Ranked {}", "in place", "Rank the wishlist"
     ),
+    WriteAction.CATEGORY_ADD: _Words(
+        Step.WISHLIST,
+        "Put {} in {category}",
+        "Put {} in {category}",
+        "in {category}",
+        "Put in a wishlist category",
+    ),
+    WriteAction.CATEGORY_REMOVE: _Words(
+        Step.WISHLIST,
+        "Take {} out of {category}",
+        "Took {} out of {category}",
+        "out of {category}",
+        "Take out of a wishlist category",
+    ),
     WriteAction.FOLLOW: _Words(Step.FOLLOWED, "Follow {}", "Followed {}", "followed", "Follow"),
     WriteAction.UNFOLLOW: _Words(
         Step.FOLLOWED, "Unfollow {}", "Unfollowed {}", "not followed", "Unfollow"
@@ -164,12 +199,16 @@ _WORDS: Final = {
 
 @dataclass(frozen=True, slots=True)
 class Write:
-    """What to change: an action, and why for an ignore."""
+    """What to change: an action, why for an ignore, and which wishlist category."""
 
     action: WriteAction
     """The action."""
     reason: IgnoreReason = IgnoreReason.NOT_INTERESTED
     """Why the apps are to be ignored; no other action reads it."""
+    category: str = ""
+    """The name of the category that takes the apps, or loses them; no other action reads it."""
+    create: bool = False
+    """Whether to create that category when the wishlist has none of its name, for good."""
 
     @property
     def step(self) -> Step:
@@ -188,7 +227,7 @@ class Write:
         :param count: To how many apps.
         :return: Such as ``Remove 3 apps from the wishlist``.
         """
-        return _WORDS[self.action].plan.format(app_count(count), reason=self.reason.label)
+        return self._told(_WORDS[self.action].plan, count)
 
     def done(self, count: int) -> str:
         """
@@ -197,7 +236,17 @@ class Write:
         :param count: To how many apps.
         :return: Such as ``Removed 3 apps from the wishlist``.
         """
-        return _WORDS[self.action].done.format(app_count(count), reason=self.reason.label)
+        return self._told(_WORDS[self.action].done, count)
+
+    def _told(self, words: str, count: int) -> str:
+        """
+        Fill in an action's words.
+
+        :param words: The words, ``{}`` standing for the apps.
+        :param count: How many apps.
+        :return: The words with the apps, the reason and the category.
+        """
+        return words.format(app_count(count), reason=self.reason.label, category=self.category)
 
     def already(self, count: int, *, was: bool = False) -> str:
         """
@@ -209,7 +258,7 @@ class Write:
         :return: Such as ``2 apps are already off the wishlist``.
         """
         one, many = ("was", "were") if was else ("is", "are")
-        state = _WORDS[self.action].state.format(reason=self.reason.label)
+        state = self._told(_WORDS[self.action].state, count)
         return f"{app_count(count)} {one if count == 1 else many} already {state}"
 
 
@@ -259,28 +308,60 @@ class Planned:
                 return str(self)
 
 
+def _off_wishlist(appids: Sequence[int]) -> list[str]:
+    """
+    Say that apps can't go in a category.
+
+    :param appids: The apps that aren't on the wishlist.
+    :return: The sentence, or nothing when there are none.
+    """
+    if not appids:
+        return []
+    isnt, them = ("isn't", "it") if len(appids) == 1 else ("aren't", "them")
+    return [f"{app_count(len(appids))} {isnt} on the wishlist, so no category can hold {them}."]
+
+
+def _unchanged(already: str, unchanged: Sequence[int], off_wishlist: Sequence[int]) -> list[str]:
+    """
+    Say that nothing would change, and why.
+
+    :param already: What the apps in place are.
+    :param unchanged: The apps in place.
+    :param off_wishlist: The apps no category can hold.
+    :return: The sentence, and another for the apps off the wishlist beside some in place.
+    """
+    off = _off_wishlist(off_wishlist)
+    if off and not unchanged:
+        return [f"Nothing to change: {off[0]}"]
+    return [f"Nothing to change: {already}.", *off]
+
+
 @dataclass(frozen=True, slots=True)
 class WritePlan:
     """What a write would change, as the database has the account's lists."""
 
     write: Write
-    """The write."""
+    """The write; a category's has the name Steam has, and creates it only if it must."""
     changing: list[Planned]
     """The apps it changes, in the order given."""
     unchanged: list[int]
     """The apps already in place, which it doesn't send."""
+    off_wishlist: list[int] = field(default_factory=list)
+    """The apps no category can take, as they aren't on the wishlist."""
+    categoryid: int | None = None
+    """The category, or ``None`` for one to create, and for any other change."""
 
     def lines(self) -> list[str]:
         """
         Tell the preview, for the user to agree to.
 
         :return: The change, the first ten apps with what each loses, how many more, how many are
-            in place already or have no name there, what Steam forgets, and how long a long run
-            takes; or one line when nothing would change.
+            in place already, have no name there or are off the wishlist, what Steam forgets or
+            keeps for good, and how long a long run takes; or why nothing would change.
         """
         already = self.write.already(len(self.unchanged), was=True)
         if not self.changing:
-            return [f"Nothing to change: at the last sync, {already}."]
+            return _unchanged(f"at the last sync, {already}", self.unchanged, self.off_wishlist)
         count = len(self.changing)
         lines = [f"{self.write.plan(count)}:"]
         lines += [f"  {planned.line()}" for planned in self.changing[:_SHOWN]]
@@ -291,12 +372,18 @@ class WritePlan:
         if unnamed := sum(planned.name is None for planned in self.changing):
             have = "has" if unnamed == 1 else "have"
             lines.append(f"{unnamed} of them {have} no name in the database.")
+        lines += _off_wishlist(self.off_wishlist)
+        if self.write.create:
+            lines.append(
+                f"It creates the category {self.write.category}, which Steam can rename but not "
+                "delete."
+            )
         if self.write.action is WriteAction.WISHLIST_REMOVE:
             lines.append(
                 "Steam forgets each one's rank, date and categories: added back, it comes "
                 "unranked, dated that day."
             )
-        if count > _MINUTE:
+        if count > _MINUTE and self.write.action not in _SORTING:
             lines.append(
                 f"It takes about {math.ceil(count / _MINUTE)} minutes, at one app a second."
             )
@@ -304,7 +391,7 @@ class WritePlan:
 
 
 @dataclass
-class WriteReport:
+class WriteReport:  # pylint: disable=too-many-instance-attributes  # a field per line it reports
     """What a write did."""
 
     write: Write
@@ -322,24 +409,31 @@ class WriteReport:
     """The apps it didn't, each with why, such as ``620 Portal 2 (no such app)``."""
     misplaced: int = 0
     """How many of a ranking's apps show another rank on Steam, though it took the order."""
+    off_wishlist: list[int] = field(default_factory=list)
+    """The apps no category could take, as they aren't on the wishlist, which weren't sent."""
+    categoryid: int | None = None
+    """The category, once Steam has it; ``None`` for any other change."""
 
     @property
     def complete(self) -> bool:
         """Whether every app that would change did, and the database shows it."""
-        return not (self.failed or self.unsent or self.misplaced or _unread(self.fetches))
+        return not (self.failed or self.unsent or self.misplaced or self.fetches.unread)
 
     def lines(self) -> list[str]:
         """
         Tell what became of the apps.
 
-        :return: How many changed, were in place already, failed, naming the first ten, weren't
-            sent, and show another rank on Steam: a line for each that isn't none.
+        :return: How many changed, were in place already, are off the wishlist, failed, naming
+            the first ten, weren't sent, and show another rank on Steam: a line for each that
+            isn't none.
         """
         if not (self.done or self.failed or self.unsent):
-            return [f"Nothing to change: {self.write.already(len(self.unchanged))}."]
+            already = self.write.already(len(self.unchanged))
+            return _unchanged(already, self.unchanged, self.off_wishlist)
         lines = [f"{self.write.done(len(self.done))}."] if self.done else []
         if self.unchanged:
             lines.append(f"{self.write.already(len(self.unchanged), was=True)}.")
+        lines += _off_wishlist(self.off_wishlist)
         if self.failed:
             more = len(self.failed) - _SHOWN
             named = ", ".join(self.failed[:_SHOWN]) + (f" and {more} more" if more > 0 else "")
@@ -356,16 +450,6 @@ class WriteReport:
         return lines
 
 
-def _unread(fetches: SyncReport) -> bool:
-    """
-    Tell whether fetching a list left the database without what Steam has.
-
-    :param fetches: What the fetches did and found.
-    :return: Whether a request failed, a host stopped, or an answer couldn't be read.
-    """
-    return bool(fetches.failed or fetches.stopped or fetches.load.malformed)
-
-
 def _held(connection: Connection, step: Step) -> dict[int, dict[str, object]]:
     """
     Read one of the account's lists, as the last sync left it.
@@ -376,10 +460,7 @@ def _held(connection: Connection, step: Step) -> dict[int, dict[str, object]]:
     :raise UserDataError: When no sync has fetched the list: it isn't known, rather than empty.
     """
     kind, called = _LISTS[step]
-    loaded = select(LoadedAnswer.kind).where(LoadedAnswer.kind == str(kind)).limit(1)
-    if connection.scalar(loaded) is None:
-        message = f"no sync has fetched {called} yet"
-        raise UserDataError(message, advice=f"run steam-manager sync {step}")
+    require_loaded(connection, kind, f"no sync has fetched {called} yet", sync=step)
     if step is Step.FOLLOWED:
         return {appid: {} for appid in connection.scalars(select(FollowedApp.appid))}
     if step is Step.IGNORED:
@@ -402,6 +483,46 @@ def _held(connection: Connection, step: Step) -> dict[int, dict[str, object]]:
     }
 
 
+def _plan_sorting(
+    engine: Engine,
+    write: Write,
+    wanted: Sequence[int],
+    wishlisted: Collection[int],
+    names: Mapping[int, str | None],
+) -> WritePlan:
+    """
+    Work out which apps a wishlist category gains, or loses.
+
+    :param engine: The profile database.
+    :param write: The write.
+    :param wanted: The apps, each once.
+    :param wishlisted: The apps on the wishlist.
+    :param names: The apps' names.
+    :return: The plan.
+    :raise UserDataError: When the wishlist has no such category and the write creates none, or
+        when the name is blank or shared.
+    """
+    name = clean_name(write.category, "wishlist category")
+    found = find_category(engine, name)
+    if found is None and not write.create:
+        message = f"no wishlist category is called {name}"
+        raise UserDataError(message)
+    adding = write.action is WriteAction.CATEGORY_ADD
+    placed = found.apps if found else frozenset()
+    off = [appid for appid in wanted if appid not in wishlisted] if adding else []
+    return WritePlan(
+        replace(write, category=(found and found.name) or name, create=found is None),
+        [
+            Planned(appid, names.get(appid), None)
+            for appid in wanted
+            if (appid in placed) != adding and appid not in off
+        ],
+        [appid for appid in wanted if (appid in placed) == adding],
+        off,
+        found and found.categoryid,
+    )
+
+
 def plan_write(engine: Engine, write: Write, appids: Iterable[int]) -> WritePlan:
     """
     Work out what a write would change, as the database has the account's lists.
@@ -410,7 +531,7 @@ def plan_write(engine: Engine, write: Write, appids: Iterable[int]) -> WritePlan
     :param write: The write.
     :param appids: The apps, each counted once; for a ranking, the wishlist's whole new order.
     :return: The apps it changes, and those already in place.
-    :raise UserDataError: When no sync has fetched the list.
+    :raise UserDataError: When no sync has fetched the list, or the wishlist hasn't the category.
     """
     wanted = list(dict.fromkeys(appids))
     names: dict[int, str | None] = {}
@@ -419,6 +540,8 @@ def plan_write(engine: Engine, write: Write, appids: Iterable[int]) -> WritePlan
         for chunk in batched(wanted, BATCH, strict=False):
             named = select(App.appid, App.name).where(App.appid.in_(chunk))
             names |= {row.appid: row.name for row in connection.execute(named)}
+    if write.action in _SORTING:
+        return _plan_sorting(engine, write, wanted, held, names)
     match write.action:
         case WriteAction.WISHLIST_RANK:
             apps = plan_ranking(engine, wanted).apps if held else []
@@ -447,17 +570,18 @@ def plan_write(engine: Engine, write: Write, appids: Iterable[int]) -> WritePlan
 
 
 async def _send(
-    transport: Transport, login: StoreLogin, write: Write, batch: Sequence[Planned]
-) -> None:
+    transport: Transport, login: StoreLogin, report: WriteReport, batch: Sequence[Planned]
+) -> frozenset[int]:
     """
-    Ask Steam to change one app, or to take a whole order.
+    Ask Steam to change one app, to take a whole order, or to sort apps into a category.
 
     :param transport: Sends the request.
     :param login: The account's login.
-    :param write: The change.
-    :param batch: The app, or every app a ranking gives a new rank.
+    :param report: The report, with the change; it gains the id of a category created.
+    :param batch: The app, every app a ranking gives a new rank, or those a category takes.
+    :return: The apps Steam passed over, though it took the request.
     """
-    appid = batch[0].appid
+    write, appid = report.write, batch[0].appid
     match write.action:
         case WriteAction.WISHLIST_RANK:
             ranks = {each.appid: each.rank for each in batch if each.rank is not None}
@@ -472,6 +596,16 @@ async def _send(
             await ignore(transport, login, appid, write.reason)
         case WriteAction.UNIGNORE:
             await ignore(transport, login, appid, None)
+        case WriteAction.CATEGORY_ADD | WriteAction.CATEGORY_REMOVE:
+            report.categoryid, passed_over = await sort_in_category(
+                transport,
+                login.token,
+                [each.appid for each in batch],
+                write.category if report.categoryid is None else report.categoryid,
+                remove=write.action is WriteAction.CATEGORY_REMOVE,
+            )
+            return passed_over
+    return frozenset()
 
 
 def _log(engine: Engine, write: Write, batch: Sequence[Planned], at: datetime) -> list[int]:
@@ -493,6 +627,7 @@ def _log(engine: Engine, write: Write, batch: Sequence[Planned], at: datetime) -
             "outcome": _UNANSWERED,
             "before": None if each.before is None else json.dumps(each.before, ensure_ascii=False),
             "rank": each.rank,
+            "category": write.category if write.action in _SORTING else None,
         }
         for each in batch
     ]
@@ -501,18 +636,21 @@ def _log(engine: Engine, write: Write, batch: Sequence[Planned], at: datetime) -
         return list(added.scalars())
 
 
-def _settle(engine: Engine, writeids: Iterable[int], outcome: str) -> None:
+def _settle(engine: Engine, whys: Mapping[int, str | None]) -> None:
     """
     Log what Steam answered about apps.
 
     :param engine: The profile database.
-    :param writeids: The apps' rows.
-    :param outcome: ``done``, or ``failed:`` and why.
+    :param whys: By each app's row, why it failed, or ``None`` when Steam changed it.
     """
     row = update(SteamWrite).where(SteamWrite.writeid == bindparam("logged"))
     with writing(engine) as connection:
         connection.execute(
-            row.values(outcome=outcome), [{"logged": writeid} for writeid in writeids]
+            row.values(outcome=bindparam("answered")),
+            [
+                {"logged": writeid, "answered": "done" if why is None else f"failed: {why}"}
+                for writeid, why in whys.items()
+            ],
         )
 
 
@@ -531,10 +669,10 @@ async def _change(
     :param transport: Sends the request.
     :param login: The account's login.
     :param engine: The profile database.
-    :param batch: The app, or every app a ranking gives a new rank.
+    :param batch: The apps the request names.
     :param report: The report, which gains the apps once Steam answered.
     :param now: Tells the time, in UTC.
-    :return: Why it failed, or ``None`` when Steam made the change.
+    :return: Why it failed, or ``None`` when Steam took it, even if it passed over some apps.
     :raise FailureStreakError: When the host stopped at this request, which is logged as failed.
     :raise sqlalchemy.exc.OperationalError: When another program holds the database: before the
         request is sent, or after, which leaves its apps logged as unanswered.
@@ -542,18 +680,21 @@ async def _change(
     writeids = _log(engine, report.write, batch, now())
     why: str | None = None
     stopped: FailureStreakError | None = None
+    passed_over: frozenset[int] = frozenset()
     try:
-        await _send(transport, login, report.write, batch)
+        passed_over = await _send(transport, login, report, batch)
     except FailureStreakError as error:
         cause = error.__cause__
         stopped, why = error, cause.reason if isinstance(cause, RequestFailedError) else str(error)
     except (WriteRefusedError, RequestFailedError) as error:
         why = error.reason
-    if why is None:
-        report.done += [each.appid for each in batch]
-    else:
-        report.failed += [f"{each} ({why})" for each in batch]
-    _settle(engine, writeids, "done" if why is None else f"failed: {why}")
+    whys = [_PASSED_OVER if each.appid in passed_over else why for each in batch]
+    for each, reason in zip(batch, whys, strict=True):
+        if reason is None:
+            report.done.append(each.appid)
+        else:
+            report.failed.append(f"{each} ({reason})")
+    _settle(engine, dict(zip(writeids, whys, strict=True)))
     if stopped is not None:
         raise stopped
     return why
@@ -572,7 +713,8 @@ async def _change_all(
     """
     Change the apps in turn, until ten in a row fail for more than what Steam says of one app.
 
-    A ranking's apps go together: an order is taken or refused whole.
+    A ranking's apps go together: an order is taken or refused whole. A category's go by 256, and
+    a request that fails to create one ends the run: asked again by name, Steam could make two.
 
     :param transport: Sends the requests.
     :param login: The account's login.
@@ -585,10 +727,14 @@ async def _change_all(
     in_a_row = 0
     # ponytail: one request took 3,019 apps (checked 2026-12-16); split an order if Steam caps it.
     size = len(changing) if report.write.action is WriteAction.WISHLIST_RANK else 1
+    if report.write.action in _SORTING:
+        size = CATEGORY_BATCH
     with showing(progress, str(report.write.action), len(changing)) as part:
         for batch in batched(changing, size, strict=False):
             why = await _change(transport, login, engine, batch, report, now=now)
             part.advance(len(batch))
+            if report.write.create and report.categoryid is None:
+                return
             in_a_row = 0 if why is None or why in ABOUT_ONE_APP else in_a_row + 1
             if in_a_row == _REFUSED:
                 report.fetches.stopped.append(
@@ -619,19 +765,6 @@ def _telling(fetches: SyncReport) -> Generator[None]:
         fetches.stopped.append(why)
 
 
-def _merge(report: SyncReport, after: SyncReport) -> None:
-    """
-    Add a later fetch of the same list to a report; a host stopped before is told once.
-
-    :param report: The report of the first.
-    :param after: The report of the second.
-    """
-    report.fetched.update(after.fetched)
-    report.failed += after.failed
-    report.stopped += [line for line in after.stopped if line not in report.stopped]
-    report.load.merge(after.load)
-
-
 def _misplaced(engine: Engine, sent: Iterable[Planned]) -> int:
     """
     Count the apps a ranking sent that don't have their new rank.
@@ -659,11 +792,12 @@ async def apply_write(
     progress: Progress,
 ) -> WriteReport:
     """
-    Change the account's list on Steam, logging each app: one at a time, or a ranking's together.
+    Change the account's list on Steam, logging each app: one by one, or a request's together.
 
     An app Steam refuses, or whose request fails, doesn't stop the others; ten in a row do, unless
     Steam has no such apps or they are so already, and so does a host that stops, or another
-    program holding the database. Without the list as Steam has it now, nothing is sent.
+    program holding the database. Without the list as Steam has it now, or the category the user
+    agreed to, nothing is sent.
     Cancelled, it sends nothing more, and the log keeps every app sent, with what it loses.
 
     :param profile: The open profile.
@@ -674,8 +808,6 @@ async def apply_write(
     :param now: Tells the time, in UTC.
     :param progress: Shows the fetches, and the write as a part named after its action.
     :return: What became of each app.
-    :raise sqlalchemy.exc.OperationalError: When another program holds the profile's files before
-        anything is sent.
     """
 
     async def fetch() -> SyncReport:
@@ -689,11 +821,24 @@ async def apply_write(
             progress=progress,
         )
 
-    fetches = await fetch()
-    if _unread(fetches):
+    fetches = SyncReport()
+    with _telling(fetches):
+        fetches.merge(await fetch())
+    if fetches.unread:
         return WriteReport(write, [], len(set(appids)), fetches)
-    plan = plan_write(profile.engine, write, appids)
-    report = WriteReport(write, plan.unchanged, len(plan.changing), fetches)
+    try:
+        plan = plan_write(profile.engine, write, appids)
+    except UserDataError as error:  # the category is gone since the preview
+        fetches.stopped.append(str(error))
+        return WriteReport(write, [], len(set(appids)), fetches)
+    report = WriteReport(
+        plan.write,
+        plan.unchanged,
+        len(plan.changing),
+        fetches,
+        off_wishlist=plan.off_wishlist,
+        categoryid=plan.categoryid,
+    )
     if not plan.changing:
         return report
     login = StoreLogin.new(profile.settings.steamid, token)
@@ -703,7 +848,7 @@ async def apply_write(
         )
     report.unsent = len(plan.changing) - len(report.done) - len(report.failed)
     with _telling(fetches):
-        _merge(fetches, await fetch())
-    if write.action is WriteAction.WISHLIST_RANK and report.done and not _unread(fetches):
+        fetches.merge(await fetch())
+    if write.action is WriteAction.WISHLIST_RANK and report.done and not fetches.unread:
         report.misplaced = _misplaced(profile.engine, plan.changing)
     return report

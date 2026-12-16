@@ -1196,7 +1196,9 @@ def _writing_to_steam(
             runs,
             steamid,
             "write",
-            lambda progress: run_write(context, profile.folder, write, appids, progress=progress),
+            lambda progress: run_write(
+                context, profile.folder, [(write, appids)], progress=progress
+            ),
         )
 
 
@@ -1270,7 +1272,7 @@ def _ranking(
                 with saving:
                     keep_ranking(folder, Ranking(by=asked.order, keep=asked.keep))
             # The order shown, not its ORDER BY: a sync in between could make that give another.
-            write = Write(WriteAction.WISHLIST_RANK)
-            return await run_write(context, folder, write, asked.appids, progress=progress)
+            writes = [(Write(WriteAction.WISHLIST_RANK), asked.appids)]
+            return await run_write(context, folder, writes, progress=progress)
 
         return _started(runs, steamid, "write", work)
