@@ -25,7 +25,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, PackageLoader, StrictUndefined
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy.exc import DBAPIError, OperationalError
 
 from steam_manager.actions.context import reported
@@ -206,6 +206,21 @@ class _Writing(_Chosen):
     """The change."""
     reason: IgnoreReason = IgnoreReason.NOT_INTERESTED
     """Why to ignore them, by Steam's number; no other change reads it."""
+
+    @field_validator("action")
+    @classmethod
+    def _of_chosen_apps(cls, action: WriteAction) -> WriteAction:
+        """
+        Refuse a ranking, which is the whole wishlist's order.
+
+        :param action: The change.
+        :return: The change.
+        :raise ValueError: When it is a ranking: chosen apps would go first, unlike its preview.
+        """
+        if action is WriteAction.WISHLIST_RANK:
+            message = "a ranking takes the whole wishlist, not chosen apps"
+            raise ValueError(message)
+        return action
 
 
 class _Syncing(BaseModel):
