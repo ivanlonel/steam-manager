@@ -355,6 +355,8 @@ class WritePlan:
     """The apps no category can take, as they aren't on the wishlist."""
     categoryid: int | None = None
     """The category, or ``None`` for one to create, and for any other change."""
+    empties: bool = False
+    """Whether a match's filter keeps no app the category can hold, which leaves it empty."""
 
     def lines(self) -> list[str]:
         """
@@ -378,6 +380,11 @@ class WritePlan:
             have = "has" if unnamed == 1 else "have"
             lines.append(f"{unnamed} of them {have} no name in the database.")
         lines += _off_wishlist(self.off_wishlist)
+        if self.empties:
+            lines.append(
+                "The filter keeps no app of the wishlist: this leaves "
+                f"{self.write.category} empty."
+            )
         if self.write.create:
             lines.append(
                 f"It creates the category {self.write.category}, which Steam can rename but not "
