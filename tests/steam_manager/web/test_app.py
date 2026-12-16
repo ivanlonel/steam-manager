@@ -165,6 +165,13 @@ def test_rows_pages_filters_and_orders(client: TestClient) -> None:
     assert body["data"][0]["name"] == "Portal 2"
 
 
+def test_rows_are_never_read_from_the_browsers_cache(client: TestClient) -> None:
+    """Back from the Sync page asks for them again: Firefox showed those from before the run."""
+    answer = client.get(f"/p/{STEAMID}/rows/v_games")
+
+    assert answer.headers["cache-control"] == "no-store"
+
+
 def test_rows_reads_every_row_at_size_0(client: TestClient, profile: WebProfile) -> None:
     """Size 0, the grid's All, sends every row the filter keeps on one page."""
     with profile.writer.begin() as connection:

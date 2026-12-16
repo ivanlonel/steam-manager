@@ -477,6 +477,15 @@ if (organizer) {
   });
 }
 
+// Back can show the grid as it was left, from the browser's memory: its rows would be those from
+// before the run it started, still ticked.
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) {
+    table.deselectRow();
+    table.setPage(table.getPage());
+  }
+});
+
 // Start a run about the chosen apps, then show it on the Sync page: a sync, or a Steam write,
 // which the server previews first. With no app to ask about or change, it says so instead.
 async function startRun(menu, verb, url, asked = {}) {
