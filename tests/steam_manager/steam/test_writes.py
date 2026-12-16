@@ -229,6 +229,17 @@ def test_a_category_is_created_by_one_request_alone(name: str, tries: int) -> No
     assert len(requests) == tries + 6
 
 
+@pytest.mark.parametrize("category", [None, {}, {"categoryid": None}, {"categoryid": "x"}])
+def test_a_category_answered_without_its_id_is_a_refusal(category: object) -> None:
+    """Steam said yes about nothing that can be named, so the apps are told as failed."""
+    answer = httpx2.Response(
+        200, json={"response": {"category": category}}, headers={"x-eresult": "1"}
+    )
+
+    with pytest.raises(WriteRefusedError, match=r"no category in the answer$"):
+        sent(SENDS["create"], answer)
+
+
 @pytest.mark.parametrize(
     ("name", "answered", "said"),
     [
