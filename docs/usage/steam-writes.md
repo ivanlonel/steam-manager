@@ -8,7 +8,7 @@ steam-manager wishlist add 620 https://store.steampowered.com/app/440/Team_Fortr
 steam-manager wishlist remove 620
 steam-manager wishlist rank --by "wilson_score DESC" --keep 1-20
 steam-manager wishlist category add Co-op 620 440
-steam-manager wishlist category match "Best reviewed" --where "wilson_score >= 0.95"
+steam-manager wishlist category match "Best reviewed" --where "wilson_score >= 95"
 steam-manager follow 620
 steam-manager unfollow 620
 steam-manager ignore 620                    # not interested
@@ -124,12 +124,13 @@ them, `v_wishlist` lists each app's in `wishlist_categories`, and `v_wishlist_ca
 ```text
 steam-manager wishlist category add Co-op 620 440
 steam-manager wishlist category remove Co-op 440
-steam-manager wishlist category match "Best reviewed" --where "wilson_score >= 0.95"
+steam-manager wishlist category match "Best reviewed" --where "wilson_score >= 95"
 steam-manager wishlist category rename Co-op "Play together"
 steam-manager wishlist category notify "Play together" on
 ```
 
-Each shows what it would change and asks, as the others do. A category is found by its name, whatever the case.
+Each shows what it would change and asks, as the others do. A category is found by its name, whatever the case
+and the spaces.
 
 `add` and `remove`
 : Put apps in a category, or take them out of it. An app that isn't on the wishlist can't be in one: the preview
@@ -139,6 +140,7 @@ counts it and leaves it out. Taken out, an app stays on the wishlist.
 : Makes the category hold exactly the apps a filter keeps: it puts in those that are missing and takes out
 every other one. `--where` is an SQL condition over the columns of `v_wishlist`, as the web interface's WHERE
 box takes. The filter isn't kept, so give it again after the next sync to bring the category up to date.
+One that keeps no app empties the category, and the preview says so.
 
 `rename`
 : Gives a category another name, which no other category may have.
