@@ -87,7 +87,7 @@ if TYPE_CHECKING:
     from collections.abc import Set as AbstractSet
     from contextlib import AbstractContextManager
 
-    from sqlalchemy import CompoundSelect, Select
+    from sqlalchemy import CompoundSelect, Connection, Select
 
     from steam_manager.archive import Archive
     from steam_manager.igdb import TwitchApp
@@ -104,6 +104,7 @@ __all__ = [
     "Step",
     "SyncReport",
     "fetch_full_catalog",
+    "last_write",
     "showing",
     "stale",
     "sync",
@@ -345,6 +346,19 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def last_write(connection: Connection, kind: Kind) -> datetime | None:
+    """
+    Tell when one of the account's lists was last sent a change, as the write log has it.
+
+    :param connection: The profile database.
+    :param kind: The list's kind.
+    :return: The time, in UTC and in whole seconds, or ``None`` when no change was sent.
+    """
+    query = select(func.max(SteamWrite.written_at)).where(SteamWrite.action.in_(_WRITES[kind]))
+    written = connection.scalar(query)
+    return None if written is None else datetime.fromisoformat(f"{written}+00:00")
+
+
 def stale(
     archive: Archive,
     kind: Kind,
@@ -508,15 +522,13 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         key = str(self._profile.settings.steamid)
         if found := self._stale(kind, [key]):
             return found
-        query = select(func.max(SteamWrite.written_at))
         with self._profile.engine.connect() as connection:
-            written = connection.scalar(query.where(SteamWrite.action.in_(_WRITES[kind])))
+            written = last_write(connection, kind)
         if written is None:
             return []
         fetched = self._profile.archive.fetched_at(STEAM, kind, country="")[key]
         # The log counts in seconds: a list fetched in the same one may have come first.
-        before = fetched.replace(microsecond=0) <= datetime.fromisoformat(f"{written}+00:00")
-        return [key] if before else []
+        return [key] if fetched.replace(microsecond=0) <= written else []
 
     def _flush(self) -> None:
         """Archive the answers waiting, in one transaction."""
