@@ -2052,6 +2052,20 @@ def test_ranking_page_undoes_the_last_ranking(
     assert read_settings(profile.folder).ranking == kept
 
 
+def test_a_ranking_the_profile_cant_keep_isnt_sent(
+    ranking: TestClient, profile: WebProfile, steam: FakeSteam
+) -> None:
+    """Settings broken by hand since the preview are refused with why, before Steam is asked."""
+    form = ranking_form(ranking.get(f"/p/{STEAMID}/ranking?order=appid").text)
+    (profile.folder / "settings.json").write_bytes(b"{")
+
+    answer = sent(ranking, "ranking", form)
+
+    assert answer.status_code == 400
+    assert "settings.json" in answer.json()["error"]
+    assert steam.wishlist == RANKED
+
+
 @pytest.mark.parametrize(
     ("query", "why"),
     [
