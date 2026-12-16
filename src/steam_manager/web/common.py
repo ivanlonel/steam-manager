@@ -101,7 +101,7 @@ def changing_profile(runs: Runs, steamid: int) -> Generator[JSONResponse | None]
     """
     if (found := runs.hold(steamid)) != "held":
         message = (
-            f"a sync is running for {steamid}: wait for it to end, or stop it"
+            f"a sync or a Steam write is running for {steamid}: wait for it to end, or stop it"
             if found == "running"
             else f"the sign-in of {steamid} is changing: try again in a moment"
         )

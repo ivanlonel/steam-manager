@@ -9,13 +9,19 @@ from typing import TYPE_CHECKING, Final, NoReturn, override
 import pytest
 
 from steam_manager.actions.sync import SyncOutcome
-from steam_manager.web.syncs import STOPPED, ChangingError, RecordedProgress, Runs
+from steam_manager.web.syncs import (
+    STOPPED,
+    STOPPED_WRITE,
+    ChangingError,
+    RecordedProgress,
+    Runs,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
     from steam_manager.sync import Progress
-    from steam_manager.web.syncs import RunState
+    from steam_manager.web.syncs import RunState, What
 
 STEAMID: Final = 76561197960287930
 """A SteamID64, past what a JavaScript number holds exactly."""
@@ -150,6 +156,18 @@ def test_stop_cancels_the_run() -> None:
     assert runs.stop(1) is False
 
 
+def test_a_stopped_write_names_the_write_log() -> None:
+    """A stopped Steam write says where its changes are told: no load brings back what it did."""
+    runs, gate = Runs(), threading.Event()
+    runs.start(1, "write", gated(gate))
+    begun(runs, 1)
+
+    runs.stop(1)
+
+    assert settled(runs, 1)["summary"] == [STOPPED_WRITE]
+    assert "v_steam_writes" in STOPPED_WRITE
+
+
 def test_a_stop_right_after_the_start_stops_the_run() -> None:
     """A stop asked before the run's loop is up still stops it, before its work begins."""
     runs, gate = Runs(), threading.Event()
@@ -170,7 +188,10 @@ def test_stop_names_only_the_running_profile() -> None:
     assert settled(runs, 1)["state"] == "ended"
 
 
-def test_a_run_that_raises_ends_failed(caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize(("what", "called"), [("sync", "sync"), ("write", "Steam write")])
+def test_a_run_that_raises_ends_failed(
+    caplog: pytest.LogCaptureFixture, what: What, called: str
+) -> None:
     """A bug ends the run failed with its reason, logs its traceback, and frees the next start."""
 
     async def broken(_progress: Progress) -> SyncOutcome:
@@ -180,11 +201,12 @@ def test_a_run_that_raises_ends_failed(caplog: pytest.LogCaptureFixture) -> None
     gate.set()
 
     with caplog.at_level(logging.ERROR, logger="steam_manager.web.syncs"):
-        assert runs.start(1, "sync", broken) is None
+        assert runs.start(1, what, broken) is None
         state = settled(runs, 1)
 
     assert (state["state"], state["code"]) == ("failed", None)
-    assert state["summary"] == ["The sync failed: ValueError: boom"]
+    assert state["summary"] == [f"The {called} failed: ValueError: boom"]
+    assert f"the {called} of 1 failed" in caplog.text
     assert "ValueError: boom" in caplog.text
     assert runs.start(1, "sync", gated(gate)) is None
     assert settled(runs, 1)["state"] == "ended"

@@ -584,8 +584,8 @@ The builder's calls for part 3 (2026-12-13):
 
 - One run at a time in the whole server, whatever the profile: each run opens its own transport,
   and two would double the requests to Steam's hosts. A start while one runs answers 409,
-  `a sync is already running for <steamid>: wait for it to end, or stop it`. A sync from the
-  command line isn't prevented, as before.
+  `a sync or a Steam write is already running for <steamid>: wait for it to end, or stop it`. A sync
+  from the command line isn't prevented, as before.
 - A run lives in the server, not in the page. It runs in a thread of its own with its own event
   loop, so the server keeps answering through a load of minutes, and it runs `run_sync` or
   `run_full_catalog`, as the commands do, with the command's context: it renews the sign-in and
@@ -593,12 +593,12 @@ The builder's calls for part 3 (2026-12-13):
   reloading the page leaves the run going, and the Sync page shows it again. The server keeps
   each profile's last run until the next one or a restart.
 - Stop (`POST /p/<steamid>/sync/stop`, which answers 204, or 409
-  `no sync is running for <steamid>`) cancels the run's task as Ctrl-C does: a load under way
+  `nothing is running for <steamid>`) cancels the run's task as Ctrl-C does: a load under way
   ends first, and what came is archived. The run then says
   `Stopped. What it fetched is archived; the next sync, or the next start of steam-manager web, loads it.`
   The server's shutdown stops a running sync the same way and waits for its thread, and so does
   the `web` command once the server ends without its shutdown, as a second Ctrl-C ends it.
-  Either first logs the warning `Stopping the sync of <steamid>: a load under way ends first`,
+  Either first logs the warning `Stopping what runs for <steamid>: a load under way ends first`,
   which the console shows. A run's thread
   is never a daemon, though the server's workers that start it are, so the process waits for it.
 - An error any command can meet ends a run as it ends the command: code 1 and its `error:`
@@ -616,7 +616,8 @@ The builder's calls for part 3 (2026-12-13):
   and `notes` its `error:` and `warning:` lines, advice included. `running` is the SteamID64 of
   the profile whose run goes on, whichever profile asked, as text (a JavaScript number rounds
   it), or `null`. The page asks once a second while a run goes on, with one timer; while another
-  profile's run goes on, it says `A sync is running for <steamid>.` and its starts wait. After
+  profile's run goes on, it says `A sync or a Steam write is running for <steamid>.` and its starts
+  wait. After
   *Stop*, the button reads *Stopping…* until the run ends (milestone 3, part 4).
 - The page shows each part as a `<progress>` named by the part (`aria-label`), without a value
   while its total is unknown, and its count as the command's plain lines say it.
@@ -707,8 +708,8 @@ The builder's calls for part 4 (2026-12-14):
   a code for one that asks for none `this sign-in asks for no code`. While the profile's sync runs,
   a sign-in or a sign-out answers 409, as a removal does: a sign-out ends the token the sync renews.
   The other way round, each of those requests, and a removal, holds the profile while it runs, and
-  a sync started meanwhile answers 409
-  `<steamid>'s sign-in or profile is changing: start the sync once that ends`: else the sync could
+  a sync or Steam write started meanwhile answers 409
+  `<steamid>'s sign-in or profile is changing: try again once that ends`: else the sync could
   renew the sign-in a sign-out had just ended, and keep the new token working at Steam. One of
   them holds a profile at a time, and any other sent meanwhile, from another tab say, answers 409
   `the sign-in of <steamid> is changing: try again in a moment`: else a poll's approval could be
@@ -742,8 +743,8 @@ The builder's calls for part 4 (2026-12-14):
   answers 400 with the command's message. The folder is moved aside before the sign-out, so files
   another program holds change nothing, the sign-in and keys included; a sign-out or credential
   store that fails puts it back. While the profile's sync runs, it answers 409,
-  `a sync is running for <steamid>: wait for it to end, or stop it`. Additions and removals
-  run one at a time.
+  `a sync or a Steam write is running for <steamid>: wait for it to end, or stop it`. Additions and
+  removals run one at a time.
 - Closing: the server's shutdown, and the command after a second Ctrl-C, stop a running sync and
   wait for it, then close every profile it serves, those it added included.
 
@@ -850,6 +851,17 @@ the web interface joins their sections as it lands.
     unfollow or a wishlist change that changes nothing, so such an app is logged as failed, with
     `nothing changed`, `already on it` or `already off it`, though it changed; the list fetched at the end
     shows it did.
+  - In the browser, a write is a run like a sync: one at a time in the whole server, in a thread of its
+    own, with its parts, summary and *Stop* on the Sync page, as `what` `write`.
+    `POST /p/<steamid>/steam` takes `action`, as the log names it, `reason` (0 or 2, for an ignore) and
+    the apps, as `…/sync/apps` does. While a run goes on, it answers 409 before anything is read. Without
+    `apply` it answers `{"apps": <changing>, "question": <the preview, then "Go ahead?">, "appids": […]}`,
+    for ticked rows too, or `{"apps": 0, "message": …}` when nothing would change. The page asks, then
+    sends those appids back with `apply`, not the filter: a sync that ended in between could make it
+    keep apps the user never saw. That answers 202 with the run's state, as a sync's start does.
+  - A stopped write says
+    `Stopped. v_steam_writes lists each app sent, and what became of it; the next sync brings the lists up to date.`
+    and one a bug ends, `The Steam write failed: <type>: <message>`.
 - Ranking sorts the wishlist report by any of its columns, previews the new ranks, then sends the whole
   order to Steam. Kept ranges of ranks, such as `1-20` and `101-150`, leave the apps now at those ranks
   where they are, and the rest fill the other ranks in the sort's order. The profile keeps one

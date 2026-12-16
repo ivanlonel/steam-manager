@@ -296,8 +296,8 @@ runs, signing in or out is refused: wait for the run to end, or stop it. While a
 sign-out or a removal is on its way, a sync's start is refused the same way, and so is another of
 them, from a second tab say: `the sign-in of 76561197960287930 is changing: try again in a moment`.
 A sync can still start while the page waits for your approval: the wait then ends with
-`a sync is running for 76561197960287930: wait for it to end, or stop it`, and you sign in again once
-the sync ends.
+`a sync or a Steam write is running for 76561197960287930: wait for it to end, or stop it`, and you
+sign in again once it ends.
 While Steam can't be reached, the page goes on waiting for your approval, and a code that didn't
 reach Steam can be sent again.
 A refused key or token is emptied from its box.
@@ -333,10 +333,10 @@ command ([Signing in](signin.md)).
 
 The sync runs in the server: closing or reloading the page leaves it running, and the Sync page
 shows it again. One runs at a time, whatever the profile: another profile's Sync page says
-`A sync is running for 76561197960287930.` until it ends, and a second start says
+`A sync or a Steam write is running for 76561197960287930.` until it ends, and a second start says
 
 ```text
-a sync is already running for 76561197960287930: wait for it to end, or stop it
+a sync or a Steam write is already running for 76561197960287930: wait for it to end, or stop it
 ```
 
 **Stop** stops it as Ctrl-C stops the command: a load under way ends first, the button reads
@@ -349,7 +349,7 @@ Stopped. What it fetched is archived; the next sync, or the next start of steam-
 Ctrl-C on the server stops a running sync the same way, and waits for it, saying
 
 ```text
-Stopping the sync of 76561197960287930: a load under way ends first
+Stopping what runs for 76561197960287930: a load under way ends first
 ```
 
 A second Ctrl-C ends the server at once, but the command still stops the sync and waits for it.

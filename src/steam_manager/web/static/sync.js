@@ -14,6 +14,7 @@ const WHAT = {
   sync: "The sync",
   catalog: "The full catalog fetch",
   apps: "The sync of chosen apps",
+  write: "The Steam write",
 };
 const SAID = {
   idle: () => "No sync has run since the server started.",
@@ -34,7 +35,7 @@ function show(state) {
   const running = state.state === "running";
   const elsewhere = !running && state.running !== null; // another profile's run
   const said = elsewhere
-    ? `A sync is running for ${state.running}.`
+    ? `A sync or a Steam write is running for ${state.running}.`
     : SAID[state.state](WHAT[state.what], state.code);
   if (message.textContent !== said) message.textContent = said;
   for (const button of starts) button.disabled = running || elsewhere;

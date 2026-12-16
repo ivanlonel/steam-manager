@@ -32,11 +32,13 @@ if TYPE_CHECKING:
 
     from tests._fakes import MemoryStore
 
-RUNNING: Final = f"a sync is running for {STEAMID}: wait for it to end, or stop it"
+RUNNING: Final = (
+    f"a sync or a Steam write is running for {STEAMID}: wait for it to end, or stop it"
+)
 """What a sign-in or sign-out says while the profile's sync runs."""
 NOTHING: Final = {"error": f"no sign-in is going on for {STEAMID}"}
 """What a code or a poll says when no sign-in waits."""
-CHANGING: Final = f"{STEAMID}'s sign-in or profile is changing: start the sync once that ends"
+CHANGING: Final = f"{STEAMID}'s sign-in or profile is changing: try again once that ends"
 """What a sync's start says while the profile's sign-in or the profile changes."""
 BUSY: Final = {"error": f"the sign-in of {STEAMID} is changing: try again in a moment"}
 """What another change of the sign-in, or a removal, says meanwhile."""

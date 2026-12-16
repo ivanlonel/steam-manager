@@ -337,6 +337,6 @@ def test_a_forced_exit_still_stops_the_sync(
             assert app(("web", "--port", "0", "--no-browser"), result_action="return_value") == 0
 
         assert not [each for each in threading.enumerate() if each.name.startswith("sync ")]
-        assert f"Stopping the sync of {GABEN}: a load under way ends first" in caplog.text
+        assert f"Stopping what runs for {GABEN}: a load under way ends first" in caplog.text
     finally:
         gate.set()

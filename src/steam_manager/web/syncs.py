@@ -1,4 +1,4 @@
-"""The syncs the web server runs: one at a time, each in its own thread, its parts recorded."""
+"""The syncs and Steam writes the web server runs, one at a time, each in its own thread."""
 
 import asyncio
 import contextlib
@@ -12,6 +12,7 @@ lazy from steam_manager.actions.sync import SyncOutcome
 
 __all__ = [
     "STOPPED",
+    "STOPPED_WRITE",
     "ChangingError",
     "PartState",
     "RecordedProgress",
@@ -25,18 +26,23 @@ STOPPED: Final = (
     "Stopped. What it fetched is archived; the next sync, or the next start of steam-manager web,"
     " loads it."
 )
-"""What a stopped run says, as a sync stopped by Ctrl-C leaves its answers to the next load."""
+"""What a stopped sync says, as one stopped by Ctrl-C leaves its answers to the next load."""
+STOPPED_WRITE: Final = (
+    "Stopped. v_steam_writes lists each app sent, and what became of it; the next sync brings the"
+    " lists up to date."
+)
+"""What a stopped Steam write says: what was sent stays changed."""
 
 _LOGGER: Final = logging.getLogger(__name__)
 
-type What = Literal["sync", "catalog", "apps"]
-"""What a run does: a sync, the whole catalog's full entries, or chosen apps."""
+type What = Literal["sync", "catalog", "apps", "write"]
+"""What a run does: a sync, the whole catalog's full entries, chosen apps, or a Steam write."""
 type Work = Callable[[Progress], Coroutine[object, object, SyncOutcome]]
 """A run's work: given the progress to tell, it runs, and says how it ended."""
 
 
 class ChangingError(Exception):
-    """A sync can't start: the profile's sign-in, or the profile itself, is changing."""
+    """A run can't start: the profile's sign-in, or the profile itself, is changing."""
 
 
 class PartState(TypedDict):
@@ -185,10 +191,15 @@ class _Run:  # pylint: disable=too-many-instance-attributes  # a thread's run, a
         self.reason: str | None = None
         """Why it failed, once it did."""
 
+    @property
+    def called(self) -> str:
+        """What its messages call it."""
+        return "Steam write" if self.what == "write" else "sync"
+
 
 class Runs:
     """
-    Run one sync at a time in the whole server, each in a thread of its own with its own loop.
+    Run one sync or Steam write at a time in the whole server, each in a thread with its own loop.
 
     Every run has its own transport, so two at once would double the rate of the requests to
     Steam's hosts. Each profile's last run is kept, to show, until the next one or a restart.
@@ -216,9 +227,7 @@ class Runs:
             if current is not None and current.state == "running":
                 return current.steamid
             if steamid in self._held:
-                message = (
-                    f"{steamid}'s sign-in or profile is changing: start the sync once that ends"
-                )
+                message = f"{steamid}'s sign-in or profile is changing: try again once that ends"
                 raise ChangingError(message)
             run = _Run(steamid, what)
             # Not a daemon: the server's shutdown waits for it, so its answers reach the archive.
@@ -252,18 +261,18 @@ class Runs:
         # Failed until told otherwise: a handler that raises, wording a broken error, keeps it.
         state: Literal["ended", "stopped", "failed"] = "failed"
         outcome: SyncOutcome | None = None
-        reason: str | None = "The sync failed"
+        reason: str | None = f"The {run.called} failed"
         try:
             outcome = asyncio.run(main())
             state, reason = "ended", None
         except asyncio.CancelledError:
             state, reason = "stopped", None
         except Exception as error:  # a bug: the page says so, the log shows it
-            _LOGGER.exception("the sync of %s failed", run.steamid)
-            reason = f"The sync failed: {type(error).__name__}: {error}"
+            _LOGGER.exception("the %s of %s failed", run.called, run.steamid)
+            reason = f"The {run.called} failed: {type(error).__name__}: {error}"
         except BaseException as error:  # SystemExit, say: it ends the thread, as it would
-            _LOGGER.exception("the sync of %s failed", run.steamid)
-            reason = f"The sync failed: {type(error).__name__}"
+            _LOGGER.exception("the %s of %s failed", run.called, run.steamid)
+            reason = f"The {run.called} failed: {type(error).__name__}"
             raise
         finally:  # whatever ended it, the run isn't running, and the next may start
             with self._lock:
@@ -345,7 +354,7 @@ class Runs:
                 )
             outcome = run.outcome
             if run.state == "stopped":
-                summary = [STOPPED]
+                summary = [STOPPED_WRITE if run.what == "write" else STOPPED]
             elif run.reason is not None:
                 summary = [run.reason]
             else:
