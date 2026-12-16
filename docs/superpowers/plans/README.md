@@ -178,6 +178,12 @@ goes to Steam. Kept ranges, such as `1-20` and `101-150`, leave the apps at thos
 and the rest fill the other ranks in the sort's order. The profile keeps one ranking, the sort and its
 ranges, so ranking again after a sync is one action, still previewed.
 
+The owner's decisions of 2026-12-16, for part 2: the browser gets a Ranking page of its own, with every
+app's new and current rank; both the command line and that page undo the last ranking, from the write log;
+the log keeps a row per app a ranking sends, with its old and new rank; and the live checks touch only the
+bottom ranks, so the first real ranking is the owner's. Its plan is
+`2026-12-16-m4-part2-rank-wishlist.md`.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
@@ -237,6 +243,14 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - With no row ticked, the *Steam* menu says `tick the rows to preview first`; `tick the rows to change first` reads better.
 - The docstring of `_Chosen.apply` in `web/app.py` says "For a grid's apps", though a Steam write needs
   it for ticked rows too.
+- *Cancel* in the milliseconds while an approved sign-in is being kept comes too late: the profile is signed
+  in, and the page shows so only after a reload.
+- *Cancel* while a sign-in is still beginning leaves it waiting in the server, where only a second tab can
+  reach it.
+- A request paused between finding its profile and holding it, during a whole removal, could keep a token for
+  the removed profile.
+- Two tabs waiting on one profile can get each other a 409, which hides one tab's QR code while its sign-in
+  still waits.
 
 ## The owner's to-dos
 
