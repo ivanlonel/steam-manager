@@ -91,8 +91,13 @@
             {% for write in writes %}
             <option value="{{ write.action }}" data-reason="{{ write.reason }}">{{ write.label }}</option>
             {% endfor %}
+            {% for sort in sorts %}
+            <option value="{{ sort.action }}">{{ sort.label }}</option>
+            {% endfor %}
+            <option value="{{ sorts[0].action }}" data-match>Match a wishlist category to the filter</option>
           </select>
         </label>
+        <label>Name <input name="category" list="categories" required disabled autocomplete="off" spellcheck="false"></label>
         <button type="submit">Preview</button>
       </form>
     </details>
@@ -100,6 +105,7 @@
   </div>
   <datalist id="statuses">{% for status in statuses %}<option value="{{ status }}"></option>{% endfor %}</datalist>
   <datalist id="lists">{% for list in lists %}<option value="{{ list }}"></option>{% endfor %}</datalist>
+  <datalist id="categories">{% for category in categories if category.name %}<option value="{{ category.name }}"></option>{% endfor %}</datalist>
   <p id="error" role="alert"></p>
   <p id="message" role="status"></p>
   <div id="grid"></div>

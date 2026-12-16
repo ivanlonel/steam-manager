@@ -65,6 +65,33 @@
       {% endfor %}
     </div>
     {% endfor %}
+    {% if wishlisted %}
+    <div>
+      <span>Wishlist categories:{% if categories is none %} <strong>not fetched yet</strong>{% elif not inside %} <strong>none</strong>{% endif %}</span>
+      {% for category in inside %}
+      {% if category.name %}
+      <form data-post="/p/{{ settings.steamid }}/steam" data-go="/p/{{ settings.steamid }}/sync" data-arrays="appids">
+        <input type="hidden" name="action" value="category remove">
+        <input type="hidden" name="category" value="{{ category.name }}">
+        <input type="hidden" name="appids" value="{{ appid }}">
+        <strong>{{ category.name }}</strong>
+        <button type="submit" aria-label="Take it out of {{ category.name }}">Take out</button>
+      </form>
+      {% else %}
+      <strong>a category without a name</strong>
+      {% endif %}
+      {% endfor %}
+      {% if categories is not none %}
+      <form data-post="/p/{{ settings.steamid }}/steam" data-go="/p/{{ settings.steamid }}/sync" data-arrays="appids">
+        <input type="hidden" name="action" value="category add">
+        <input type="hidden" name="appids" value="{{ appid }}">
+        <input name="category" list="categories" aria-label="Wishlist category to put it in" required autocomplete="off" spellcheck="false">
+        <button type="submit">Put in</button>
+      </form>
+      <datalist id="categories">{% for each in categories if each.name %}<option value="{{ each.name }}"></option>{% endfor %}</datalist>
+      {% endif %}
+    </div>
+    {% endif %}
   </section>
   {% if images.header %}<img class="header" src="{{ images.header }}" alt="{{ name }}">{% endif %}
   {% if images.screenshots %}
