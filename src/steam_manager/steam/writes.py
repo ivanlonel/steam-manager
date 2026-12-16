@@ -126,6 +126,7 @@ async def _write_wishlist(
     *,
     what: str,
     refusals: Mapping[str, str] = MappingProxyType({}),
+    retry: bool = True,
 ) -> httpx2.Response:
     """
     Send one of the wishlist's writes.
@@ -136,6 +137,7 @@ async def _write_wishlist(
     :param asked: The method's input.
     :param what: What it changes, for a refusal to name.
     :param refusals: What is known of its refusals, by ``x-eresult``.
+    :param retry: Whether to send it again when it fails.
     :return: Steam's answer.
     :raise WriteRefusedError: When Steam refused it.
     """
@@ -147,6 +149,7 @@ async def _write_wishlist(
         input_json=asked,
         params={"access_token": token},
         post=True,
+        retry=retry,
     )
     if (eresult := response.headers.get("x-eresult")) != "1":
         raise WriteRefusedError(response, what, refusals.get(eresult or "", f"EResult {eresult}"))
@@ -212,25 +215,20 @@ async def sort_in_category(
         {"category_name": category} if isinstance(category, str) else {"categoryid": str(category)}
     )
     what = f"category {category}"
-    retries = transport.retries
-    if isinstance(category, str):
-        transport.retries = 0
-    try:
-        response = await _write_wishlist(
-            transport,
-            "SetWishlistItemCategoryBulk",
-            token,
-            {"appids": list(appids), **which, "remove": remove},
-            what=what,
-        )
-    finally:
-        transport.retries = retries
-    answer = response.json()["response"]
-    if "category" not in answer:
-        raise WriteRefusedError(response, what, "no category in the answer")
-    return Sorted(
-        int(answer["category"]["categoryid"]), frozenset(answer.get("appids_failed", ()))
+    response = await _write_wishlist(
+        transport,
+        "SetWishlistItemCategoryBulk",
+        token,
+        {"appids": list(appids), **which, "remove": remove},
+        what=what,
+        retry=not isinstance(category, str),
     )
+    answer = response.json()["response"]
+    try:
+        categoryid = int(answer["category"]["categoryid"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise WriteRefusedError(response, what, "no category in the answer") from error
+    return Sorted(categoryid, frozenset(answer.get("appids_failed", ())))
 
 
 async def rename_category(transport: Transport, token: str, categoryid: int, name: str) -> None:

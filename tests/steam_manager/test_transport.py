@@ -334,6 +334,18 @@ def test_a_transport_told_fewer_retries_gives_up_sooner() -> None:
     assert clock.sleeps == [10.0]
 
 
+def test_a_post_told_not_to_retry_is_sent_once() -> None:
+    """Asked again, it could do twice what nothing undoes; the next request is retried as ever."""
+    clock = FakeClock()
+    transport = transport_for(answers([503]), clock)
+
+    with pytest.raises(RequestFailedError) as caught:
+        asyncio.run(transport.post(URL, interval=0, retry=False))
+
+    assert caught.value.attempts == 1
+    assert not clock.sleeps
+
+
 def test_retry_after_seconds_replace_the_backoff() -> None:
     """A Retry-After in seconds is the wait, instead of the backoff."""
     clock = FakeClock()

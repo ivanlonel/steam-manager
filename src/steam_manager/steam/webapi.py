@@ -112,6 +112,7 @@ async def call(
     post: bool = False,
     allow: Collection[int] = (),
     check: Callable[[httpx2.Response], str | None] | None = None,
+    retry: bool = True,
 ) -> httpx2.Response:
     """
     Ask a Web API method, retrying any answer that isn't a JSON ``response`` object.
@@ -126,6 +127,7 @@ async def call(
     :param post: Whether the method is asked by POST, as some answer nothing else.
     :param allow: Statuses besides 2xx that are answers rather than failures.
     :param check: Rejects an answer that has a response object but not what was asked for.
+    :param retry: Whether to send a POST again when it fails; a GET always is.
     :return: The answer.
     """
     query = dict(params or {})
@@ -139,7 +141,13 @@ async def call(
     url = f"{WEB_API}/{interface}/{method}/v1/"
     if post:
         return await transport.post(
-            url, interval=interval, params=query, data=form, allow=allow, check=checked
+            url,
+            interval=interval,
+            params=query,
+            data=form,
+            allow=allow,
+            check=checked,
+            retry=retry,
         )
     return await transport.get(
         url, interval=interval, params=query | form, allow=allow, check=checked
