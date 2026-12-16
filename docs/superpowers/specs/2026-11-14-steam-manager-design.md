@@ -912,6 +912,26 @@ the web interface joins their sections as it lands.
   - Steam answers for an order at once, and nothing proves that it took every pair. So the run compares the
     list its closing fetch brings with the ranks sent, counts the apps that show another, and isn't
     complete (the review of #94).
+- **Wishlist categories** (part 3) puts wishlisted apps in Steam's categories and takes them out, makes a
+  category hold exactly the rows a filter keeps, renames a category, and turns its notifications on or off.
+  - The owner's decisions of 2026-12-16: the user gives a match's filter each time, and the profile keeps none;
+    renaming and the notifications join the part; and the live checks create no category.
+  - Steam has no way to delete a category: its page only hides one that holds no apps (its scripts, read on
+    2026-12-16). So a name no category has creates one only when that was said: the commands refuse it without
+    `--create`, and the browser's preview says that Steam can rename it but not delete it. Names match whatever
+    their case, and a category the database knows goes to Steam by its id, since a name Steam didn't match
+    would create another for good.
+  - Builder's calls (2026-12-16): putting in and taking out are writes like part 1's, up to 256 apps to a request,
+    as the store's page sends them. Steam answers for each app, so one it fails is logged as failed and the
+    request's others as done. An app off the wishlist can't be in a category: the preview counts it and leaves
+    it out, and nothing joins the wishlist on the way.
+  - A match is two writes, the apps to put in and then those to take out, previewed together. The run gets the
+    apps previewed, not the filter, as part 1's does. It takes every row a filter keeps, never ticked rows: they
+    are one page at most, and the rest of the category would go.
+  - The log names the category of each app put in or taken out, and the opposite command undoes either. A
+    rename or a change of notifications names no app, so the log, a row per app, doesn't keep it: its preview
+    shows what it replaces.
+  - The categories stay Steam's data, fetched again after each write; the database keeps none of its own.
 
 ### Later milestones
 
