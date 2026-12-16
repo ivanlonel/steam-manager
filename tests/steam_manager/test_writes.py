@@ -741,6 +741,45 @@ def test_a_category_change_isnt_blamed_for_what_went_since(
     assert applied(profile, steam, PUT, [620, 400]).complete
 
 
+def test_a_category_under_another_name_shows_the_change(profile: OpenProfile) -> None:
+    """Steam may cut a new one's name: trying again, as the line says, would create a second."""
+    steam = sorted_wishlist()
+    load(profile, steam)
+
+    def cutting(request: httpx2.Request) -> None:
+        if SORT in steam.methods() and "GetWishlistCategories/" in request.url.path:
+            for each in (steam.categories or {}).values():
+                each.name = each.name[:3]
+
+    steam.fail = cutting
+    write = Write(WriteAction.CATEGORY_ADD, category="Played with friends", create=True)
+
+    report = applied(profile, steam, write, [620, 400])
+
+    assert report.lines() == ["Put 2 apps in Played with friends."]
+    assert report.complete
+
+
+def test_a_namesake_doesnt_hide_a_change_not_shown(profile: OpenProfile) -> None:
+    """Another category of the name, created during the run, leaves the one sent to be checked."""
+    steam = sorted_wishlist()
+    load(profile, steam)
+    answer = {"category": {"categoryid": "7"}, "appids_updated": [620]}
+
+    def namesake(request: httpx2.Request) -> httpx2.Response | None:
+        if SORT not in request.url.path:
+            return None
+        assert steam.categories is not None
+        steam.categories[8] = FakeCategory("Co-op", {620})
+        return httpx2.Response(200, json={"response": answer}, headers={"x-eresult": "1"})
+
+    steam.fail = namesake
+
+    report = applied(profile, steam, PUT, [620])
+
+    assert report.misplaced == 1
+
+
 def test_apps_passed_over_dont_end_the_run(
     profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
 ) -> None:
