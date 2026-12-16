@@ -48,18 +48,19 @@ def fail(message: str) -> int:
     return 1
 
 
-def confirm(question: str) -> bool:
+def confirm(question: str) -> bool | None:
     """
     Ask a question at a terminal, where only a yes agrees.
 
     :param question: The question, ending with ``[y/N]`` and a space.
-    :return: Whether the answer was ``y`` or ``yes``, in any case; input that ended is a no.
+    :return: Whether the answer was ``y`` or ``yes``, in any case, or ``None`` when the input ended
+        without one.
     """
     try:
         answer = input(question)
-    except EOFError:  # input ended, as with Ctrl-D: no answer is a no
+    except EOFError:  # Ctrl-D, or Windows' null device, which passes for a terminal
         print()
-        return False
+        return None
     return answer.strip().lower() in {"y", "yes"}
 
 
@@ -82,7 +83,7 @@ def asked(question: str, *, yes: bool) -> bool | None:
 
     :param question: The question, ending with ``[y/N]`` and a space.
     :param yes: Whether ``--yes`` was given.
-    :return: Whether to go on, or ``None`` when standard input isn't a terminal: a script
+    :return: Whether to go on, or ``None`` when standard input isn't a terminal or ended: a script
         can't answer, and a guess would change what it shouldn't.
     """
     if yes:
