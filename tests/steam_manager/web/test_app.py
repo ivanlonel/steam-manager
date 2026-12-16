@@ -2204,6 +2204,208 @@ def test_app_page_shows_a_category_without_a_name(sorting: TestClient, steam: Fa
     assert [form["action"] for form in category_section(page)[1]] == ["category add"]
 
 
+def category_forms(page: str) -> list[tuple[str, str, dict[str, str], str]]:
+    """
+    Read the forms that change the wishlist's categories on the Statuses and lists page.
+
+    :param page: The page.
+    :return: Each form's route, the page it opens, the fields it sends and its button's name.
+    """
+    section = re.search(r'<section id="categories">.*?</section>', page, re.DOTALL)
+    assert section is not None
+    forms = re.findall(
+        r'<form data-post="([^"]*)" data-go="([^"]*)">(.*?)</form>', section[0], re.DOTALL
+    )
+    return [
+        (
+            post.removeprefix(f"/p/{STEAMID}/"),
+            go.removeprefix(f"/p/{STEAMID}/"),
+            dict(re.findall(r'type="hidden" name="(\w+)" value="([^"]*)"', body)),
+            button[1] if (button := re.search(r'<button[^>]*aria-label="([^"]*)"', body)) else "",
+        )
+        for post, go, body in forms
+    ]
+
+
+def test_statuses_and_lists_page_lists_the_wishlist_categories(
+    sorting: TestClient, steam: FakeSteam
+) -> None:
+    """Each shows its count of apps, with forms to rename it and to switch its notifications."""
+    assert steam.categories is not None
+    steam.categories[8].notifies = True
+    sent(sorting, "sync/run", {"steps": ["wishlist"], "force": True})
+    settled(sorting)
+
+    answer = sorting.get(f"/p/{STEAMID}/statuses-and-lists")
+
+    assert answer.headers["cache-control"] == "no-store"
+    assert counted(answer.text, "categories") == [("Co-op", "1 app"), ("Later", "0 apps")]
+    assert category_forms(answer.text) == [
+        ("categories/rename", "sync", {"name": "Co-op"}, "Rename Co-op"),
+        (
+            "categories/notify",
+            "sync",
+            {"name": "Co-op", "on": "true"},
+            "Turn notifications on for Co-op",
+        ),
+        ("categories/rename", "sync", {"name": "Later"}, "Rename Later"),
+        (
+            "categories/notify",
+            "sync",
+            {"name": "Later", "on": "false"},
+            "Turn notifications off for Later",
+        ),
+    ]
+
+
+def test_statuses_and_lists_page_before_the_categories_first_sync(client: TestClient) -> None:
+    """Until a signed-in sync brings them, the page says so instead of listing none."""
+    page = client.get(f"/p/{STEAMID}/statuses-and-lists").text
+
+    assert "Not fetched yet: a signed-in sync brings them." in page
+    assert not category_forms(page)
+
+
+def test_statuses_and_lists_page_of_a_wishlist_without_categories(
+    sorting: TestClient, steam: FakeSteam
+) -> None:
+    """Fetched and found to be none isn't the same as not fetched."""
+    steam.categories = {}
+    sent(sorting, "sync/run", {"steps": ["wishlist"], "force": True})
+    settled(sorting)
+
+    page = sorting.get(f"/p/{STEAMID}/statuses-and-lists").text
+
+    assert re.search(r'<section id="categories">.*?<li>none</li>', page, re.DOTALL)
+
+
+def test_statuses_and_lists_page_shows_a_category_without_a_name(
+    sorting: TestClient, steam: FakeSteam
+) -> None:
+    """One Steam sent without a name has its count alone: no request could name it."""
+    assert steam.categories is not None
+    steam.categories[7].name = ""
+    sent(sorting, "sync/run", {"steps": ["wishlist"], "force": True})
+    settled(sorting)
+
+    page = sorting.get(f"/p/{STEAMID}/statuses-and-lists").text
+
+    assert counted(page, "categories") == [
+        ("a category without a name", "1 app"),
+        ("Later", "0 apps"),
+    ]
+    assert {form[2]["name"] for form in category_forms(page)} == {"Later"}
+
+
+@pytest.mark.parametrize(
+    ("route", "asked", "question", "done", "left"),
+    [
+        (
+            "rename",
+            {"new": " Duo "},
+            "Rename the wishlist category Co-op to Duo.\n\nGo ahead?",
+            "Renamed the wishlist category Co-op to Duo.",
+            ("Duo", False),
+        ),
+        (
+            "notify",
+            {"on": "true"},
+            "Turn the notifications of the wishlist category Co-op on.\n\nGo ahead?",
+            "Turned the notifications of the wishlist category Co-op on.",
+            ("Co-op", True),
+        ),
+    ],
+)
+def test_a_category_changes_once_agreed_to(
+    sorting: TestClient,
+    steam: FakeSteam,
+    *,
+    route: str,
+    asked: dict[str, object],
+    question: str,
+    done: str,
+    left: tuple[str, bool],
+) -> None:
+    """Either change is asked about first, then a run sends it and fetches the wishlist."""
+    body = {"name": "co-op", **asked}
+
+    preview = sent(sorting, f"categories/{route}", body)
+    untouched = list(steam.asked)
+    answer = sent(sorting, f"categories/{route}", {**body, "apply": True})
+    state = settled(sorting)
+
+    assert (preview.status_code, preview.json()) == (200, {"question": question})
+    assert not untouched
+    assert answer.status_code == 202
+    assert (state["what"], state["code"], state["summary"][0]) == ("write", 0, done)
+    assert steam.categories is not None
+    assert (steam.categories[7].name, steam.categories[7].notifies) == left
+
+
+@pytest.mark.parametrize("apply", [False, True])
+@pytest.mark.parametrize(
+    ("route", "body", "message"),
+    [
+        ("rename", {"name": "Co-op", "new": "Co-op"}, "it was already called Co-op."),
+        ("notify", {"name": "Co-op", "on": "false"}, "its notifications were already off."),
+    ],
+)
+def test_a_category_so_already_starts_nothing(
+    sorting: TestClient,
+    steam: FakeSteam,
+    route: str,
+    body: dict[str, object],
+    message: str,
+    *,
+    apply: bool,
+) -> None:
+    """A change that changes nothing says so."""
+    answer = sent(sorting, f"categories/{route}", {**body, "apply": apply})
+
+    told = f"Nothing to change: at the last sync, {message}"
+    assert (answer.status_code, answer.json()) == (200, {"apps": 0, "message": told})
+    assert not steam.asked
+
+
+@pytest.mark.parametrize(
+    ("route", "body", "message"),
+    [
+        ("rename", {"name": "Duo", "new": "Trio"}, "no wishlist category is called Duo"),
+        ("rename", {"name": "Co-op", "new": "later"}, "a category called Later already"),
+        ("rename", {"name": "Co-op", "new": " "}, "a wishlist category needs a name"),
+        ("notify", {"name": "Duo", "on": "true"}, "no wishlist category is called Duo"),
+    ],
+)
+def test_a_category_change_refuses_a_bad_request(
+    sorting: TestClient, steam: FakeSteam, route: str, body: dict[str, object], message: str
+) -> None:
+    """An unknown category, and a name that is blank or another's, start nothing."""
+    answer = sent(sorting, f"categories/{route}", body)
+
+    assert answer.status_code == 400
+    assert message in answer.json()["error"]
+    assert not steam.asked
+
+
+@pytest.mark.parametrize(
+    ("route", "body"),
+    [
+        ("categories/rename", {"name": "Co-op", "new": "Duo"}),
+        ("categories/notify", {"name": "Co-op", "on": "true"}),
+        ("steam", {"action": "category add", "category": "Co-op", "appids": [620]}),
+    ],
+)
+def test_a_category_change_waits_for_the_run_going_on(
+    profile: WebProfile, tmp_path: Path, route: str, body: dict[str, object]
+) -> None:
+    """While a sync runs, a change is refused before its preview, which a start couldn't follow."""
+    with syncing(profile, tmp_path) as client:
+        answer = sent(client, route, body)
+
+    assert answer.status_code == 409
+    assert "already running" in answer.json()["error"]
+
+
 RANKED: Final = {620: 1, 400: 2, 70: 4}
 """A wishlist to rank: Steam's numbers skip 3, so app 70 is third."""
 

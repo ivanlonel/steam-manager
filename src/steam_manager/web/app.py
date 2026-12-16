@@ -35,6 +35,7 @@ from steam_manager.actions.writes import (
     keep_ranking,
     match_category,
     ranking_plan,
+    run_category_change,
     run_write,
 )
 from steam_manager.browse.app_page import STEAM_LISTS, app_images, app_sections, steam_lists
@@ -76,7 +77,7 @@ from steam_manager.web.common import WebProfile, refused, served_profile
 from steam_manager.web.profile import profile_routes
 from steam_manager.web.signin import signin_routes
 from steam_manager.web.syncs import ChangingError, Runs
-from steam_manager.wishlist_categories import categories
+from steam_manager.wishlist_categories import categories, change_of
 from steam_manager.writes import Write, WriteAction, plan_write
 
 if TYPE_CHECKING:
@@ -164,6 +165,22 @@ class _Renaming(BaseModel):
     """Its name."""
     new: str
     """Its new name, as typed."""
+
+
+class _CategoryRenaming(_Renaming):
+    """A wishlist category to rename on Steam."""
+
+    apply: bool = False
+    """Go ahead, instead of asking first."""
+
+
+class _Notifying(_Named):
+    """A wishlist category whose notifications to turn on or off on Steam."""
+
+    on: bool
+    """Whether they are to be on."""
+    apply: bool = False
+    """Go ahead, instead of asking first."""
 
 
 class _Moving(BaseModel):
@@ -430,6 +447,7 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     _syncing(app, served, templates, context, runs)
     _syncing_apps(app, served, context, runs)
     _writing_to_steam(app, served, context, runs)
+    _changing_categories(app, served, context, runs)
     _ranking(app, served, templates, context, saving=saving, runs=runs)
     profile_routes(
         app, served=served, templates=templates, context=context, saving=saving, runs=runs
@@ -995,8 +1013,13 @@ def _setting(
             "settings": profile.settings,
             "statuses": statuses.listed(profile.reader),
             "lists": custom_lists.listed(profile.reader),
+            "categories": _known_categories(profile.reader),
         }
-        return templates.TemplateResponse(request, "statuses_and_lists.html", context)
+        # Back from the Sync page asks for it again: the run just changed what it shows.
+        headers = {"Cache-Control": "no-store"}
+        return templates.TemplateResponse(
+            request, "statuses_and_lists.html", context, headers=headers
+        )
 
     @app.post("/p/{steamid}/statuses/add")
     def add_status(steamid: int, asked: _Named) -> Response:
@@ -1249,6 +1272,49 @@ def _writing_to_steam(
             "write",
             lambda progress: run_write(context, profile.folder, writes, progress=progress),
         )
+
+
+def _changing_categories(
+    app: FastAPI, served: Mapping[int, WebProfile], context: Context, runs: Runs
+) -> None:
+    """
+    Rename a wishlist category on Steam, or switch its notifications, once the user agreed.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param context: What the writes run with.
+    :param runs: The syncs and writes.
+    """
+
+    def change(steamid: int, name: str, *, to: str | bool, apply: bool) -> Response:
+        profile = served_profile(served, steamid)
+        if (refusal := _running_refusal(runs)) is not None:
+            return refusal  # before the question, which a start couldn't follow
+        try:
+            wanted = change_of(profile.reader, name, to=to)
+        except UserDataError as error:
+            return refused(error)
+        told = "\n".join(wanted.lines())
+        if not wanted.needed:
+            return JSONResponse({"apps": 0, "message": told})
+        if not apply:
+            return JSONResponse({"question": f"{told}\n\nGo ahead?"})
+        return _started(
+            runs,
+            steamid,
+            "write",
+            lambda progress: run_category_change(
+                context, profile.folder, wanted, progress=progress
+            ),
+        )
+
+    @app.post("/p/{steamid}/categories/rename")
+    def rename_category(steamid: int, asked: _CategoryRenaming) -> Response:
+        return change(steamid, asked.name, to=asked.new, apply=asked.apply)
+
+    @app.post("/p/{steamid}/categories/notify")
+    def notify_category(steamid: int, asked: _Notifying) -> Response:
+        return change(steamid, asked.name, to=asked.on, apply=asked.apply)
 
 
 def _previewed(engine: Engine, asked: _Writing, appids: Sequence[int], none: str) -> Response:
