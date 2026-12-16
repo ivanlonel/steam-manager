@@ -527,7 +527,7 @@ def _plan_sorting(
         [
             Planned(appid, names.get(appid), None)
             for appid in wanted
-            if (appid in placed) != adding and appid not in off
+            if (appid in placed) != adding and (appid in wishlisted or not adding)
         ],
         [appid for appid in wanted if (appid in placed) == adding],
         off,
