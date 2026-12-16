@@ -1361,6 +1361,21 @@ Creating a category by its name is the one part not tried live, as Steam has no 
 from the store's page, which names a new category in the first request and uses the id it answers with from
 the second on (read 2026-12-16).
 
+**Applied tags** (part 4, 2026-12-16):
+
+- Reading works. The signed-in page `store.steampowered.com/app/<appid>/?l=english` (150 to 340 KB, 1 to 2 seconds) calls
+  `InitAppTagModal( <appid>, [<the app's tags>], [<the user's>], …)`, each tag with `tagid`, `name` and whether one can browse by it, the app's
+  with `count` and, by the store's script, the user's with `is_reported`. Twenty pages a second apart took 31 seconds
+  and none was throttled. Two age-gated apps gave their list without the age form's cookies. An app that doesn't
+  exist and a delisted one redirect (302) to the store's home page.
+- Writing hasn't been seen to work. The store's script sends `POST store.steampowered.com/tagdata/tagapp` with
+  `appid`, `sessionid`, `tag` (the name) and `tagid` when known; `withdraw=1` takes back a tag or a report, and
+  `reporttype=2` reports. Sent with the same cookies as a follow, for a tag the app shows, each of these answered 500
+  with the body `"15"` (EResult 15, access denied), and so did one for an app that doesn't exist. The page's list showed no
+  change. The store's own page, in a browser, sent the same four fields for the same tag and got a 500 too, so the headers and
+  cookies only it sends aren't what was missing. Try again once the page's own control works: until then, whether a
+  write needs anything more isn't known.
+
 The builder's calls (2026-12-02): a userdata answer with no owned app is a refused token, and
 fails as an error answer does, retried; an account that owns no app at all therefore can't load
 its ignored apps. Memberships are asked again from the number of items received until a page
