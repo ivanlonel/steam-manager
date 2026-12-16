@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Final, NamedTuple
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, not_, or_, select
 
 from steam_manager.answers import Kind
 from steam_manager.db.reports.wishlist import rank_order
@@ -247,7 +247,7 @@ def last_ranking(engine: Engine) -> str | None:
 
     One whose answer never came, logged as unanswered or failed, counts when the wishlist shows a
     rank it gave: an app is sent only for a number it doesn't have, so Steam took it after all.
-    One that Steam refused (with an ``EResult``) never does, whatever the wishlist shows.
+    One that Steam refused (with an ``EResult``'s number) never does, whatever the wishlist shows.
 
     :param engine: The profile database.
     :return: When it was sent, in UTC, which names its rows in the write log; or ``None``.
@@ -261,7 +261,7 @@ def last_ranking(engine: Engine) -> str | None:
                 SteamWrite.outcome == "done",
                 and_(
                     WishlistItem.priority == SteamWrite.rank,
-                    SteamWrite.outcome.not_like("failed: EResult %"),
+                    not_(SteamWrite.outcome.bool_op("GLOB")("failed: EResult [0-9]*")),
                 ),
             ),
         )
