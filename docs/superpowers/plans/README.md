@@ -184,6 +184,12 @@ the log keeps a row per app a ranking sends, with its old and new rank; and the 
 bottom ranks, so the first real ranking is the owner's. Its plan is
 `2026-12-16-m4-part2-rank-wishlist.md`.
 
+The owner's decisions of 2026-12-16, for part 3: besides putting apps in a category and taking them out, one
+action makes a category hold exactly the rows a filter keeps, the filter given each time; categories are renamed,
+and their notifications turned on or off; and the live checks create no category, since Steam can't delete one.
+Part 3 also pays down every deferred minor of parts 1 and 2. Its plan is
+`2026-12-16-m4-part3-wishlist-categories.md`.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
@@ -223,8 +229,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
   names a missing one, the user's own views included, so it runs its batch operations with
   `PRAGMA legacy_alter_table = ON`, as CONTRIBUTING says; the open writes the reports' views
   again. A release that retires a report drops its view by name.
-- `wishlist_item_category` will reference a Steam table that gets recreated; a table moving
-  from Steam data to user data.
 - Check `docs/usage/tracking.md`'s Excel advice (*Data, From Text/CSV*, UTF-8): nobody has tried
   it in Excel, and the machine the owner works on has none.
 
