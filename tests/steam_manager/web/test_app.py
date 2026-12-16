@@ -1691,6 +1691,17 @@ def test_a_steam_write_asks_first_then_runs(
     assert [tuple(row) for row in log] == [(620, "done")]
 
 
+def test_a_steam_write_ranks_nothing(signed_in: TestClient, steam: FakeSteam) -> None:
+    """A ranking is the whole wishlist's order, which no choice of rows or filter gives."""
+    asked = {"action": "wishlist rank", "appids": [620], "apply": True}
+
+    answer = sent(signed_in, "steam", asked)
+
+    assert answer.status_code == 400
+    assert "a ranking takes the whole wishlist, not chosen apps" in answer.json()["error"]
+    assert not steam.asked
+
+
 def test_a_steam_write_sends_only_what_its_preview_changes(
     signed_in: TestClient, steam: FakeSteam
 ) -> None:
