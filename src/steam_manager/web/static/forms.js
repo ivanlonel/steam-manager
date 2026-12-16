@@ -2,10 +2,11 @@
 // shows the change, or opens the address its answer names in go, else its data-go, instead.
 // The button used gets the focus back; when it is now disabled, another in its row does, and
 // when the change took its row away or renamed it, the first control of its section does. A
-// form with data-confirm asks first, and a refusal shows its reason and empties the form's
-// password fields. An answer's message shows on the page that opens next. The button used stays
-// disabled while its request runs: a double click on Down would move a status twice.
-import { sendJSON } from "./request.js";
+// form with data-confirm asks first, and so does one whose answer holds a question: a Steam
+// write's preview. A refusal shows its reason and empties the form's password fields. An answer's
+// message shows on the page that opens next: this one again when no app was to change. The button
+// used stays disabled while its request runs: a double click on Down would move a status twice.
+import { sendAsking } from "./request.js";
 
 const FOCUS = "steam-manager:focus";
 const MESSAGE = "steam-manager:message";
@@ -22,6 +23,14 @@ function fields(form, submitter) {
   return body;
 }
 
+// Let the button be used again, where the user left it.
+function release(button) {
+  if (button) {
+    button.disabled = false;
+    button.focus();
+  }
+}
+
 for (const form of document.querySelectorAll("form[data-post]")) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -36,8 +45,12 @@ for (const form of document.querySelectorAll("form[data-post]")) {
       button.disabled = true;
     }
     try {
-      const answer = await sendJSON("POST", form.dataset.post, body);
-      const go = answer?.go ?? form.dataset.go;
+      const answer = await sendAsking(form.dataset.post, body);
+      if (answer === false) {
+        release(button);
+        return;
+      }
+      const go = answer?.apps === 0 ? null : (answer?.go ?? form.dataset.go);
       sessionStorage.setItem(MESSAGE, answer?.message ?? "");
       if (go) {
         window.location.assign(go);
@@ -52,10 +65,7 @@ for (const form of document.querySelectorAll("form[data-post]")) {
       for (const secret of form.querySelectorAll("input[type=password]")) {
         secret.value = ""; // the page keeps no key or token it was refused
       }
-      if (button) {
-        button.disabled = false;
-        button.focus();
-      }
+      release(button);
     }
   });
 }

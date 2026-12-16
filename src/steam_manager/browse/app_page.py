@@ -15,16 +15,39 @@ from sqlalchemy import select, tuple_
 
 from steam_manager.db.schema import SteamBase
 from steam_manager.db.user_tables import UserBase
+from steam_manager.organize.common import UserDataError
+from steam_manager.steam.writes import IgnoreReason
+from steam_manager.writes import Write, WriteAction, plan_write
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sqlalchemy import ColumnElement, Engine, Table
 
-__all__ = ["STEAM_IMAGES", "AppImages", "Screenshot", "Section", "app_images", "app_sections"]
+__all__ = [
+    "STEAM_IMAGES",
+    "STEAM_LISTS",
+    "AppImages",
+    "Screenshot",
+    "Section",
+    "SteamList",
+    "app_images",
+    "app_sections",
+    "steam_lists",
+]
 
 STEAM_IMAGES: Final = "https://shared.akamai.steamstatic.com/store_item_assets/"
 """Steam's image server; an asset's or a screenshot's path follows it (checked 2026-12-12)."""
+STEAM_LISTS: Final = {
+    "On the wishlist": (Write(WriteAction.WISHLIST_ADD), Write(WriteAction.WISHLIST_REMOVE)),
+    "Followed": (Write(WriteAction.FOLLOW), Write(WriteAction.UNFOLLOW)),
+    "Ignored": (
+        Write(WriteAction.IGNORE, IgnoreReason.NOT_INTERESTED),
+        Write(WriteAction.IGNORE, IgnoreReason.OWNED_ELSEWHERE),
+        Write(WriteAction.UNIGNORE),
+    ),
+}
+"""The changes the pages offer to each of the account's lists, the one that takes off it last."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +85,18 @@ class AppImages:
     """The header image's address, or ``None`` when the store sent none."""
     screenshots: list[Screenshot]
     """The screenshots, all-ages ones first, each in its place."""
+
+
+@dataclass(frozen=True, slots=True)
+class SteamList:
+    """Whether an app is on one of the account's lists, and what would change that."""
+
+    name: str
+    """What the list says of its apps, such as ``Followed``."""
+    state: str
+    """``yes``, ``no``, why the app is ignored, or ``not fetched yet``."""
+    writes: list[Write]
+    """The changes that would change something."""
 
 
 def _naming() -> tuple[tuple[Table, str | None], ...]:
@@ -180,3 +215,25 @@ def app_images(sections: Sequence[Section]) -> AppImages:
         for alt in [record["alt_text"]]
     ]
     return AppImages(header, screenshots)
+
+
+def steam_lists(engine: Engine, appid: int) -> list[SteamList]:
+    """
+    Tell which of the account's lists an app is on, as the last sync left them.
+
+    :param engine: The profile database.
+    :param appid: The app.
+    :return: Each list: the wishlist, the followed apps and the ignored apps.
+    """
+    found: list[SteamList] = []
+    for name, writes in STEAM_LISTS.items():
+        try:
+            plans = [plan_write(engine, write, [appid]) for write in writes]
+        except UserDataError:
+            found.append(SteamList(name, "not fetched yet", []))
+            continue
+        state = "no"
+        for planned in plans[-1].changing:  # on the list: taking it off would change that
+            state = str((planned.before or {}).get("reason", "yes"))
+        found.append(SteamList(name, state, [plan.write for plan in plans if plan.changing]))
+    return found

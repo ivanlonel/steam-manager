@@ -31,7 +31,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 from steam_manager.actions.context import reported
 from steam_manager.actions.sync import SyncOutcome, run_full_catalog, run_sync
 from steam_manager.actions.writes import run_write
-from steam_manager.browse.app_page import app_images, app_sections
+from steam_manager.browse.app_page import STEAM_LISTS, app_images, app_sections, steam_lists
 from steam_manager.browse.grid import (
     DEFAULT_PAGE_SIZE,
     EVERY_ROW,
@@ -432,6 +432,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "download": f"/p/{steamid}/download/{quoted}",
             "organize": f"/p/{steamid}/organize" if "appid" in kinds else None,
             "sync": f"/p/{steamid}/sync" if "appid" in kinds else None,
+            "steam": f"/p/{steamid}/steam" if "appid" in kinds else None,
             "where": where,
             "order": order,
             "size": size if size in (*PAGE_SIZES, EVERY_ROW) else DEFAULT_PAGE_SIZE,
@@ -445,6 +446,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
         context = {
             "settings": profile.settings,
             "name": name,
+            "writes": [write for writes in STEAM_LISTS.values() for write in writes],
             "where": where,
             "order": order,
             "report_names": report_names,
@@ -531,6 +533,7 @@ def _showing_apps(
             "lists": custom_lists.lists_of(profile.reader, appid),
             "statuses": [each for each, _ in statuses.listed(profile.reader)],
             "list_names": [each for each, _ in custom_lists.listed(profile.reader)],
+            "steam_lists": steam_lists(profile.reader, appid),
         }
         return templates.TemplateResponse(request, "app.html", context)
 

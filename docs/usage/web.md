@@ -22,8 +22,9 @@ Serving on http://127.0.0.1:8765/ (Ctrl-C stops it)
 and opens that address in your browser. `--port` chooses another port, from 0 to 65535 (0
 lets the system choose), and `--no-browser` leaves the browser closed. While it runs, it changes
 your tracking statuses and custom lists ([Organizing apps](#organizing-apps)), keeps each profile's
-settings and keys ([A profile's page](#a-profiles-page)), and runs the syncs you start from its
-Sync page ([Syncing](#syncing)). A sync from the command line can run beside it
+settings and keys ([A profile's page](#a-profiles-page)), runs the syncs you start from its
+Sync page ([Syncing](#syncing)), and changes your lists on Steam once you agree
+([Changing your lists on Steam](#changing-your-lists-on-steam)). A sync from the command line can run beside it
 too, and what a sync loads shows when you reload the page. It also adds and removes profiles
 ([Profiles](#profiles)): with no profile yet, it starts on the page that adds the first. A
 profile `steam-manager profile add` creates while it runs shows after a restart.
@@ -189,6 +190,28 @@ seconds for it, then changes nothing and says
 another program is writing this profile's files: try again once it ends
 ```
 
+## Changing your lists on Steam
+
+Signed in, the browser adds apps to the wishlist or removes them, follows or unfollows them, and
+ignores them or stops, as the commands do ([Changing your lists on Steam](steam-writes.md)):
+
+- **Steam**, beside **Sync** on a grid whose rows name apps, changes the **Ticked rows**, or **Every
+  row the filter keeps**. To prune the wishlist, filter `v_wishlist` down to what should go, then
+  remove every row the filter keeps.
+- The **Steam** section of an app's page says whether the app is on the wishlist, followed or ignored,
+  and why, as the last sync left them, with a button for each change that would do something.
+
+Either first shows the command's preview and asks; nothing reaches Steam until you agree. A run then
+sends exactly the apps previewed, on the Sync page, which shows its parts and ends with the command's
+summary. **Stop** there sends nothing more, but what was already sent stays changed:
+
+```text
+Stopped. v_steam_writes lists each app sent, and what became of it; the next sync brings the lists up to date.
+```
+
+The `v_steam_writes` grid shows the write log. To put back what a removal took off, tick its rows there
+and add them to the wishlist: they come back unranked, dated that day.
+
 ## An app's page
 
 An appid in a grid, in `appid` or any column whose name ends in it, opens that app's page. It
@@ -332,7 +355,7 @@ The sync renews the profile's sign-in and reads its keys as the command does; si
 command ([Signing in](signin.md)).
 
 The sync runs in the server: closing or reloading the page leaves it running, and the Sync page
-shows it again. One runs at a time, whatever the profile: another profile's Sync page says
+shows it again. One sync or Steam write runs at a time, whatever the profile: another profile's Sync page says
 `A sync or a Steam write is running for 76561197960287930.` until it ends, and a second start says
 
 ```text

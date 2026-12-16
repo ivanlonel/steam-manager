@@ -37,7 +37,8 @@ nav details ul,
 #chooser ol,
 #download ul,
 #organizing,
-#syncing {
+#syncing,
+#writing {
   position: absolute;
   z-index: 20;
   max-height: 60vh;
@@ -105,12 +106,14 @@ h1 {
 #chooser,
 #download,
 #organize,
-#sync-apps {
+#sync-apps,
+#steam {
   position: relative;
 }
 
 #organizing,
-#syncing {
+#syncing,
+#writing {
   display: grid;
   gap: 0.5rem;
   min-width: 18rem;

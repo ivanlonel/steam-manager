@@ -50,6 +50,22 @@
     <datalist id="statuses">{% for each in statuses %}<option value="{{ each }}"></option>{% endfor %}</datalist>
     <datalist id="lists">{% for each in list_names %}<option value="{{ each }}"></option>{% endfor %}</datalist>
   </section>
+  <section class="organize" id="steam-app" aria-labelledby="steam-app-title">
+    <h2 id="steam-app-title">Steam</h2>
+    {% for list in steam_lists %}
+    <div>
+      <span>{{ list.name }}: <strong>{{ list.state }}</strong></span>
+      {% for write in list.writes %}
+      <form data-post="/p/{{ settings.steamid }}/steam" data-go="/p/{{ settings.steamid }}/sync" data-arrays="appids">
+        <input type="hidden" name="action" value="{{ write.action }}">
+        <input type="hidden" name="reason" value="{{ write.reason }}">
+        <input type="hidden" name="appids" value="{{ appid }}">
+        <button type="submit">{{ write.label }}</button>
+      </form>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </section>
   {% if images.header %}<img class="header" src="{{ images.header }}" alt="{{ name }}">{% endif %}
   {% if images.screenshots %}
   <div class="screenshots">

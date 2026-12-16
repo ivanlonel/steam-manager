@@ -1794,3 +1794,105 @@ def test_a_steam_write_waits_for_the_sign_in_to_change(tmp_path: Path) -> None:
 
     changing = f"{STEAMID}'s sign-in or profile is changing: try again once that ends"
     assert (starts[0].status_code, starts[0].json()) == (409, {"error": changing})
+
+
+STEAM_CHANGES: Final = {
+    ("wishlist add", "0"): "Add to the wishlist",
+    ("wishlist remove", "0"): "Remove from the wishlist",
+    ("follow", "0"): "Follow",
+    ("unfollow", "0"): "Unfollow",
+    ("ignore", "0"): "Ignore: not interested",
+    ("ignore", "2"): "Ignore: owned elsewhere",
+    ("unignore", "0"): "Stop ignoring",
+}
+"""What each change to the account's lists is called, by its action and reason."""
+
+
+def test_grid_offers_steam_writes_only_with_appids(client: TestClient) -> None:
+    """A grid whose rows are apps has a Steam menu with every change; another has none."""
+    page = client.get(f"/p/{STEAMID}/grid/v_games").text
+
+    menu = re.search(r'<details id="steam">(.*?)</details>', page, re.DOTALL)
+    assert menu is not None
+    options = re.findall(r'<option value="([^"]*)" data-reason="(\d)">([^<]*)</option>', menu[1])
+    assert {(action, reason): label for action, reason, label in options} == STEAM_CHANGES
+    assert '<output id="ticked-steam">' in menu[1]
+    assert grid_config(page)["steam"] == f"/p/{STEAMID}/steam"
+    assert 'id="steam"' not in client.get(f"/p/{STEAMID}/grid/genre").text
+
+
+def steam_section(page: str) -> tuple[list[str], list[str]]:
+    """
+    Read an app page's Steam section.
+
+    :param page: The page.
+    :return: What it says of each list, and the label of each change it offers.
+    """
+    section = re.search(r'<section class="organize" id="steam-app".*?</section>', page, re.DOTALL)
+    assert section is not None
+    forms = re.findall(
+        r'<form data-post="([^"]*)" data-go="([^"]*)" data-arrays="appids">(.*?)</form>',
+        section[0],
+        re.DOTALL,
+    )
+    labels = []
+    for post, go, body in forms:
+        assert (post, go) == (f"/p/{STEAMID}/steam", f"/p/{STEAMID}/sync")
+        sent_fields = dict(re.findall(r'name="(\w+)" value="([^"]*)"', body))
+        assert sent_fields["appids"] == "620"
+        label = STEAM_CHANGES[sent_fields["action"], sent_fields["reason"]]
+        assert f">{label}</button>" in body
+        labels.append(label)
+    return re.findall(r"<span>([^<]*<strong>[^<]*)</strong></span>", section[0]), labels
+
+
+def test_app_page_shows_its_steam_state_and_changes(
+    signed_in: TestClient, steam: FakeSteam
+) -> None:
+    """An app's page says which lists it is on, and offers only what would change that."""
+    before = steam_section(signed_in.get(f"/p/{STEAMID}/app/620").text)
+    steam.followed, steam.ignored, steam.wishlist = [620], {620: 2}, []
+    sent(signed_in, "sync/run", {"steps": LISTS, "force": True})
+    settled(signed_in)
+    after = steam_section(signed_in.get(f"/p/{STEAMID}/app/620").text)
+
+    assert before == (
+        ["On the wishlist: <strong>yes", "Followed: <strong>no", "Ignored: <strong>no"],
+        [
+            "Remove from the wishlist",
+            "Follow",
+            "Ignore: not interested",
+            "Ignore: owned elsewhere",
+        ],
+    )
+    assert after == (
+        [
+            "On the wishlist: <strong>no",
+            "Followed: <strong>yes",
+            "Ignored: <strong>owned elsewhere",
+        ],
+        ["Add to the wishlist", "Unfollow", "Ignore: not interested", "Stop ignoring"],
+    )
+
+
+def test_app_page_before_the_lists_first_sync(client: TestClient) -> None:
+    """A list no sync has fetched is told as such, with nothing to change on it."""
+    said, labels = steam_section(client.get(f"/p/{STEAMID}/app/620").text)
+
+    assert said == [
+        "On the wishlist: <strong>not fetched yet",
+        "Followed: <strong>not fetched yet",
+        "Ignored: <strong>not fetched yet",
+    ]
+    assert not labels
+
+
+def test_the_form_fields_of_an_app_page_start_a_write(
+    signed_in: TestClient, steam: FakeSteam
+) -> None:
+    """A form sends text, such as reason "2": the route reads it as the number."""
+    asked = {"action": "ignore", "reason": "2", "appids": [620], "apply": True}
+
+    assert sent(signed_in, "steam", asked).status_code == 202
+    settled(signed_in)
+    assert steam.ignored == {620: 2}
