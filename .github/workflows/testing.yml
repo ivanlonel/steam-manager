@@ -25,7 +25,8 @@ jobs:
     # check name is the required context.
     name: "🧪 Tests · ${{ matrix.runner }}"
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    # Windows takes 18 to 20 minutes (2026-12-16).
+    timeout-minutes: 30
     permissions:
       contents: read
 
