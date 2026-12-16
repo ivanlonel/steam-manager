@@ -1,5 +1,6 @@
 """Change the signed-in account's lists on Steam: its wishlist, followed and ignored apps."""
 
+import json
 import secrets
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -25,6 +26,7 @@ __all__ = [
     "follow",
     "ignore",
     "remove_from_wishlist",
+    "reorder_wishlist",
 ]
 
 NO_SUCH_APP: Final = "no such app"
@@ -80,19 +82,20 @@ class StoreLogin:
 
 
 class WriteRefusedError(Exception):
-    """Steam refused to change one app, which stays as it was."""
+    """Steam refused to change one app, or the wishlist's order, which stays as it was."""
 
-    def __init__(self, response: httpx2.Response, appid: int, reason: str) -> None:
+    def __init__(self, response: httpx2.Response, appid: int | None, reason: str) -> None:
         """
         Name the endpoint and the app, never the URL's query string.
 
         :param response: Steam's answer.
-        :param appid: The app.
+        :param appid: The app, or ``None`` for the whole order.
         :param reason: Why, as far as the answer tells.
         """
-        super().__init__(f"{endpoint_of(response.url)} refused app {appid}: {reason}")
-        self.appid: int = appid
-        """The app."""
+        what = "the order" if appid is None else f"app {appid}"
+        super().__init__(f"{endpoint_of(response.url)} refused {what}: {reason}")
+        self.appid: int | None = appid
+        """The app, or ``None`` for the whole order."""
         self.reason: str = reason
         """Why, as far as the answer tells."""
 
@@ -144,6 +147,37 @@ async def remove_from_wishlist(transport: Transport, token: str, appid: int) -> 
     :raise WriteRefusedError: When Steam refused it, such as one already off it.
     """
     await _write_wishlist(transport, "RemoveFromWishlist", token, appid)
+
+
+async def reorder_wishlist(
+    transport: Transport, login: StoreLogin, ranks: Mapping[int, int]
+) -> None:
+    """
+    Give apps of the account's wishlist new ranks, all in one request, as the store's page does.
+
+    Steam leaves the apps not named as they are, and passes over one no longer on the wishlist.
+
+    :param transport: Sends the request.
+    :param login: What signs it in to the store.
+    :param ranks: Each app's rank, from 1; 0 unranks one.
+    :raise WriteRefusedError: When Steam refused the order, as it does without the login.
+    """
+    pairs = [{"appid": appid, "priority": rank} for appid, rank in ranks.items()]
+    response = await transport.post(
+        f"{STORE}/wishlist/action",
+        interval=ACCOUNT_INTERVAL,
+        content=json.dumps({"m": "Reorder", "mp": [pairs]}, separators=(",", ":")),
+        headers={
+            "Content-Type": "application/json; charset=utf-8",
+            "x-valve-request-type": "mutationAction",
+            **login.headers(),
+        },
+        check=is_json,
+    )
+    answer = response.json()
+    data = answer.get("data") if isinstance(answer, dict) else None
+    if (result := data.get("result") if isinstance(data, dict) else None) != 1:
+        raise WriteRefusedError(response, None, f"EResult {result}")
 
 
 async def _write_store(

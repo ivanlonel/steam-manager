@@ -19,6 +19,7 @@ from steam_manager.steam.writes import (
     follow,
     ignore,
     remove_from_wishlist,
+    reorder_wishlist,
 )
 from steam_manager.transport import RequestFailedError
 from tests._fakes import FakeClock, transport_for
@@ -40,6 +41,8 @@ FOLLOW: Final = "https://store.steampowered.com/explore/followgame/"
 """Where following goes."""
 IGNORE: Final = "https://store.steampowered.com/recommended/ignorerecommendation/"
 """Where ignoring goes."""
+RANK: Final = "https://store.steampowered.com/wishlist/action"
+"""Where ranking the wishlist goes."""
 
 type Send = Callable[[Transport, StoreLogin], Awaitable[None]]
 """One write about :data:`APPID`, given what sends it and the login."""
@@ -53,6 +56,7 @@ SENDS: Final[dict[str, Send]] = {
         transport, login, APPID, IgnoreReason.NOT_INTERESTED
     ),
     "unignore": lambda transport, login: ignore(transport, login, APPID, None),
+    "rank": lambda transport, login: reorder_wishlist(transport, login, {APPID: 1, 400: 2}),
 }
 """Every write."""
 
@@ -146,6 +150,38 @@ def test_ignore_sends_the_reason() -> None:
     assert form(request)["ignore_reason"] == "2"
 
 
+def test_a_ranking_posts_every_app_as_the_stores_page_does() -> None:
+    """One request holds the whole order, marked as the page's own action, the login as cookie."""
+    request = sent(SENDS["rank"], httpx2.Response(200, json={"data": {"result": 1}}))
+
+    assert (request.method, str(request.url)) == ("POST", RANK)
+    assert request.headers["Content-Type"] == "application/json; charset=utf-8"
+    assert request.headers["x-valve-request-type"] == "mutationAction"
+    assert request.headers["Cookie"].startswith(f"steamLoginSecure={GABEN}%7C%7Csecret-token;")
+    assert json.loads(request.content) == {
+        "m": "Reorder",
+        "mp": [[{"appid": APPID, "priority": 1}, {"appid": 400, "priority": 2}]],
+    }
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        ({"data": {"result": 15}}, "EResult 15"),  # recorded live without the login, 2026-12-16
+        ({"data": {}}, "EResult None"),
+        ({"data": None}, "EResult None"),
+        ([], "EResult None"),
+    ],
+)
+def test_a_refused_ranking_names_no_app(answer: object, reason: str) -> None:
+    """Steam takes or refuses an order whole, so the refusal names the endpoint and no app."""
+    with pytest.raises(WriteRefusedError) as caught:
+        sent(SENDS["rank"], httpx2.Response(200, json=answer))
+
+    assert (caught.value.appid, caught.value.reason) == (None, reason)
+    assert str(caught.value) == f"{RANK} refused the order: {reason}"
+
+
 def test_writes_are_a_second_apart() -> None:
     """Each write leaves the pause every signed-in request does."""
     clock = FakeClock()
@@ -201,7 +237,14 @@ def test_a_refusal_is_told_at_once(case: str) -> None:
 
 @pytest.mark.parametrize(
     ("name", "status", "attempts"),
-    [("add", 401, 1), ("follow", 401, 1), ("ignore", 400, 1), ("follow", 500, 6)],
+    [
+        ("add", 401, 1),
+        ("follow", 401, 1),
+        ("ignore", 400, 1),
+        ("follow", 500, 6),
+        ("rank", 302, 1),
+        ("rank", 500, 6),
+    ],
 )
 def test_a_refused_login_or_an_outage_is_a_failed_request(
     name: str, status: int, attempts: int

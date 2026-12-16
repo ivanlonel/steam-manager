@@ -91,7 +91,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
     def __init__(  # noqa: PLR0913  # each argument shapes one endpoint's answers
         self,
         *,
-        wishlist: Sequence[int] | None = None,
+        wishlist: Sequence[int] | Mapping[int, int] | None = None,
         followed: Sequence[int] | None = None,
         listings: Mapping[str, Sequence[int]] | None = None,
         totals: Mapping[str, int] | None = None,
@@ -107,7 +107,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """
         Shape the answers.
 
-        :param wishlist: The wishlist's apps in order; the recorded wishlist when ``None``.
+        :param wishlist: The wishlist's apps, ranked in order or each with its rank, 0 for an
+            unranked one; the recorded wishlist when ``None``.
         :param followed: The followed apps; the recorded ones when ``None``.
         :param listings: The apps each country lists.
         :param totals: The total a country's listing reports, when not its length.
@@ -125,7 +126,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             ``None``.
         """
         self.wishlist = wishlist
-        """The wishlist's apps in order; the recorded wishlist when ``None``."""
+        """The wishlist's apps in order, or with their ranks; the recorded one when ``None``."""
         self.followed = followed
         """The followed apps; the recorded ones when ``None``."""
         self.listings: dict[str, Sequence[int]] = dict(listings or {})
@@ -171,6 +172,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             params["query"] = request.content.decode()  # Apicalypse, not a form
         elif request.url.host == "api.isthereanydeal.com":
             params["ids"] = json.loads(request.content)  # a JSON list, not a form
+        elif request.url.path == "/wishlist/action":
+            params |= json.loads(request.content)
         elif request.method == "POST":
             params |= dict(parse_qsl(request.content.decode()))
         if "input_json" in params:
@@ -194,7 +197,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
 
     def _write(self, path: str, params: Mapping[str, Any], cookie: str) -> httpx2.Response | None:
         """
-        Change one of the account's lists, answering as Steam did live on 2026-12-15.
+        Change one of the account's lists, answering as Steam did live on 2026-12-15 and 16.
 
         :param path: The request's path.
         :param params: Its parameters.
@@ -204,6 +207,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         part = path.strip("/").split("/")[1]
         if part in {"AddToWishlist", "RemoveFromWishlist"}:
             return self._write_wishlist(params["input_json"]["appid"], on=part == "AddToWishlist")
+        if path == "/wishlist/action":
+            return self._rank_wishlist(params["mp"][0], signed_in=f"%7C%7C{self.token};" in cookie)
         if part not in {"followgame", "ignorerecommendation"}:
             return None
         if not cookie.endswith(f"%7C%7C{self.token}; sessionid={params['sessionid']}"):
@@ -228,13 +233,45 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         :param on: Whether to put it on.
         :return: The answer.
         """
-        apps = list(self.wishlist or ())
-        if (appid in apps) == on:
+        held = self.wishlist or ()
+        if (appid in held) == on:
             refusal = {"x-eresult": "2" if on else "42"}
             return httpx2.Response(200, json={"response": {}}, headers=refusal)
-        self.wishlist = [*apps, appid] if on else [app for app in apps if app != appid]
+        left = [app for app in held if app != appid]
+        if isinstance(held, Mapping):
+            self.wishlist = {app: held[app] for app in left} | ({appid: 0} if on else {})
+        else:
+            self.wishlist = [*left, appid] if on else left
         body = {"response": {"wishlist_count": len(self.wishlist)}}
         return httpx2.Response(200, json=body, headers={"x-eresult": "1"})
+
+    def _priorities(self) -> dict[int, int]:
+        """
+        Tell each wishlisted app's rank.
+
+        :return: The ranks given, or counted from 1 for apps given in order.
+        """
+        if isinstance(self.wishlist, Mapping):
+            return dict(self.wishlist)
+        return {appid: place for place, appid in enumerate(self.wishlist or (), start=1)}
+
+    def _rank_wishlist(
+        self, pairs: Sequence[Mapping[str, int]], *, signed_in: bool
+    ) -> httpx2.Response:
+        """
+        Give wishlisted apps new ranks, passing over any other app.
+
+        :param pairs: Each app's ``appid`` and ``priority``.
+        :param signed_in: Whether the login cookie holds the token.
+        :return: The answer.
+        """
+        if not signed_in:
+            return httpx2.Response(200, json={"data": {"result": 15}})
+        held = self._priorities()
+        self.wishlist = held | {
+            pair["appid"]: pair["priority"] for pair in pairs if pair["appid"] in held
+        }
+        return httpx2.Response(200, json={"data": {"result": 1}})
 
     def methods(self) -> list[str]:
         """
@@ -412,13 +449,13 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """
         Make the wishlist's answer.
 
-        :return: The recorded wishlist, or one of :attr:`wishlist`'s apps in order.
+        :return: The recorded wishlist, or one of :attr:`wishlist`'s apps.
         """
         if self.wishlist is None:
             return recorded("wishlist.json")
         items = [
-            {"appid": appid, "priority": place, "date_added": 1700000000}
-            for place, appid in enumerate(self.wishlist, start=1)
+            {"appid": appid, "priority": priority, "date_added": 1700000000}
+            for appid, priority in self._priorities().items()
         ]
         return {"response": {"items": items}}
 
