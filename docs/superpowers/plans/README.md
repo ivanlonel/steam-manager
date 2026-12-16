@@ -159,7 +159,7 @@ The owner's order (2026-12-15):
 | ---: | ------------------------------------------------------------------------------------------------------- | ------------ |
 |    1 | Add to and remove from the wishlist, follow and ignore: the minors, then the commands, then the browser | #91–#93      |
 |    2 | Rank the wishlist: the command line, then the browser                                                   | #94–#95      |
-|    3 | Sort the wishlist into Steam's wishlist categories                                                      |              |
+|    3 | Sort the wishlist into Steam's wishlist categories: the minors, then the commands, then the browser     | #97–#99      |
 |    4 | The tags the user applies to apps                                                                       |              |
 
 The owner's decisions of 2026-12-14 and 2026-12-15, for the milestone: it ranks the wishlist, prunes in
@@ -236,7 +236,31 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-None: milestone 4, part 3 paid down those of parts 1 and 2.
+Milestone 4, part 3, which paid down those of parts 1 and 2:
+
+- A match's failures don't say which half they belong to: "1 app failed" can show twice.
+- When the request that creates a category fails, the summary doesn't say that Steam may have created it all the same.
+- An unexpected category in Steam's answer to a write, `null` or without a `categoryid`, ends the run with an error, its
+  rows left `unanswered`.
+- `plan_write` would plan a creation for a take-out with `create` and an unknown name; nothing asks for one.
+- The reason for an app Steam passed over names "in too many categories" for a take-out too.
+- `test_a_match_sends_and_logs_both_halves` checks the code and the log's size when a half fails, not the other half.
+- `Transport.post` says that every POST is safe to send again, and the spec's table that a write sent again changes
+  nothing more: creating a category by its name breaks both. One request sets `transport.retries` to 0 for itself
+  rather than passing it.
+- The sign-in and `--yes` errors call a match `category add` or `category remove`.
+- After its closing fetch, a category write isn't compared with the category's apps, as a ranking is with its ranks.
+- Stopping a rename or a change of notifications says that `v_steam_writes` lists it and that the next sync brings it up
+  to date. The log doesn't keep it, and the categories are fetched again only once an hour old.
+- `POST /p/<steamid>/steam` takes `out` without `match`; no page sends that.
+- No test covers, on the pages, a category's name with markup or quotes, two categories of one name, the 404 of the two
+  category routes, or a category change from a grid before any sync.
+- A category whose name is blank or holds a control character gets buttons that always answer an error.
+- In Firefox, Back to a grid shows its old rows, from the browser's page cache, until the page is turned.
+- A renewed sign-in QR code reaches only the tab whose poll got it, so a second tab can show an expired one.
+- A Cancel in one tab isn't told that another tab's poll kept the approval.
+- `igdb/keep` and `itad/keep` find the profile before anything holds it, so a key could be kept for a profile removed
+  meanwhile.
 
 ## The owner's to-dos
 
