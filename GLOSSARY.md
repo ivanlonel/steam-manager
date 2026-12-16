@@ -101,6 +101,14 @@ _Avoid_: Feature, tag, category (unqualified)
 A label Steam's players give an app, such as roguelike, weighted by how many gave it.
 _Avoid_: Category, custom list
 
+**Applied tag**:
+A tag the user gave an app on Steam, one of the votes its weight counts.
+_Avoid_: My tag, user tag, custom tag
+
+**Reported tag**:
+A tag the user told Steam is wrong for an app. A tag is applied or reported on an app, never both.
+_Avoid_: Flagged tag, downvoted tag, banned tag
+
 ### The account
 
 **Account apps**:

@@ -965,6 +965,26 @@ the web interface joins their sections as it lands.
     `POST /p/<steamid>/categories/rename` (`name`, `new`) and `…/categories/notify` (`name`, `on`). Without `apply` they
     answer the question, as the writes do, or why nothing would change; with it, the run's state. A category Steam sent
     without a name is listed with no button, as no request could name it.
+- **Applied tags** (part 4) applies a tag to apps and withdraws it, and reports a tag as wrong for an app and takes the
+  report back.
+  - The owner's decisions of 2026-12-16: the part covers cleaning up applied tags, tagging in bulk from a filter,
+    changing one app and reporting; and a tag name Steam doesn't list is refused unless the user says to create it.
+  - Steam has no usable list of the tags an account applied (checked 2026-12-16). `accountdata/AppUserTagVotes`, on its
+    help site, redirects to the login page with this application's sign-in, and a signed-in browser ends up on the
+    support home page. `tagdata/myfrequenttags` names tags, not the apps they are on. So the votes are read app by app,
+    from the list the signed-in store page gives its tagging script (`InitAppTagModal`). Of that page, which holds
+    tokens, only that list is archived.
+  - Builder's calls (2026-12-16): a new step, `applied-tags`, reads them, signed in only. An ordinary sync reads again the
+    apps known to have a vote of the user's once 7 days old, and those a write changed since their page was read. A sync
+    of chosen apps reads each one's page. The tags on any other app stay unknown, and the reports say nothing of them.
+  - A tag is applied to an app, reported on it, or neither. Applying a reported one replaces the report, and the other
+    way round: the preview says so, and the log's `before` keeps which it was.
+  - The preview counts the apps whose page was never read, instead of refusing them as for a list no sync has fetched.
+    The run reads every app's page first and sends only what changes. An app whose page can't be read is reported and
+    not sent; the others are.
+  - A tag is a public vote, so the preview of one applied or reported says so. A report goes only to the apps the
+    database shows with that tag, as the store's page offers it on those alone.
+  - A run changes one tag. The commands take apps and the browser's grid a filter too, as for the other writes.
 
 ### Later milestones
 
