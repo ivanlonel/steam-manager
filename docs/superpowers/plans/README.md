@@ -236,34 +236,7 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-**Milestone 4, part 1**
-
-- *Cancel* in the milliseconds while an approved sign-in is being kept comes too late: the profile is signed
-  in, and the page shows so only after a reload.
-- *Cancel* while a sign-in is still beginning leaves it waiting in the server, where only a second tab can
-  reach it.
-- A request paused between finding its profile and holding it, during a whole removal, could keep a token for
-  the removed profile.
-- Two tabs waiting on one profile can get each other a 409, which hides one tab's QR code while its sign-in
-  still waits.
-
-**Milestone 4, part 2**
-
-- SQLite's message for a quoted column no report has ends "should this be a string literal in single-quotes?".
-  Following it, `'wilson_scor' DESC` is accepted and sorts by a constant, which moves nothing.
-- A ranking's preview doesn't say that it shows the wishlist as of the last sync, as the other writes' do. An
-  app dragged on Steam since can lose a rank meant to be kept.
-- After Steam refuses a ranking (`EResult 15`), dragging an app on its page to the very rank that was asked makes
-  the undo take the refused ranking for the last one.
-- `--keep ""` loses its empty argument in Windows PowerShell 5.1, and the usage page doesn't say that `--keep=`
-  works there.
-- `wishlist rank` ends in a traceback, with nothing sent, while another program holds `settings.json`.
-- The Ranking page saves its ranking before it finds that the sign-in is being changed: the answer is a 409
-  and nothing is sent, but the profile keeps a ranking that never ran.
-- The Ranking page answers a bare 500 when `settings.json` is broken, as the grids do, or can't be written,
-  where the settings form says `can't save …` with the reason. Nothing is sent.
-- "Rank" still names Steam's number in a removal's preview, in `WishlistItem`'s docstring and in the usage page's
-  `before` row. Where Steam's numbers skip some, it differs from the rank the store's page shows.
+None: milestone 4, part 3 paid down those of parts 1 and 2.
 
 ## The owner's to-dos
 

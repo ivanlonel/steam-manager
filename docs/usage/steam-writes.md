@@ -76,7 +76,7 @@ steam-manager wishlist rank --by "wilson_score DESC" --keep 1-20,101-150
 
 ```text
 Rank the wishlist by wilson_score DESC, keeping ranks 1-20,101-150.
-212 of 340 apps change rank:
+As of the last sync, 212 of 340 apps change rank:
   21. 400 Portal, now 88
   22. 620 Portal 2, now 21
   ...and 210 more
@@ -102,7 +102,8 @@ apps fill the other ranks.
 
 The profile keeps the last ranking you agreed to, in its [settings file](profiles.md#the-settings-file).
 So after a sync brought new apps and scores, `steam-manager wishlist rank` alone ranks again the same way,
-and an option given replaces only its own part: `--keep ""` keeps no rank.
+and an option given replaces only its own part: `--keep ""` keeps no rank. Windows PowerShell 5.1 drops an
+empty argument, so write `--keep=` there.
 
 The order sent is the one you saw. An app that left the wishlist since the last sync is skipped, and one
 that joined it goes last. Steam answers for the whole order at once. If the list fetched at the end still
@@ -120,17 +121,17 @@ halfway keeps what each removal lost, and each app's old rank. `v_steam_writes` 
 steam-manager export v_steam_writes --output writes.csv
 ```
 
-| Column       | What it holds                                                                                                                                                                               |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `writeid`    | The row's number, in the order sent                                                                                                                                                         |
-| `written_at` | When it was sent, in UTC                                                                                                                                                                    |
-| `action`     | Such as `wishlist remove`                                                                                                                                                                   |
-| `appid`      | The app                                                                                                                                                                                     |
-| `name`       | Its name, blank until a sync fetches it                                                                                                                                                     |
-| `reason`     | Why it was to be ignored: `not interested` or `owned elsewhere`                                                                                                                             |
-| `rank`       | The rank a ranking gave it                                                                                                                                                                  |
-| `outcome`    | `done`, `failed:` and why, or `unanswered`                                                                                                                                                  |
-| `before`     | What the change lost, as JSON: a wishlist item's rank (`priority`), date and categories, or why the app was ignored; blank when it lost nothing. For a ranking, the number Steam had for it |
+| Column       | What it holds                                                                                                                                                                                                                                                                 |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `writeid`    | The row's number, in the order sent                                                                                                                                                                                                                                           |
+| `written_at` | When it was sent, in UTC                                                                                                                                                                                                                                                      |
+| `action`     | Such as `wishlist remove`                                                                                                                                                                                                                                                     |
+| `appid`      | The app                                                                                                                                                                                                                                                                       |
+| `name`       | Its name, blank until a sync fetches it                                                                                                                                                                                                                                       |
+| `reason`     | Why it was to be ignored: `not interested` or `owned elsewhere`                                                                                                                                                                                                               |
+| `rank`       | The rank a ranking gave it                                                                                                                                                                                                                                                    |
+| `outcome`    | `done`, `failed:` and why, or `unanswered`                                                                                                                                                                                                                                    |
+| `before`     | What the change lost, as JSON: a wishlist item's rank (`rank`), Steam's own number for it (`priority`, which can skip some, and is missing for an unranked app), date and categories, or why the app was ignored; blank when it lost nothing. For a ranking, `priority` alone |
 
 An `unanswered` app was sent when the run was cut off, by Ctrl-C say, before its answer was logged:
 Steam may have changed it or not, and the next sync shows which.
