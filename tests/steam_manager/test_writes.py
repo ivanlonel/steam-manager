@@ -140,12 +140,14 @@ def failing(
 
 
 WISHLISTED: Final[dict[str, object]] = {
+    "rank": 1,
     "priority": 1,
     "date_added": ADDED,
     "wishlist_categories": ["Category 1", "Category 2"],
 }
 """What the recorded wishlist holds for app 620."""
 UNLISTED: Final[dict[str, object]] = {
+    "rank": 2,
     "priority": 2,
     "date_added": "2023-11-15 22:13:20",
     "wishlist_categories": ["Category 1"],
@@ -218,7 +220,12 @@ def test_preview_names_ten_apps_and_the_time() -> None:
 
 def test_preview_warns_that_a_removal_loses_the_date_added() -> None:
     """A removal's preview says what each app loses, and that Steam won't give it back."""
-    bare: dict[str, object] = {"priority": None, "date_added": None, "wishlist_categories": []}
+    bare: dict[str, object] = {
+        "rank": 7,
+        "priority": None,
+        "date_added": None,
+        "wishlist_categories": [],
+    }
 
     lines = WritePlan(
         REMOVE, [Planned(620, "Portal 2", WISHLISTED), Planned(400, None, bare)], []
@@ -236,9 +243,21 @@ def test_preview_warns_that_a_removal_loses_the_date_added() -> None:
     ]
 
 
+def test_a_removals_rank_is_the_one_the_stores_page_shows(profile: OpenProfile) -> None:
+    """Steam's numbers skip some: the app numbered 7 is third, and the log keeps both."""
+    load(profile, FakeSteam(wishlist={620: 1, 400: 2, 70: 7}))
+
+    (planned,) = plan_write(profile.engine, REMOVE, [70]).changing
+
+    assert planned.before is not None
+    assert (planned.before["rank"], planned.before["priority"]) == (3, 7)
+    assert "rank 3" in planned.line()
+
+
 def test_preview_names_a_category_without_a_name() -> None:
     """A wishlist category Steam sent no name for is told as one, not as None."""
     before: dict[str, object] = {
+        "rank": 3,
         "priority": 3,
         "date_added": None,
         "wishlist_categories": [None, "Co-op"],
@@ -293,6 +312,7 @@ def test_apply_fetches_before_and_after_and_logs_each_app(profile: OpenProfile) 
         (2, "2026-12-15 20:11:05", "wishlist remove", 400, None, "done"),
     ]
     assert json.loads(rows[0].before) == {
+        "rank": 1,
         "priority": 1,
         "date_added": ADDED,
         "wishlist_categories": ["Category 1", "Category 2"],

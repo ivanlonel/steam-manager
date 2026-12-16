@@ -481,11 +481,14 @@ def query_error(error: DBAPIError, seconds: float) -> QueryError:
 
     :param error: What the driver raised.
     :param seconds: The time limit the query ran under.
-    :return: The error to raise: the time limit, or SQLite's own message.
+    :return: The error to raise: the time limit, or SQLite's own message without its advice, for a
+        quoted name no column has, to write a string instead: that would sort by a constant.
     """
     if str(error.orig) == "interrupted":
         return QueryError(f"the query took longer than {seconds:g} s")
-    return QueryError(str(error.orig))
+    return QueryError(
+        str(error.orig).removesuffix(" - should this be a string literal in single-quotes?")
+    )
 
 
 def read_page(  # the page's name, filter, order, place, size, columns and time limit

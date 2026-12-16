@@ -170,7 +170,7 @@ def test_a_plan_shows_the_first_moves_and_counts_the_rest(engine: Engine) -> Non
     last = [10, 20, 30, *range(110, 99, -1), 50, 40]
 
     assert plan_ranking(engine, last).lines() == [
-        "10 of 16 apps change rank:",
+        "As of the last sync, 10 of 16 apps change rank:",
         "  4. 110 App 110, now 14",
         "  5. 109 App 109, now 13",
         "  6. 108 App 108, now 12",
@@ -186,7 +186,7 @@ def test_a_plan_shows_the_first_moves_and_counts_the_rest(engine: Engine) -> Non
     ]
     assert plan_ranking(engine, [*last[:3], *last[4:], last[3]]).lines()[11] == "  ...and 3 more"
     assert plan_ranking(engine, last).lines(named=0) == [
-        "10 of 16 apps change rank.",
+        "As of the last sync, 10 of 16 apps change rank.",
         f"4 others {RENUMBERED}",
         "The write log keeps the old order, which an undo puts back.",
     ]
@@ -195,12 +195,12 @@ def test_a_plan_shows_the_first_moves_and_counts_the_rest(engine: Engine) -> Non
 def test_a_plan_that_moves_nothing_says_so(engine: Engine) -> None:
     """Renumbering alone is told apart from a wishlist that is in order already."""
     assert plan_ranking(engine, [10, 20, 30, 50, 40]).lines() == [
-        "No app changes rank.",
+        "As of the last sync, no app changes rank.",
         f"3 others {RENUMBERED}",
         "The write log keeps the old order, which an undo puts back.",
     ]
     assert plan_ranking(engine, [20, 10, 30, 50, 40]).lines()[:3] == [
-        "2 of 5 apps change rank:",
+        "As of the last sync, 2 of 5 apps change rank:",
         "  1. 20 App 20, now 2",
         "  2. 10 App 10, now 1",
     ]
@@ -215,7 +215,9 @@ def test_a_plan_with_nothing_to_send(engine: Engine) -> None:
     plan = plan_ranking(engine, [10, 20, 30])
 
     assert plan.sent == []
-    assert plan.lines() == ["Nothing to change: the wishlist is in this order already."]
+    assert plan.lines() == [
+        "Nothing to change: at the last sync, the wishlist was in this order already."
+    ]
 
 
 def test_an_app_without_a_name_is_named_as_elsewhere(engine: Engine) -> None:
@@ -303,6 +305,14 @@ def test_an_undo_finds_a_ranking_whose_answer_was_lost(engine: Engine, outcome: 
 
     assert last_ranking(engine) == "2026-12-16 10:00:00"
     assert order_before(engine)[:2] == [20, 10]
+
+
+def test_an_undo_passes_over_a_ranking_steam_refused(engine: Engine) -> None:
+    """Steam said no: a rank the wishlist shows since came from its own page, not from that."""
+    log(engine, "2026-12-16 09:00:00", {20: 1, 10: 2})
+    log(engine, "2026-12-16 10:00:00", {10: 2, 20: 1}, outcome="failed: EResult 15")
+
+    assert last_ranking(engine) == "2026-12-16 09:00:00"
 
 
 def test_an_undo_puts_back_the_order_before_the_last_ranking(engine: Engine) -> None:

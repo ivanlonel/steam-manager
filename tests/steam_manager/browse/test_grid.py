@@ -706,6 +706,14 @@ def test_sorted_appids_refuses_a_bad_order(listed: Engine, order: str, message: 
         sorted_appids(listed, "w", order=order, ties="place")
 
 
+def test_sorted_appids_never_proposes_to_sort_by_a_string(listed: Engine) -> None:
+    """SQLite proposes single quotes for an unknown name, which would sort by a constant."""
+    with pytest.raises(QueryError) as caught:
+        sorted_appids(listed, "w", order='"scor" DESC', ties="place")
+
+    assert str(caught.value) == 'no such column: "scor"'
+
+
 def test_sorted_appids_leaves_the_grids_reading_of_names(listed: Engine) -> None:
     """Only a sort refuses a quoted name no column has: the connection goes back as it was."""
     with pytest.raises(QueryError):
