@@ -1975,7 +1975,7 @@ def ranking_form(page: str) -> dict[str, object] | None:
     """
     opening = (
         rf'<form data-post="/p/{STEAMID}/ranking" data-go="/p/{STEAMID}/sync"'
-        r' data-arrays="appids">(.*?)</form>'
+        r' data-arrays="appids" data-preview="query">(.*?)</form>'
     )
     if (form := re.search(opening, page, re.DOTALL)) is None:
         return None

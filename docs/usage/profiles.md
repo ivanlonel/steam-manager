@@ -69,8 +69,8 @@ why. The web interface adds and removes profiles too
 
 ## The settings file
 
-`profile add` writes `settings.json`. Afterwards only `wishlist rank` changes it, to keep the ranking
-sent: edit the rest on the profile's page in the web interface ([A profile's page](web.md#a-profiles-page)), or with any text editor,
+`profile add` writes `settings.json`. Afterwards only a ranking of the wishlist changes it, by `wishlist rank` or the web interface's Ranking
+page, to keep the ranking sent: edit the rest on the profile's page in the web interface ([A profile's page](web.md#a-profiles-page)), or with any text editor,
 and the next command reads it. A typical file:
 
 ```json
@@ -128,7 +128,7 @@ brings.
 
 `ranking`
 : How the wishlist was last ranked, as `{"by": "wilson_score DESC", "keep": "1-20"}`: `wishlist rank`
-starts from it ([Ranking the wishlist](steam-writes.md#ranking-the-wishlist)). Absent before the first.
+and the Ranking page start from it ([Ranking the wishlist](steam-writes.md#ranking-the-wishlist)). Absent before the first.
 
 ## Maximum ages
 

@@ -224,7 +224,7 @@ keeps:
    with the last ranking you sent.
 1. Read the table: every app with its new rank and its rank now.
 1. **Send to Steam** sends that order, with no other question, and opens the Sync page, where the run ends
-   with the command's summary.
+   with the command's summary. After a change in the boxes, it says `preview the order first` and sends nothing.
 
 Once you have ranked, the page links to the order from before the last ranking. That shows the same table,
 and **Send to Steam** puts the order back.

@@ -6,6 +6,8 @@
 // write's preview. A refusal shows its reason and empties the form's password fields. An answer's
 // message shows on the page that opens next: this one again when no app was to change. The button
 // used stays disabled while its request runs: a double click on Down would move a status twice.
+// A form with data-preview sends what the form of that id asked the page for, so it refuses while
+// that one's boxes hold something else.
 import { sendAsking } from "./request.js";
 
 const FOCUS = "steam-manager:focus";
@@ -23,6 +25,12 @@ function fields(form, submitter) {
   return body;
 }
 
+// Whether a box of the form with this id was changed since the page came; no id names none.
+function edited(id) {
+  const boxes = id ? document.getElementById(id).querySelectorAll("input") : [];
+  return [...boxes].some((box) => box.value !== box.defaultValue);
+}
+
 // Let the button be used again, where the user left it.
 function release(button) {
   if (button) {
@@ -34,6 +42,10 @@ function release(button) {
 for (const form of document.querySelectorAll("form[data-post]")) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (edited(form.dataset.preview)) {
+      error.textContent = "preview the order first";
+      return;
+    }
     if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) {
       return;
     }

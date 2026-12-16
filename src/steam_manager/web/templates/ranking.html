@@ -27,7 +27,7 @@
   {% for line in plan.lines(named=0) %}<p>{{ line }}</p>
   {% endfor %}
   {% if plan.sent %}
-  <form data-post="{{ base }}/ranking" data-go="{{ base }}/sync" data-arrays="appids">
+  <form data-post="{{ base }}/ranking" data-go="{{ base }}/sync" data-arrays="appids" data-preview="query">
     {% if not undo %}<input type="hidden" name="order" value="{{ order }}"><input type="hidden" name="keep" value="{{ keep }}">{% endif %}
     {% for app in plan.apps %}<input type="hidden" name="appids" value="{{ app.appid }}">{% endfor %}
     <button type="submit">Send to Steam</button>
