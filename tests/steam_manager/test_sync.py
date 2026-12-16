@@ -33,7 +33,7 @@ from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.igdb import IgdbApp
 from steam_manager.db.schema.itad import ItadApp
 from steam_manager.db.schema.library import AchievementProgress, GameNote, OwnedGame, PrivateApp
-from steam_manager.db.user_tables import CustomList, CustomListApp, TrackedApp
+from steam_manager.db.user_tables import CustomList, CustomListApp, SteamWrite, TrackedApp
 from steam_manager.igdb import IGDB, TwitchApp
 from steam_manager.itad import ITAD, ItadKey
 from steam_manager.loader import LOAD_BATCH
@@ -54,6 +54,7 @@ from tests.steam_manager._steam import (
     IGDB_FIXTURES,
     ITAD_FIXTURES,
     TOKEN,
+    FakeCategory,
     FakeSteam,
     fake_transport,
     refused_by_itad,
@@ -1484,6 +1485,26 @@ def test_a_sync_run_again_within_the_hour_asks_no_list_again(profile: OpenProfil
     run(profile, steam, steps=signed_in_steps(), access_token=TOKEN)
 
     assert steam.methods() == []
+
+
+def test_a_sync_fetches_the_categories_with_the_wishlist(profile: OpenProfile) -> None:
+    """A run cut off after it created a category left the list without it: its apps count on it."""
+    run(
+        profile,
+        FakeSteam(wishlist=[620], categories={}),
+        steps={Step.WISHLIST},
+        access_token=TOKEN,
+    )
+    with profile.engine.begin() as connection:
+        written = f"{datetime.now(UTC):%Y-%m-%d %H:%M:%S}"
+        row = {"written_at": written, "action": "wishlist add", "appid": 620}
+        connection.execute(insert(SteamWrite).values(**row, outcome="unanswered"))
+    steam = FakeSteam(wishlist=[620], categories={7: FakeCategory("Co-op", {620})})
+
+    run(profile, steam, steps={Step.WISHLIST}, access_token=TOKEN)
+
+    assert "GetWishlistCategories" in steam.methods()
+    assert appids_in(profile, WishlistItemCategory.categoryid) == {7}
 
 
 def test_the_signed_in_parts_count_their_requests(profile: OpenProfile) -> None:
