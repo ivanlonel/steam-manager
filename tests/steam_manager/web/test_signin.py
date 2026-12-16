@@ -9,6 +9,7 @@ import pytest
 from steam_manager.actions.signin import APPROVE, CODE, SCAN, SIGNED_IN
 from steam_manager.credentials import SignIn, recall, remember
 from steam_manager.steam.signin import Guard
+from steam_manager.web.common import changing_profile
 from steam_manager.web.signin import signin_routes
 from tests.steam_manager._accounts import Auth
 from tests.steam_manager._steam import FakeSteam
@@ -25,11 +26,14 @@ from tests.steam_manager.web.conftest import (
 
 if TYPE_CHECKING:
     import threading
+    from contextlib import AbstractContextManager
     from pathlib import Path
 
+    from fastapi.responses import JSONResponse
     from fastapi.testclient import TestClient
     from httpx2 import Response
 
+    from steam_manager.web.syncs import Runs
     from tests._fakes import MemoryStore
 
 RUNNING: Final = (
@@ -450,7 +454,6 @@ def test_a_beginning_during_a_poll_is_refused(tmp_path: Path, store: MemoryStore
         ("signin/qr", {}),
         ("signin/password", {"account_name": "gaben", "password": "pw"}),
         ("signin/code", {"code": "BCDFG"}),
-        ("signin/poll", {}),
         ("signin/token", {"token": "garbage"}),
         ("signout", {}),
         ("remove", {}),
@@ -605,6 +608,80 @@ def test_a_poll_answered_after_cancel_brings_nothing_back(
     assert polled.status_code == status
     assert (later.status_code, later.json()) == (409, NOTHING)
     assert len(auth.polled) == 1
+
+
+def test_two_tabs_polls_leave_each_other_waiting(tmp_path: Path, store: MemoryStore) -> None:
+    """A poll sent while another tab's goes on answers that the sign-in waits, as it does."""
+    auth = Auth(("poll_approved",), account=STEAMID)
+    clients: list[TestClient] = []
+    other: list[Response] = []
+
+    def racing(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path.startswith("/IAuthenticationService/PollAuth"):
+            other.append(sent(clients[0], "signin/poll"))
+        return auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        sent(client, "signin/qr")
+        polled = sent(client, "signin/poll").json()
+
+    assert [(answer.status_code, answer.json()) for answer in other] == [
+        (200, {"state": "waiting"})
+    ]
+    assert polled == {"state": "signed-in", "message": SIGNED_IN}
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [("signin/qr", {}), ("signin/password", {"account_name": "gaben", "password": "pw"})],
+)
+def test_a_sign_in_cancelled_while_it_begins_doesnt_wait(
+    tmp_path: Path, store: MemoryStore, path: str, body: dict[str, str]
+) -> None:
+    """Cancelled before Steam answered its beginning, a sign-in is gone: no poll finds it."""
+    auth = Auth(account=STEAMID)
+    clients: list[TestClient] = []
+    cancelled: list[int] = []
+
+    def racing(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path.startswith("/IAuthenticationService/BeginAuth"):
+            cancelled.append(sent(clients[0], "signin/cancel").status_code)
+        return auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        begun = sent(client, path, body)
+        code = client.get(f"/p/{STEAMID}/signin/qr.svg")
+        polled = sent(client, "signin/poll")
+
+    assert cancelled == [204]
+    assert (begun.status_code, begun.json()) == (200, {"state": "cancelled"})
+    assert code.status_code == 404
+    assert (polled.status_code, polled.json()) == (409, NOTHING)
+
+
+def test_a_profile_removed_before_its_sign_in_changes_keeps_no_token(
+    tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Removed whole between a request's arrival and its hold, a profile gets no sign-in back."""
+    clients: list[TestClient] = []
+    removed: list[int] = []
+
+    def paused(runs: Runs, steamid: int) -> AbstractContextManager[JSONResponse | None]:
+        removed.append(sent(clients[0], "remove").status_code)
+        return changing_profile(runs, steamid)
+
+    monkeypatch.setattr("steam_manager.web.signin.changing_profile", paused)
+    token = fake_token(STEAMID, NOON + timedelta(hours=1))
+    steam = FakeSteam(fail=Auth(account=STEAMID))
+    with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
+        clients.append(client)
+        answer = sent(client, "signin/token", {"token": token})
+
+    assert len(removed) == 1
+    assert answer.status_code == 404
+    assert recall(store, STEAMID) is None
 
 
 class _CheckedWrites(dict[int, object]):
