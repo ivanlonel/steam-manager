@@ -4,24 +4,27 @@ import asyncio
 import logging
 import threading
 import time
-from typing import TYPE_CHECKING, Final, NoReturn, override
+from importlib.resources import files
+from typing import TYPE_CHECKING, Final, NoReturn, get_args, override
 
 import pytest
 
 from steam_manager.actions.sync import SyncOutcome
 from steam_manager.web.syncs import (
     STOPPED,
+    STOPPED_CHANGE,
     STOPPED_WRITE,
     ChangingError,
     RecordedProgress,
     Runs,
+    What,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
     from steam_manager.sync import Progress
-    from steam_manager.web.syncs import RunState, What
+    from steam_manager.web.syncs import RunState
 
 STEAMID: Final = 76561197960287930
 """A SteamID64, past what a JavaScript number holds exactly."""
@@ -166,6 +169,27 @@ def test_a_stopped_write_names_the_write_log() -> None:
 
     assert settled(runs, 1)["summary"] == [STOPPED_WRITE]
     assert "v_steam_writes" in STOPPED_WRITE
+
+
+def test_a_stopped_category_change_names_the_stores_page() -> None:
+    """A rename or a change of notifications isn't in the write log, which names apps."""
+    runs, gate = Runs(), threading.Event()
+    runs.start(1, "category", gated(gate))
+    begun(runs, 1)
+
+    runs.stop(1)
+
+    assert settled(runs, 1)["summary"] == [STOPPED_CHANGE]
+    assert "v_steam_writes" not in STOPPED_CHANGE
+    assert "the store's page" in STOPPED_CHANGE
+
+
+def test_the_sync_page_names_every_run() -> None:
+    """The page's script says what runs from a list of its own, which nothing else checks."""
+    script = (files("steam_manager.web") / "static" / "sync.js").read_text(encoding="utf-8")
+
+    for what in get_args(What.__value__):
+        assert f"\n  {what}: " in script
 
 
 def test_a_stop_right_after_the_start_stops_the_run() -> None:

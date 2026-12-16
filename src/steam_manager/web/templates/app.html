@@ -69,7 +69,7 @@
     <div>
       <span>Wishlist categories:{% if categories is none %} <strong>not fetched yet</strong>{% elif not inside %} <strong>none</strong>{% endif %}</span>
       {% for category in inside %}
-      {% if category.name %}
+      {% if category.nameable %}
       <form data-post="/p/{{ settings.steamid }}/steam" data-go="/p/{{ settings.steamid }}/sync" data-arrays="appids">
         <input type="hidden" name="action" value="category remove">
         <input type="hidden" name="category" value="{{ category.name }}">
@@ -78,7 +78,7 @@
         <button type="submit" aria-label="Take it out of {{ category.name }}">Take out</button>
       </form>
       {% else %}
-      <strong>a category without a name</strong>
+      <strong>{{ category.shown }}</strong>
       {% endif %}
       {% endfor %}
       {% if categories is not none %}
@@ -88,7 +88,7 @@
         <input name="category" list="categories" aria-label="Wishlist category to put it in" required autocomplete="off" spellcheck="false">
         <button type="submit">Put in</button>
       </form>
-      <datalist id="categories">{% for each in categories if each.name %}<option value="{{ each.name }}"></option>{% endfor %}</datalist>
+      <datalist id="categories">{% for each in categories if each.nameable %}<option value="{{ each.name }}"></option>{% endfor %}</datalist>
       {% endif %}
     </div>
     {% endif %}

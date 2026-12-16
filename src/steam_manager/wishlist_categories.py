@@ -9,7 +9,12 @@ from sqlalchemy import select
 
 from steam_manager.answers import Kind
 from steam_manager.db.schema.account import WishlistCategory, WishlistItemCategory
-from steam_manager.organize.common import UserDataError, clean_name, require_loaded
+from steam_manager.organize.common import (
+    UserDataError,
+    clean_name,
+    name_problem,
+    require_loaded,
+)
 from steam_manager.sync import Step
 
 if TYPE_CHECKING:
@@ -29,6 +34,16 @@ class Category(NamedTuple):
     """Whether Steam tells the account about its apps."""
     apps: frozenset[int]
     """The wishlisted apps in it."""
+
+    @property
+    def shown(self) -> str:
+        """Its name, or words for one that is blank."""
+        return (self.name or "").strip() or "a category without a name"
+
+    @property
+    def nameable(self) -> bool:
+        """Whether a request can name it: not when its name is blank or holds a control."""
+        return bool((self.name or "").strip()) and name_problem(self.name or "", "") is None
 
 
 def categories(engine: Engine) -> list[Category]:

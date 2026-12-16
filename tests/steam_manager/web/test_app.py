@@ -2105,6 +2105,10 @@ def test_a_match_without_a_sign_in_is_named_as_one(client: TestClient) -> None:
         ),
         ({"action": "follow", "match": True, "grid": "v_wishlist"}, "only a wishlist category"),
         ({"action": "follow", "out": [620], "appids": [400]}, "only a wishlist category"),
+        (
+            {"category": "Co-op", "out": [620], "appids": [400], "apply": True},
+            "only a match takes apps out beside those it puts in",
+        ),
     ],
 )
 def test_sorting_the_wishlist_refuses_a_bad_request(
@@ -2228,17 +2232,80 @@ def test_app_page_before_the_categories_first_sync(profile: WebProfile, tmp_path
     assert category_section(page) == ("<strong>not fetched yet</strong>", [])
 
 
-def test_app_page_shows_a_category_without_a_name(sorting: TestClient, steam: FakeSteam) -> None:
-    """One Steam sent without a name is told, with no button: no request could name it."""
+def renamed(client: TestClient, steam: FakeSteam, name: str) -> None:
+    """
+    Give the category Co-op another name on Steam, and sync it.
+
+    :param client: The client.
+    :param steam: The fake Steam.
+    :param name: The name.
+    """
     assert steam.categories is not None
-    steam.categories[7].name = ""
-    sent(sorting, "sync/run", {"steps": ["wishlist"], "force": True})
-    settled(sorting)
+    steam.categories[7].name = name
+    sent(client, "sync/run", {"steps": ["wishlist"], "force": True})
+    assert settled(client)["code"] == 0
+    steam.asked.clear()
+
+
+UNNAMED: Final = [
+    ("", "a category without a name"),
+    ("  ", "a category without a name"),
+    ("Co\x1b-op", "Co\x1b-op"),
+]
+"""A name no request can send, as it is blank or holds a control character, and what is shown."""
+
+
+@pytest.mark.parametrize(("name", "shown"), UNNAMED)
+def test_app_page_shows_a_category_no_request_can_name(
+    sorting: TestClient, steam: FakeSteam, name: str, shown: str
+) -> None:
+    """It is told, with no button, and neither the page's box nor a grid's offers it."""
+    renamed(sorting, steam, name)
 
     page = sorting.get(f"/p/{STEAMID}/app/620").text
+    grid = sorting.get(f"/p/{STEAMID}/grid/v_wishlist").text
 
-    assert "<strong>a category without a name</strong>" in page
+    assert f"<strong>{shown}</strong>" in page
     assert [form["action"] for form in category_section(page)[1]] == ["category add"]
+    for each in (page, grid):
+        offered = re.findall(r'<datalist id="categories">(.*?)</datalist>', each, re.DOTALL)
+        assert offered == ['<option value="Later"></option>']
+
+
+def test_pages_show_a_category_name_as_text(sorting: TestClient, steam: FakeSteam) -> None:
+    """Markup and quotes in a name stay text, and the buttons send the name as it is."""
+    name = """<b>"Co" & 'op'</b>"""
+    renamed(sorting, steam, name)
+
+    pages = [
+        sorting.get(f"/p/{STEAMID}/{path}").text
+        for path in ("app/620", "statuses-and-lists", "grid/v_wishlist")
+    ]
+    named = {
+        field["category"] for field in category_section(pages[0])[1] if "category" in field
+    } | {form[2]["name"] for form in category_forms(pages[1])}
+    _, state = carried_out(
+        sorting, {"action": "category remove", "category": name, "appids": [620]}
+    )
+
+    assert not [page for page in pages if name in page or "<b>" in page]
+    assert {unescape(each) for each in named} == {name, "Later"}
+    assert state["summary"][0] == f"Took 1 app out of {name}."
+
+
+def test_two_categories_of_one_name_are_told_apart_on_the_store(
+    sorting: TestClient, steam: FakeSteam
+) -> None:
+    """Each is listed, but no request can say which it means, so the page says what to do."""
+    renamed(sorting, steam, "Later")
+
+    page = sorting.get(f"/p/{STEAMID}/statuses-and-lists").text
+    asked = {"action": "category remove", "category": "Later", "appids": [620]}
+    answer = sent(sorting, "steam", asked)
+
+    assert counted(page, "categories") == [("Later", "1 app"), ("Later", "0 apps")]
+    assert answer.status_code == 400
+    assert "2 wishlist categories are called Later" in answer.json()["error"]
 
 
 def category_forms(page: str) -> list[tuple[str, str, dict[str, str], str]]:
@@ -2316,21 +2383,16 @@ def test_statuses_and_lists_page_of_a_wishlist_without_categories(
     assert re.search(r'<section id="categories">.*?<li>none</li>', page, re.DOTALL)
 
 
-def test_statuses_and_lists_page_shows_a_category_without_a_name(
-    sorting: TestClient, steam: FakeSteam
+@pytest.mark.parametrize(("name", "shown"), UNNAMED)
+def test_statuses_and_lists_page_shows_a_category_no_request_can_name(
+    sorting: TestClient, steam: FakeSteam, name: str, shown: str
 ) -> None:
-    """One Steam sent without a name has its count alone: no request could name it."""
-    assert steam.categories is not None
-    steam.categories[7].name = ""
-    sent(sorting, "sync/run", {"steps": ["wishlist"], "force": True})
-    settled(sorting)
+    """It has its count alone, with no button."""
+    renamed(sorting, steam, name)
 
     page = sorting.get(f"/p/{STEAMID}/statuses-and-lists").text
 
-    assert counted(page, "categories") == [
-        ("a category without a name", "1 app"),
-        ("Later", "0 apps"),
-    ]
+    assert counted(page, "categories") == [(shown, "1 app"), ("Later", "0 apps")]
     assert {form[2]["name"] for form in category_forms(page)} == {"Later"}
 
 
@@ -2374,7 +2436,7 @@ def test_a_category_changes_once_agreed_to(
     assert (preview.status_code, preview.json()) == (200, {"question": question})
     assert not untouched
     assert answer.status_code == 202
-    assert (state["what"], state["code"], state["summary"][0]) == ("write", 0, done)
+    assert (state["what"], state["code"], state["summary"][0]) == ("category", 0, done)
     assert steam.categories is not None
     assert (steam.categories[7].name, steam.categories[7].notifies) == left
 
@@ -2441,6 +2503,35 @@ def test_a_category_change_waits_for_the_run_going_on(
 
     assert answer.status_code == 409
     assert "already running" in answer.json()["error"]
+
+
+CHANGES: Final = [("rename", {"new": "Duo"}), ("notify", {"on": "true"})]
+"""What each route that changes a category takes, besides its name."""
+
+
+@pytest.mark.parametrize(("route", "body"), CHANGES)
+def test_a_category_change_of_an_unknown_profile_is_404(
+    client: TestClient, route: str, body: dict[str, object]
+) -> None:
+    """As every other route of a profile the server doesn't have."""
+    answer = client.post(
+        f"/p/{STEAMID + 1}/categories/{route}",
+        json={"name": "Co-op", **body},
+        headers={"Origin": LOCAL},
+    )
+
+    assert answer.status_code == 404
+
+
+@pytest.mark.parametrize(("route", "body"), CHANGES)
+def test_a_category_change_before_the_first_sync_says_what_is_missing(
+    client: TestClient, route: str, body: dict[str, object]
+) -> None:
+    """The categories aren't known, which isn't the same as there being none of that name."""
+    answer = sent(client, f"categories/{route}", {"name": "Co-op", **body})
+
+    told = "no signed-in sync has fetched the wishlist's categories yet"
+    assert (answer.status_code, answer.json()) == (400, {"error": told})
 
 
 RANKED: Final = {620: 1, 400: 2, 70: 4}

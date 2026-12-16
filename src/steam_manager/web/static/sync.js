@@ -15,6 +15,7 @@ const WHAT = {
   catalog: "The full catalog fetch",
   apps: "The sync of chosen apps",
   write: "The Steam write",
+  category: "The Steam write",
 };
 const SAID = {
   idle: () => "No sync has run since the server started.",

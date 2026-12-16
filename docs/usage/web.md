@@ -220,6 +220,13 @@ summary. **Stop** there sends nothing more, but what was already sent stays chan
 Stopped. v_steam_writes lists each app sent, and what became of it; the next sync brings the lists up to date.
 ```
 
+A rename or a change of notifications names no app, so the write log doesn't have it. Stopped, it says to look at
+the store's page instead:
+
+```text
+Stopped. Steam may have changed the category all the same: the store's page of the wishlist shows it. A sync of the wishlist that fetches fresh answers too brings it here.
+```
+
 The `v_steam_writes` grid shows the write log. To put back what a removal took off, tick its rows there
 and add them to the wishlist: they come back unranked, dated that day.
 
