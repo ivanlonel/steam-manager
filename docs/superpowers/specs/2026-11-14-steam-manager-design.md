@@ -698,7 +698,8 @@ The builder's calls for part 4 (2026-12-14):
   every 21 seconds, and hadn't ended it after 8 minutes, 2026-12-14),
   `{"state": "signed-in", "message"}` once the account that approved proves the profile's and
   the sign-in is kept, or `{"state": "cancelled"}` when a cancel dropped it meanwhile, as a
-  beginning does when the cancel came before Steam answered it (milestone 4, part 3). Each of these
+  beginning does when the cancel came before Steam answered it: a password's then ends no sign-in
+  (milestone 4, part 3). Each of these
   requests to Steam is retried once, not five times, since somebody waits and the profile is held
   until it ends. A poll Steam doesn't answer then, or answers with a 5xx, is `waiting`, as the page
   asks again, and a code that didn't reach Steam can be sent again (the review of #91). A token answers `{"message"}`, and a sign-out `Signed out.` or

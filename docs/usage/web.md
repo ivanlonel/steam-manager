@@ -328,8 +328,10 @@ The **Sign-in** section of a profile's page signs it in as `steam-manager signin
 - **Sign out** ends the sign-in at Steam and forgets it, after asking.
 - **Cancel**, while a sign-in waits, stops it: the page stops asking Steam, and a sign-in can begin
   again once any request already on its way to Steam ends. That takes a moment, or up to a few
-  minutes while Steam can't be reached. An approval that comes as you click is ended at Steam; if
-  that fails, the page says to remove steam-manager from the account's authorized devices.
+  minutes while Steam can't be reached. The sign-in the profile had stays, unless a QR code replaced it.
+  An approval that comes as you click is ended at Steam; if that fails, the page says to remove
+  steam-manager from the account's authorized devices. One that was being kept already stays, and the
+  page then shows the profile signed in.
 
 A new sign-in ends the one before, at the moment the command ends it. While the profile's sync
 runs, signing in or out is refused: wait for the run to end, or stop it. While a sign-in, a

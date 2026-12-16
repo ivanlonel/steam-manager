@@ -6,6 +6,7 @@
 import { sendJSON } from "./request.js";
 
 const MESSAGE = "steam-manager:message"; // where forms.js finds what to say after a reload
+const CANCELLED = "Another tab cancelled the sign-in."; // this one's Cancel ignores the answer
 const base = document.getElementById("signin").dataset.base;
 const error = document.getElementById("error");
 const message = document.getElementById("message");
@@ -84,6 +85,7 @@ qr.addEventListener("click", async () => {
   try {
     const answer = await sendJSON("POST", `${base}/signin/qr`, {});
     if (begun !== current) return;
+    if (answer.state === "cancelled") throw new Error(CANCELLED);
     ({ interval } = answer);
     showCode();
     poll();
@@ -101,6 +103,7 @@ password.addEventListener("submit", async (event) => {
   try {
     const answer = await sendJSON("POST", `${base}/signin/password`, body);
     if (begun !== current) return;
+    if (answer.state === "cancelled") throw new Error(CANCELLED);
     interval = answer.interval;
     approve.textContent = answer.approval ?? "";
     approve.hidden = !answer.approval;
