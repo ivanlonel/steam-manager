@@ -224,8 +224,12 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 ## Deferred minors
 
-Polish the reviews found and the owner chose not to fix yet, by the stage that found them. None is
-waiting: milestone 4, part 1's first pull request fixed those of milestone 3, parts 5 and 6.
+Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
+
+**Milestone 4, part 1**
+
+- On Windows, a command whose input is the null device (`< NUL`) counts as run at a terminal, so its
+  question gets no answer and it exits 0 instead of 1. Nothing is changed. Older than the stage.
 
 ## The owner's to-dos
 
