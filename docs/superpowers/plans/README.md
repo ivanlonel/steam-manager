@@ -234,12 +234,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 4, part 1**
 
-- On Windows, a command whose input is the null device (`< NUL`) counts as run at a terminal, so its
-  question gets no answer and it exits 0 instead of 1. Nothing is changed. Older than the stage.
 - A filter typed in a grid's WHERE box but not applied is ignored by the *Steam* menu, as by *Organize*
   and *Sync*. The preview gives the count and the first ten names.
-- `nothing changed` counts towards the ten refusals that end a run. If Steam hides a private profile's
-  follows, following ten apps it already follows ends each run at the same ten.
 - With no row ticked, the *Steam* menu says `tick the rows to preview first`; `tick the rows to change first` reads better.
 - The docstring of `_Chosen.apply` in `web/app.py` says "For a grid's apps", though a Steam write needs
   it for ticked rows too.

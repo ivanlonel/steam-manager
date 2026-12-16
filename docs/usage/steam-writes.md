@@ -6,6 +6,7 @@ wishlist, the apps it follows and the apps it ignores. Each change is a **Steam 
 ```text
 steam-manager wishlist add 620 https://store.steampowered.com/app/440/Team_Fortress_2/
 steam-manager wishlist remove 620
+steam-manager wishlist rank --by "wilson_score DESC" --keep 1-20
 steam-manager follow 620
 steam-manager unfollow 620
 steam-manager ignore 620                    # not interested
@@ -13,7 +14,8 @@ steam-manager ignore 620 --owned-elsewhere  # played on another platform
 steam-manager unignore 620
 ```
 
-Name an app by its appid, or paste its store page's address.
+Name an app by its appid, or paste its store page's address. `wishlist rank` takes none: it puts the whole
+wishlist in a new order ([Ranking the wishlist](#ranking-the-wishlist)).
 
 ## The preview
 
@@ -39,7 +41,7 @@ so the command says which sync to run and exits 1.
 ## What a write does
 
 Once you agree, the command renews the sign-in, fetches the list from Steam again, and sends only
-what still changes, an app a second. Then it fetches the list once more, so the reports show the
+what still changes: an app a second, or a ranking whole, in one request. Then it fetches the list once more, so the reports show the
 result, and says what became of the apps:
 
 ```text
@@ -50,13 +52,13 @@ Removed 2 apps from the wishlist.
 An app Steam refuses doesn't stop the others. The summary names it, with why:
 
 - `no such app`, or `EResult` and Steam's number for another reason;
-- `already on it` or `already off it`, for the wishlist, and `nothing changed`, for the other lists: the
+- `already on it` or `already off it`, for the wishlist, and `nothing changed`, for the followed apps: the
   app was already so. It can also mean that the change was made but Steam's answer was lost, so the
   second try found it made: the list fetched at the end shows which;
 - the HTTP error of a request that failed.
 
-When Steam stops answering, or refuses ten changes in a row for anything but `no such app`, the apps
-left are counted as not sent: run the command again later. So are they when another program, such as a
+When Steam stops answering, or refuses ten changes in a row, not counting apps it doesn't have or that were
+already so, the apps left are counted as not sent: run the command again later. So are they when another program, such as a
 sync, holds the database for more than a few seconds. If the list can't be fetched or read at the start,
 nothing is sent. Ctrl-C sends nothing more; what was already sent stays changed, and the next sync
 brings the lists up to date, however fresh they are.
@@ -64,25 +66,67 @@ brings the lists up to date, however fresh they are.
 The command exits 0 when every app that would change did and the database has the list as it is now,
 and 1 otherwise.
 
+## Ranking the wishlist
+
+`wishlist rank` sorts the wishlist, shows the new ranks, and sends the order once you agree:
+
+```text
+steam-manager wishlist rank --by "wilson_score DESC" --keep 1-20,101-150
+```
+
+```text
+Rank the wishlist by wilson_score DESC, keeping ranks 1-20,101-150.
+212 of 340 apps change rank:
+  21. 400 Portal, now 88
+  22. 620 Portal 2, now 21
+  ...and 210 more
+5 others keep their rank but are renumbered, as Steam's numbers skip some or are missing.
+The write log keeps the old order, which an undo puts back.
+Go ahead? [y/N]
+```
+
+A **rank** is an app's place on the wishlist, from 1, as the store's page shows it. It is the column
+`original_sort_order` of the report `v_wishlist`. Steam keeps a number of its own for each app, which can
+skip some and is missing for an app never ranked. A ranking numbers the whole list from 1, as the store's
+page does when you drag an app, so some apps are sent though they keep their rank.
+
+`--by`
+: The order, as an SQL ORDER BY over any columns of `v_wishlist`, such as `"final_price_in_cents, name"` or
+`"hltb_story_minutes NULLS LAST"`. `DESC` puts the largest first. Blanks come first otherwise, and last with
+`DESC`, unless `NULLS LAST` or `NULLS FIRST` says so. Apps the order leaves equal stay as they are among
+themselves.
+
+`--keep`
+: The ranks whose apps stay where they are, as ranges and single ranks separated by commas. The other
+apps fill the other ranks.
+
+The profile keeps the last ranking you agreed to, in its [settings file](profiles.md#the-settings-file).
+So after a sync brought new apps and scores, `steam-manager wishlist rank` alone ranks again the same way,
+and an option given replaces only its own part: `--keep ""` keeps no rank.
+
+The order sent is the one you saw. An app that left the wishlist since the last sync is skipped, and one
+that joined it goes last. Steam takes or refuses an order whole.
+
 ## The write log
 
 The profile keeps a **write log**: a row for each app sent, written before it is, so a run cut off
-halfway keeps what each removal lost. `v_steam_writes` shows it, newest first:
+halfway keeps what each removal lost, and each app's old rank. `v_steam_writes` shows it, newest first:
 
 ```text
 steam-manager export v_steam_writes --output writes.csv
 ```
 
-| Column       | What it holds                                                                                                                                   |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `writeid`    | The row's number, in the order sent                                                                                                             |
-| `written_at` | When it was sent, in UTC                                                                                                                        |
-| `action`     | Such as `wishlist remove`                                                                                                                       |
-| `appid`      | The app                                                                                                                                         |
-| `name`       | Its name, blank until a sync fetches it                                                                                                         |
-| `reason`     | Why it was to be ignored: `not interested` or `owned elsewhere`                                                                                 |
-| `outcome`    | `done`, `failed:` and why, or `unanswered`                                                                                                      |
-| `before`     | What the change lost, as JSON: a wishlist item's rank (`priority`), date and categories, or why the app was ignored; blank when it lost nothing |
+| Column       | What it holds                                                                                                                                                                               |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `writeid`    | The row's number, in the order sent                                                                                                                                                         |
+| `written_at` | When it was sent, in UTC                                                                                                                                                                    |
+| `action`     | Such as `wishlist remove`                                                                                                                                                                   |
+| `appid`      | The app                                                                                                                                                                                     |
+| `name`       | Its name, blank until a sync fetches it                                                                                                                                                     |
+| `reason`     | Why it was to be ignored: `not interested` or `owned elsewhere`                                                                                                                             |
+| `rank`       | The rank a ranking gave it                                                                                                                                                                  |
+| `outcome`    | `done`, `failed:` and why, or `unanswered`                                                                                                                                                  |
+| `before`     | What the change lost, as JSON: a wishlist item's rank (`priority`), date and categories, or why the app was ignored; blank when it lost nothing. For a ranking, the number Steam had for it |
 
 An `unanswered` app was sent when the run was cut off, by Ctrl-C say, before its answer was logged:
 Steam may have changed it or not, and the next sync shows which.
@@ -94,6 +138,11 @@ The log is your own data, as tracking statuses are: a sync or `rebuild` never ch
 
 The opposite command undoes a write: `follow` undoes `unfollow`, and `unignore` undoes `ignore`. A
 changed reason comes back by ignoring the app again for the one in `before`.
+
+`wishlist rank --undo` puts back the order from before the last ranking, after the same preview, and is
+logged as a ranking itself: undone twice, the ranking is back. It is for the order alone: an app that was
+unranked stays last but gets a number, and the numbers Steam skipped close up. Apps added since stay by
+the number they have, and removed ones stay off. The ranking the profile keeps isn't changed.
 
 A wishlist removal comes back only in part. `wishlist add` puts the app back unranked and dated that
 day: Steam keeps neither its rank, its date nor its categories. The log's `before` has them, to rank
