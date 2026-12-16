@@ -5,6 +5,7 @@ import threading
 from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass, replace
 from io import BytesIO
+from itertools import count
 from typing import TYPE_CHECKING, Final
 
 import httpx2
@@ -71,10 +72,25 @@ class _Pending:
     """What Steam began: a QR code to scan, or a password to confirm."""
     guard: Guard | None = None
     """The kind of Steam Guard code a password sign-in asks for, or ``None``."""
+    qr: int | None = None
+    """The number of the QR code that waits, new for each code; ``None`` for a password's."""
+
+    def waiting(self) -> JSONResponse:
+        """
+        Tell a page that the sign-in waits, and which QR code it waits with.
+
+        :return: ``waiting`` and the code's number, so every tab draws one that Steam renewed.
+        """
+        answer = {"state": "waiting"}
+        return JSONResponse(answer if self.qr is None else answer | {"qr": self.qr})
 
 
 class _Beginning:
     """A sign-in asked of Steam, which hasn't answered yet: Cancel can drop it already."""
+
+
+class _Kept:
+    """The last sign-in was approved and kept: a Cancel from another tab comes too late."""
 
 
 class _Password(BaseModel):
@@ -155,7 +171,8 @@ class _SignIns:
         self._served = served
         self._context = replace(context, connect=_hurried(context.connect))
         self._runs = runs
-        self._pending: dict[int, _Pending | _Beginning] = {}
+        self._pending: dict[int, _Pending | _Beginning | _Kept] = {}
+        self._codes = count(1)  # no number twice, so a tab never takes a new code for its own
         # Cancel takes no hold: a poll's renewal or end must not undo it.
         self._lock = threading.Lock()
 
@@ -172,12 +189,12 @@ class _SignIns:
             served_profile(self._served, steamid)
             yield refusal
 
-    def _set(self, steamid: int, pending: _Pending | _Beginning | None) -> None:
+    def _set(self, steamid: int, pending: _Pending | _Beginning | _Kept | None) -> None:
         """
         Make a sign-in the one that waits for the profile's owner, or drop the one that waits.
 
         :param steamid: The profile's SteamID64.
-        :param pending: The sign-in, or one beginning, or ``None``.
+        :param pending: The sign-in, one beginning, word that it was kept, or ``None``.
         """
         with self._lock:
             if pending is None:
@@ -196,6 +213,17 @@ class _SignIns:
             message = f"no sign-in is going on for {steamid}"
             return JSONResponse({"error": message}, status_code=409)
         return sign_in
+
+    def _still(self, steamid: int) -> Response:
+        """
+        Tell a tab whose poll another change kept out that the sign-in waits.
+
+        :param steamid: The profile's SteamID64.
+        :return: ``waiting``, with the number of the QR code that waits, if one does.
+        """
+        if isinstance(sign_in := self._pending.get(steamid), _Pending):
+            return sign_in.waiting()
+        return JSONResponse({"state": "waiting"})
 
     def _asking_code(self, steamid: int) -> tuple[_Pending, PasswordChallenge, Guard] | Response:
         """
@@ -225,8 +253,8 @@ class _SignIns:
         Begin a QR sign-in, ending the one the profile had.
 
         :param steamid: The profile's SteamID64.
-        :return: ``scan`` and the poll interval; ``cancelled`` when Cancel came before Steam's
-            answer; or why it can't begin.
+        :return: ``scan``, the poll interval and the code's number; ``cancelled`` when Cancel
+            came before Steam's answer; or why it can't begin.
         """
         with self._checked(steamid) as refusal:
             if refusal is not None:
@@ -244,9 +272,10 @@ class _SignIns:
             except _FAILURES as error:
                 self._settle(steamid, beginning, None)
                 return refused(error)
-            if not self._settle(steamid, beginning, _Pending(challenge)):
+            qr = next(self._codes)
+            if not self._settle(steamid, beginning, _Pending(challenge, qr=qr)):
                 return JSONResponse({"state": "cancelled"})
-            return JSONResponse({"state": "scan", "interval": challenge.interval})
+            return JSONResponse({"state": "scan", "interval": challenge.interval, "qr": qr})
 
     def qr_code(self, steamid: int) -> Response:
         """
@@ -342,20 +371,16 @@ class _SignIns:
         Ask Steam once whether the sign-in that waits was approved, and keep it once it was.
 
         :param steamid: The profile's SteamID64.
-        :return: ``waiting``, also when Steam doesn't answer or another tab's request goes on;
-            ``renewed`` (a new QR code);
-            ``signed-in`` with the message; or ``cancelled`` when Cancel dropped it meanwhile: an
-            approval is then ended at Steam, not kept.
+        :return: ``waiting``, also when Steam doesn't answer or another tab's request goes on, with
+            the number of the QR code that waits; ``signed-in`` with the message; or
+            ``cancelled`` when Cancel dropped it meanwhile: an approval is then ended at Steam, not
+            kept.
         """
         with self._checked(steamid) as refusal:
             if refusal is not None:
                 # Another change of the sign-in, such as another tab's poll, ends in a moment: the
                 # page asks again. A run doesn't.
-                return (
-                    refusal
-                    if self._runs.running() == steamid
-                    else JSONResponse({"state": "waiting"})
-                )
+                return refusal if self._runs.running() == steamid else self._still(steamid)
             if isinstance(sign_in := self._waiting(steamid), Response):
                 return sign_in
 
@@ -388,12 +413,25 @@ class _SignIns:
                 self._settle(steamid, sign_in, None)
                 return refused(error)
             if signed_in:
+                self._set(steamid, _Kept())
                 return JSONResponse({"state": "signed-in", "message": SIGNED_IN})
-            state, then = "waiting", sign_in
-            if renewed is not None:
-                state, then = "renewed", replace(sign_in, challenge=renewed)
-            waits = self._settle(steamid, sign_in, then)
-            return JSONResponse({"state": state if waits else "cancelled"})
+            return self._goes_on(steamid, sign_in, renewed)
+
+    def _goes_on(self, steamid: int, sign_in: _Pending, renewed: QrChallenge | None) -> Response:
+        """
+        Leave a polled sign-in waiting, with the QR code Steam renewed, if it did.
+
+        :param steamid: The profile's SteamID64.
+        :param sign_in: The sign-in the poll asked about.
+        :param renewed: The new code, or ``None``.
+        :return: ``waiting``, or ``cancelled`` when Cancel dropped it meanwhile.
+        """
+        then = sign_in
+        if renewed is not None:
+            then = replace(sign_in, challenge=renewed, qr=next(self._codes))
+        if not self._settle(steamid, sign_in, then):
+            return JSONResponse({"state": "cancelled"})
+        return then.waiting()
 
     def _settle(self, steamid: int, polled: _Pending | _Beginning, then: _Pending | None) -> bool:
         """
@@ -447,10 +485,13 @@ class _SignIns:
         checks that its sign-in still waits before it keeps an approval.
 
         :param steamid: The profile's SteamID64.
-        :return: 204.
+        :return: 204; or ``signed-in`` with the message when another tab's poll kept the approval.
         """
         served_profile(self._served, steamid)
-        self._set(steamid, None)
+        with self._lock:
+            if isinstance(self._pending.get(steamid), _Kept):
+                return JSONResponse({"state": "signed-in", "message": SIGNED_IN})
+            self._pending.pop(steamid, None)
         return Response(status_code=204)
 
     def signout(self, steamid: int) -> Response:

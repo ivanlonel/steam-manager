@@ -669,7 +669,10 @@ The builder's calls for part 4 (2026-12-14):
   `Forgot the IsThereAnyDeal key.` or `No IsThereAnyDeal key was kept.`, the first followed, while
   the profile asks IsThereAnyDeal, by
   ` Turn IsThereAnyDeal off too, or each sync ends with an error asking for one.` Each *Forget*
-  asks first. Without a credential store, each answers the command's error. Keys and settings
+  asks first. Keeping one holds the profile while its service checks the key, as a sign-in does, and finds the profile
+  once held: a removal waits for it, and a profile removed meanwhile answers 404 and gets no key. Only a sync of
+  the profile doesn't keep a key out, as nothing removes a profile while its sync runs (milestone 4, part 4).
+  Without a credential store, each answers the command's error. Keys and settings
   are not refused while the profile's sync runs: the sync read them when it started.
 - Secrets: no password, code, token, client secret or key in an answer, a log line, an error or
   the page after it was sent. FastAPI answers a body it can't read with 422 and its input; the
@@ -684,7 +687,7 @@ The builder's calls for part 4 (2026-12-14):
   that is refused leaves it. The
   sign-in the profile had ends at the command's moments: before a QR code, once Steam accepts the
   password and offers a confirmation steam-manager can give, and once a pasted token checks out.
-  A QR beginning answers `{"state": "scan", "interval"}`, and its code is an SVG image, black on
+  A QR beginning answers `{"state": "scan", "interval", "qr"}`, `qr` being a number no other code had, and its code is an SVG image, black on
   white with its quiet zone, served with `Cache-Control: no-store`. A password answers
   `{"state": "code", "label", "approval", "interval"}`, `label` being the command's prompt for
   the code Steam wants and `approval` what to approve instead, or `null`;
@@ -694,8 +697,9 @@ The builder's calls for part 4 (2026-12-14):
   (`POST …/signin/poll`) every `interval` seconds Steam gave (5), only when the command would:
   after a QR beginning, after a code Steam accepted, once the user says they approved in the app
   or the email, or at once when Steam takes approvals alone or nothing. A poll answers
-  `{"state": "waiting"}`, `{"state": "renewed"}` with a new QR code (Steam renewed one about
-  every 21 seconds, and hadn't ended it after 8 minutes, 2026-12-14),
+  `{"state": "waiting"}`, with the `qr` of the code that waits now (Steam renewed one about
+  every 21 seconds, and hadn't ended it after 8 minutes, 2026-12-14): each tab draws it again when the number
+  isn't the one it shows, whichever tab's poll renewed it (milestone 4, part 4),
   `{"state": "signed-in", "message"}` once the account that approved proves the profile's and
   the sign-in is kept, or `{"state": "cancelled"}` when a cancel dropped it meanwhile, as a
   beginning does when the cancel came before Steam answered it: a password's then ends no sign-in
@@ -723,7 +727,8 @@ The builder's calls for part 4 (2026-12-14):
   (milestone 3, part 5). It takes no hold and is never refused, as the page hides *Cancel* once
   clicked, so a poll under way checks that its sign-in still waits before it keeps an approval, and
   ends at Steam one that doesn't. A cancel that comes while the approval is being kept is too late:
-  the page then shows the profile signed in (part 3). When Steam doesn't end it, the poll answers 400, which the page shows:
+  the page then shows the profile signed in (part 3). So does another tab's cancel, which answers
+  `{"state": "signed-in", "message"}` once the approval is kept (part 4). When Steam doesn't end it, the poll answers 400, which the page shows:
   `the sign-in of <steamid> was cancelled once approved, and ending its sign-in failed (…): remove steam-manager from that account's authorized devices on Steam`.
 - The Sync page, once a run ends with code 1, shows a link under the summary,
   *Sign-in, keys and settings are on the Profile page.*; the summary keeps the command's lines.

@@ -37,7 +37,7 @@ from steam_manager.profiles import (
     save_settings,
 )
 from steam_manager.web.app import make_web_app
-from steam_manager.web.common import WebProfile
+from steam_manager.web.common import WebProfile, changing_profile
 from tests._fakes import MemoryStore
 from tests.steam_manager._accounts import GABEN, NO_STORE, Auth
 from tests.steam_manager._locks import write_locked
@@ -57,6 +57,11 @@ from tests.steam_manager.web.conftest import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from contextlib import AbstractContextManager
+
+    from fastapi.responses import JSONResponse
+
+    from steam_manager.web.syncs import Runs
 
 
 SAVED: Final = "Saved the settings."
@@ -408,6 +413,98 @@ def test_a_refused_key_keeps_nothing(  # pylint: disable=too-many-arguments,too-
     assert (answer.status_code, answer.json()) == (400, {"error": message})
     assert recall_twitch_app(store, STEAMID) is None
     assert recall_itad_key(store, STEAMID) is None
+
+
+KEEPS: Final = [
+    ("igdb/keep", {"client_id": CLIENT_ID, "secret": UNSEEN}),
+    ("itad/keep", {"key": KEY}),
+]
+"""The two requests that keep a key."""
+
+
+def kept_keys(store: MemoryStore) -> list[object]:
+    """
+    Read the profile's keys.
+
+    :param store: The credential store.
+    :return: Those it keeps.
+    """
+    found = (recall_twitch_app(store, STEAMID), recall_itad_key(store, STEAMID))
+    return [key for key in found if key is not None]
+
+
+@pytest.mark.parametrize(("path", "body"), KEEPS)
+def test_a_removal_waits_for_a_key_being_kept(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, path: str, body: Mapping[str, str]
+) -> None:
+    """While its service checks the key, a removal is refused: else the key would outlive it."""
+    clients: list[TestClient] = []
+    removals: list[int] = []
+
+    def racing(_request: httpx2.Request) -> None:
+        if not removals:
+            removals.append(0)  # marked first: a removal let through asks Steam too
+            removals[0] = sent(clients[0], "remove").status_code
+
+    with serving(profile, tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        answer = sent(client, path, body)
+
+    assert removals == [409]
+    assert answer.status_code == 200
+    assert len(kept_keys(store)) == 1
+
+
+@pytest.mark.parametrize(("path", "body"), KEEPS)
+def test_a_key_for_a_profile_just_removed_isnt_kept(  # each fixture is used
+    profile: WebProfile,
+    tmp_path: Path,
+    store: MemoryStore,
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    body: Mapping[str, str],
+) -> None:
+    """Removed whole between the request's arrival and its hold, a profile gets no key back."""
+    clients: list[TestClient] = []
+    removals: list[int] = []
+
+    def paused(runs: Runs, steamid: int) -> AbstractContextManager[JSONResponse | None]:
+        if not removals:
+            removals.append(0)  # marked first: the removal holds the profile too
+            removals[0] = sent(clients[0], "remove").status_code
+        return changing_profile(runs, steamid)
+
+    monkeypatch.setattr("steam_manager.web.profile.changing_profile", paused)
+    with serving(profile, tmp_path, store) as client:
+        clients.append(client)
+        answer = sent(client, path, body)
+
+    assert removals == [200]
+    assert answer.status_code == 404
+    assert not kept_keys(store)
+
+
+@pytest.mark.parametrize(("path", "body"), KEEPS)
+def test_a_key_is_kept_while_the_profiles_sync_runs(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, path: str, body: Mapping[str, str]
+) -> None:
+    """A sync can run for hours, and nothing removes its profile meanwhile."""
+    clients: list[TestClient] = []
+    answers: list[int] = []
+
+    def racing(_request: httpx2.Request) -> None:
+        if not answers:
+            answers.append(0)  # marked first: the key's check comes here too
+            answers[0] = sent(clients[0], path, body).status_code
+
+    with serving(profile, tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        sent(client, "sync/run", {"steps": ["lookups"]})
+        settled(client)
+
+    assert answers == [200]
+    assert len(kept_keys(store)) == 1
 
 
 @pytest.mark.parametrize("path", ["igdb/keep", "igdb/forget", "itad/keep", "itad/forget"])

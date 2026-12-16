@@ -75,13 +75,16 @@ def test_qr_sign_in_keeps_the_approved_sign_in(tmp_path: Path, store: MemoryStor
         polls = [sent(client, "signin/poll").json() for _ in range(2)]
         after = client.get(f"/p/{STEAMID}/signin/qr.svg")
 
-    assert begun.json() == {"state": "scan", "interval": 5}
+    assert begun.json() == {"state": "scan", "interval": 5, "qr": 1}
     assert revoked == [old.token]
     assert code.status_code == 200
     assert code.headers["content-type"].startswith("image/svg+xml")
     assert code.headers["cache-control"] == "no-store"
     assert "<svg" in code.text
-    assert polls == [{"state": "waiting"}, {"state": "signed-in", "message": SIGNED_IN}]
+    assert polls == [
+        {"state": "waiting", "qr": 1},
+        {"state": "signed-in", "message": SIGNED_IN},
+    ]
     assert recall(store, STEAMID) == SignIn(auth.refresh, renewable=True)
     assert after.status_code == 404
 
@@ -96,10 +99,22 @@ def test_a_renewed_qr_code_is_served(tmp_path: Path, store: MemoryStore) -> None
         second = client.get(f"/p/{STEAMID}/signin/qr.svg").text
         approved = sent(client, "signin/poll").json()
 
-    assert renewed == {"state": "renewed"}
+    assert renewed == {"state": "waiting", "qr": 2}
     assert first != second
     assert approved["state"] == "signed-in"
     assert auth.polled == [FIRST_CLIENT, "1000000000000000002"]
+
+
+def test_every_tab_hears_of_a_renewed_qr_code(tmp_path: Path, store: MemoryStore) -> None:
+    """Whichever tab's poll got it, the next one's says which code waits, and so does a new one."""
+    auth = Auth(("poll_new_url", "poll_pending"), account=STEAMID)
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+        sent(client, "signin/qr")
+        polls = [sent(client, "signin/poll").json() for _ in range(2)]
+        again = sent(client, "signin/qr").json()
+
+    assert polls == [{"state": "waiting", "qr": 2}] * 2
+    assert again["qr"] == 3  # never a number shown before: another tab would keep its old code
 
 
 def test_qr_approved_by_another_account_keeps_nothing(tmp_path: Path, store: MemoryStore) -> None:
@@ -369,7 +384,7 @@ def test_a_refused_token_leaves_a_waiting_sign_in(tmp_path: Path, store: MemoryS
         polled = sent(client, "signin/poll").json()
 
     assert refused.json() == {"error": "that isn't a Steam sign-in token"}
-    assert polled == {"state": "waiting"}
+    assert polled == {"state": "waiting", "qr": 1}
 
 
 def test_a_store_that_fails_refuses_a_sign_in_and_a_sign_out(tmp_path: Path) -> None:
@@ -444,7 +459,7 @@ def test_a_beginning_during_a_poll_is_refused(tmp_path: Path, store: MemoryStore
         sent(client, "signin/poll")
 
     assert [(answer.status_code, answer.json()) for answer in begun_again] == [(409, BUSY)]
-    assert renewed == {"state": "renewed"}
+    assert renewed == {"state": "waiting", "qr": 2}
     assert auth.polled == [FIRST_CLIENT, "1000000000000000002"]
 
 
@@ -580,7 +595,10 @@ def test_a_poll_steam_doesnt_answer_goes_on_waiting(
         sent(client, "signin/qr")
         polls = [sent(client, "signin/poll").json() for _ in range(2)]
 
-    assert polls == [{"state": "waiting"}, {"state": "signed-in", "message": SIGNED_IN}]
+    assert polls == [
+        {"state": "waiting", "qr": 1},
+        {"state": "signed-in", "message": SIGNED_IN},
+    ]
     assert len(down) == 2
 
 
@@ -627,7 +645,7 @@ def test_two_tabs_polls_leave_each_other_waiting(tmp_path: Path, store: MemorySt
         polled = sent(client, "signin/poll").json()
 
     assert [(answer.status_code, answer.json()) for answer in other] == [
-        (200, {"state": "waiting"})
+        (200, {"state": "waiting", "qr": 1})
     ]
     assert polled == {"state": "signed-in", "message": SIGNED_IN}
 
@@ -806,6 +824,25 @@ def test_cancel_drops_the_waiting_sign_in(tmp_path: Path, store: MemoryStore) ->
 
     assert cancelled.status_code == 204
     assert (polled.status_code, polled.json()) == (409, NOTHING)
+
+
+def test_a_cancel_after_another_tabs_approval_says_so(tmp_path: Path, store: MemoryStore) -> None:
+    """The tab that cancels shows the profile signed in, as it is; signed out, it doesn't."""
+    auth = Auth(("poll_approved",), account=STEAMID)
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+        sent(client, "signin/qr")
+        sent(client, "signin/poll")  # another tab's, which keeps the approval
+        cancels = [sent(client, "signin/cancel") for _ in range(2)]  # two more tabs'
+        kept = recall(store, STEAMID)
+        polled = sent(client, "signin/poll")
+        sent(client, "signout")
+        later = sent(client, "signin/cancel")
+
+    told = (200, {"state": "signed-in", "message": SIGNED_IN})
+    assert [(answer.status_code, answer.json()) for answer in cancels] == [told, told]
+    assert kept == SignIn(auth.refresh, renewable=True)
+    assert (polled.status_code, polled.json()) == (409, NOTHING)
+    assert later.status_code == 204
 
 
 def test_a_sync_waits_for_a_sign_out(tmp_path: Path, store: MemoryStore) -> None:

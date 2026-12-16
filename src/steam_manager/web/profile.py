@@ -39,7 +39,7 @@ from steam_manager.steam.store import API_LANGUAGES
 from steam_manager.web.common import WebProfile, changing_profile, refused, served_profile
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, MutableMapping
+    from collections.abc import Callable, Coroutine, Mapping, MutableMapping
 
     from fastapi import FastAPI
     from fastapi.templating import Jinja2Templates
@@ -210,7 +210,7 @@ def profile_routes(
             served[steamid] = replace(profile, settings=settings)
         return JSONResponse({"message": SAVED})
 
-    _keys(app, served, context)
+    _keys(app, served, context, runs)
     _changing(app, served, context, runs, saving)
 
 
@@ -293,7 +293,35 @@ def _changing(
         return JSONResponse({"go": "/profiles", "message": f"Removed {profile.folder}."})
 
 
-def _keys(app: FastAPI, served: Mapping[int, WebProfile], context: Context) -> None:
+def _checked_key(
+    served: Mapping[int, WebProfile],
+    runs: Runs,
+    steamid: int,
+    keep: Callable[[], Coroutine[object, object, None]],
+) -> Response | None:
+    """
+    Keep a profile's key, holding the profile so that no removal leaves the key behind.
+
+    :param served: The profiles, by SteamID64.
+    :param runs: The syncs.
+    :param steamid: The profile's SteamID64.
+    :param keep: Checks the key with its service, then keeps it.
+    :return: Why it wasn't kept: the key refused, or a 409 while another change holds the profile;
+        ``None`` once it is.
+    """
+    with changing_profile(runs, steamid) as refusal:
+        served_profile(served, steamid)  # once held: a removal may have just ended
+        # Nothing removes a profile while its sync runs, which can take hours.
+        if refusal is not None and runs.running() != steamid:
+            return refusal
+        try:
+            asyncio.run(keep())
+        except (KeyRefusedError, CredentialStoreError) as error:
+            return refused(error)
+    return None
+
+
+def _keys(app: FastAPI, served: Mapping[int, WebProfile], context: Context, runs: Runs) -> None:
     """
     Add the routes that keep and forget a profile's Twitch app and IsThereAnyDeal key.
 
@@ -303,16 +331,18 @@ def _keys(app: FastAPI, served: Mapping[int, WebProfile], context: Context) -> N
     :param app: The application.
     :param served: The profiles, by SteamID64.
     :param context: What the server runs with: the credential store, and the connection.
+    :param runs: The syncs.
     """
 
     @app.post("/p/{steamid}/igdb/keep")
     def keep_igdb(steamid: int, asked: _TwitchApp) -> Response:
-        served_profile(served, steamid)
-        try:
-            asyncio.run(keep_twitch_app(context, steamid, asked.client_id, asked.secret))
-        except (KeyRefusedError, CredentialStoreError) as error:
-            return refused(error)
-        return JSONResponse({"message": KEPT_TWITCH_APP})
+        failed = _checked_key(
+            served,
+            runs,
+            steamid,
+            lambda: keep_twitch_app(context, steamid, asked.client_id, asked.secret),
+        )
+        return failed or JSONResponse({"message": KEPT_TWITCH_APP})
 
     @app.post("/p/{steamid}/igdb/forget")
     def forget_igdb(steamid: int) -> Response:
@@ -328,12 +358,11 @@ def _keys(app: FastAPI, served: Mapping[int, WebProfile], context: Context) -> N
     @app.post("/p/{steamid}/itad/keep")
     def keep_itad(steamid: int, asked: _ItadKey) -> Response:
         profile = served_profile(served, steamid)
-        try:
-            asyncio.run(keep_itad_key(context, steamid, asked.key))
-        except (KeyRefusedError, CredentialStoreError) as error:
-            return refused(error)
+        failed = _checked_key(
+            served, runs, steamid, lambda: keep_itad_key(context, steamid, asked.key)
+        )
         hint = "" if profile.settings.itad else TURN_ON
-        return JSONResponse({"message": f"Kept the IsThereAnyDeal key.{hint}"})
+        return failed or JSONResponse({"message": f"Kept the IsThereAnyDeal key.{hint}"})
 
     @app.post("/p/{steamid}/itad/forget")
     def forget_itad(steamid: int) -> Response:

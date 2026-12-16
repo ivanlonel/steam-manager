@@ -2505,6 +2505,24 @@ def test_a_category_change_waits_for_the_run_going_on(
     assert "already running" in answer.json()["error"]
 
 
+def test_sorting_before_the_categories_first_sync_says_what_is_missing(
+    profile: WebProfile, tmp_path: Path
+) -> None:
+    """A sync without a sign-in brings the wishlist alone, so a grid can't tell what is in one."""
+    steam = FakeSteam(wishlist=[620])
+    with serving(profile, tmp_path, MemoryStore(), steam) as client:
+        sent(client, "sync/run", {"steps": ["wishlist"]})
+        assert settled(client)["code"] == 0
+        answer = sent(
+            client,
+            "steam",
+            {"action": "category add", "category": "Co-op", "match": True, "grid": "v_wishlist"},
+        )
+
+    told = "no signed-in sync has fetched the wishlist's categories yet"
+    assert (answer.status_code, answer.json()) == (400, {"error": told})
+
+
 CHANGES: Final = [("rename", {"new": "Duo"}), ("notify", {"on": "true"})]
 """What each route that changes a category takes, besides its name."""
 

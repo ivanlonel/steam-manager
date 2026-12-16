@@ -21,7 +21,7 @@ const cancel = document.getElementById("signin-cancel");
 const starts = [qr, password.querySelector("button")];
 let timer; // the one poll to come: a new one replaces it
 let interval = 5; // the seconds Steam asked to leave between polls
-let shown = 0; // the codes shown: a renewed one gets a new address, so the browser fetches it
+let shown = 0; // the number of the code shown: each has its own address, so the browser fetches it
 let current = 0; // the sign-in going on: only an error of a poll for an older one shows
 
 // Nothing of a sign-in shows any more, and no poll is to come.
@@ -51,10 +51,15 @@ function confirming() {
   poll();
 }
 
-function showCode() {
-  shown += 1;
+function showCode(number) {
+  shown = number;
   image.src = `${base}/signin/qr.svg?shown=${shown}`;
   scan.hidden = false;
+}
+
+function signedIn(answer) {
+  sessionStorage.setItem(MESSAGE, answer.message);
+  window.location.reload();
 }
 
 function poll() {
@@ -65,12 +70,12 @@ function poll() {
       const answer = await sendJSON("POST", `${base}/signin/poll`, {});
       // Even cancelled meanwhile: the approval was kept before Cancel came.
       if (answer.state === "signed-in") {
-        sessionStorage.setItem(MESSAGE, answer.message);
-        window.location.reload();
+        signedIn(answer);
         return;
       }
       if (polled !== current) return;
-      if (answer.state === "renewed") showCode();
+      // Renewed by this poll or another tab's, or begun again there.
+      if (!scan.hidden && answer.qr && answer.qr !== shown) showCode(answer.qr);
       poll();
     } catch (failure) {
       if (polled === current) failed(failure);
@@ -87,7 +92,7 @@ qr.addEventListener("click", async () => {
     if (begun !== current) return;
     if (answer.state === "cancelled") throw new Error(CANCELLED);
     ({ interval } = answer);
-    showCode();
+    showCode(answer.qr);
     poll();
   } catch (failure) {
     if (begun === current) failed(failure);
@@ -150,7 +155,8 @@ cancel.addEventListener("click", async () => {
   cleared();
   for (const button of starts) button.disabled = false;
   try {
-    await sendJSON("POST", `${base}/signin/cancel`, {});
+    const answer = await sendJSON("POST", `${base}/signin/cancel`, {});
+    if (answer?.state === "signed-in") signedIn(answer); // another tab's poll kept it first
   } catch (failure) {
     error.textContent = failure.message;
   }
