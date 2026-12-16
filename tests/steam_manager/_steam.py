@@ -3,6 +3,7 @@
 import json
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -84,6 +85,18 @@ def sold(appid: int, **fields: object) -> Item:
     } | fields
 
 
+@dataclass
+class FakeCategory:
+    """A wishlist category, as the fake Steam keeps it."""
+
+    name: str
+    """Its name."""
+    apps: set[int]
+    """The apps in it."""
+    notifies: bool = False
+    """Whether its notifications are on."""
+
+
 # One attribute per endpoint it shapes, and the requests it was sent.
 class FakeSteam:  # pylint: disable=too-many-instance-attributes
     """Answers every endpoint the sync asks, and keeps what it was asked."""
@@ -92,6 +105,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         self,
         *,
         wishlist: Sequence[int] | Mapping[int, int] | None = None,
+        categories: Mapping[int, FakeCategory] | None = None,
         followed: Sequence[int] | None = None,
         listings: Mapping[str, Sequence[int]] | None = None,
         totals: Mapping[str, int] | None = None,
@@ -109,6 +123,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
 
         :param wishlist: The wishlist's apps, ranked in order or each with its rank, 0 for an
             unranked one; the recorded wishlist when ``None``.
+        :param categories: The wishlist's categories, by id; the recorded ones, which no write
+            changes, when ``None``.
         :param followed: The followed apps; the recorded ones when ``None``.
         :param listings: The apps each country lists.
         :param totals: The total a country's listing reports, when not its length.
@@ -127,6 +143,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """
         self.wishlist = wishlist
         """The wishlist's apps in order, or with their ranks; the recorded one when ``None``."""
+        self.categories = None if categories is None else dict(categories)
+        """The wishlist's categories, by id; the recorded ones when ``None``."""
         self.followed = followed
         """The followed apps; the recorded ones when ``None``."""
         self.listings: dict[str, Sequence[int]] = dict(listings or {})
@@ -205,8 +223,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         :return: The answer, or ``None`` for a request that only reads.
         """
         part = path.strip("/").split("/")[1]
-        if part in {"AddToWishlist", "RemoveFromWishlist"}:
-            return self._write_wishlist(params["input_json"]["appid"], on=part == "AddToWishlist")
+        if (change := self._wishlist_writes().get(part)) is not None:
+            return change(params["input_json"])
         if path == "/wishlist/action":
             return self._rank_wishlist(params["mp"][0], signed_in=f"%7C%7C{self.token};" in cookie)
         if part not in {"followgame", "ignorerecommendation"}:
@@ -238,12 +256,98 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             refusal = {"x-eresult": "2" if on else "42"}
             return httpx2.Response(200, json={"response": {}}, headers=refusal)
         left = [app for app in held if app != appid]
+        for category in (self.categories or {}).values():
+            category.apps.discard(appid)
         if isinstance(held, Mapping):
             self.wishlist = {app: held[app] for app in left} | ({appid: 0} if on else {})
         else:
             self.wishlist = [*left, appid] if on else left
         body = {"response": {"wishlist_count": len(self.wishlist)}}
         return httpx2.Response(200, json=body, headers={"x-eresult": "1"})
+
+    def _wishlist_writes(self) -> dict[str, Callable[[Mapping[str, Any]], httpx2.Response]]:
+        """
+        Name what answers each write of the wishlist, and of the categories a test gives.
+
+        :return: Each method's answerer, which takes the request's ``input_json``.
+        """
+        return {
+            "AddToWishlist": lambda asked: self._write_wishlist(asked["appid"], on=True),
+            "RemoveFromWishlist": lambda asked: self._write_wishlist(asked["appid"], on=False),
+            "SetWishlistItemCategoryBulk": self._sort,
+            "RenameWishlistCategory": self._rename_category,
+            "SetWishlistCategoryNotifications": self._notify_categories,
+        }
+
+    def _category(self, categoryid: int) -> Item:
+        """
+        Describe a category as Steam does.
+
+        :param categoryid: The category.
+        :return: Its JSON.
+        """
+        assert self.categories is not None
+        category = self.categories[categoryid]
+        return {
+            "categoryid": str(categoryid),
+            "name": category.name,
+            "item_count": len(category.apps),
+            "notification_opt_in": category.notifies,
+        }
+
+    def _sort(self, asked: Mapping[str, Any]) -> httpx2.Response:
+        """
+        Put apps in a category or take them out, as Steam did live on 2026-12-16.
+
+        An app already so is in neither list of the answer, and one off the wishlist failed. A name
+        no category has creates one; an id none has is refused, which wasn't tried live.
+
+        :param asked: The request's ``input_json``.
+        :return: The answer.
+        """
+        assert self.categories is not None
+        if (name := asked.get("category_name")) is not None:
+            named = [each for each, category in self.categories.items() if category.name == name]
+            categoryid = named[0] if named else max(self.categories, default=100000) + 1
+            self.categories.setdefault(categoryid, FakeCategory(name, set()))
+        elif (categoryid := int(asked["categoryid"])) not in self.categories:
+            return httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "8"})
+        apps = self.categories[categoryid].apps
+        failed = [appid for appid in asked["appids"] if appid not in self._priorities()]
+        updated = [
+            appid
+            for appid in asked["appids"]
+            if appid not in failed and (appid in apps) == asked["remove"]
+        ]
+        apps.symmetric_difference_update(updated)
+        lists = {"appids_updated": updated, "appids_failed": failed}
+        body = {"category": self._category(categoryid)} | {
+            key: value for key, value in lists.items() if value
+        }
+        return httpx2.Response(200, json={"response": body}, headers={"x-eresult": "1"})
+
+    def _rename_category(self, asked: Mapping[str, Any]) -> httpx2.Response:
+        """
+        Rename a category.
+
+        :param asked: The request's ``input_json``.
+        :return: The answer.
+        """
+        assert self.categories is not None
+        self.categories[int(asked["categoryid"])].name = asked["name"]
+        return httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "1"})
+
+    def _notify_categories(self, asked: Mapping[str, Any]) -> httpx2.Response:
+        """
+        Turn categories' notifications on or off.
+
+        :param asked: The request's ``input_json``.
+        :return: The answer.
+        """
+        assert self.categories is not None
+        for each in asked["categories"]:
+            self.categories[int(each["categoryid"])].notifies = each["notification_opt_in"]
+        return httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "1"})
 
     def _priorities(self) -> dict[int, int]:
         """
@@ -367,12 +471,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
                 "account/last_played_times.json"
             ),
             "/IAccountPrivateAppsService/GetPrivateAppList/v1/": self._private,
-            "/IWishlistService/GetWishlistCategories/v1/": lambda: recorded(
-                "account/wishlist_categories.json"
-            ),
-            "/IWishlistService/GetWishlistSortedFiltered/v1/": lambda: recorded(
-                "account/wishlist_sorted_filtered.json"
-            ),
+            "/IWishlistService/GetWishlistCategories/v1/": self._categories,
+            "/IWishlistService/GetWishlistSortedFiltered/v1/": self._memberships,
             "/IUserGameNotesService/GetGamesWithNotes/v1/": lambda: recorded(
                 "account/games_with_notes.json"
             ),
@@ -455,6 +555,37 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             return recorded("wishlist.json")
         items = [
             {"appid": appid, "priority": priority, "date_added": 1700000000}
+            for appid, priority in self._priorities().items()
+        ]
+        return {"response": {"items": items}}
+
+    def _categories(self) -> object:
+        """
+        Make the answer of the wishlist's categories.
+
+        :return: The recorded one, or one of :attr:`categories`.
+        """
+        if self.categories is None:
+            return recorded("account/wishlist_categories.json")
+        return {"response": {"categories": [self._category(each) for each in self.categories]}}
+
+    def _memberships(self) -> object:
+        """
+        Make the answer that gives each wishlisted app's categories.
+
+        :return: The recorded one, or one of :attr:`categories`'s apps.
+        """
+        if self.categories is None:
+            return recorded("account/wishlist_sorted_filtered.json")
+        items = [
+            {
+                "appid": appid,
+                "priority": priority,
+                "date_added": 1700000000,
+                "category_ids": [
+                    str(each) for each, found in self.categories.items() if appid in found.apps
+                ],
+            }
             for appid, priority in self._priorities().items()
         ]
         return {"response": {"items": items}}
