@@ -656,7 +656,8 @@ The builder's calls for part 4 (2026-12-14):
   The save first writes the views for the home country it saves, through the profile's writer,
   all at once: while another program holds the database, it answers 409 with organizing's
   message and saves nothing. A settings file that can't be replaced answers 500,
-  `can't save <file>: <reason>`, and the views go back to the country the file names. Saves and the column chooser share one lock, since both rewrite `settings.json`, and
+  `can't save <file>: <reason>`, and the views go back to the country the file names. Any page or
+  request that can't read or save the settings answers 400 with such a reason (milestone 4, part 3). Saves and the column chooser share one lock, since both rewrite `settings.json`, and
   the server serves the new settings at once. It answers `Saved the settings.`
 - Keys: `POST …/igdb/keep` takes `client_id` and `secret`, `POST …/itad/keep` takes `key`, and
   each checks them as its command does, with its refusals, such as
@@ -696,7 +697,8 @@ The builder's calls for part 4 (2026-12-14):
   `{"state": "waiting"}`, `{"state": "renewed"}` with a new QR code (Steam renewed one about
   every 21 seconds, and hadn't ended it after 8 minutes, 2026-12-14),
   `{"state": "signed-in", "message"}` once the account that approved proves the profile's and
-  the sign-in is kept, or `{"state": "cancelled"}` when a cancel dropped it meanwhile. Each of these
+  the sign-in is kept, or `{"state": "cancelled"}` when a cancel dropped it meanwhile, as a
+  beginning does when the cancel came before Steam answered it (milestone 4, part 3). Each of these
   requests to Steam is retried once, not five times, since somebody waits and the profile is held
   until it ends. A poll Steam doesn't answer then, or answers with a 5xx, is `waiting`, as the page
   asks again, and a code that didn't reach Steam can be sent again (the review of #91). A token answers `{"message"}`, and a sign-out `Signed out.` or
@@ -713,11 +715,14 @@ The builder's calls for part 4 (2026-12-14):
   renew the sign-in a sign-out had just ended, and keep the new token working at Steam. One of
   them holds a profile at a time, and any other sent meanwhile, from another tab say, answers 409
   `the sign-in of <steamid> is changing: try again in a moment`: else a poll's approval could be
-  kept after a sign-out or a removal (milestone 4, part 1). A cancel (`POST …/signin/cancel`, the
+  kept after a sign-out or a removal (milestone 4, part 1). A poll is told `waiting` instead, since
+  its page asks again, so two tabs never hide each other's QR code; and each request finds the
+  profile once it holds it, so one removed meanwhile answers 404 (part 3). A cancel (`POST …/signin/cancel`, the
   page's *Cancel*) drops the sign-in that waits and answers 204; Steam's side of it expires
   (milestone 3, part 5). It takes no hold and is never refused, as the page hides *Cancel* once
   clicked, so a poll under way checks that its sign-in still waits before it keeps an approval, and
-  ends at Steam one that doesn't. When Steam doesn't end it, the poll answers 400, which the page shows:
+  ends at Steam one that doesn't. A cancel that comes while the approval is being kept is too late:
+  the page then shows the profile signed in (part 3). When Steam doesn't end it, the poll answers 400, which the page shows:
   `the sign-in of <steamid> was cancelled once approved, and ending its sign-in failed (…): remove steam-manager from that account's authorized devices on Steam`.
 - The Sync page, once a run ends with code 1, shows a link under the summary,
   *Sign-in, keys and settings are on the Profile page.*; the summary keeps the command's lines.
@@ -893,11 +898,12 @@ the web interface joins their sections as it lands.
     request holds every app whose number changes, so a ranking is done or fails whole. `…/steam` refuses
     it: chosen apps aren't the whole order.
   - The ranking is kept in the profile's settings once the user agrees to send it, beside the columns chosen
-    for each grid. Whatever a command or the page leaves out comes from it.
+    for each grid; from the browser, as the run starts, so a start refused keeps nothing. Whatever a command or the page leaves out comes from it.
   - An undo sorts by the numbers the log holds from before the last ranking, then previews and sends like any
     ranking, and is logged as one, so undoing twice redoes. It puts back the order, not the numbers Steam
     skipped nor an app's being unranked. The last ranking is the last one logged as `done`, or whose answer was
-    lost but whose rank the wishlist shows: Steam was sent only numbers it didn't have.
+    lost but whose rank the wishlist shows: Steam was sent only numbers it didn't have. One that Steam
+    refused (`failed: EResult …`) is none, whatever rank the wishlist shows since (part 3).
   - The browser's Ranking page, `GET /p/<steamid>/ranking?order=&keep=&undo=`, is the preview: a form filled
     from the address, else from the profile's ranking, the preview's counts, and a table with every app's
     new and current rank. A sort or a range refused shows there, with a 400. *Send to Steam* posts the
@@ -1145,7 +1151,8 @@ The builder's calls:
   browser's; a script passes appids as arguments. No command shows the write log:
   `export v_steam_writes` does, and its grid.
   - `wishlist rank` (part 2; builder's calls, 2026-12-16) heads its preview with the ranking, then counts
-    the apps whose rank changes, names the first ten with both ranks, and counts those only renumbered.
+    the apps whose rank changes as of the last sync, names the first ten with both ranks, and counts those
+    only renumbered.
     Without `--by` and `--keep` the profile's ranking says; one given replaces its own part alone, so
     `--keep ""` keeps no rank. With no `--by` and none kept, with a sort SQLite refuses, with a range that
     isn't one, or with `--undo` beside either, it exits 1 before any preview. `--undo` names when the
@@ -1600,8 +1607,9 @@ The builder's calls:
   Steam tables have dates), `action` (such as `wishlist remove`), `appid`, `reason` (an ignore's, else
   NULL), `outcome` (`unanswered` until Steam answers, then `done` or
   `failed: <why>`) and `before`, a JSON object of what the change loses: a
-  wishlist item's `priority`, `date_added` and `wishlist_categories`, or an ignored app's `reason`, NULL
-  when it loses nothing. Like the other user tables, it references no Steam table and outlives a
+  wishlist item's `rank` (its place, from 1, as the store's page counts it; since milestone 4, part 3),
+  `priority` (Steam's own number for it, which can skip some, or NULL for an unranked app),
+  `date_added` and `wishlist_categories`, or an ignored app's `reason`, NULL when it loses nothing. Like the other user tables, it references no Steam table and outlives a
   rebuild (builder's calls). Part 2 adds `rank` (2026-12-16), the rank a ranking gives the app and NULL for
   any other change, by the third migration: one `ALTER TABLE … ADD COLUMN`, which a user's broken view
   doesn't stop. A ranking's `before` holds `priority` alone, and its rows share one `written_at`.
