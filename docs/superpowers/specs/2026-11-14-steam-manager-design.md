@@ -855,16 +855,20 @@ the web interface joins their sections as it lands.
     own, with its parts, summary and *Stop* on the Sync page, as `what` `write`.
     `POST /p/<steamid>/steam` takes `action`, as the log names it, `reason` (0 or 2, for an ignore) and
     the apps, as `…/sync/apps` does. While a run goes on, it answers 409 before anything is read. Without
-    `apply` it answers `{"apps": <changing>, "question": <the preview, then "Go ahead?">, "appids": […]}`,
+    `apply` it answers `{"apps": <changing>, "question": <the preview, then "Go ahead?">, "appids": <those changing>}`,
     for ticked rows too, or `{"apps": 0, "message": …}` when nothing would change. The page asks, then
     sends those appids back with `apply`, not the filter: a sync that ended in between could make it
-    keep apps the user never saw. That answers 202 with the run's state, as a sync's start does.
+    keep apps the user never saw. Nor the apps in place already, which the preview only counts: one that
+    joined the wishlist since the last sync would go too, its rank and date unseen (the review of #93).
+    That answers 202 with the run's state, as a sync's start does.
   - A grid whose rows name apps has a *Steam* menu, beside *Sync*: the ticked rows or every row the
     filter keeps, and the seven changes, *Ignore* once for each reason. An app's page has a *Steam*
     section: whether the app is on the wishlist, followed or ignored, and why, with a button for each
     change that would do something, or `not fetched yet` for a list no sync has fetched. Both open the
     Sync page once the run starts. An app page whose change has nothing left to do says so and shows the
-    lists as they are.
+    lists as they are. Back from the Sync page reads the app's page again, so it shows what the run did.
+  - A run cut off after its first fetch leaves the list fresh by its age, but not as Steam has it. So a
+    sync also fetches a list older than the last row the write log has for it (the review of #93).
   - A stopped write says
     `Stopped. v_steam_writes lists each app sent, and what became of it; the next sync brings the lists up to date.`
     and one a bug ends, `The Steam write failed: <type>: <message>`.

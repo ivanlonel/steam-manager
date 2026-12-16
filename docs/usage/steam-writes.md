@@ -59,7 +59,7 @@ When Steam stops answering, or refuses ten changes in a row for anything but `no
 left are counted as not sent: run the command again later. So are they when another program, such as a
 sync, holds the database for more than a few seconds. If the list can't be fetched or read at the start,
 nothing is sent. Ctrl-C sends nothing more; what was already sent stays changed, and the next sync
-brings the lists up to date.
+brings the lists up to date, however fresh they are.
 
 The command exits 0 when every app that would change did and the database has the list as it is now,
 and 1 otherwise.

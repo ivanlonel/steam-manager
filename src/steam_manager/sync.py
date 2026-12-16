@@ -22,7 +22,7 @@ from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Final, Protocol, override
 
-from sqlalchemy import select, union
+from sqlalchemy import func, select, union
 
 from steam_manager.answers import Answer, Kind
 from steam_manager.augmented_steam import (
@@ -39,7 +39,7 @@ from steam_manager.db.schema.library import OwnedGame
 from steam_manager.db.schema.lookups import Genre
 from steam_manager.db.schema.relations import AppDlc, AppDlcDependency, AppRelated
 from steam_manager.db.schema.reviews import AppReviewSummary
-from steam_manager.db.user_tables import CustomListApp, TrackedApp
+from steam_manager.db.user_tables import CustomListApp, SteamWrite, TrackedApp
 from steam_manager.igdb import (
     IGDB,
     IGDB_BATCH,
@@ -120,6 +120,12 @@ a host failing every one would otherwise add its backoff to each batch left.
 """
 _NEVER: Final = datetime.min.replace(tzinfo=UTC)
 """When an answer never archived was fetched, for ordering: before any other."""
+_WRITES: Final = {
+    Kind.WISHLIST: ("wishlist add", "wishlist remove"),
+    Kind.FOLLOWED_APPS: ("follow", "unfollow"),
+    Kind.STORE_USERDATA: ("ignore", "unignore"),
+}
+"""The Steam writes that change each list, as the write log names them."""
 
 _ACCOUNT: Final = union(
     select(WishlistItem.appid),
@@ -490,6 +496,28 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             source=source,
         )
 
+    def _stale_list(self, kind: Kind) -> list[str]:
+        """
+        Pick one of the account's lists when it is stale, or older than its last Steam write.
+
+        A write fetches its list before and after, so only one cut off in between leaves it so.
+
+        :param kind: The list's kind.
+        :return: The account's SteamID64, the list's key, or nothing while it is fresh.
+        """
+        key = str(self._profile.settings.steamid)
+        if found := self._stale(kind, [key]):
+            return found
+        query = select(func.max(SteamWrite.written_at))
+        with self._profile.engine.connect() as connection:
+            written = connection.scalar(query.where(SteamWrite.action.in_(_WRITES[kind])))
+        if written is None:
+            return []
+        fetched = self._profile.archive.fetched_at(STEAM, kind, country="")[key]
+        # The log counts in seconds: a list fetched in the same one may have come first.
+        before = fetched.replace(microsecond=0) <= datetime.fromisoformat(f"{written}+00:00")
+        return [key] if before else []
+
     def _flush(self) -> None:
         """Archive the answers waiting, in one transaction."""
         if self._pending:
@@ -625,7 +653,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         """
         settings = self._profile.settings
         steamid = settings.steamid
-        listed = self._stale(Kind.WISHLIST, [str(steamid)])
+        listed = self._stale_list(Kind.WISHLIST)
         requests: list[Callable[[], Awaitable[Answer | Sequence[Answer]]]] = [
             partial(wishlist, self._transport, steamid, token=token) for _ in listed
         ]
@@ -651,7 +679,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
 
     async def followed(self) -> None:
         """Fetch the apps the account follows."""
-        keys = self._stale(Kind.FOLLOWED_APPS, [str(self._profile.settings.steamid)])
+        keys = self._stale_list(Kind.FOLLOWED_APPS)
         requests = [partial(followed_apps, self._transport, int(key)) for key in keys]
         await self._ask_each("followed", requests)
 
@@ -661,7 +689,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
 
         :param token: The account's access token.
         """
-        keys = self._stale(Kind.STORE_USERDATA, [str(self._profile.settings.steamid)])
+        keys = self._stale_list(Kind.STORE_USERDATA)
         requests = [partial(store_userdata, self._transport, int(key), token) for key in keys]
         await self._ask_each("ignored", requests)
 
