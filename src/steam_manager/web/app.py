@@ -31,6 +31,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 from steam_manager.actions.context import reported
 from steam_manager.actions.sync import SyncOutcome, run_full_catalog, run_sync
 from steam_manager.actions.writes import (
+    MATCH,
     asked_ranking,
     keep_ranking,
     match_category,
@@ -1274,7 +1275,13 @@ def _writing_to_steam(
             runs,
             steamid,
             "write",
-            lambda progress: run_write(context, profile.folder, writes, progress=progress),
+            lambda progress: run_write(
+                context,
+                profile.folder,
+                writes,
+                progress=progress,
+                what=MATCH if asked.match else "",
+            ),
         )
 
 

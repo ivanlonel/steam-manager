@@ -945,10 +945,16 @@ the web interface joins their sections as it lands.
   - The categories stay Steam's data, fetched again after each write; the database keeps none of its own.
   - The request that creates a category is sent once, not retried as others are, and a failed one ends the run: its
     answer may be all that was lost, and by name again Steam could create a second one. From then on the run
-    names the category by the id Steam answered with. A category gone from Steam since the preview isn't created
+    names the category by the id Steam answered with. The summary says that Steam may have created it all the same;
+    trying again is safe, as the run's first fetch finds it. A category gone from Steam since the preview isn't created
     again: nothing is sent, and the code is 1.
+  - Steam saying yes isn't proof, as with a ranking: the wishlist fetched at the end is compared with what was asked,
+    and the apps it shows otherwise are counted, with the code 1. An app that left the wishlist since, and a category
+    that went, count for nothing (part 4's first pull request).
   - A match tells both halves, and its code is 0 only when both are complete; one that fails doesn't stop the
-    other. A database that another program holds as a write begins is told in the summary, with the apps counted
+    other. The lines of what failed or wasn't sent name the half (`1 app to go in Co-op failed: …`), and a missing
+    sign-in or `--yes` calls it `category match`, whichever half it has (part 4's first pull request).
+    A database that another program holds as a write begins is told in the summary, with the apps counted
     as not sent, rather than as an error, which would hide what the first half sent.
   - A rename or a change of notifications is one request, then a fetch of the wishlist even when it failed, as the
     answer may be what was lost. A new name that another category has, whatever the case, is refused.

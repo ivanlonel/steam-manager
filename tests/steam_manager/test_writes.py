@@ -630,6 +630,10 @@ def test_a_failed_creation_ends_the_run(profile: OpenProfile) -> None:
 
     assert steam.methods().count(SORT) == 1
     assert (len(report.failed), report.unsent, report.complete) == (256, 44, False)
+    assert report.lines()[-2:] == [
+        "44 apps to go in Duo weren't sent.",
+        "Steam may have created the category Duo all the same: trying again uses it if so.",
+    ]
     assert {outcome for *_, outcome in logged(profile)} == {"failed: HTTP 500"}
 
 
@@ -654,9 +658,83 @@ def test_an_app_steam_passes_over_fails_alone(profile: OpenProfile) -> None:
         "Put 1 app in Co-op.",
         "1 app was already in Co-op.",
         "1 app isn't on the wishlist, so no category can hold it.",
-        "1 app failed: 400 Portal (off the wishlist, or in too many categories).",
+        "1 app to go in Co-op failed: 400 Portal (off the wishlist, or in too many categories).",
     ]
     assert not report.complete
+
+
+def test_an_app_passed_over_by_a_take_out_isnt_in_too_many_categories(
+    profile: OpenProfile,
+) -> None:
+    """That reason is one for going in a category, never for coming out of it."""
+    steam = sorted_wishlist(620, 400)
+    load(profile, steam)
+
+    def passing_over(request: httpx2.Request) -> None:
+        if SORT in request.url.path:
+            steam.wishlist = [620, 70]  # 400 was bought since the list was fetched
+
+    steam.fail = passing_over
+
+    report = applied(profile, steam, TAKE, [620, 400])
+
+    assert report.lines() == [
+        "Took 1 app out of Co-op.",
+        "1 app to come out of Co-op failed: 400 Portal (off the wishlist).",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("write", "held", "said"),
+    [
+        (PUT, [], ["Put 2 apps in Co-op.", "Steam doesn't show 2 apps in Co-op"]),
+        (
+            TAKE,
+            [620, 400],
+            ["Took 2 apps out of Co-op.", "Steam doesn't show 2 apps out of Co-op"],
+        ),
+        (
+            Write(WriteAction.CATEGORY_ADD, category="Duo", create=True),
+            [],
+            ["Put 2 apps in Duo.", "Steam doesn't show 2 apps in Duo"],
+        ),
+    ],
+)
+def test_a_category_that_doesnt_show_the_change_is_told(
+    profile: OpenProfile, write: Write, held: list[int], said: list[str]
+) -> None:
+    """Steam saying yes isn't proof: the wishlist fetched at the end has to show every app."""
+    answer = {"category": {"categoryid": "7"}, "appids_updated": [620, 400]}
+    steam = sorted_wishlist(*held)
+    load(profile, steam)
+    steam.fail = lambda request: (
+        httpx2.Response(200, json={"response": answer}, headers={"x-eresult": "1"})
+        if SORT in request.url.path
+        else None
+    )
+
+    report = applied(profile, steam, write, [620, 400])
+
+    assert report.lines() == [said[0], f"{said[1]}, though it took the change: try again."]
+    assert not report.complete
+
+
+@pytest.mark.parametrize("gone", ["app", "category"])
+def test_a_category_change_isnt_blamed_for_what_went_since(
+    profile: OpenProfile, gone: str
+) -> None:
+    """An app that left the wishlist during the run, or a category deleted then, shows nothing."""
+    steam = sorted_wishlist()
+    load(profile, steam)
+
+    def going(request: httpx2.Request) -> None:
+        if SORT in steam.methods() and "GetWishlist/" in request.url.path:
+            steam.wishlist = [400, 70] if gone == "app" else steam.wishlist
+            steam.categories = {} if gone == "category" else steam.categories
+
+    steam.fail = going
+
+    assert applied(profile, steam, PUT, [620, 400]).complete
 
 
 def test_apps_passed_over_dont_end_the_run(

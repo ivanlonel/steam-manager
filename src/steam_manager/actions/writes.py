@@ -1,7 +1,7 @@
 """A Steam write as its command and the web server run it, and what a ranking or a match sends."""
 
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 # The docs read the annotations of run_write.
 lazy from collections.abc import Sequence
@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from steam_manager.writes import WritePlan
 
 __all__ = [
+    "MATCH",
     "asked_ranking",
     "keep_ranking",
     "match_category",
@@ -43,6 +44,9 @@ __all__ = [
     "run_category_change",
     "run_write",
 ]
+
+MATCH: Final = "category match"
+"""What errors call a match: it can have one half, which alone would name another change."""
 
 
 def asked_ranking(kept: Ranking | None, by: str | None, keep: str | None) -> Ranking | None:
@@ -163,6 +167,7 @@ async def run_write(
     writes: Sequence[tuple[Write, Sequence[int]]],
     *,
     progress: Progress,
+    what: str = "",
 ) -> SyncOutcome:
     """
     Change the account's lists on Steam, printing nothing: the outcome says it all.
@@ -172,6 +177,7 @@ async def run_write(
     :param writes: The changes, which the user agreed to, one after the other, each with the
         apps to change; for a ranking, the wishlist's whole new order.
     :param progress: Shows the parts as they run.
+    :param what: What a missing sign-in's error calls the changes; the first one's when empty.
     :return: What the run ended with: code 1 when the profile has no sign-in that can serve, which
         sends nothing, when an app failed or wasn't sent, or when the list couldn't be fetched.
     :raise SettingsError: When the profile's settings can't be read.
@@ -196,7 +202,8 @@ async def run_write(
             fetches.merge(report.fetches)
         return complete, lines, fetches
 
-    return await _signed_in(context, folder, writes[0][0].action, send, progress=progress)
+    asked = what or writes[0][0].action
+    return await _signed_in(context, folder, asked, send, progress=progress)
 
 
 async def run_category_change(

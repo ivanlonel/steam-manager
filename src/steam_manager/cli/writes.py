@@ -10,6 +10,7 @@ lazy from pathlib import Path
 from cyclopts import App
 
 from steam_manager.actions.writes import (
+    MATCH,
     asked_ranking,
     keep_ranking,
     match_category,
@@ -75,6 +76,7 @@ class _Writes:
         *,
         yes: bool,
         ranking: Ranking | None = None,
+        what: str = "",
     ) -> int:
         """
         Send writes once the user agrees to their preview.
@@ -83,15 +85,16 @@ class _Writes:
         :param writes: Each write and its apps; for a ranking, the wishlist's whole new order.
         :param yes: Whether ``--yes`` was given.
         :param ranking: The ranking that gave the order, which the profile then keeps.
+        :param what: What errors call the changes; the first one's when empty.
         :return: The exit code.
         """
 
         async def send(progress: Progress) -> SyncOutcome:
             if ranking is not None:
                 keep_ranking(folder, ranking)
-            return await run_write(self._context, folder, writes, progress=progress)
+            return await run_write(self._context, folder, writes, progress=progress, what=what)
 
-        return self._ask(writes[0][0].action, send, yes=yes)
+        return self._ask(what or writes[0][0].action, send, yes=yes)
 
     def _change(self, name: str, *, to: str | bool, yes: bool, profile: str | None) -> int:
         """
@@ -291,7 +294,7 @@ class _Writes:
             return 0
         # The apps shown, and no other that the filter would keep by then.
         writes = [(plan.write, [each.appid for each in plan.changing]) for plan in plans]
-        return self._send(opened.folder, writes, yes=yes)
+        return self._send(opened.folder, writes, yes=yes, what=MATCH)
 
     @refusing
     def category_rename(
