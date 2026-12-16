@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from steam_manager.transport import Transport
 
 __all__ = [
-    "NO_SUCH_APP",
+    "ABOUT_ONE_APP",
     "IgnoreReason",
     "StoreLogin",
     "WriteRefusedError",
@@ -29,10 +29,14 @@ __all__ = [
     "reorder_wishlist",
 ]
 
-NO_SUCH_APP: Final = "no such app"
+_NO_SUCH_APP: Final = "no such app"
 """Why Steam refuses an app it doesn't have."""
-_WISHLIST_REFUSALS: Final = {"2": "already on it", "42": "already off it", "8": NO_SUCH_APP}
+_NO_CHANGE: Final = "nothing changed"
+"""Why it refuses to follow an app already followed, or to unfollow one that isn't."""
+_WISHLIST_REFUSALS: Final = {"2": "already on it", "42": "already off it", "8": _NO_SUCH_APP}
 """Why it refuses a wishlist write, by its ``x-eresult`` (recorded live on 2026-12-15)."""
+ABOUT_ONE_APP: Final = frozenset({_NO_CHANGE, *_WISHLIST_REFUSALS.values()})
+"""The refusals that tell of one app alone, so that Steam may well take the next."""
 
 
 class IgnoreReason(IntEnum):
@@ -231,7 +235,7 @@ async def follow(transport: Transport, login: StoreLogin, appid: int, *, on: boo
         allow=(absent, unchanged),
     )
     if response.json() is not True:
-        reason = NO_SUCH_APP if response.status_code == absent else "nothing changed"
+        reason = _NO_SUCH_APP if response.status_code == absent else _NO_CHANGE
         raise WriteRefusedError(response, appid, reason)
 
 
@@ -252,4 +256,4 @@ async def ignore(
         transport, "recommended/ignorerecommendation", login, appid, fields
     )
     if response.json() != {"success": True}:
-        raise WriteRefusedError(response, appid, "nothing changed")
+        raise WriteRefusedError(response, appid, "no reason given")
