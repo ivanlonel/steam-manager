@@ -39,9 +39,18 @@ LOG: Final[Sample] = {
             "outcome": "failed: no such app",
             "before": None,
         },
+        {
+            "written_at": "2026-12-15 20:11:02",
+            "action": "category add",
+            "appid": 620,
+            "reason": None,
+            "outcome": "done",
+            "before": None,
+            "category": "Co-op",
+        },
     ],
 }
-"""Three writes: two about an app the database knows, the last about one it doesn't."""
+"""Four writes: one about an app the database doesn't know, the others about one it does."""
 
 
 def test_steam_writes_report_names_apps_newest_first(tmp_path: Path) -> None:
@@ -51,10 +60,13 @@ def test_steam_writes_report_names_apps_newest_first(tmp_path: Path) -> None:
         rows = connection.execute("SELECT * FROM v_steam_writes").fetchall()
         types = {row[2] for row in connection.execute("PRAGMA table_info(v_steam_writes)")}
 
-    assert " ".join(columns) == ("writeid written_at action appid name reason rank outcome before")
-    assert [(row[0], row[3], row[4], row[6], row[7]) for row in rows] == [
-        (3, 999, None, None, "failed: no such app"),
-        (2, 620, "Portal 2", 1, "done"),
-        (1, 620, "Portal 2", None, "done"),
+    assert " ".join(columns) == (
+        "writeid written_at action appid name reason rank category outcome before"
+    )
+    assert [(row[0], row[3], row[4], *row[6:9]) for row in rows] == [
+        (4, 620, "Portal 2", None, "Co-op", "done"),
+        (3, 999, None, None, None, "failed: no such app"),
+        (2, 620, "Portal 2", 1, None, "done"),
+        (1, 620, "Portal 2", None, None, "done"),
     ]
     assert types == {"INTEGER", "TEXT"}

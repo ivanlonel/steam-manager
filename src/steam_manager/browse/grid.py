@@ -152,6 +152,7 @@ DEFAULT_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "name",
             "reason",
             "rank",
+            "category",
             "outcome",
             "before",
         ),

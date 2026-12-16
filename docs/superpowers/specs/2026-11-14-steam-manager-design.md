@@ -1622,7 +1622,10 @@ The builder's calls:
   `date_added` and `wishlist_categories`, or an ignored app's `reason`, NULL when it loses nothing. Like the other user tables, it references no Steam table and outlives a
   rebuild (builder's calls). Part 2 adds `rank` (2026-12-16), the rank a ranking gives the app and NULL for
   any other change, by the third migration: one `ALTER TABLE … ADD COLUMN`, which a user's broken view
-  doesn't stop. A ranking's `before` holds `priority` alone, and its rows share one `written_at`.
+  doesn't stop. A ranking's `before` holds `priority` alone, and its rows share one `written_at`. Part 3
+  adds `category` (2026-12-16) the same way, by the fourth: the name of the wishlist category an app was put in or
+  taken out of. Either loses nothing the row doesn't say, so its `before` is NULL, and the rows of one request
+  share one `written_at`.
 
 - A file records each Steam table it holds, with a SHA-256 fingerprint of the DDL that built
   them. Opening it with a release whose fingerprint differs drops the recorded and the declared
