@@ -672,7 +672,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         if token is not None:
             requests += [
                 partial(wishlist_categories, self._transport, steamid, token)
-                for _ in self._stale(Kind.WISHLIST_CATEGORIES, [str(steamid)])
+                # With the wishlist too: an app's category no list names yet would be dropped.
+                for _ in listed or self._stale(Kind.WISHLIST_CATEGORIES, [str(steamid)])
             ]
             # One request answers every app: asked with the wishlist, or when an app's is stale.
             apps = map(str, sorted(self._appids(select(WishlistItem.appid))))
