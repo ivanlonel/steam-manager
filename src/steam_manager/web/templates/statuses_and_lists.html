@@ -66,6 +66,35 @@
       <button type="submit" data-key="create-list">Create</button>
     </form>
   </section>
+  <section id="categories">
+    <h2>Wishlist categories</h2>
+    {% if categories is none %}
+    <p>Not fetched yet: a signed-in sync brings them.</p>
+    {% else %}
+    <ul>
+      {% for category in categories %}
+      <li>
+        <span class="name">{{ category.name or "a category without a name" }}</span> <span class="count">{{ category.apps|length|apps }}</span>
+        {% if category.name %}
+        <form data-post="{{ base }}/categories/rename" data-go="{{ base }}/sync">
+          <input type="hidden" name="name" value="{{ category.name }}">
+          <input name="new" aria-label="New name for {{ category.name }}" required autocomplete="off" spellcheck="false">
+          <button type="submit" aria-label="Rename {{ category.name }}" data-key="rename-category:{{ category.name }}">Rename</button>
+        </form>
+        {% set switch = "off" if category.notifies else "on" %}
+        <form data-post="{{ base }}/categories/notify" data-go="{{ base }}/sync">
+          <input type="hidden" name="name" value="{{ category.name }}">
+          <input type="hidden" name="on" value="{{ 'false' if category.notifies else 'true' }}">
+          <button type="submit" aria-label="Turn notifications {{ switch }} for {{ category.name }}" data-key="notify:{{ category.name }}">Turn notifications {{ switch }}</button>
+        </form>
+        {% endif %}
+      </li>
+      {% else %}
+      <li>none</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
 </main>
 <script type="module" src="/static/forms.js"></script>
 {% endblock %}
