@@ -65,8 +65,7 @@ def keep_ranking(folder: Path, ranking: Ranking) -> None:
 
     :param folder: The profile's folder.
     :param ranking: The ranking, which the user agreed to send.
-    :raise SettingsError: When the profile's settings can't be read.
-    :raise OSError: When they can't be written.
+    :raise SettingsError: When the profile's settings can't be read or saved.
     """
     settings = read_settings(folder)
     if settings.ranking != ranking:

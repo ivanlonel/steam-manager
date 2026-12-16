@@ -246,9 +246,10 @@ def test_save_settings_is_atomic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(Path, "replace", refuse)
-    with pytest.raises(OSError, match="No space"):
+    with pytest.raises(SettingsError) as caught:
         save_settings(folder, Settings(steamid=STEAMID, home_country="JP"))
 
+    assert str(caught.value) == f"can't save {folder / SETTINGS_FILE}: No space left on device"
     assert read_settings(folder) == settings
     assert [path.name for path in folder.iterdir()] == [SETTINGS_FILE]
 
@@ -308,7 +309,7 @@ def test_save_settings_gives_up_on_a_file_held_too_long(
     monkeypatch.setattr(Path, "replace", held)
     monkeypatch.setattr("steam_manager.profiles.REFUSES_REPLACING_READ_FILES", True)
     monkeypatch.setattr("steam_manager.profiles.REPLACE_SECONDS", 0.05)
-    with pytest.raises(PermissionError):
+    with pytest.raises(SettingsError, match="can't save"):
         save_settings(folder, Settings(steamid=STEAMID, home_country="JP"))
 
     assert read_settings(folder) == settings
@@ -329,7 +330,7 @@ def test_a_refused_save_fails_at_once_off_windows(
 
     monkeypatch.setattr(Path, "replace", refused)
     monkeypatch.setattr("steam_manager.profiles.REFUSES_REPLACING_READ_FILES", False)
-    with pytest.raises(PermissionError):
+    with pytest.raises(SettingsError, match="can't save"):
         save_settings(folder, Settings(steamid=STEAMID, home_country="JP"))
 
     assert tries == [SETTINGS_FILE]

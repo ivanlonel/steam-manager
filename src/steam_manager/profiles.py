@@ -309,23 +309,28 @@ def save_settings(folder: Path, settings: Settings) -> None:
 
     :param folder: The profile's folder.
     :param settings: Its new settings.
-    :raise OSError: When the new file can't be written or put in place; the old one stays.
+    :raise SettingsError: When the new file can't be written or put in place; the old one stays.
     """
-    handle, name = tempfile.mkstemp(prefix=f".{SETTINGS_FILE}.", dir=folder)
-    written = Path(name)
+    path = folder / SETTINGS_FILE
     try:
-        with os.fdopen(handle, "wb") as stream:
-            stream.write(settings.model_dump_json(indent=2).encode())
-            stream.flush()
-            os.fsync(stream.fileno())
-        _waiting(partial(written.replace, folder / SETTINGS_FILE))
-    except BaseException:
-        written.unlink(missing_ok=True)
-        raise
+        handle, name = tempfile.mkstemp(prefix=f".{SETTINGS_FILE}.", dir=folder)
+        written = Path(name)
+        try:
+            with os.fdopen(handle, "wb") as stream:
+                stream.write(settings.model_dump_json(indent=2).encode())
+                stream.flush()
+                os.fsync(stream.fileno())
+            _waiting(partial(written.replace, path))
+        except BaseException:
+            written.unlink(missing_ok=True)
+            raise
+    except OSError as error:
+        message = f"can't save {path}: {error.strerror or error}"
+        raise SettingsError(message) from error
 
 
 class SettingsError(ValueError):
-    """A profile's settings file, edited by hand, isn't valid settings."""
+    """A profile's settings file can't be read or saved, or isn't valid settings."""
 
 
 def read_settings(folder: Path) -> Settings:

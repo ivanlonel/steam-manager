@@ -385,6 +385,7 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS))
     app.middleware("http")(_guard)
     app.exception_handler(RequestValidationError)(_unreadable)
+    app.exception_handler(SettingsError)(lambda _request, error: refused(error))
     app.mount("/static", _Scripts(packages=[("steam_manager.web", "static")]), name="static")
     templates = Jinja2Templates(env=environment)
     _browsing(app, served, templates)
@@ -726,10 +727,7 @@ def _choosing(app: FastAPI, served: Mapping[int, WebProfile], saving: threading.
             profile = served_profile(served, steamid, name)
             existing = {column.name for column in _columns(profile, name)}
             chosen = tuple(dict.fromkeys(column for column in columns if column in existing))
-            try:
-                settings = read_settings(profile.folder)
-            except SettingsError as error:
-                return refused(error)
+            settings = read_settings(profile.folder)
             kept = {grid: shown for grid, shown in settings.columns.items() if grid != name}
             if chosen:
                 kept[name] = chosen
@@ -1264,21 +1262,15 @@ def _ranking(
 
     @app.post("/p/{steamid}/ranking")
     def rank(steamid: int, asked: _Ranked) -> Response:
-        if (refusal := _running_refusal(runs)) is not None:
-            return refusal  # before the ranking is kept, which a start couldn't follow
-        with saving:
-            # Found under the lock a removal takes it out under, as a settings save finds it.
-            folder = served_profile(served, steamid).folder
+        folder = served_profile(served, steamid).folder
+
+        async def work(progress: Progress) -> SyncOutcome:
+            # Kept once the run starts, which no removal then races: a refused start keeps nothing.
             if asked.order:
-                try:
+                with saving:
                     keep_ranking(folder, Ranking(by=asked.order, keep=asked.keep))
-                except SettingsError as error:
-                    return refused(error)
-        write = Write(WriteAction.WISHLIST_RANK)
-        return _started(
-            runs,
-            steamid,
-            "write",
             # The order shown, not its ORDER BY: a sync in between could make that give another.
-            lambda progress: run_write(context, folder, write, asked.appids, progress=progress),
-        )
+            write = Write(WriteAction.WISHLIST_RANK)
+            return await run_write(context, folder, write, asked.appids, progress=progress)
+
+        return _started(runs, steamid, "write", work)
