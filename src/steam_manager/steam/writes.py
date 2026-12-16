@@ -202,7 +202,8 @@ async def sort_in_category(
     :param token: The account's access token.
     :param appids: The apps, up to :data:`CATEGORY_BATCH`.
     :param category: The category's id, or the name of one to create. Steam can't delete a
-        category, so one that exists is never named.
+        category, so one that exists is never named, and a request that names one isn't tried
+        again: its answer may be all that was lost.
     :param remove: Whether to take them out.
     :return: The category, and the apps Steam passed over.
     :raise WriteRefusedError: When Steam refused the request whole.
@@ -211,13 +212,19 @@ async def sort_in_category(
         {"category_name": category} if isinstance(category, str) else {"categoryid": str(category)}
     )
     what = f"category {category}"
-    response = await _write_wishlist(
-        transport,
-        "SetWishlistItemCategoryBulk",
-        token,
-        {"appids": list(appids), **which, "remove": remove},
-        what=what,
-    )
+    retries = transport.retries
+    if isinstance(category, str):
+        transport.retries = 0
+    try:
+        response = await _write_wishlist(
+            transport,
+            "SetWishlistItemCategoryBulk",
+            token,
+            {"appids": list(appids), **which, "remove": remove},
+            what=what,
+        )
+    finally:
+        transport.retries = retries
     answer = response.json()["response"]
     if "category" not in answer:
         raise WriteRefusedError(response, what, "no category in the answer")

@@ -53,39 +53,36 @@ class _Writes:
         print("\n".join(plan.lines()))
         if not plan.changing:
             return 0
-        return self._send(opened.folder, write, appids, yes=yes)
+        return self._send(opened.folder, [(write, appids)], yes=yes)
 
     def _send(
         self,
         folder: Path,
-        write: Write,
-        appids: Sequence[int],
+        writes: Sequence[tuple[Write, Sequence[int]]],
         *,
         yes: bool,
         ranking: Ranking | None = None,
     ) -> int:
         """
-        Send a write once the user agrees to its preview.
+        Send writes once the user agrees to their preview.
 
         :param folder: The profile's folder.
-        :param write: The write.
-        :param appids: The apps; for a ranking, the wishlist's whole new order.
+        :param writes: Each write and its apps; for a ranking, the wishlist's whole new order.
         :param yes: Whether ``--yes`` was given.
         :param ranking: The ranking that gave the order, which the profile then keeps.
         :return: The exit code.
         """
         agreed = asked("Go ahead? [y/N] ", yes=yes)
         if agreed is None:
-            return fail(f"{write.action} changes the account on Steam; confirm with --yes")
+            action = writes[0][0].action
+            return fail(f"{action} changes the account on Steam; confirm with --yes")
         if not agreed:
             print("Nothing was sent.")
             return 0
         if ranking is not None:
             keep_ranking(folder, ranking)
         progress = stderr_progress(self._context)
-        return printed(
-            asyncio.run(run_write(self._context, folder, write, appids, progress=progress))
-        )
+        return printed(asyncio.run(run_write(self._context, folder, writes, progress=progress)))
 
     @refusing
     def add(self, apps: Sequence[str], *, yes: bool = False, profile: str | None = None) -> int:
@@ -162,8 +159,8 @@ class _Writes:
         if not plan.sent:
             return 0
         appids = [app.appid for app in plan.apps]
-        write = Write(WriteAction.WISHLIST_RANK)
-        return self._send(opened.folder, write, appids, yes=yes, ranking=ranking)
+        writes = [(Write(WriteAction.WISHLIST_RANK), appids)]
+        return self._send(opened.folder, writes, yes=yes, ranking=ranking)
 
     @refusing
     def follow(self, apps: Sequence[str], *, yes: bool = False, profile: str | None = None) -> int:

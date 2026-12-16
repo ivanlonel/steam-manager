@@ -207,6 +207,28 @@ def test_sorting_tells_the_category_and_the_apps_steam_passed_over(
     assert asyncio.run(put_in()) == Sorted(100001, frozenset(failed))
 
 
+@pytest.mark.parametrize(("name", "tries"), [("create", 1), ("put in", 6)])
+def test_a_category_is_created_by_one_request_alone(name: str, tries: int) -> None:
+    """A lost answer asked again by name could create it twice, and Steam can't delete one."""
+    requests: list[httpx2.Request] = []
+
+    def lost(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        message = "no answer"
+        raise httpx2.ReadTimeout(message, request=request)
+
+    async def send_both() -> None:
+        transport = transport_for(lost, FakeClock())
+        with pytest.raises(RequestFailedError):
+            await SENDS[name](transport, LOGIN)
+        with pytest.raises(RequestFailedError):  # the next request is retried as ever
+            await SENDS["rename"](transport, LOGIN)
+
+    asyncio.run(send_both())
+
+    assert len(requests) == tries + 6
+
+
 @pytest.mark.parametrize(
     ("name", "answered", "said"),
     [

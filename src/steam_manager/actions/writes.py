@@ -1,5 +1,6 @@
-"""A Steam write as its command and the web server run it, saying how it ended; and a ranking's."""
+"""A Steam write as its command and the web server run it, and what a ranking or a match sends."""
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 # The docs read the annotations of run_write.
@@ -12,17 +13,22 @@ from steam_manager.browse.grid import sorted_appids
 from steam_manager.profiles import Ranking, open_profile, read_settings, save_settings
 from steam_manager.ranking import RankPlan, keep_places, kept_ranks, plan_ranking
 from steam_manager.steam.signin import SignInError
-from steam_manager.sync import showing
-from steam_manager.writes import apply_write
+from steam_manager.sync import SyncReport, showing
+from steam_manager.wishlist_categories import find_category
+from steam_manager.writes import Write, WriteAction, apply_write, plan_write
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable, Iterable
+
     from sqlalchemy import Engine
 
     from steam_manager.actions.context import Context
+    from steam_manager.profiles import OpenProfile
     from steam_manager.sync import Progress
-    from steam_manager.writes import Write
+    from steam_manager.transport import Transport
+    from steam_manager.writes import WritePlan
 
-__all__ = ["asked_ranking", "keep_ranking", "ranking_plan", "run_write"]
+__all__ = ["asked_ranking", "keep_ranking", "match_category", "ranking_plan", "run_write"]
 
 
 def asked_ranking(kept: Ranking | None, by: str | None, keep: str | None) -> Ranking | None:
@@ -72,16 +78,84 @@ def keep_ranking(folder: Path, ranking: Ranking) -> None:
         save_settings(folder, settings.model_copy(update={"ranking": ranking}))
 
 
-async def run_write(
-    context: Context, folder: Path, write: Write, appids: Sequence[int], *, progress: Progress
+def match_category(
+    engine: Engine, category: str, appids: Iterable[int], *, create: bool = False
+) -> list[WritePlan]:
+    """
+    Work out what makes a wishlist category hold exactly some apps, as the last sync left it.
+
+    :param engine: The profile database, which is only read.
+    :param category: The category's name.
+    :param appids: The apps it is to hold.
+    :param create: Whether to create it when the wishlist has none of that name, for good.
+    :return: The apps to put in it, then those to take out: each half that changes something, or
+        the first alone when neither does. The first one says which apps aren't on the wishlist.
+    :raise UserDataError: When the wishlist has no such category and none is to be created, or no
+        signed-in sync has fetched them.
+    """
+    wanted = dict.fromkeys(appids)
+    putting = Write(WriteAction.CATEGORY_ADD, category=category, create=create)
+    put_in = plan_write(engine, putting, wanted)
+    found = find_category(engine, put_in.write.category)
+    extra = sorted(found.apps - wanted.keys()) if found else []
+    if not extra:
+        return [put_in]
+    take_out = plan_write(engine, replace(put_in.write, action=WriteAction.CATEGORY_REMOVE), extra)
+    if put_in.changing:
+        return [put_in, take_out]
+    return [replace(take_out, off_wishlist=put_in.off_wishlist)]
+
+
+async def _signed_in(
+    context: Context,
+    folder: Path,
+    what: str,
+    send: Callable[[OpenProfile, Transport, str], Awaitable[tuple[bool, list[str], SyncReport]]],
+    *,
+    progress: Progress,
 ) -> SyncOutcome:
     """
-    Change one of the account's lists on Steam, printing nothing: the outcome says it all.
+    Change the account on Steam with the profile's sign-in.
 
     :param context: What the run runs with.
     :param folder: The profile's folder.
-    :param write: The change, which the user agreed to.
-    :param appids: The apps to change; for a ranking, the wishlist's whole new order.
+    :param what: The change, for a missing sign-in to name.
+    :param send: Sends the change, given the open profile, the transport and the access token.
+        It returns whether all went well, what it did, and what its fetches did.
+    :param progress: Shows the sign-in's renewal and the profile's opening.
+    :return: What the run ended with.
+    """
+    steamid = read_settings(folder).steamid
+    async with context.connect() as transport:
+        token, why = await access(context, transport, steamid, progress)
+        if token is None:
+            # Signing in helps when there is no sign-in, or Steam ended it; no other failure.
+            parts = [str(why)] if why else []
+            if why is None or isinstance(why, SignInError):
+                parts.append("run steam-manager signin")
+            return SyncOutcome(1, [], [f"error: {what} needs a sign-in: {'; '.join(parts)}"])
+        with open_profile(folder, opening=lambda: showing(progress, "opening", None)) as opened:
+            complete, lines, fetches = await send(opened, transport, token)
+            # Opening loaded what an interrupted sync archived: its findings are reported too,
+            # but another list's answers don't change the code.
+            fetches.load.merge(opened.report)
+    return SyncOutcome(0 if complete else 1, [*lines, *sync_summary(fetches)], [])
+
+
+async def run_write(
+    context: Context,
+    folder: Path,
+    writes: Sequence[tuple[Write, Sequence[int]]],
+    *,
+    progress: Progress,
+) -> SyncOutcome:
+    """
+    Change the account's lists on Steam, printing nothing: the outcome says it all.
+
+    :param context: What the run runs with.
+    :param folder: The profile's folder.
+    :param writes: The changes, which the user agreed to, one after the other, each with the
+        apps to change; for a ranking, the wishlist's whole new order.
     :param progress: Shows the parts as they run.
     :return: What the run ended with: code 1 when the profile has no sign-in that can serve, which
         sends nothing, when an app failed or wasn't sent, or when the list couldn't be fetched.
@@ -92,21 +166,19 @@ async def run_write(
     :raise ArchiveVersionError: When a newer release wrote the profile's archive.
     :raise ArchiveLayoutError: When the profile's archive holds tables an archive doesn't.
     """
-    steamid = read_settings(folder).steamid
-    async with context.connect() as transport:
-        token, why = await access(context, transport, steamid, progress)
-        if token is None:
-            # Signing in helps when there is no sign-in, or Steam ended it; no other failure.
-            parts = [str(why)] if why else []
-            if why is None or isinstance(why, SignInError):
-                parts.append("run steam-manager signin")
-            needs = f"error: {write.action} needs a sign-in: {'; '.join(parts)}"
-            return SyncOutcome(1, [], [needs])
-        with open_profile(folder, opening=lambda: showing(progress, "opening", None)) as opened:
+
+    async def send(
+        opened: OpenProfile, transport: Transport, token: str
+    ) -> tuple[bool, list[str], SyncReport]:
+        complete, fetches = True, SyncReport()
+        lines: list[str] = []
+        for write, appids in writes:
             report = await apply_write(
                 opened, transport, token, write, appids, now=context.now, progress=progress
             )
-            code = 0 if report.complete else 1  # told before another list's answers join it
-            # Opening loaded what an interrupted sync archived: its findings are reported too.
-            report.fetches.load.merge(opened.report)
-    return SyncOutcome(code, [*report.lines(), *sync_summary(report.fetches)], [])
+            complete = complete and report.complete
+            lines += report.lines()
+            fetches.merge(report.fetches)
+        return complete, lines, fetches
+
+    return await _signed_in(context, folder, writes[0][0].action, send, progress=progress)

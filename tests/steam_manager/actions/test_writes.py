@@ -2,20 +2,24 @@
 
 import asyncio
 from typing import TYPE_CHECKING
+from urllib.parse import parse_qs
 
 import httpx2
+import pytest
 from sqlalchemy import func, select
 
-from steam_manager.actions.writes import run_write
+from steam_manager.actions.writes import match_category, run_write
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.credentials import SignIn, remember
 from steam_manager.db.user_tables import SteamWrite
+from steam_manager.organize.common import UserDataError
 from steam_manager.profiles import ARCHIVE_FILE, open_profile
+from steam_manager.sync import Step, sync
 from steam_manager.writes import Write, WriteAction
 from tests.steam_manager._accounts import ACCESS, GABEN, NO_STORE, Auth, add_profile, fake_context
 from tests.steam_manager._progress import Recorder
-from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager._steam import FakeCategory, FakeSteam, fake_transport
 from tests.steam_manager.loader._archive import put
 
 if TYPE_CHECKING:
@@ -45,8 +49,7 @@ def ran(
         run_write(
             fake_context(home, steam, store),
             add_profile(home),
-            ADD,
-            [620],
+            [(ADD, [620])],
             progress=progress or Recorder(),
         )
     )
@@ -92,7 +95,7 @@ def test_run_write_ends_0_whatever_another_list_held(home: Path, store: MemorySt
     steam = FakeSteam(token=ACCESS, wishlist=[])
 
     outcome = asyncio.run(
-        run_write(fake_context(home, steam, store), folder, ADD, [620], progress=Recorder())
+        run_write(fake_context(home, steam, store), folder, [(ADD, [620])], progress=Recorder())
     )
 
     assert outcome.code == 0
@@ -163,3 +166,96 @@ def test_run_write_without_a_credential_store_says_so(home: Path) -> None:
         "error: wishlist add needs a sign-in: this system has no credential store steam-manager "
         "can use, so it can't keep a sign-in"
     )
+
+
+def coop(*apps: int) -> FakeSteam:
+    r"""
+    Fake Steam for a wishlist of three apps with one category, Co-op (7).
+
+    :param \*apps: The apps in it.
+    :return: The fake Steam.
+    """
+    categories = {7: FakeCategory("Co-op", set(apps))}
+    return FakeSteam(token=ACCESS, wishlist=[620, 400, 70], categories=categories)
+
+
+def synced(home: Path, steam: FakeSteam) -> Path:
+    """
+    Create a profile and load its wishlist, as a signed-in sync does.
+
+    :param home: The data folder.
+    :param steam: The fake Steam, which then forgets what it was asked.
+    :return: The profile's folder.
+    """
+    folder = add_profile(home)
+    steps = {Step.WISHLIST}
+    with open_profile(folder) as opened:
+        asyncio.run(sync(opened, fake_transport(steam), steps=steps, access_token=ACCESS))
+    steam.asked.clear()
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("held", "appids", "plans"),
+    [
+        ([620, 400], [400, 70], [("category add", [70], []), ("category remove", [620], [])]),
+        ([620], [620, 400], [("category add", [400], [])]),
+        ([620, 400], [620, 999], [("category remove", [400], [999])]),
+        ([620], [], [("category remove", [620], [])]),
+        ([620], [620], [("category add", [], [])]),
+        ([], [999], [("category add", [], [999])]),
+    ],
+)
+def test_a_match_puts_in_what_is_missing_and_takes_out_the_rest(
+    home: Path,
+    held: list[int],
+    appids: list[int],
+    plans: list[tuple[str, list[int], list[int]]],
+) -> None:
+    """A half with nothing to do is dropped; the apps off the wishlist are told all the same."""
+    with open_profile(synced(home, coop(*held))) as opened:
+        found = match_category(opened.engine, "co-op", appids)
+
+    assert [
+        (str(plan.write.action), [each.appid for each in plan.changing], plan.off_wishlist)
+        for plan in found
+    ] == plans
+    assert {plan.write.category for plan in found} == {"Co-op"}
+
+
+def test_a_match_creates_a_category_only_when_told(home: Path) -> None:
+    """A new category holds nothing to take out."""
+    with open_profile(synced(home, coop())) as opened:
+        with pytest.raises(UserDataError, match="no wishlist category is called Duo"):
+            match_category(opened.engine, "Duo", [620])
+        (plan,) = match_category(opened.engine, "Duo", [620], create=True)
+
+    assert (plan.write.create, [each.appid for each in plan.changing]) == (True, [620])
+
+
+@pytest.mark.parametrize("failing", ["", '"remove":false', '"remove":true'])
+def test_a_match_sends_and_logs_both_halves(home: Path, store: MemoryStore, failing: str) -> None:
+    """One half's failure doesn't stop the other, but the run ends well only when both do."""
+    remember(store, GABEN, SignIn(ACCESS, renewable=False))
+    steam = coop(620, 400)
+    folder = synced(home, steam)
+    with open_profile(folder) as opened:
+        plans = match_category(opened.engine, "Co-op", [400, 70])
+
+    def fail(request: httpx2.Request) -> int | None:
+        asked = parse_qs(request.content.decode()).get("input_json", [""])[0]
+        return 403 if failing and failing in asked else None
+
+    steam.fail = fail
+
+    writes = [(plan.write, [each.appid for each in plan.changing]) for plan in plans]
+    context = fake_context(home, steam, store)
+    outcome = asyncio.run(run_write(context, folder, writes, progress=Recorder()))
+
+    assert outcome.code == (1 if failing else 0)
+    assert steam.categories is not None
+    if not failing:
+        assert outcome.summary[:2] == ["Put 1 app in Co-op.", "Took 1 app out of Co-op."]
+        assert steam.categories[7].apps == {400, 70}
+    assert len([line for line in outcome.summary if line.startswith("Fetched ")]) == 1
+    assert log_size(home) == 2
