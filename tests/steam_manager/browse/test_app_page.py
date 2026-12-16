@@ -1,15 +1,27 @@
 """Tests for gathering everything the database holds about one app."""
 
+import asyncio
 from typing import TYPE_CHECKING, Final
 
 import pytest
 from sqlalchemy import text
 
-from steam_manager.browse.app_page import STEAM_IMAGES, Section, app_images, app_sections
+from steam_manager.browse.app_page import (
+    STEAM_IMAGES,
+    Section,
+    SteamList,
+    app_images,
+    app_sections,
+    steam_lists,
+)
 from steam_manager.browse.grid import open_reader
 from steam_manager.profiles import DATABASE_FILE, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
+from steam_manager.steam.writes import IgnoreReason
+from steam_manager.sync import Step, sync
+from steam_manager.writes import Write, WriteAction
 from tests.steam_manager._database import portal_profile
+from tests.steam_manager._steam import TOKEN, FakeSteam, fake_transport
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -210,4 +222,42 @@ def test_app_images_use_the_assets_owner(tmp_path: Path) -> None:
     owner = f"{STEAM_IMAGES}steam/apps/323180/"
     assert (
         images.header == f"{owner}faffc0f560786e2f05104a8d2fac837c6969bf13/header.jpg?t=1790187113"
+    )
+
+
+def test_steam_lists_of_an_app_no_sync_knows(tmp_path: Path) -> None:
+    """An app the synced lists lack is on none, and each offers to put it there."""
+    steam = FakeSteam(wishlist=[], followed=[])
+    with open_profile(portal_profile(tmp_path, INDIVIDUAL_BASE + 1234)) as profile:
+        asyncio.run(
+            sync(
+                profile,
+                fake_transport(steam),
+                steps={Step.WISHLIST, Step.FOLLOWED},
+                access_token=TOKEN,
+            )
+        )
+
+        lists = steam_lists(profile.engine, 999)
+
+    assert lists == [
+        SteamList("On the wishlist", "no", [Write(WriteAction.WISHLIST_ADD)]),
+        SteamList("Followed", "no", [Write(WriteAction.FOLLOW)]),
+        SteamList("Ignored", "not fetched yet", []),
+    ]
+
+
+def test_steam_lists_tells_why_an_app_is_ignored(tmp_path: Path) -> None:
+    """An ignored app shows its reason, and offers the other one or to stop."""
+    steam = FakeSteam(ignored={PORTAL_2: 2})
+    with open_profile(portal_profile(tmp_path, INDIVIDUAL_BASE + 1234)) as profile:
+        steps = {Step.IGNORED}
+        asyncio.run(sync(profile, fake_transport(steam), steps=steps, access_token=TOKEN))
+
+        ignored = steam_lists(profile.engine, PORTAL_2)[2]
+
+    assert ignored == SteamList(
+        "Ignored",
+        "owned elsewhere",
+        [Write(WriteAction.IGNORE, IgnoreReason.NOT_INTERESTED), Write(WriteAction.UNIGNORE)],
     )

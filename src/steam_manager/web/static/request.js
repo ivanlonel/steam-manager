@@ -33,3 +33,15 @@ export async function sendJSON(method, url, body) {
     }),
   );
 }
+
+// Send a change the server may ask about first, and once the user agrees, send it again: for the
+// apps the answer names, when it does, since a filter could keep others by then. False when the
+// user doesn't agree.
+export async function sendAsking(url, asked) {
+  const answer = await sendJSON("POST", url, asked);
+  if (!answer?.question) return answer;
+  if (!window.confirm(answer.question)) return false;
+  const { appids } = answer;
+  const same = appids ? { ...asked, appids, grid: null, where: "" } : asked;
+  return sendJSON("POST", url, { ...same, apply: true });
+}

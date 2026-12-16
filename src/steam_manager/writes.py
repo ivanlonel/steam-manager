@@ -111,25 +111,42 @@ class _Words(NamedTuple):
     """What it did."""
     state: str
     """What an app already in place is."""
+    label: str
+    """What a button or menu calls it."""
 
 
 _WORDS: Final = {
     WriteAction.WISHLIST_ADD: _Words(
-        Step.WISHLIST, "Add {} to the wishlist", "Added {} to the wishlist", "on the wishlist"
+        Step.WISHLIST,
+        "Add {} to the wishlist",
+        "Added {} to the wishlist",
+        "on the wishlist",
+        "Add to the wishlist",
     ),
     WriteAction.WISHLIST_REMOVE: _Words(
         Step.WISHLIST,
         "Remove {} from the wishlist",
         "Removed {} from the wishlist",
         "off the wishlist",
+        "Remove from the wishlist",
     ),
-    WriteAction.FOLLOW: _Words(Step.FOLLOWED, "Follow {}", "Followed {}", "followed"),
-    WriteAction.UNFOLLOW: _Words(Step.FOLLOWED, "Unfollow {}", "Unfollowed {}", "not followed"),
+    WriteAction.FOLLOW: _Words(Step.FOLLOWED, "Follow {}", "Followed {}", "followed", "Follow"),
+    WriteAction.UNFOLLOW: _Words(
+        Step.FOLLOWED, "Unfollow {}", "Unfollowed {}", "not followed", "Unfollow"
+    ),
     WriteAction.IGNORE: _Words(
-        Step.IGNORED, "Ignore {} as {reason}", "Ignored {} as {reason}", "ignored as {reason}"
+        Step.IGNORED,
+        "Ignore {} as {reason}",
+        "Ignored {} as {reason}",
+        "ignored as {reason}",
+        "Ignore: {reason}",
     ),
     WriteAction.UNIGNORE: _Words(
-        Step.IGNORED, "Stop ignoring {}", "Stopped ignoring {}", "not ignored"
+        Step.IGNORED,
+        "Stop ignoring {}",
+        "Stopped ignoring {}",
+        "not ignored",
+        "Stop ignoring",
     ),
 }
 """How each action is told."""
@@ -148,6 +165,11 @@ class Write:
     def step(self) -> Step:
         """The step of a sync that fetches the list it changes."""
         return _WORDS[self.action].step
+
+    @property
+    def label(self) -> str:
+        """What a button or menu calls it, such as ``Ignore: not interested``."""
+        return _WORDS[self.action].label.format(reason=self.reason.label)
 
     def plan(self, count: int) -> str:
         """

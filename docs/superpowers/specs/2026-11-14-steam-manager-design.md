@@ -859,6 +859,12 @@ the web interface joins their sections as it lands.
     for ticked rows too, or `{"apps": 0, "message": …}` when nothing would change. The page asks, then
     sends those appids back with `apply`, not the filter: a sync that ended in between could make it
     keep apps the user never saw. That answers 202 with the run's state, as a sync's start does.
+  - A grid whose rows name apps has a *Steam* menu, beside *Sync*: the ticked rows or every row the
+    filter keeps, and the seven changes, *Ignore* once for each reason. An app's page has a *Steam*
+    section: whether the app is on the wishlist, followed or ignored, and why, with a button for each
+    change that would do something, or `not fetched yet` for a list no sync has fetched. Both open the
+    Sync page once the run starts. An app page whose change has nothing left to do says so and shows the
+    lists as they are.
   - A stopped write says
     `Stopped. v_steam_writes lists each app sent, and what became of it; the next sync brings the lists up to date.`
     and one a bug ends, `The Steam write failed: <type>: <message>`.

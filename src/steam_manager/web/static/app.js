@@ -3,8 +3,9 @@
 // of the ORDER BY, and a header filter asks it for its SQL, joined to the filter's by AND; either
 // then applies the boxes. The Columns list shows, hides and orders the columns, kept in the
 // profile. Organize gives the ticked rows' apps, or those of every row the filter keeps, a
-// tracking status or a custom list; Sync asks every source about them again, on the Sync page.
-import { getJSON, reason, sendJSON } from "./request.js";
+// tracking status or a custom list; Sync asks every source about them again, and Steam changes
+// them on the account's lists there, both on the Sync page.
+import { getJSON, reason, sendAsking, sendJSON } from "./request.js";
 
 const config = JSON.parse(document.getElementById("grid-config").textContent);
 const form = document.getElementById("query");
@@ -16,6 +17,7 @@ const message = document.getElementById("message");
 const chooser = document.getElementById("columns");
 const organizer = document.getElementById("organizing");
 const syncer = document.getElementById("syncing");
+const writer = document.getElementById("writing");
 let applying = false; // header filters are on their way into the filter box, then the page
 let refocus = null; // the Up or Down button a move came from, to focus in the new list
 let saving = Promise.resolve(); // the column choices, saved one after another
@@ -395,16 +397,6 @@ function chosen(menu, verb) {
   return { appids: ticked.map((row) => row.appid).filter(Number.isInteger) };
 }
 
-// Send a menu's request; the server asks before it changes every app a filter keeps, and the
-// request goes again once the user agrees. Null when the user doesn't.
-async function sendChosen(url, asked) {
-  const answer = await sendJSON("POST", url, asked);
-  if (!answer.question) {
-    return answer;
-  }
-  return window.confirm(answer.question) ? sendJSON("POST", url, { ...asked, apply: true }) : null;
-}
-
 // Give the chosen apps a tracking status or a custom list, or take it away; then show the page
 // again.
 async function organizeApps() {
@@ -414,7 +406,7 @@ async function organizeApps() {
   try {
     const apps = chosen(organizer, "organize");
     const asked = { action: action.value, target: target.value, ...apps };
-    const answer = apps && (await sendChosen(config.organize, asked));
+    const answer = apps && (await sendAsking(config.organize, asked));
     if (!answer) {
       return;
     }
@@ -429,7 +421,7 @@ async function organizeApps() {
 }
 
 if (organizer) {
-  const ticked = document.getElementById("ticked");
+  const counts = document.querySelectorAll(".menus output"); // each menu's ticked rows
   const { action, target } = organizer.elements;
   // Clearing a status names none; the others offer the statuses or the lists to choose from.
   const followAction = () => {
@@ -438,10 +430,8 @@ if (organizer) {
   };
   action.addEventListener("change", followAction);
   followAction();
-  const tickedSync = document.getElementById("ticked-sync");
   table.on("rowSelectionChanged", (data) => {
-    ticked.value = String(data.length);
-    tickedSync.value = String(data.length);
+    for (const count of counts) count.value = String(data.length);
   });
   organizer.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -449,18 +439,24 @@ if (organizer) {
   });
   syncer.addEventListener("submit", (event) => {
     event.preventDefault();
-    busy(event.submitter, syncApps);
+    busy(event.submitter, () => startRun(syncer, "sync", `${config.sync}/apps`));
+  });
+  writer.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const [change] = writer.elements.action.selectedOptions;
+    const asked = { action: change.value, reason: Number(change.dataset.reason) };
+    busy(event.submitter, () => startRun(writer, "preview", config.steam, asked));
   });
 }
 
-// Ask every source about the chosen apps again, then show the run on the Sync page; a filter
-// that keeps no app says so instead.
-async function syncApps() {
+// Start a run about the chosen apps, then show it on the Sync page: a sync, or a Steam write,
+// which the server previews first. With no app to ask about or change, it says so instead.
+async function startRun(menu, verb, url, asked = {}) {
   showError("");
   showMessage("");
   try {
-    const apps = chosen(syncer, "sync");
-    const answer = apps && (await sendChosen(`${config.sync}/apps`, apps));
+    const apps = chosen(menu, verb);
+    const answer = apps && (await sendAsking(url, { ...asked, ...apps }));
     if (!answer) {
       return;
     }

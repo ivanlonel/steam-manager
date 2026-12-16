@@ -77,6 +77,24 @@
         <button type="submit">Sync now</button>
       </form>
     </details>
+    <details id="steam">
+      <summary>Steam</summary>
+      <form id="writing">
+        <fieldset>
+          <legend>Apps</legend>
+          <label><input type="radio" name="scope" value="ticked" checked> Ticked rows (<output id="ticked-steam">0</output>)</label>
+          <label><input type="radio" name="scope" value="filter"> Every row the filter keeps</label>
+        </fieldset>
+        <label>Change
+          <select name="action">
+            {% for write in writes %}
+            <option value="{{ write.action }}" data-reason="{{ write.reason }}">{{ write.label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button type="submit">Preview</button>
+      </form>
+    </details>
     {% endif %}
   </div>
   <datalist id="statuses">{% for status in statuses %}<option value="{{ status }}"></option>{% endfor %}</datalist>
