@@ -178,7 +178,8 @@ h1 {
 
 .app h2,
 .sets h2,
-.sync h2 {
+.sync h2,
+.ranking h2 {
   margin: 1.25rem 0 0.25rem;
   font-size: 1rem;
 }
@@ -202,6 +203,10 @@ h1 {
   display: inline-flex;
   gap: 0.25rem;
   align-items: center;
+}
+
+.ranking table {
+  margin-top: 0.5rem;
 }
 
 .app .rows {

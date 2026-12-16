@@ -189,7 +189,10 @@ class _Chosen(BaseModel):
     where: str = ""
     """That grid's filter, as the grid applied it; empty for none."""
     apply: bool = False
-    """For a grid's apps: go ahead, instead of asking first."""
+    """
+    Go ahead, instead of asking first: a Steam write previews whatever was chosen, the others ask
+    about a grid's apps alone.
+    """
 
 
 class _Organizing(_Chosen):

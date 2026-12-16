@@ -383,9 +383,14 @@ async function busy(button, work) {
 }
 
 // The apps a menu chose: the ticked rows', or every row's the applied filter keeps; null, said
-// why, when no row is ticked.
+// why, when no row is ticked, or the filter box holds one the rows don't show yet.
 function chosen(menu, verb) {
   if (menu.elements.scope.value !== "ticked") {
+    // A form sends a new line as CR LF, which the box reads back as LF.
+    if (whereBox.value !== config.where.replaceAll("\r\n", "\n")) {
+      showError("apply the filter first");
+      return null;
+    }
     return { grid: config.name, where: config.where };
   }
   const ticked = table.getSelectedData();
@@ -445,7 +450,7 @@ if (organizer) {
     event.preventDefault();
     const [change] = writer.elements.action.selectedOptions;
     const asked = { action: change.value, reason: Number(change.dataset.reason) };
-    busy(event.submitter, () => startRun(writer, "preview", config.steam, asked));
+    busy(event.submitter, () => startRun(writer, "change", config.steam, asked));
   });
 }
 
