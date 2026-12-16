@@ -267,10 +267,14 @@ class _Writing(_Chosen):
         Refuse a match of anything but a category, of ticked rows, or of a filter nobody previewed.
 
         :return: The change.
-        :raise ValueError: When it is one: what the category holds besides would go unseen.
+        :raise ValueError: When it is one, or takes apps out without being a match: what the
+            category holds besides would go unseen.
         """
         if (self.match or self.out) and self.action is not WriteAction.CATEGORY_ADD:
             message = "only a wishlist category matches a filter"
+            raise ValueError(message)
+        if self.out and not self.match:
+            message = "only a match takes apps out beside those it puts in"
             raise ValueError(message)
         if self.match and (self.grid is None) != self.apply:
             message = "a match takes every row the filter keeps, then the apps its preview named"
@@ -1313,7 +1317,7 @@ def _changing_categories(
         return _started(
             runs,
             steamid,
-            "write",
+            "category",
             lambda progress: run_category_change(
                 context, profile.folder, wanted, progress=progress
             ),

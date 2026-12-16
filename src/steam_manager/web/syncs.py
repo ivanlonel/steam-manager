@@ -12,6 +12,7 @@ lazy from steam_manager.actions.sync import SyncOutcome
 
 __all__ = [
     "STOPPED",
+    "STOPPED_CHANGE",
     "STOPPED_WRITE",
     "ChangingError",
     "PartState",
@@ -32,11 +33,19 @@ STOPPED_WRITE: Final = (
     " lists up to date."
 )
 """What a stopped Steam write says: what was sent stays changed."""
+STOPPED_CHANGE: Final = (
+    "Stopped. Steam may have changed the category all the same: the store's page of the wishlist"
+    " shows it. A sync of the wishlist that fetches fresh answers too brings it here."
+)
+"""What a stopped change of a wishlist category says: it names no app, so no log holds it."""
 
 _LOGGER: Final = logging.getLogger(__name__)
 
-type What = Literal["sync", "catalog", "apps", "write"]
-"""What a run does: a sync, the whole catalog's full entries, chosen apps, or a Steam write."""
+type What = Literal["sync", "catalog", "apps", "write", "category"]
+"""
+What a run does: a sync, the whole catalog's full entries, chosen apps, a Steam write to apps, or
+one to a wishlist category itself.
+"""
 type Work = Callable[[Progress], Coroutine[object, object, SyncOutcome]]
 """A run's work: given the progress to tell, it runs, and says how it ended."""
 
@@ -194,7 +203,7 @@ class _Run:  # pylint: disable=too-many-instance-attributes  # a thread's run, a
     @property
     def called(self) -> str:
         """What its messages call it."""
-        return "Steam write" if self.what == "write" else "sync"
+        return "Steam write" if self.what in {"write", "category"} else "sync"
 
 
 class Runs:
@@ -354,7 +363,8 @@ class Runs:
                 )
             outcome = run.outcome
             if run.state == "stopped":
-                summary = [STOPPED_WRITE if run.what == "write" else STOPPED]
+                said = {"write": STOPPED_WRITE, "category": STOPPED_CHANGE}
+                summary = [said.get(run.what, STOPPED)]
             elif run.reason is not None:
                 summary = [run.reason]
             else:

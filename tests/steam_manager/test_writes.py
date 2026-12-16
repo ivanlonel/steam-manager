@@ -275,9 +275,13 @@ def test_only_a_write_told_to_creates_a_category(profile: OpenProfile) -> None:
     """Steam can't delete one, so a name it doesn't have is refused rather than created."""
     load(profile, sorted_wishlist())
 
-    for action in (WriteAction.CATEGORY_ADD, WriteAction.CATEGORY_REMOVE):
+    for write in (
+        Write(WriteAction.CATEGORY_ADD, category="Duo"),
+        Write(WriteAction.CATEGORY_REMOVE, category="Duo"),
+        Write(WriteAction.CATEGORY_REMOVE, category="Duo", create=True),  # nothing to take out
+    ):
         with pytest.raises(UserDataError, match=r"^no wishlist category is called Duo$"):
-            plan_write(profile.engine, Write(action, category="Duo"), [620])
+            plan_write(profile.engine, write, [620])
     plan = plan_write(
         profile.engine, Write(WriteAction.CATEGORY_ADD, category=" Duo ", create=True), [620]
     )

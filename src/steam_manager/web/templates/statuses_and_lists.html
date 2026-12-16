@@ -74,8 +74,8 @@
     <ul>
       {% for category in categories %}
       <li>
-        <span class="name">{{ category.name or "a category without a name" }}</span> <span class="count">{{ category.apps|length|apps }}</span>
-        {% if category.name %}
+        <span class="name">{{ category.shown }}</span> <span class="count">{{ category.apps|length|apps }}</span>
+        {% if category.nameable %}
         <form data-post="{{ base }}/categories/rename" data-go="{{ base }}/sync">
           <input type="hidden" name="name" value="{{ category.name }}">
           <input name="new" aria-label="New name for {{ category.name }}" required autocomplete="off" spellcheck="false">

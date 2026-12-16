@@ -105,7 +105,7 @@
   </div>
   <datalist id="statuses">{% for status in statuses %}<option value="{{ status }}"></option>{% endfor %}</datalist>
   <datalist id="lists">{% for list in lists %}<option value="{{ list }}"></option>{% endfor %}</datalist>
-  <datalist id="categories">{% for category in categories if category.name %}<option value="{{ category.name }}"></option>{% endfor %}</datalist>
+  <datalist id="categories">{% for category in categories if category.nameable %}<option value="{{ category.name }}"></option>{% endfor %}</datalist>
   <p id="error" role="alert"></p>
   <p id="message" role="status"></p>
   <div id="grid"></div>

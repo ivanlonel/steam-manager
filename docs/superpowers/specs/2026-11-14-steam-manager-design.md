@@ -878,7 +878,9 @@ the web interface joins their sections as it lands.
     sync also fetches a list older than the last row the write log has for it (the review of #93).
   - A stopped write says
     `Stopped. v_steam_writes lists each app sent, and what became of it; the next sync brings the lists up to date.`
-    and one a bug ends, `The Steam write failed: <type>: <message>`.
+    and one a bug ends, `The Steam write failed: <type>: <message>`. A stopped change of a wishlist category, which
+    the log doesn't hold, says that Steam may have changed it all the same, and to look at the store's page
+    (part 4's first pull request).
 - **Ranking** (part 2) sorts the wishlist report by any of its columns, previews the new ranks, then sends
   the whole order to Steam. Kept ranges of ranks, such as `1-20` and `101-150`, leave the apps now at those
   ranks where they are, and the rest fill the other ranks in the sort's order. The profile keeps one
@@ -970,7 +972,8 @@ the web interface joins their sections as it lands.
     section: each one's count of apps, *Rename*, and *Turn notifications on* or *off*, through
     `POST /p/<steamid>/categories/rename` (`name`, `new`) and `…/categories/notify` (`name`, `on`). Without `apply` they
     answer the question, as the writes do, or why nothing would change; with it, the run's state. A category Steam sent
-    without a name is listed with no button, as no request could name it.
+    without a name, or whose name is blank or holds a control character, is listed with no button and not
+    offered, as no request could name it. `out` without `match` is refused: no page sends it.
 - **Applied tags** (part 4) applies a tag to apps and withdraws it, and reports a tag as wrong for an app and takes the
   report back.
   - The owner's decisions of 2026-12-16: the part covers cleaning up applied tags, tagging in bulk from a filter,
