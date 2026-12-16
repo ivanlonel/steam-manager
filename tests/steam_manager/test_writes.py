@@ -45,6 +45,8 @@ REMOVE: Final = Write(WriteAction.WISHLIST_REMOVE)
 """Removing from it."""
 FOLLOW: Final = Write(WriteAction.FOLLOW)
 """Following."""
+RANK: Final = Write(WriteAction.WISHLIST_RANK)
+"""Ranking the wishlist: the apps are its whole order."""
 ADDED: Final = "2023-11-14 22:13:20"
 """When the recorded wishlist dates app 620."""
 
@@ -552,6 +554,131 @@ def test_a_cancelled_run_keeps_the_log_of_what_was_sent(
     assert json.loads(before[2] or "")["priority"] == 3
 
 
+def ranks(profile: OpenProfile) -> list[tuple[int, int | None, object, str]]:
+    """
+    Read the rankings the write log holds.
+
+    :param profile: The profile.
+    :return: Each row's app, its new rank, the number Steam had for it, and the outcome, in order.
+    """
+    query = select(SteamWrite).where(SteamWrite.action == "wishlist rank")
+    with profile.engine.connect() as connection:
+        rows = connection.execute(query.order_by(SteamWrite.writeid)).all()
+    return [(row.appid, row.rank, json.loads(row.before), row.outcome) for row in rows]
+
+
+def test_a_ranking_goes_in_one_request(profile: OpenProfile) -> None:
+    """Only the apps whose number changes are sent, all at once, each logged with both ranks."""
+    steam = FakeSteam(wishlist={620: 1, 400: 4, 70: 0, 10: 5})
+    load(profile, steam)
+    progress = Recorder()
+
+    report = applied(profile, steam, RANK, [620, 70, 10, 400], progress)
+
+    assert steam.wishlist == {620: 1, 70: 2, 10: 3, 400: 4}
+    sent = [params["mp"] for path, params in steam.asked if path == "/wishlist/action"]
+    assert sent == [[[{"appid": 70, "priority": 2}, {"appid": 10, "priority": 3}]]]
+    assert ranks(profile) == [
+        (70, 2, {"priority": None}, "done"),
+        (10, 3, {"priority": 5}, "done"),
+    ]
+    assert (report.done, sorted(report.unchanged), report.complete) == ([70, 10], [400, 620], True)
+    assert report.lines() == ["Ranked 2 apps.", "2 apps were already in place."]
+    assert (progress.totals["wishlist rank"], progress.done["wishlist rank"]) == (2, 2)
+    assert not plan_write(profile.engine, RANK, [620, 70, 10, 400]).changing
+
+
+def test_a_ranking_skips_apps_gone_and_puts_new_ones_last(profile: OpenProfile) -> None:
+    """The order agreed to goes on over a wishlist that changed meanwhile, losing no app."""
+    steam = FakeSteam(wishlist=[620, 400, 70])
+    load(profile, steam)
+    steam.wishlist = {620: 1, 70: 3, 10: 0}  # 400 was bought, and 10 added
+
+    report = applied(profile, steam, RANK, [70, 400, 620])
+
+    assert steam.wishlist == {70: 1, 620: 2, 10: 3}
+    assert report.complete
+
+
+def test_a_ranking_in_place_sends_nothing(profile: OpenProfile) -> None:
+    """A wishlist numbered in this very order already needs no request, and no row in the log."""
+    steam = FakeSteam(wishlist=[620, 400])
+    load(profile, steam)
+
+    report = applied(profile, steam, RANK, [620, 400])
+
+    assert "action" not in steam.methods()
+    assert report.lines() == ["Nothing to change: 2 apps are already in place."]
+    assert ranks(profile) == []
+
+
+def test_a_ranking_of_a_wishlist_emptied_meanwhile_changes_nothing(profile: OpenProfile) -> None:
+    """With every app bought or removed since the preview, the run ends as with nothing to do."""
+    steam = FakeSteam(wishlist=[620, 400])
+    load(profile, steam)
+    steam.wishlist = []
+
+    report = applied(profile, steam, RANK, [400, 620])
+
+    assert (report.done, report.unsent, report.complete) == ([], 0, True)
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        (lambda: httpx2.Response(200, json={"data": {"result": 15}}), "EResult 15"),
+        (lambda: 500, "HTTP 500"),
+    ],
+)
+def test_a_failed_ranking_is_logged_whole(
+    profile: OpenProfile, answer: Callable[[], int | httpx2.Response], why: str
+) -> None:
+    """An order fails as one: every app it named, told once, and the list is fetched again."""
+    steam = FakeSteam(wishlist=range(1, 13), fail=failing("/wishlist/action", 1, answer))
+    load(profile, steam)
+
+    report = applied(profile, steam, RANK, range(12, 0, -1))
+
+    assert {outcome for *_, outcome in ranks(profile)} == {f"failed: {why}"}
+    assert (len(ranks(profile)), report.done, report.unsent) == (12, [], 0)
+    assert report.lines()[0].startswith(f"12 apps failed: 12 (not fetched yet) ({why}), 11 ")
+    assert report.lines()[0].endswith(" and 2 more.")
+    assert not report.complete
+    assert report.fetches.fetched["wishlist"] == 2
+
+
+def test_a_ranking_cut_off_stays_unanswered(profile: OpenProfile) -> None:
+    """The rows are in the log before the request leaves, so a Stop loses no old rank."""
+    steam = FakeSteam(wishlist={620: 2, 400: 7})
+    load(profile, steam)
+    seen: list[tuple[int, int | None, object, str]] = []
+
+    async def cancelling(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path != "/wishlist/action":
+            return steam(request)
+        seen.extend(ranks(profile))
+        task = asyncio.current_task()
+        assert task is not None
+        task.cancel()
+        await asyncio.sleep(10)
+        raise AssertionError
+
+    sending = apply_write(
+        profile,
+        transport_for(cancelling, FakeClock()),
+        TOKEN,
+        RANK,
+        [400, 620],
+        now=lambda: NOW,
+        progress=Recorder(),
+    )
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(sending)
+
+    assert seen == [(400, 1, {"priority": 7}, "unanswered")]
+    assert ranks(profile) == seen
+
+
 @pytest.mark.parametrize("action", WriteAction)
 def test_a_sync_after_a_cut_off_run_fetches_its_list(
     profile: OpenProfile, action: WriteAction
@@ -559,7 +686,8 @@ def test_a_sync_after_a_cut_off_run_fetches_its_list(
     """The run fetched the list before it changed it: however fresh, the next sync asks again."""
     adds = action in {WriteAction.WISHLIST_ADD, WriteAction.FOLLOW, WriteAction.IGNORE}
     held = [] if adds else [620, 400]
-    steam = FakeSteam(wishlist=held, followed=held, ignored=held)
+    wishlist = {} if adds else {400: 1, 620: 2}
+    steam = FakeSteam(wishlist=wishlist, followed=held, ignored=held)
     load(profile, steam)
     write = Write(action)
 
@@ -587,7 +715,8 @@ def test_a_sync_after_a_cut_off_run_fetches_its_list(
 
     asyncio.run(sync(profile, fake_transport(steam), steps={write.step}, access_token=TOKEN))
 
-    assert [each.appid for each in plan_write(profile.engine, write, [620, 400]).changing] == [400]
+    left = [] if action is WriteAction.WISHLIST_RANK else [400]  # sent whole, in one request
+    assert [each.appid for each in plan_write(profile.engine, write, [620, 400]).changing] == left
 
 
 def test_a_sync_after_a_whole_run_asks_nothing_again(profile: OpenProfile) -> None:
