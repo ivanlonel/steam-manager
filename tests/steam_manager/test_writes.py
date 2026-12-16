@@ -3,7 +3,7 @@
 import asyncio
 import json
 from contextlib import ExitStack
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
 import httpx2
@@ -548,6 +548,65 @@ def test_a_cancelled_run_keeps_the_log_of_what_was_sent(
     with profile.engine.connect() as connection:
         before = connection.scalars(select(SteamWrite.before).order_by(SteamWrite.writeid)).all()
     assert json.loads(before[2] or "")["priority"] == 3
+
+
+@pytest.mark.parametrize("action", WriteAction)
+def test_a_sync_after_a_cut_off_run_fetches_its_list(
+    profile: OpenProfile, action: WriteAction
+) -> None:
+    """The run fetched the list before it changed it: however fresh, the next sync asks again."""
+    adds = action in {WriteAction.WISHLIST_ADD, WriteAction.FOLLOW, WriteAction.IGNORE}
+    held = [] if adds else [620, 400]
+    steam = FakeSteam(wishlist=held, followed=held, ignored=held)
+    load(profile, steam)
+    write = Write(action)
+
+    async def cancelling(request: httpx2.Request) -> httpx2.Response:
+        answer = steam(request)
+        if request.method == "POST":  # Steam made the change, and its answer is on the way
+            task = asyncio.current_task()
+            assert task is not None
+            task.cancel()
+            await asyncio.sleep(10)
+        return answer
+
+    sending = apply_write(
+        profile,
+        transport_for(cancelling, FakeClock()),
+        TOKEN,
+        write,
+        [620, 400],
+        now=lambda: datetime.now(UTC),
+        progress=Recorder(),
+    )
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(sending)
+    assert len(plan_write(profile.engine, write, [620, 400]).changing) == 2
+
+    asyncio.run(sync(profile, fake_transport(steam), steps={write.step}, access_token=TOKEN))
+
+    assert [each.appid for each in plan_write(profile.engine, write, [620, 400]).changing] == [400]
+
+
+def test_a_sync_after_a_whole_run_asks_nothing_again(profile: OpenProfile) -> None:
+    """A run that fetched its list at the end leaves it fresh, as any sync does."""
+    steam = FakeSteam(followed=[])
+    load(profile, steam)
+    sending = apply_write(
+        profile,
+        fake_transport(steam),
+        TOKEN,
+        FOLLOW,
+        [620],
+        now=lambda: datetime.now(UTC) - timedelta(seconds=2),  # as a second's pacing leaves it
+        progress=Recorder(),
+    )
+    assert asyncio.run(sending).complete
+    steam.asked.clear()
+
+    asyncio.run(sync(profile, fake_transport(steam), steps={Step.FOLLOWED}, access_token=TOKEN))
+
+    assert not steam.asked
 
 
 def locked(

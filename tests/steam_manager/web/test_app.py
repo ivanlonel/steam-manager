@@ -1691,6 +1691,29 @@ def test_a_steam_write_asks_first_then_runs(
     assert [tuple(row) for row in log] == [(620, "done")]
 
 
+def test_a_steam_write_sends_only_what_its_preview_changes(
+    signed_in: TestClient, steam: FakeSteam
+) -> None:
+    """An app the preview called off the wishlist stays on it, if it joined it since the sync."""
+    steam.wishlist = [620, 70]
+
+    preview = sent(signed_in, "steam", {"action": "wishlist remove", "appids": [620, 70]}).json()
+    agreed = {"action": "wishlist remove", "appids": preview["appids"], "apply": True}
+    sent(signed_in, "steam", agreed)
+    settled(signed_in)
+
+    assert "At the last sync, 1 app was already off the wishlist." in preview["question"]
+    assert preview["appids"] == [620]
+    assert steam.wishlist == [70]
+
+
+def test_app_page_is_read_again_on_the_way_back(client: TestClient) -> None:
+    """Back from the Sync page asks for the page again: a kept copy would show the old lists."""
+    answer = client.get(f"/p/{STEAMID}/app/620")
+
+    assert answer.headers["cache-control"] == "no-store"
+
+
 def test_a_steam_write_of_a_search_previews_what_it_would_send(
     signed_in: TestClient, steam: FakeSteam
 ) -> None:

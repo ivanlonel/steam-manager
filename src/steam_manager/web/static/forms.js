@@ -70,6 +70,14 @@ for (const form of document.querySelectorAll("form[data-post]")) {
   });
 }
 
+// Back can show a page as it was left, from the browser's memory: after a run it started, its
+// lists would be the old ones, and the button used still disabled.
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && document.querySelector("form[data-go]")) {
+    window.location.reload();
+  }
+});
+
 const CONTROL = "input:not([type=hidden]):enabled, select:enabled, button:enabled";
 const { key, section } = JSON.parse(sessionStorage.getItem(FOCUS) ?? "{}");
 const said = sessionStorage.getItem(MESSAGE);

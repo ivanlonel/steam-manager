@@ -535,7 +535,9 @@ def _showing_apps(
             "list_names": [each for each, _ in custom_lists.listed(profile.reader)],
             "steam_lists": steam_lists(profile.reader, appid),
         }
-        return templates.TemplateResponse(request, "app.html", context)
+        # Back from the Sync page asks for it again: the run just changed what it shows.
+        headers = {"Cache-Control": "no-store"}
+        return templates.TemplateResponse(request, "app.html", context, headers=headers)
 
 
 def _downloading(app: FastAPI, served: Mapping[int, WebProfile]) -> None:
@@ -1145,12 +1147,13 @@ def _writing_to_steam(
                 told = "\n".join(plan.lines())
                 if not plan.changing:
                     return JSONResponse({"apps": 0, "message": told})
-                # The page sends these back, not the filter, which could keep others by then.
+                # The page sends these back, not the filter, which could keep others by then, nor
+                # the apps in place already, which may have changed on Steam since the sync.
                 return JSONResponse(
                     {
                         "apps": len(plan.changing),
                         "question": f"{told}\n\nGo ahead?",
-                        "appids": appids,
+                        "appids": [planned.appid for planned in plan.changing],
                     }
                 )
         except (UserDataError, QueryError) as error:

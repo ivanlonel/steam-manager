@@ -86,7 +86,8 @@ a system with no credential store, which can't keep a sign-in, the summary ends 
 
 Each kind of answer has a maximum age ([Profiles](profiles.md#maximum-ages)). A sync asks again
 only for answers older than that, so a second sync right after the first asks almost nothing.
-`--force` fetches everything the steps need, however fresh.
+`--force` fetches everything the steps need, however fresh. A sync also asks again for a list whose
+last [Steam write](steam-writes.md) was cut off before it fetched the result.
 
 `steam-manager status` shows what the archive holds: for each kind of answer and country, how
 many, the newest one's time, and how many are stale. It counts every stale answer, including
