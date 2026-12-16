@@ -862,7 +862,8 @@ the web interface joins their sections as it lands.
     joined the wishlist since the last sync would go too, its rank and date unseen (the review of #93).
     That answers 202 with the run's state, as a sync's start does.
   - A grid whose rows name apps has a *Steam* menu, beside *Sync*: the ticked rows or every row the
-    filter keeps, and the seven changes, *Ignore* once for each reason. An app's page has a *Steam*
+    filter keeps, and the seven changes, *Ignore* once for each reason. While the WHERE box holds a filter
+    not applied, the menu says `apply the filter first`, as *Organize* and *Sync* do (part 2). An app's page has a *Steam*
     section: whether the app is on the wishlist, followed or ignored, and why, with a button for each
     change that would do something, or `not fetched yet` for a list no sync has fetched. Both open the
     Sync page once the run starts. An app page whose change has nothing left to do says so and shows the
@@ -897,6 +898,12 @@ the web interface joins their sections as it lands.
     ranking, and is logged as one, so undoing twice redoes. It puts back the order, not the numbers Steam
     skipped nor an app's being unranked. The last ranking is the last one logged as `done`, or whose answer was
     lost but whose rank the wishlist shows: Steam was sent only numbers it didn't have.
+  - The browser's Ranking page, `GET /p/<steamid>/ranking?order=&keep=&undo=`, is the preview: a form filled
+    from the address, else from the profile's ranking, the preview's counts, and a table with every app's
+    new and current rank. A sort or a range refused shows there, with a 400. *Send to Steam* posts the
+    appids in the order shown, with the sort and the ranks for the profile to keep, or neither for an undo.
+    It asks nothing more, starts a run like any other write, and gets a 409 while one goes on. Only the
+    grid of `v_wishlist` links to it, with the order applied there. No filter narrows it.
   - A ranking and an undo refuse a wishlist fetched before the last write the log has for it, and name the
     sync to run (the review of #94): a run cut off before its closing fetch leaves the old order, off which
     kept ranks and the ranking to undo would be read wrong. One fetched in the same second is the new one

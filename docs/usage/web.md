@@ -172,7 +172,8 @@ removes them ([Tracking statuses and custom lists](tracking.md)), for either:
 - **Ticked rows**: tick a row's box, or press Space on it. Each tick adds its row to the others,
   and Shift+click on a box ticks or unticks every row from the last box clicked. Turning the page
   clears the ticks. The change is made at once.
-- **Every row the filter keeps**: the rows WHERE keeps once applied, on every page. The server
+- **Every row the filter keeps**: the rows WHERE keeps once applied, on every page. While the box
+  holds a filter not applied yet, the menu says `apply the filter first` and does nothing. The server
   counts their apps and asks first, such as
   `Give the status playing to 12 apps, every one the filter keeps?`, and nothing changes until you
   agree.
@@ -211,6 +212,22 @@ Stopped. v_steam_writes lists each app sent, and what became of it; the next syn
 
 The `v_steam_writes` grid shows the write log. To put back what a removal took off, tick its rows there
 and add them to the wishlist: they come back unranked, dated that day.
+
+### Ranking the wishlist
+
+**Rank**, beside **Chart** on the `v_wishlist` grid, opens the Ranking page with the grid's order, to put
+the wishlist in that order on Steam, as `wishlist rank` does
+([Ranking the wishlist](steam-writes.md#ranking-the-wishlist)). It ranks every app, whatever the filter
+keeps:
+
+1. Write the **ORDER BY** and the ranks to keep, such as `1-20, 101-150`, then **Preview**. The boxes start
+   with the last ranking you sent.
+1. Read the table: every app with its new rank and its rank now.
+1. **Send to Steam** sends that order, with no other question, and opens the Sync page, where the run ends
+   with the command's summary.
+
+Once you have ranked, the page links to the order from before the last ranking. That shows the same table,
+and **Send to Steam** puts the order back.
 
 ## An app's page
 

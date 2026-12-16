@@ -158,7 +158,7 @@ The owner's order (2026-12-15):
 | Part | Stage                                                                                                   | Pull request |
 | ---: | ------------------------------------------------------------------------------------------------------- | ------------ |
 |    1 | Add to and remove from the wishlist, follow and ignore: the minors, then the commands, then the browser | #91–#93      |
-|    2 | Rank the wishlist                                                                                       |              |
+|    2 | Rank the wishlist: the command line, then the browser                                                   | #94–#95      |
 |    3 | Sort the wishlist into Steam's wishlist categories                                                      |              |
 |    4 | The tags the user applies to apps                                                                       |              |
 
@@ -234,11 +234,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 4, part 1**
 
-- A filter typed in a grid's WHERE box but not applied is ignored by the *Steam* menu, as by *Organize*
-  and *Sync*. The preview gives the count and the first ten names.
-- With no row ticked, the *Steam* menu says `tick the rows to preview first`; `tick the rows to change first` reads better.
-- The docstring of `_Chosen.apply` in `web/app.py` says "For a grid's apps", though a Steam write needs
-  it for ticked rows too.
 - *Cancel* in the milliseconds while an approved sign-in is being kept comes too late: the profile is signed
   in, and the page shows so only after a reload.
 - *Cancel* while a sign-in is still beginning leaves it waiting in the server, where only a second tab can
@@ -247,6 +242,20 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   the removed profile.
 - Two tabs waiting on one profile can get each other a 409, which hides one tab's QR code while its sign-in
   still waits.
+
+**Milestone 4, part 2**
+
+- SQLite's message for a quoted column no report has ends "should this be a string literal in single-quotes?".
+  Following it, `'wilson_scor' DESC` is accepted and sorts by a constant, which moves nothing.
+- A ranking's preview doesn't say that it shows the wishlist as of the last sync, as the other writes' do. An
+  app dragged on Steam since can lose a rank meant to be kept.
+- After Steam refuses a ranking (`EResult 15`), dragging an app on its page to the very rank that was asked makes
+  the undo take the refused ranking for the last one.
+- `--keep ""` loses its empty argument in Windows PowerShell 5.1, and the usage page doesn't say that `--keep=`
+  works there.
+- `wishlist rank` ends in a traceback, with nothing sent, while another program holds `settings.json`.
+- "Rank" still names Steam's number in a removal's preview, in `WishlistItem`'s docstring and in the usage page's
+  `before` row. Where Steam's numbers skip some, it differs from the rank the store's page shows.
 
 ## The owner's to-dos
 

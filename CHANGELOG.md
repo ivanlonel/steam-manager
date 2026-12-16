@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Command line: `wishlist rank` sorts the Steam wishlist by any columns of its report (`--by "wilson_score DESC"`), keeps the apps at chosen ranks (`--keep 1-20`), shows each new rank beside the current one, and sends the order once confirmed. The profile keeps the last ranking, so the next needs no options, and `--undo` puts back the order from before it.
 - Reports: `v_steam_writes` shows the write log, which the profile now keeps: every app those commands sent, when, what became of it, the rank a ranking gave it, and what the change lost, such as a wishlist item's rank, date and categories.
 - Web interface: a grid's Steam menu changes the ticked rows, or every row the filter keeps, on the account's lists on Steam, and an app's page shows which lists it is on and changes them. Each shows the preview and asks first, then runs on the Sync page.
+- Web interface: **Rank**, on the `v_wishlist` grid, opens the Ranking page, which shows every app's new and current rank for an ORDER BY and the ranks to keep, and sends that order to Steam or puts back the one from before the last ranking.
 - Reports: `v_achievement_status` names each app, and `v_wishlist_category_size` each category.
 - Reports: `v_games` shows every column the database holds once per app after its own: the store data, the short texts, the three review summaries, the best offer and its home price, the other sources' figures, and the library, achievement, wishlist and ignored details.
 - Reports: `v_games` lists each app's tags, the heaviest first, its genres, store categories, content descriptors, and the languages of its interface, full audio and subtitles; the header filter offers the tags' and languages' names.
@@ -25,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Web interface: **Organize** and **Sync**, for every row the filter keeps, say `apply the filter first` while the WHERE box holds a filter not applied. They worked on the rows of the last one applied.
 - Command line: a question whose input ends without an answer, as with `< NUL` on Windows or Ctrl-D, exits 1 and says to confirm with `--yes`. It exited 0, as after a no.
 - Web interface: one sign-in, sign-out or removal of a profile goes on at a time, and another is refused until it ends. An approval that reached the server while another tab signed out or removed the profile was kept after it, and so stayed working at Steam. One that comes as Cancel is clicked is now ended at Steam, or the page says how to end it.
 - Web interface: a sign-in goes on waiting for its approval while Steam can't be reached, and each of its requests gives up after one retry instead of minutes of them.
