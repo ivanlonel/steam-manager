@@ -15,7 +15,7 @@ from contextlib import asynccontextmanager
 from enum import StrEnum
 from functools import partial
 from tempfile import SpooledTemporaryFile
-from typing import IO, TYPE_CHECKING, Annotated, Final, override
+from typing import IO, TYPE_CHECKING, Annotated, Final, Self, override
 from urllib.parse import quote, urlencode
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
@@ -25,12 +25,18 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, PackageLoader, StrictUndefined
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.exc import DBAPIError, OperationalError
 
 from steam_manager.actions.context import reported
 from steam_manager.actions.sync import SyncOutcome, run_full_catalog, run_sync
-from steam_manager.actions.writes import asked_ranking, keep_ranking, ranking_plan, run_write
+from steam_manager.actions.writes import (
+    asked_ranking,
+    keep_ranking,
+    match_category,
+    ranking_plan,
+    run_write,
+)
 from steam_manager.browse.app_page import STEAM_LISTS, app_images, app_sections, steam_lists
 from steam_manager.browse.grid import (
     DEFAULT_PAGE_SIZE,
@@ -70,6 +76,7 @@ from steam_manager.web.common import WebProfile, refused, served_profile
 from steam_manager.web.profile import profile_routes
 from steam_manager.web.signin import signin_routes
 from steam_manager.web.syncs import ChangingError, Runs
+from steam_manager.wishlist_categories import categories
 from steam_manager.writes import Write, WriteAction, plan_write
 
 if TYPE_CHECKING:
@@ -92,6 +99,7 @@ if TYPE_CHECKING:
     from steam_manager.ranking import RankPlan
     from steam_manager.sync import Progress
     from steam_manager.web.syncs import What, Work
+    from steam_manager.wishlist_categories import Category
 
 __all__ = [
     "CONTENT_SECURITY_POLICY",
@@ -211,6 +219,14 @@ class _Writing(_Chosen):
     """The change."""
     reason: IgnoreReason = IgnoreReason.NOT_INTERESTED
     """Why to ignore them, by Steam's number; no other change reads it."""
+    category: str = ""
+    """The wishlist category to put them in or take them out of, as typed."""
+    match: bool = False
+    """Make the category hold exactly the apps a grid's filter keeps, instead of only adding."""
+    out: list[int] = []
+    """The apps a match takes out, as its preview named them."""
+    create: bool = False
+    """Create the category when the wishlist has none of its name, as the preview said."""
 
     @field_validator("action")
     @classmethod
@@ -226,6 +242,22 @@ class _Writing(_Chosen):
             message = "a ranking takes the whole wishlist, not chosen apps"
             raise ValueError(message)
         return action
+
+    @model_validator(mode="after")
+    def _as_previewed(self) -> Self:
+        """
+        Refuse a match of anything but a category, of ticked rows, or of a filter nobody previewed.
+
+        :return: The change.
+        :raise ValueError: When it is one: what the category holds besides would go unseen.
+        """
+        if (self.match or self.out) and self.action is not WriteAction.CATEGORY_ADD:
+            message = "only a wishlist category matches a filter"
+            raise ValueError(message)
+        if self.match and (self.grid is None) != self.apply:
+            message = "a match takes every row the filter keeps, then the apps its preview named"
+            raise ValueError(message)
+        return self
 
 
 class _Ranked(BaseModel):
@@ -480,6 +512,8 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "settings": profile.settings,
             "name": name,
             "writes": [write for writes in STEAM_LISTS.values() for write in writes],
+            "sorts": [Write(WriteAction.CATEGORY_ADD), Write(WriteAction.CATEGORY_REMOVE)],
+            "categories": _known_categories(profile.reader) or [],
             "where": where,
             "order": order,
             "report_names": report_names,
@@ -557,6 +591,7 @@ def _showing_apps(
         }
         name = records.get("app", {}).get("name") or f"App {appid}"
         deal = records.get("itad_app", {}).get("itad_best_url")
+        known = _known_categories(profile.reader)
         context = {
             "settings": profile.settings,
             "appid": appid,
@@ -571,6 +606,9 @@ def _showing_apps(
             "statuses": [each for each, _ in statuses.listed(profile.reader)],
             "list_names": [each for each, _ in custom_lists.listed(profile.reader)],
             "steam_lists": steam_lists(profile.reader, appid),
+            "wishlisted": "wishlist_item" in records,
+            "categories": known,
+            "inside": [each for each in known or [] if appid in each.apps],
         }
         # Back from the Sync page asks for it again: the run just changed what it shows.
         headers = {"Cache-Control": "no-store"}
@@ -790,8 +828,30 @@ def _chosen_appids(profile: WebProfile, asked: _Chosen) -> tuple[list[int], str]
     if asked.grid is not None:
         appids = filtered_appids(profile.reader, asked.grid, where=asked.where)
         return appids, "The filter keeps no app."
-    ticked = sorted({each for each in asked.appids or [] if 0 < each <= _LARGEST})
-    return ticked, "The ticked rows name no app."
+    return _apps(asked.appids or []), "The ticked rows name no app."
+
+
+def _apps(values: Iterable[int]) -> list[int]:
+    """
+    Keep the numbers that can be apps.
+
+    :param values: What a request sent.
+    :return: The appids, each once, in order.
+    """
+    return sorted({each for each in values if 0 < each <= _LARGEST})
+
+
+def _known_categories(engine: Engine) -> list[Category] | None:
+    """
+    Read the wishlist's categories, if a sync brought them.
+
+    :param engine: The profile database.
+    :return: The categories, or ``None`` when no signed-in sync has fetched them.
+    """
+    try:
+        return categories(engine)
+    except UserDataError:
+        return None
 
 
 def _named(asked: _Organizing) -> str:
@@ -1171,35 +1231,62 @@ def _writing_to_steam(
         profile = served_profile(served, steamid, asked.grid)
         if (refusal := _running_refusal(runs)) is not None:
             return refusal  # before the preview, which a start couldn't follow
-        write = Write(asked.action, asked.reason)
         try:
             appids, none = _chosen_appids(profile, asked)
-            if not appids:
-                return JSONResponse({"apps": 0, "message": none})
             if not asked.apply:
-                plan = plan_write(profile.reader, write, appids)
-                told = "\n".join(plan.lines())
-                if not plan.changing:
-                    return JSONResponse({"apps": 0, "message": told})
-                # The page sends these back, not the filter, which could keep others by then, nor
-                # the apps in place already, which may have changed on Steam since the sync.
-                return JSONResponse(
-                    {
-                        "apps": len(plan.changing),
-                        "question": f"{told}\n\nGo ahead?",
-                        "appids": [planned.appid for planned in plan.changing],
-                    }
-                )
+                return _previewed(profile.reader, asked, appids, none)
         except (UserDataError, QueryError) as error:
             return refused(error)
+        write = Write(asked.action, asked.reason, asked.category, create=asked.create)
+        taking = Write(WriteAction.CATEGORY_REMOVE, category=asked.category)
+        sending = ((write, appids), (taking, _apps(asked.out)))
+        writes = [(each, apps) for each, apps in sending if apps]
+        if not writes:
+            return JSONResponse({"apps": 0, "message": none})
         return _started(
             runs,
             steamid,
             "write",
-            lambda progress: run_write(
-                context, profile.folder, [(write, appids)], progress=progress
-            ),
+            lambda progress: run_write(context, profile.folder, writes, progress=progress),
         )
+
+
+def _previewed(engine: Engine, asked: _Writing, appids: Sequence[int], none: str) -> Response:
+    """
+    Preview a change to the account's lists, for the page to ask about and send back.
+
+    :param engine: The profile database, which is only read.
+    :param asked: The change.
+    :param appids: The apps chosen.
+    :param none: What to say when there are none.
+    :return: The question, with the apps it would change and whether it creates a category; or,
+        when nothing would change, why.
+    :raise UserDataError: When no sync has fetched the list, or the category can't be told.
+    """
+    if not (appids or asked.match):
+        return JSONResponse({"apps": 0, "message": none})
+    if asked.match:  # a filter that keeps no app empties the category, as the command's does
+        plans = match_category(engine, asked.category, appids, create=True)
+    else:
+        create = asked.action is WriteAction.CATEGORY_ADD
+        write = Write(asked.action, asked.reason, asked.category, create=create)
+        plans = [plan_write(engine, write, appids)]
+    told = "\n".join(line for plan in plans for line in plan.lines())
+    changing = {plan.write.action: [each.appid for each in plan.changing] for plan in plans}
+    count = sum(len(each) for each in changing.values())
+    if not count:
+        return JSONResponse({"apps": 0, "message": told if appids else none})
+    # The page sends these back, not the filter, which could keep others by then, nor the apps in
+    # place already, which may have changed on Steam since the sync.
+    return JSONResponse(
+        {
+            "apps": count,
+            "question": f"{told}\n\nGo ahead?",
+            "appids": changing.get(asked.action, []),
+            "out": changing.get(WriteAction.CATEGORY_REMOVE, []) if asked.match else [],
+            "create": plans[0].write.create,
+        }
+    )
 
 
 def _ranking(

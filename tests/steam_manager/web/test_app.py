@@ -14,7 +14,7 @@ from datetime import timedelta
 from functools import partial
 from html import unescape
 from tempfile import SpooledTemporaryFile
-from typing import TYPE_CHECKING, Final, NoReturn, cast
+from typing import TYPE_CHECKING, Any, Final, NoReturn, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -44,7 +44,7 @@ from steam_manager.web.syncs import STOPPED
 from tests._fakes import MemoryStore
 from tests.steam_manager._accounts import Auth, fake_context
 from tests.steam_manager._locks import write_locked
-from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager._steam import FakeCategory, FakeSteam
 from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.web.conftest import (
     LOCAL,
@@ -874,7 +874,7 @@ def test_grid_lists_the_statuses_and_lists(client: TestClient, profile: WebProfi
 
     found = re.findall(r'<datalist id="(\w+)">(.*?)</datalist>', page, re.DOTALL)
     options = {key: re.findall(r'<option value="([^"]*)">', body) for key, body in found}
-    assert options == {"statuses": STATUSES, "lists": ["Co-op"]}
+    assert options == {"statuses": STATUSES, "lists": ["Co-op"], "categories": []}
 
 
 @pytest.mark.parametrize(
@@ -1682,6 +1682,8 @@ def test_a_steam_write_asks_first_then_runs(
             "dated that day.\n\nGo ahead?"
         ),
         "appids": [620],
+        "out": [],
+        "create": False,
     }
     assert untouched == ([], [620])
     assert answer.status_code == 202
@@ -1743,6 +1745,8 @@ def test_a_steam_write_of_a_search_previews_what_it_would_send(
         "apps": 1,
         "question": "Ignore 1 app as owned elsewhere:\n  620 Portal 2\n\nGo ahead?",
         "appids": [620],
+        "out": [],
+        "create": False,
     }
     assert status == 202
     assert state["summary"][0] == "Ignored 1 app as owned elsewhere."
@@ -1843,6 +1847,12 @@ STEAM_CHANGES: Final = {
     ("unignore", "0"): "Stop ignoring",
 }
 """What each change to the account's lists is called, by its action and reason."""
+CATEGORY_CHANGES: Final = [
+    ("category add", "", "Put in a wishlist category"),
+    ("category remove", "", "Take out of a wishlist category"),
+    ("category add", " data-match", "Match a wishlist category to the filter"),
+]
+"""Each change to a wishlist category: its action, whether it is a match, and its name."""
 
 
 def test_grid_offers_steam_writes_only_with_appids(client: TestClient) -> None:
@@ -1853,6 +1863,8 @@ def test_grid_offers_steam_writes_only_with_appids(client: TestClient) -> None:
     assert menu is not None
     options = re.findall(r'<option value="([^"]*)" data-reason="(\d)">([^<]*)</option>', menu[1])
     assert {(action, reason): label for action, reason, label in options} == STEAM_CHANGES
+    sorts = re.findall(r'<option value="(category \w+)"( data-match)?>([^<]*)</option>', menu[1])
+    assert sorts == CATEGORY_CHANGES
     assert '<output id="ticked-steam">' in menu[1]
     assert grid_config(page)["steam"] == f"/p/{STEAMID}/steam"
     assert 'id="steam"' not in client.get(f"/p/{STEAMID}/grid/genre").text
@@ -1877,6 +1889,8 @@ def steam_section(page: str) -> tuple[list[str], list[str]]:
         assert (post, go) == (f"/p/{STEAMID}/steam", f"/p/{STEAMID}/sync")
         sent_fields = dict(re.findall(r'name="(\w+)" value="([^"]*)"', body))
         assert sent_fields["appids"] == "620"
+        if sent_fields["action"].startswith("category"):
+            continue  # category_section reads those
         label = STEAM_CHANGES[sent_fields["action"], sent_fields["reason"]]
         assert f">{label}</button>" in body
         labels.append(label)
@@ -1933,6 +1947,261 @@ def test_the_form_fields_of_an_app_page_start_a_write(
     assert sent(signed_in, "steam", asked).status_code == 202
     settled(signed_in)
     assert steam.ignored == {620: 2}
+
+
+SORTED: Final = {7: ("Co-op", {620}), 8: ("Later", set[int]())}
+"""A wishlist's two categories, by id: each one's name and apps."""
+
+
+@pytest.fixture(name="sorting")
+def sorting_fixture(signed_in: TestClient, steam: FakeSteam) -> TestClient:
+    """
+    Serve a signed-in profile whose wishlist of four apps has the categories :data:`SORTED`.
+
+    :param signed_in: A client of the server.
+    :param steam: The fake Steam.
+    :return: The client; what Steam was asked so far is forgotten.
+    """
+    steam.wishlist = [620, 400, 70, 10]
+    steam.categories = {
+        each: FakeCategory(name, set(apps)) for each, (name, apps) in SORTED.items()
+    }
+    sent(signed_in, "sync/run", {"steps": ["wishlist"], "force": True})
+    assert settled(signed_in)["code"] == 0
+    steam.asked.clear()
+    return signed_in
+
+
+def carried_out(client: TestClient, asked: Mapping[str, object]) -> tuple[str, dict[str, Any]]:
+    """
+    Send a Steam write as the pages do: for a preview, then again with the apps it names.
+
+    :param client: The client.
+    :param asked: The change.
+    :return: The preview's question and the run's state once it ended.
+    """
+    preview = sent(client, "steam", asked).json()
+    named = {key: preview[key] for key in ("appids", "out", "create")}
+    again = {**asked, "grid": None, "where": "", **named, "apply": True}
+    answer = sent(client, "steam", again)
+    assert answer.status_code == 202, answer.text
+    return preview["question"], settled(client)
+
+
+def members(steam: FakeSteam) -> dict[str, set[int]]:
+    """
+    Read what each category holds on the fake Steam.
+
+    :param steam: The fake Steam.
+    :return: The apps, by the category's name.
+    """
+    assert steam.categories is not None
+    return {each.name: each.apps for each in steam.categories.values()}
+
+
+def test_ticked_apps_go_in_a_category_and_out_of_it(sorting: TestClient, steam: FakeSteam) -> None:
+    """Either change is previewed, then sent for the apps it would change alone."""
+    asked = {"action": "category add", "category": "co-op", "appids": [620, 400, 999]}
+
+    put, state = carried_out(sorting, asked)
+    after = members(steam)["Co-op"].copy()
+    taken, _ = carried_out(sorting, {**asked, "action": "category remove", "appids": [620, 70]})
+
+    assert put.startswith("Put 1 app in Co-op:\n  400 ")
+    assert "At the last sync, 1 app was already in Co-op." in put
+    assert "1 app isn't on the wishlist, so no category can hold it." in put
+    assert (state["code"], state["summary"][0]) == (0, "Put 1 app in Co-op.")
+    assert after == {620, 400}
+    assert taken.startswith("Take 1 app out of Co-op:\n  620 Portal 2")
+    assert members(steam)["Co-op"] == {400}
+
+
+def test_a_match_sends_the_apps_previewed(sorting: TestClient, steam: FakeSteam) -> None:
+    """Both halves are previewed, and an app put in the category since then stays in it."""
+    asked = {
+        "action": "category add",
+        "match": True,
+        "category": "Co-op",
+        "grid": "v_wishlist",
+        "where": "appid IN (400, 70)",
+    }
+
+    preview = sent(sorting, "steam", asked).json()
+    members(steam)["Co-op"].add(10)
+    _, state = carried_out(sorting, asked)
+
+    assert (preview["apps"], preview["appids"], preview["out"]) == (3, [70, 400], [620])
+    assert "Put 2 apps in Co-op:" in preview["question"]
+    assert "\nTake 1 app out of Co-op:\n  620 Portal 2" in preview["question"]
+    assert preview["question"].endswith("\n\nGo ahead?")
+    assert state["summary"][:2] == ["Put 2 apps in Co-op.", "Took 1 app out of Co-op."]
+    assert members(steam)["Co-op"] == {400, 70, 10}
+
+
+@pytest.mark.parametrize(
+    ("where", "appids", "out", "left"),
+    [
+        ("appid IN (620, 400)", [400], [], {620, 400}),
+        ("appid = 1", [], [620], set[int]()),
+    ],
+)
+def test_a_match_can_have_one_half(
+    sorting: TestClient,
+    steam: FakeSteam,
+    where: str,
+    *,
+    appids: list[int],
+    out: list[int],
+    left: set[int],
+) -> None:
+    """A filter may only add to the category, or keep no row, which empties it once agreed to."""
+    asked = {"action": "category add", "match": True, "category": "Co-op"}
+    asked |= {"grid": "v_wishlist", "where": where}
+
+    preview = sent(sorting, "steam", asked).json()
+    _, state = carried_out(sorting, asked)
+
+    assert (preview["apps"], preview["appids"], preview["out"]) == (1, appids, out)
+    assert state["code"] == 0
+    assert members(steam)["Co-op"] == left
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            {"match": True, "category": "Co-op", "appids": [400]},
+            "a match takes every row the filter keeps",
+        ),
+        (
+            {"match": True, "category": "Co-op", "grid": "v_wishlist", "apply": True},
+            "a match takes every row the filter keeps, then the apps its preview named",
+        ),
+        ({"category": " ", "appids": [400]}, "a wishlist category needs a name"),
+        (
+            {"action": "category remove", "category": "Duo", "appids": [620]},
+            "no wishlist category is called Duo",
+        ),
+        ({"action": "follow", "match": True, "grid": "v_wishlist"}, "only a wishlist category"),
+        ({"action": "follow", "out": [620], "appids": [400]}, "only a wishlist category"),
+    ],
+)
+def test_sorting_the_wishlist_refuses_a_bad_request(
+    sorting: TestClient, steam: FakeSteam, body: dict[str, object], message: str
+) -> None:
+    """A match of ticked rows or sent unseen, and a name that is blank or unknown, send nothing."""
+    answer = sent(sorting, "steam", {"action": "category add", **body})
+
+    assert answer.status_code == 400
+    assert message in answer.json()["error"]
+    assert not steam.asked
+
+
+def test_a_match_that_changes_nothing_says_so(sorting: TestClient, steam: FakeSteam) -> None:
+    """A category that holds the rows already, or a new one for no row, asks nothing."""
+    asked = {"action": "category add", "match": True, "grid": "v_wishlist"}
+
+    same = sent(sorting, "steam", {**asked, "category": "Co-op", "where": "appid = 620"})
+    none = sent(sorting, "steam", {**asked, "category": "Duo", "where": "appid = 1"})
+
+    told = "Nothing to change: at the last sync, 1 app was already in Co-op."
+    assert (same.status_code, same.json()) == (200, {"apps": 0, "message": told})
+    assert (none.status_code, none.json()) == (
+        200,
+        {"apps": 0, "message": "The filter keeps no app."},
+    )
+    assert not steam.asked
+
+
+@pytest.mark.parametrize("match", [False, True])
+def test_a_new_name_creates_a_category_once_agreed_to(
+    sorting: TestClient, steam: FakeSteam, *, match: bool
+) -> None:
+    """The preview warns that Steam can't delete it; a write that didn't say so creates none."""
+    chosen = {"grid": "v_wishlist", "where": "appid = 400"} if match else {"appids": [400]}
+    asked = {"action": "category add", "category": " Duo ", "match": match, **chosen}
+    unsaid = {"action": "category add", "category": "Duo", "appids": [400], "apply": True}
+
+    sent(sorting, "steam", unsaid)
+    refused, before = settled(sorting), set(members(steam))
+    question, state = carried_out(sorting, asked)
+
+    assert refused["code"] == 1
+    assert "no wishlist category is called Duo" in " ".join(refused["summary"])
+    assert before == {"Co-op", "Later"}
+    assert "It creates the category Duo, which Steam can rename but not delete." in question
+    assert state["code"] == 0
+    assert members(steam)["Duo"] == {400}
+
+
+def test_grid_offers_the_wishlists_categories(sorting: TestClient) -> None:
+    """The Steam menu's Name box takes a category, the known ones offered."""
+    page = sorting.get(f"/p/{STEAMID}/grid/v_games").text
+
+    assert re.findall(r'<datalist id="categories">(.*?)</datalist>', page) == [
+        '<option value="Co-op"></option><option value="Later"></option>'
+    ]
+    assert '<input name="category" list="categories"' in page
+
+
+def category_section(page: str) -> tuple[str, list[dict[str, str]]]:
+    """
+    Read the wishlist's categories in an app page's Steam section.
+
+    :param page: The page.
+    :return: What it says of them, and the fields each form sends by itself.
+    """
+    section = re.search(r'<section class="organize" id="steam-app".*?</section>', page, re.DOTALL)
+    assert section is not None
+    said = re.search(r"<span>Wishlist categories:(.*?)</span>", section[0])
+    forms = re.findall(r'<form data-post="[^"]*/steam".*?</form>', section[0], re.DOTALL)
+    fields = [dict(re.findall(r'name="(\w+)" value="([^"]*)"', form)) for form in forms]
+    sorts = [each for each in fields if each["action"].startswith("category")]
+    return said[1].strip() if said else "", sorts
+
+
+def test_app_page_shows_the_wishlist_categories_it_is_in(
+    sorting: TestClient, steam: FakeSteam
+) -> None:
+    """Each has a button to take the app out; a box puts it in another, the known ones offered."""
+    page = sorting.get(f"/p/{STEAMID}/app/620").text
+    none, only_add = category_section(sorting.get(f"/p/{STEAMID}/app/400").text)
+    steam.wishlist = [400]
+    sent(sorting, "sync/run", {"steps": ["wishlist"], "force": True})
+    settled(sorting)
+    off = sorting.get(f"/p/{STEAMID}/app/620").text
+
+    taking = {"action": "category remove", "category": "Co-op", "appids": "620"}
+    putting = {"action": "category add", "appids": "620"}
+    assert category_section(page) == ("", [taking, putting])
+    assert 'aria-label="Take it out of Co-op"' in page
+    assert '<option value="Later"></option>' in page
+    assert (none, only_add) == ("<strong>none</strong>", [{**putting, "appids": "400"}])
+    assert "Wishlist categories" not in off
+
+
+def test_app_page_before_the_categories_first_sync(profile: WebProfile, tmp_path: Path) -> None:
+    """A sync without a sign-in brings the wishlist alone: its categories aren't known."""
+    steam = FakeSteam(wishlist=[620])
+    with serving(profile, tmp_path, MemoryStore(), steam) as client:
+        sent(client, "sync/run", {"steps": ["wishlist"]})
+        assert settled(client)["code"] == 0
+        page = client.get(f"/p/{STEAMID}/app/620").text
+
+    assert category_section(page) == ("<strong>not fetched yet</strong>", [])
+
+
+def test_app_page_shows_a_category_without_a_name(sorting: TestClient, steam: FakeSteam) -> None:
+    """One Steam sent without a name is told, with no button: no request could name it."""
+    assert steam.categories is not None
+    steam.categories[7].name = ""
+    sent(sorting, "sync/run", {"steps": ["wishlist"], "force": True})
+    settled(sorting)
+
+    page = sorting.get(f"/p/{STEAMID}/app/620").text
+
+    assert "<strong>a category without a name</strong>" in page
+    assert [form["action"] for form in category_section(page)[1]] == ["category add"]
 
 
 RANKED: Final = {620: 1, 400: 2, 70: 4}

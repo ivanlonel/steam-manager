@@ -445,10 +445,24 @@ if (organizer) {
     event.preventDefault();
     busy(event.submitter, () => startRun(syncer, "sync", `${config.sync}/apps`));
   });
+  // Only a change to a wishlist category names one.
+  const { action: change, category } = writer.elements;
+  const followChange = () => {
+    category.disabled = !change.value.startsWith("category ");
+  };
+  change.addEventListener("change", followChange);
+  followChange();
   writer.addEventListener("submit", (event) => {
     event.preventDefault();
-    const [change] = writer.elements.action.selectedOptions;
-    const asked = { action: change.value, reason: Number(change.dataset.reason) };
+    const { value, dataset } = change.selectedOptions[0];
+    const match = "match" in dataset;
+    if (match && writer.elements.scope.value === "ticked") {
+      showMessage("");
+      showError("a match takes every row the filter keeps");
+      return;
+    }
+    const reason = Number(dataset.reason ?? 0);
+    const asked = { action: value, reason, category: category.value, match };
     busy(event.submitter, () => startRun(writer, "change", config.steam, asked));
   });
 }
