@@ -276,7 +276,7 @@ class _Writes:
 
         :param name: The category's name, whatever the case.
         :param where: The filter, as an SQL condition over the columns of the ``v_wishlist``
-            report, such as ``"wilson_score >= 0.9"``; empty for the whole wishlist.
+            report, such as ``"wilson_score >= 90"``; empty for the whole wishlist.
         :param create: Create the category when the wishlist has none of that name. Steam can
             rename one but not delete it.
         :param yes: Send without asking.

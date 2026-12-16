@@ -61,7 +61,7 @@ the lists' reports the store that described it, in `store_country`: prices from 
 ### Scores
 
 Steam shows a percentage of positive reviews, which says little for an app with few reviews. The
-reports add two scores that take the count into account:
+reports add two scores, from 0 to 100 as the percentage is, that take the count into account:
 
 - `bayes_avg`: the positive share pulled towards the average of every rated app in the database,
   less the more reviews the app has.
