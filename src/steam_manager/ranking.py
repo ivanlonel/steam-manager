@@ -9,15 +9,19 @@ numbers the whole wishlist by place, as the page does after a drag.
 import json
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Final, NamedTuple
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
+from steam_manager.answers import Kind
 from steam_manager.db.reports.wishlist import rank_order
 from steam_manager.db.schema.account import WishlistItem
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.progress import LoadedAnswer
 from steam_manager.db.user_tables import SteamWrite
 from steam_manager.organize.common import NOT_FETCHED, UserDataError
+from steam_manager.sync import last_write
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -149,6 +153,40 @@ def _wishlist(connection: Connection) -> list[_Item]:
     return found
 
 
+def _check_current(connection: Connection) -> None:
+    """
+    Refuse a wishlist that a Steam write may have changed since it was fetched.
+
+    A run fetches the list again at its end. Cut off before, or without an answer, it leaves the
+    old one here: ranks to keep would be read off it, and an undo would put back the wrong order.
+
+    :param connection: The profile database.
+    :raise UserDataError: When the write log's last change of the wishlist isn't in it yet.
+    """
+    written = last_write(connection, Kind.WISHLIST)
+    loaded = select(func.max(LoadedAnswer.fetched_at)).where(
+        LoadedAnswer.kind == str(Kind.WISHLIST)
+    )
+    if written is None or (found := connection.scalar(loaded)) is None:
+        return
+    fetched = datetime.fromisoformat(found).replace(microsecond=0)
+    # The log counts in seconds. A list fetched in the same one came after a ranking when it shows
+    # a rank that gave, as an app is sent only for a number it doesn't have.
+    shown = (
+        select(SteamWrite.writeid)
+        .join(WishlistItem, WishlistItem.appid == SteamWrite.appid)
+        .where(
+            SteamWrite.action == RANK_ACTION,
+            SteamWrite.written_at == f"{written:%Y-%m-%d %H:%M:%S}",
+            SteamWrite.rank == WishlistItem.priority,
+        )
+        .limit(1)
+    )
+    if fetched < written or (fetched == written and connection.scalar(shown) is None):
+        message = "the wishlist here was fetched before the last Steam write to it"
+        raise UserDataError(message, advice="run steam-manager sync wishlist")
+
+
 def _whole(wanted: Iterable[int], now: Sequence[int]) -> list[int]:
     """
     Make an order hold each app of the wishlist once, and no other.
@@ -169,9 +207,10 @@ def keep_places(engine: Engine, wanted: Iterable[int], kept: Sequence[range]) ->
     :param wanted: The order.
     :param kept: The ranks that keep their apps; those past the wishlist's end keep none.
     :return: The whole wishlist's new order.
-    :raise UserDataError: When there is no wishlist.
+    :raise UserDataError: When there is no wishlist, or a Steam write changed it since.
     """
     with engine.connect() as connection:
+        _check_current(connection)
         now = [row.appid for row in _wishlist(connection)]
     staying = {
         appid for rank, appid in enumerate(now, start=1) if any(rank in span for span in kept)
@@ -231,8 +270,11 @@ def order_before(engine: Engine) -> list[int]:
     :param engine: The profile database, which is only read.
     :return: The order: the apps that ranking sent by their old numbers, among the others by
         Steam's own.
-    :raise UserDataError: When the log holds no ranking, or there is no wishlist.
+    :raise UserDataError: When the log holds no ranking, there is no wishlist, or a Steam write
+        changed it since it was fetched.
     """
+    with engine.connect() as connection:
+        _check_current(connection)
     if (written := last_ranking(engine)) is None:
         message = "the write log holds no ranking to undo"
         raise UserDataError(message)

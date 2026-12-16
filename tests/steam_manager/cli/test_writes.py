@@ -14,6 +14,8 @@ from tests.steam_manager.cli.conftest import Terminal
 if TYPE_CHECKING:
     from pathlib import Path
 
+    import httpx2
+
     from tests._fakes import MemoryStore
     from tests.steam_manager.cli.conftest import Run
 
@@ -289,6 +291,36 @@ def test_wishlist_rank_undo_puts_the_order_back(
         "Put back the wishlist's order from before the ranking of "
     )
     assert read_settings(folder).ranking == kept
+
+
+def test_wishlist_rank_undo_waits_for_the_wishlist_steam_has(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """After a run whose last fetch failed, an undo asks for a sync instead of misleading."""
+    steam = ranked(run, capsys)
+    fetches: list[str] = []
+
+    def second_fetch(request: httpx2.Request) -> int | None:
+        if "GetWishlist/" not in request.url.path:
+            return None
+        fetches.append(request.url.path)
+        return 403 if len(fetches) > 1 else None
+
+    steam.fail = second_fetch
+    assert run("wishlist", "rank", "--by", "appid", "--yes", steam=steam) == 1
+    assert steam.wishlist == {10: 1, 70: 2, 400: 3, 620: 4}
+    # The test's commands run in the past, but a fetch is dated by the real clock.
+    with first_opened(folder / DATABASE_FILE) as engine, engine.begin() as connection:
+        connection.exec_driver_sql("UPDATE steam_write SET written_at = datetime('now')")
+    capsys.readouterr()
+
+    assert run("wishlist", "rank", "--undo", "--yes", steam=steam) == 1
+    assert capsys.readouterr().err.endswith(": run steam-manager sync wishlist\n")
+
+    steam.fail = lambda _request: None
+    assert run("sync", "wishlist", steam=steam) == 0
+    assert run("wishlist", "rank", "--undo", "--yes", steam=steam) == 0
+    assert steam.wishlist == RANKED
 
 
 def test_wishlist_rank_answered_no_keeps_nothing(

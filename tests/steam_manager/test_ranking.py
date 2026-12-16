@@ -8,6 +8,7 @@ from sqlalchemy import insert
 
 from steam_manager.db.schema.account import WishlistItem
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.progress import LoadedAnswer
 from steam_manager.db.user_tables import SteamWrite
 from steam_manager.organize.common import UserDataError
 from steam_manager.ranking import (
@@ -228,6 +229,51 @@ def test_ranking_needs_a_wishlist(tmp_path: Path) -> None:
         plan_ranking(engine, [10])
 
     assert caught.value.advice == "run steam-manager sync wishlist"
+
+
+def fetched(engine: Engine, at: str) -> None:
+    """
+    Record when the wishlist the database holds was fetched, as a load does.
+
+    :param engine: The database.
+    :param at: When, as ISO 8601 text.
+    """
+    answer = {"source": "steam", "kind": "wishlist", "key": "1", "country": ""}
+    with engine.begin() as connection:
+        connection.execute(insert(LoadedAnswer).values(**answer, fetched_at=at, describes=False))
+
+
+@pytest.mark.parametrize("outcome", ["done", "unanswered", "failed: HTTP 500"])
+@pytest.mark.parametrize("at", ["2026-12-16T09:59:59.900000+00:00", "2026-12-16T10:00:00+00:00"])
+def test_a_wishlist_older_than_its_last_write_is_refused(
+    engine: Engine, at: str, outcome: str
+) -> None:
+    """A run cut off before it fetched the list again left the old one, whose ranks mislead."""
+    fetched(engine, at)
+    log(engine, "2026-12-16 08:00:00", {20: 1, 10: 2})
+    log(engine, "2026-12-16 10:00:00", {20: 2, 10: 1}, outcome=outcome)
+
+    for work in (order_before, lambda engine: keep_places(engine, [50], [])):
+        with pytest.raises(UserDataError, match="fetched before the last Steam write") as caught:
+            work(engine)
+        assert caught.value.advice == "run steam-manager sync wishlist"
+
+
+@pytest.mark.parametrize(
+    ("at", "rank"), [("2026-12-16T10:00:00.7+00:00", {10: 2}), ("2026-12-16T10:00:01+00:00", {})]
+)
+def test_a_wishlist_fetched_after_its_last_write_is_ranked(
+    engine: Engine, at: str, rank: dict[int, int]
+) -> None:
+    """One fetched within the second of the write is the new one when it shows a rank it gave."""
+    fetched(engine, at)
+    log(engine, "2026-12-16 10:00:00", rank or {20: 2}, outcome="unanswered")
+    with engine.begin() as connection:
+        # Another list's write, later, says nothing of the wishlist.
+        follow = {"written_at": "2026-12-16 11:00:00", "action": "follow", "appid": 10}
+        connection.execute(insert(SteamWrite).values(**follow, outcome="done"))
+
+    assert keep_places(engine, [50], [])[0] == 50
 
 
 LOST: Final = ("unanswered", "failed: HTTP 500")
