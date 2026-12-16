@@ -639,6 +639,18 @@ def test_filtered_appids_refuses_a_bad_filter(apps: Engine) -> None:
         filtered_appids(apps, "a", where="1; DROP TABLE a")
 
 
+def test_filtered_appids_can_refuse_a_quoted_name_no_column_has(apps: Engine) -> None:
+    """SQLite reads one as a string, which a grid shows as no rows; a match would act on them."""
+    assert filtered_appids(apps, "a", where='"kk" = 2') == []
+
+    with pytest.raises(QueryError) as caught:
+        filtered_appids(apps, "a", where='"kk" = 2', strict=True)
+
+    assert str(caught.value) == 'no such column: "kk"'
+    assert filtered_appids(apps, "a", where='"k" = 2', strict=True) == [440]
+    assert filtered_appids(apps, "a", where='"kk" = 2') == []  # the connection is as it was
+
+
 def test_filtered_appids_stops_at_the_limit(apps: Engine) -> None:
     """A filter that runs on is interrupted at its time limit, and says so."""
     forever = (

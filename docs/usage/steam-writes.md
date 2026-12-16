@@ -7,6 +7,8 @@ wishlist, the apps it follows and the apps it ignores. Each change is a **Steam 
 steam-manager wishlist add 620 https://store.steampowered.com/app/440/Team_Fortress_2/
 steam-manager wishlist remove 620
 steam-manager wishlist rank --by "wilson_score DESC" --keep 1-20
+steam-manager wishlist category add Co-op 620 440
+steam-manager wishlist category match "Best reviewed" --where "wilson_score >= 0.95"
 steam-manager follow 620
 steam-manager unfollow 620
 steam-manager ignore 620                    # not interested
@@ -15,7 +17,8 @@ steam-manager unignore 620
 ```
 
 Name an app by its appid, or paste its store page's address. `wishlist rank` takes none: it puts the whole
-wishlist in a new order ([Ranking the wishlist](#ranking-the-wishlist)).
+wishlist in a new order ([Ranking the wishlist](#ranking-the-wishlist)). The `wishlist category` commands sort it into
+Steam's wishlist categories ([Wishlist categories](#wishlist-categories)).
 
 ## The preview
 
@@ -41,7 +44,7 @@ so the command says which sync to run and exits 1.
 ## What a write does
 
 Once you agree, the command renews the sign-in, fetches the list from Steam again, and sends only
-what still changes: an app a second, or a ranking whole, in one request. Then it fetches the list once more, so the reports show the
+what still changes: an app a second, a ranking whole, in one request, or up to 256 apps of a category at a time. Then it fetches the list once more, so the reports show the
 result, and says what became of the apps:
 
 ```text
@@ -55,6 +58,7 @@ An app Steam refuses doesn't stop the others. The summary names it, with why:
 - `already on it` or `already off it`, for the wishlist, and `nothing changed`, for the followed apps: the
   app was already so. It can also mean that the change was made but Steam's answer was lost, so the
   second try found it made: the list fetched at the end shows which;
+- `off the wishlist, or in too many categories`, for a wishlist category;
 - the HTTP error of a request that failed.
 
 When Steam stops answering, or refuses ten changes in a row, not counting apps it doesn't have or that were
@@ -112,6 +116,55 @@ shows another rank for some apps, the summary counts them and the command exits 
 A run cut off before it fetched the list again leaves the old order here. Until a sync brings the new one,
 `wishlist rank` and its `--undo` refuse: they would read the kept ranks, and what to undo, off the old one.
 
+## Wishlist categories
+
+Steam sorts a wishlist into categories, such as *Co-op*, and an app can be in several. Signed in, a sync brings
+them, `v_wishlist` lists each app's in `wishlist_categories`, and `v_wishlist_category_size` counts each one's apps.
+
+```text
+steam-manager wishlist category add Co-op 620 440
+steam-manager wishlist category remove Co-op 440
+steam-manager wishlist category match "Best reviewed" --where "wilson_score >= 0.95"
+steam-manager wishlist category rename Co-op "Play together"
+steam-manager wishlist category notify "Play together" on
+```
+
+Each shows what it would change and asks, as the others do. A category is found by its name, whatever the case.
+
+`add` and `remove`
+: Put apps in a category, or take them out of it. An app that isn't on the wishlist can't be in one: the preview
+counts it and leaves it out. Taken out, an app stays on the wishlist.
+
+`match`
+: Makes the category hold exactly the apps a filter keeps: it puts in those that are missing and takes out
+every other one. `--where` is an SQL condition over the columns of `v_wishlist`, as the web interface's WHERE
+box takes. The filter isn't kept, so give it again after the next sync to bring the category up to date.
+
+`rename`
+: Gives a category another name, which no other category may have.
+
+`notify`
+: Turns Steam's notifications about the category's apps `on` or `off`.
+
+The preview of a match shows both halves:
+
+```text
+Put 2 apps in Best reviewed:
+  620 Portal 2
+  400 Portal
+At the last sync, 41 apps were already in Best reviewed.
+Take 1 app out of Best reviewed:
+  440 Team Fortress 2
+Go ahead? [y/N]
+```
+
+**Steam can't delete a category.** It can be renamed, and the store's page hides one that holds no app. So `add` and
+`match` refuse a name the wishlist doesn't have, unless `--create` says to create it. Steam holds an app to 16
+categories; it passes over one that is in as many already, and the summary names it.
+
+The opposite command undoes `add` and `remove`, and the write log says which apps a match moved. It keeps no rename and no
+change of notifications, which name no app: their preview shows what they replace.
+
 ## The write log
 
 The profile keeps a **write log**: a row for each app sent, written before it is, so a run cut off
@@ -130,6 +183,7 @@ steam-manager export v_steam_writes --output writes.csv
 | `name`       | Its name, blank until a sync fetches it                                                                                                                                                                                                                                      |
 | `reason`     | Why it was to be ignored: `not interested` or `owned elsewhere`                                                                                                                                                                                                              |
 | `rank`       | The rank a ranking gave it                                                                                                                                                                                                                                                   |
+| `category`   | The wishlist category it was put in or taken out of                                                                                                                                                                                                                          |
 | `outcome`    | `done`, `failed:` and why, or `unanswered`                                                                                                                                                                                                                                   |
 | `before`     | What the change lost, as JSON: a wishlist item's rank (`rank`), Steam's own number for it (`priority`, which can skip some, and is `null` for an unranked app), date and categories, or why the app was ignored; blank when it lost nothing. For a ranking, `priority` alone |
 
@@ -141,7 +195,8 @@ The log is your own data, as tracking statuses are: a sync or `rebuild` never ch
 
 ## Undoing a write
 
-The opposite command undoes a write: `follow` undoes `unfollow`, and `unignore` undoes `ignore`. A
+The opposite command undoes a write: `follow` undoes `unfollow`, `unignore` undoes `ignore`, and `wishlist category remove`
+undoes `wishlist category add`. A
 changed reason comes back by ignoring the app again for the one in `before`.
 
 `wishlist rank --undo` puts back the order from before the last ranking, after the same preview, and is

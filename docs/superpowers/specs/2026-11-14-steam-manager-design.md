@@ -939,6 +939,15 @@ the web interface joins their sections as it lands.
     rename or a change of notifications names no app, so the log, a row per app, doesn't keep it: its preview
     shows what it replaces.
   - The categories stay Steam's data, fetched again after each write; the database keeps none of its own.
+  - The request that creates a category is sent once, not retried as others are, and a failed one ends the run: its
+    answer may be all that was lost, and by name again Steam could create a second one. From then on the run
+    names the category by the id Steam answered with. A category gone from Steam since the preview isn't created
+    again: nothing is sent, and the code is 1.
+  - A match tells both halves, and its code is 0 only when both are complete; one that fails doesn't stop the
+    other. A database that another program holds as a write begins is told in the summary, with the apps counted
+    as not sent, rather than as an error, which would hide what the first half sent.
+  - A rename or a change of notifications is one request, then a fetch of the wishlist even when it failed, as the
+    answer may be what was lost. A new name that another category has, whatever the case, is refused.
 
 ### Later milestones
 
@@ -1158,6 +1167,11 @@ The builder's calls:
     `--keep ""` keeps no rank. With no `--by` and none kept, with a sort SQLite refuses, with a range that
     isn't one, or with `--undo` beside either, it exits 1 before any preview. `--undo` names when the
     ranking it takes back was sent.
+  - `wishlist category add|remove NAME APP…`, `match NAME --where SQL`, `rename NAME NEW` and `notify NAME on|off` (part 3; builder's
+    calls, 2026-12-16). `add` and `match` take `--create`, without which a name no category has exits 1. An app off the
+    wishlist is counted and is no failure. A match's filter runs over `v_wishlist`, where a quoted name that no column
+    has is an error, as in a ranking's sort: the grid's reading of it, as text, would keep no row and empty the
+    category. An empty filter keeps the whole wishlist.
 - **A question whose input ends** without an answer, as at Ctrl-D, counts as one asked without a terminal:
   the command exits 1, saying to confirm with `--yes` (2026-12-16). On Windows the null device passes for a
   terminal, so `< NUL` reached the question and exited 0.

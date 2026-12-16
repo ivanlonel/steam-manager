@@ -9,7 +9,7 @@ other tables of the same database: the user's own data, which they could open wi
 import re
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
@@ -539,8 +539,34 @@ def read_page(  # the page's name, filter, order, place, size, columns and time 
             raise query_error(error, seconds) from error
 
 
+@contextmanager
+def _names_alone(connection: Connection) -> Generator[None]:
+    """
+    Have SQLite refuse a double-quoted name that no column has.
+
+    Elsewhere it reads one as a string: a grid then shows no rows, or the order it had, but what
+    is sent to Steam without a word of it would be wrong.
+
+    :param connection: The connection, which goes back to its own reading afterwards.
+    :yield: Nothing.
+    """
+    strings = sqlite3.SQLITE_DBCONFIG_DQS_DML
+    raw = cast("sqlite3.Connection", connection.connection.driver_connection)
+    allowed = raw.getconfig(strings)
+    raw.setconfig(strings, False)  # noqa: FBT003  # sqlite3 takes it by place alone
+    try:
+        yield
+    finally:
+        raw.setconfig(strings, allowed)
+
+
 def filtered_appids(
-    engine: Engine, name: str, *, where: str, seconds: float = QUERY_SECONDS
+    engine: Engine,
+    name: str,
+    *,
+    where: str,
+    strict: bool = False,
+    seconds: float = QUERY_SECONDS,
 ) -> list[int]:
     """
     Find the apps a table's or a report's rows name, among those the user's filter keeps.
@@ -548,6 +574,8 @@ def filtered_appids(
     :param engine: The profile database, opened with :func:`open_reader`.
     :param name: The table or report.
     :param where: The user's filter; empty for none.
+    :param strict: Whether a double-quoted name no column has is an error, rather than a string
+        as in the grid: for a filter whose rows the user hasn't seen.
     :param seconds: How long the query may run.
     :return: Each appid once, sorted; a value naming no app (NULL, text, or below 1) is left out.
     :raise steam_manager.browse.sql.QueryError: When the name isn't a table or a report or has no
@@ -563,7 +591,8 @@ def filtered_appids(
     query = f'SELECT DISTINCT "appid" FROM (\n{rows}\n)'  # noqa: S608  # checked, run read-only
     with engine.connect() as connection, guarded(connection, seconds=seconds):
         try:
-            found = connection.exec_driver_sql(query).scalars().all()
+            with _names_alone(connection) if strict else nullcontext():
+                found = connection.exec_driver_sql(query).scalars().all()
         except DBAPIError as error:
             raise query_error(error, seconds) from error
     return sorted(value for value in found if isinstance(value, int) and value >= 1)
@@ -670,8 +699,7 @@ def sorted_appids(
     """
     Put a report's apps in the user's order, every row of it.
 
-    Elsewhere SQLite reads a double-quoted name that no column has as a string, and a sort by one
-    would move nothing without a word; here it is an error.
+    A double-quoted name that no column has is an error: read as a string, it would sort nothing.
 
     :param engine: The profile database.
     :param name: The table or report, whose rows each name one app in an ``appid`` column.
@@ -688,14 +716,9 @@ def sorted_appids(
         raise QueryError(message)
     # On a line of its own, the last term outlives a comment, and breaks a LIMIT off the order.
     query = select_text(name, columns=("appid",), where="", order=f"{order}\n, {quote_name(ties)}")
-    strings = sqlite3.SQLITE_DBCONFIG_DQS_DML
     with engine.connect() as connection, guarded(connection, seconds=seconds):
-        raw = cast("sqlite3.Connection", connection.connection.driver_connection)
-        allowed = raw.getconfig(strings)
-        raw.setconfig(strings, False)  # noqa: FBT003  # sqlite3 takes it by place alone
         try:
-            return list(connection.exec_driver_sql(query).scalars())
+            with _names_alone(connection):
+                return list(connection.exec_driver_sql(query).scalars())
         except DBAPIError as error:
             raise query_error(error, seconds) from error
-        finally:
-            raw.setconfig(strings, allowed)

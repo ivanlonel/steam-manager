@@ -507,12 +507,12 @@ def _plan_sorting(
     :raise UserDataError: When the wishlist has no such category and the write creates none, or
         when the name is blank or shared.
     """
+    adding = write.action is WriteAction.CATEGORY_ADD
     name = clean_name(write.category, "wishlist category")
     found = find_category(engine, name)
     if found is None and not write.create:
         message = f"no wishlist category is called {name}"
-        raise UserDataError(message)
-    adding = write.action is WriteAction.CATEGORY_ADD
+        raise UserDataError(message, advice="add --create to create it" if adding else "")
     placed = found.apps if found else frozenset()
     off = [appid for appid in wanted if appid not in wishlisted] if adding else []
     return WritePlan(
