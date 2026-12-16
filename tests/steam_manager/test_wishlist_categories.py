@@ -105,6 +105,30 @@ def test_a_name_two_categories_share_is_refused(
     )
 
 
+@pytest.mark.parametrize(
+    ("name", "asked"),
+    [
+        ("Co-op ", "co-op"),
+        ("Play  together", "play together"),
+        ("Play\N{NO-BREAK SPACE}together", "Play together"),
+        ("E\N{COMBINING ACUTE ACCENT}pico", "\N{LATIN SMALL LETTER E WITH ACUTE}pico"),
+    ],
+)
+def test_a_category_is_found_whatever_its_spaces_and_accents(
+    profile: OpenProfile, name: str, asked: str
+) -> None:
+    """A name that looks the same is the same one: creating it again couldn't be undone."""
+    load(profile, {7: FakeCategory(name, {620}), 8: FakeCategory("Duo", set())})
+
+    found = find_category(profile.engine, asked)
+
+    assert found is not None
+    assert (found.categoryid, found.name) == (7, name)
+    assert change_of(profile.engine, asked, to=asked).needed
+    with pytest.raises(UserDataError, match=r"^the wishlist has a category called .* already$"):
+        change_of(profile.engine, "Duo", to=asked)
+
+
 COOP = Category(7, "Co-op", notifies=False, apps=frozenset({620}))
 """A category, its notifications off."""
 
