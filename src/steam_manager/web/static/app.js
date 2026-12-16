@@ -452,6 +452,11 @@ if (organizer) {
   };
   change.addEventListener("change", followChange);
   followChange();
+  // Back brings the menus as they were left, but only once this script has run.
+  window.addEventListener("pageshow", () => {
+    followAction();
+    followChange();
+  });
   writer.addEventListener("submit", (event) => {
     event.preventDefault();
     const { value, dataset } = change.selectedOptions[0];
