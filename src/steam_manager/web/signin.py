@@ -293,7 +293,8 @@ class _SignIns:
                         transport, account_name=name, password=body.password
                     )
                 guard, approval = confirmations(challenge, steamid)
-                await sign_out(self._context, steamid)  # a mistyped password keeps it
+                if self._pending.get(steamid) is beginning:  # a Cancel keeps it
+                    await sign_out(self._context, steamid)  # as a mistyped password does
                 return challenge, guard, approval
 
             try:

@@ -661,6 +661,29 @@ def test_a_sign_in_cancelled_while_it_begins_doesnt_wait(
     assert (polled.status_code, polled.json()) == (409, NOTHING)
 
 
+def test_a_password_sign_in_cancelled_while_it_begins_keeps_the_one_before(
+    tmp_path: Path, store: MemoryStore
+) -> None:
+    """Backing out before Steam answered leaves the profile signed in as it was."""
+    auth = Auth(account=STEAMID)
+    kept = SignIn(auth.refresh, renewable=True)
+    remember(store, STEAMID, kept)
+    clients: list[TestClient] = []
+
+    def racing(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path.startswith("/IAuthenticationService/BeginAuth"):
+            sent(clients[0], "signin/cancel")
+        return auth(request)
+
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+        clients.append(client)
+        begun = sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
+
+    assert begun.json() == {"state": "cancelled"}
+    assert not auth.revoked
+    assert recall(store, STEAMID) == kept
+
+
 def test_a_profile_removed_before_its_sign_in_changes_keeps_no_token(
     tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
