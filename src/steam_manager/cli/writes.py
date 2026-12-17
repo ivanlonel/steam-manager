@@ -67,6 +67,8 @@ class _Writes:
         print("\n".join(plan.lines()))
         if not plan.changing:
             return 0
+        left_out = set(plan.without_tag)  # the run would read the store page of each one
+        appids = [appid for appid in appids if appid not in left_out]
         return self._send(opened.folder, [(plan.write, appids)], yes=yes)
 
     def _send(

@@ -4,7 +4,7 @@ Without a sign-in, steam-manager reads what anyone can see of an account: its pu
 the apps it follows. A **sign-in** lets it also read what only the account's owner sees: the
 library with its play times, achievement progress, the apps marked private, game notes, the
 ignored apps, the wishlist's categories and the tags they applied to apps, and a private profile's wishlist. It also lets you change
-the wishlist, the followed and the ignored apps from here
+the wishlist, the followed and the ignored apps, and the tags you apply to apps, from here
 ([Changing your lists on Steam](steam-writes.md)). Each sync renews it on its own
 ([Syncing](sync.md#signed-in)).
 

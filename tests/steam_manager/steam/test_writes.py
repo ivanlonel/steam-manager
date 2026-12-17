@@ -407,6 +407,11 @@ REFUSALS: Final[dict[str, tuple[str, Callable[[], httpx2.Response], str]]] = {
     "apply, denied": ("apply", lambda: httpx2.Response(500, json="15"), "EResult 15"),
     "withdraw, denied": ("withdraw", lambda: httpx2.Response(500, json=15), "EResult 15"),
     "report, no tag": ("report", lambda: httpx2.Response(200, json={}), "no tag in the answer"),
+    "apply, tag 0": (
+        "apply a new one",
+        lambda: httpx2.Response(200, json={"tagid": 0}),
+        "no tag in the answer",
+    ),
     "apply, not an object": (
         "apply",
         lambda: httpx2.Response(200, json=False),

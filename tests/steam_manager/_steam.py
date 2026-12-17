@@ -355,7 +355,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         :return: The answer.
         """
         name = params["tag"]
-        tagid = self.tags.setdefault(name, 900_000 + len(self.tags))
+        tagid = int(params.get("tagid") or self.tags.setdefault(name, 900_000 + len(self.tags)))
         votes = self.votes.setdefault(appid, {})
         votes.pop(name, None)
         if "withdraw" not in params:

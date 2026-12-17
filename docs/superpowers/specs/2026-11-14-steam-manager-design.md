@@ -998,11 +998,16 @@ the web interface joins their sections as it lands.
     The run reads every app's page first and sends only what changes. An app whose page can't be read is reported and
     not sent; the others are.
   - A tag is a public vote, so the preview of one applied or reported says so. A report goes only to the apps the
-    database shows with that tag, as the store's page offers it on those alone.
+    database shows with that tag, as the store's page offers it on those alone, and to those whose tags it doesn't have,
+    as most of the catalog's: the user may be looking at the tag on the page, so the preview counts those (the review of
+    part 4).
   - A run changes one tag. The commands take apps and the browser's grid a filter too, as for the other writes.
   - Builder's calls (2026-12-17): a tag is found by its name as a category is, whatever the case, the spaces and how its
     accents are composed, among the tags Steam lists and then those read as the user's: a tag the user made up is on no
     list of Steam's. Without the `lookups` every name would look new, so the write is refused before their first sync.
+    In ten of Steam's thirty languages two of its tags share a name, as two called *Combat* do in French (checked
+    2026-12-17), so such a name is refused with both tags' numbers, and a number no tag is called by names its tag. The
+    run then goes by the number the plan found, not by the name again.
     Only `tag add` takes a name neither has, and only when told to: `--create`, as Steam may then show it to everyone.
     The other three have nothing of that name to change.
   - A withdrawal takes back only its own vote: `tag remove` leaves a report as it is, and `tag unreport` an applied tag.
@@ -1012,6 +1017,10 @@ the web interface joins their sections as it lands.
     as not sent, with its request among the failures. When the store stops answering before the first vote, nothing is
     sent. After the votes the run reads the pages of the apps it sent, and counts those that don't show the change; it
     says nothing of one whose page couldn't be read again, and exits 1.
+  - Ten apps are named, so the preview also counts the votes a change replaces, says that one found on an app never read is
+    replaced too, and the summary counts those replaced (the review of part 4).
+  - A page that comes signed out ends the run before any vote, as a store that stops does: the token would be refused
+    again.
   - The preview tells the time of a run whose pages take over a minute, at 1.5 seconds a page or a vote.
 
 ### Later milestones
@@ -1399,7 +1408,7 @@ the second on (read 2026-12-16).
   - A refusal, seen on 2026-12-16 for every one of these, is a 500 with the body `"15"` (EResult 15, access denied), and the
     page's list shows no change.
 - What the application takes for an answer (builder's calls, 2026-12-17): 200 with a JSON object that holds `tagid` is
-  done, as the page's script reads it, unless that isn't the tag sent by its id; a 500 whose body is Steam's number,
+  done, as the page's script reads it, unless it is 0 or isn't the tag sent by its id; a 500 whose body is Steam's number,
   text or not, is a refusal with that EResult; any other 500 is an outage, retried.
 
 The builder's calls (2026-12-02): a userdata answer with no owned app is a refused token, and

@@ -2,7 +2,7 @@
 
 A command-line and local web application that gathers a Steam account's store and account data into a per-account SQLite database, and helps manage that account.
 
-It works from public data: the store's catalog, the wishlist and the followed apps, review totals, HowLongToBeat's times and other figures from Augmented Steam's server (opt-in), and exports to CSV, TSV, JSON, JSON Lines, Parquet and Excel. Signed in, it also reads the library with its play times, achievement progress, game notes, the ignored apps, the wishlist's categories and the tags you applied to apps, and it can change the wishlist, the followed and the ignored apps on Steam. A local web interface does all of it in the browser.
+It works from public data: the store's catalog, the wishlist and the followed apps, review totals, HowLongToBeat's times and other figures from Augmented Steam's server (opt-in), and exports to CSV, TSV, JSON, JSON Lines, Parquet and Excel. Signed in, it also reads the library with its play times, achievement progress, game notes, the ignored apps, the wishlist's categories and the tags you applied to apps, and it can change the wishlist, the followed and the ignored apps, and the tags you apply, on Steam. A local web interface does all of it in the browser.
 
 ## Install and use
 

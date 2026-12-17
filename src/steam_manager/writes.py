@@ -52,6 +52,7 @@ from steam_manager.organize.common import (
     writing,
 )
 from steam_manager.ranking import RANK_ACTION, plan_ranking
+from steam_manager.steam.account import SIGNED_OUT
 from steam_manager.steam.writes import (
     ABOUT_ONE_APP,
     CATEGORY_BATCH,
@@ -168,6 +169,11 @@ _TAKEN_BACK: Final = {
     WriteAction.TAG_UNREPORT: TagVote.REPORTED,
 }
 """What the two that leave nothing take back; they leave the other as it is."""
+_REPLACED: Final = {
+    WriteAction.TAG_ADD: "your report of it",
+    WriteAction.TAG_REPORT: "the tag you applied",
+}
+"""What the other two can replace, as an app holds one vote of the user's on a tag."""
 _PASSED_OVER: Final = {
     WriteAction.CATEGORY_ADD: "off the wishlist, or in too many categories",
     WriteAction.CATEGORY_REMOVE: "off the wishlist",
@@ -293,6 +299,8 @@ class Write:
     """
     tag: str = ""
     """The name of the tag to apply, report or withdraw; no other action reads it."""
+    tagid: int | None = None
+    """Its id, as two tags can share a name; ``None`` to find it by that, or for a new one."""
 
     @property
     def step(self) -> Step:
@@ -468,10 +476,10 @@ class WritePlan:  # pylint: disable=too-many-instance-attributes  # a field per 
     """The category, or ``None`` for one to create, and for any other change."""
     empties: bool = False
     """Whether a match's filter keeps no app the category can hold, which leaves it empty."""
-    tagid: int | None = None
-    """The tag, or ``None`` for one Steam doesn't list, and for any other change."""
     unread: int = 0
     """How many of the changing apps no sync has read for the user's tags."""
+    untold: int = 0
+    """How many a tag is to be reported on although the database doesn't know their tags."""
     without_tag: list[int] = field(default_factory=list)
     """The apps a tag can't be reported on, as they don't show it."""
 
@@ -487,15 +495,25 @@ class WritePlan:  # pylint: disable=too-many-instance-attributes  # a field per 
         """
         Tell what is particular to a tag.
 
-        :return: The apps never read, a name Steam doesn't list, and that a tag is public.
+        :return: The apps whose tags aren't known, those never read, the votes it replaces, a name
+            Steam doesn't list, that a tag is public, and how long a long run takes.
         """
         lines: list[str] = []
+        replaced = _REPLACED.get(self.write.action)
+        if self.untold:
+            lines.append(
+                f"The database has no tags for {self.untold} of them: Steam may refuse the "
+                "report there."
+            )
         if self.unread:
             were = "was" if self.unread == 1 else "were"
+            finding = f" Where it finds {replaced}, this replaces it." if replaced else ""
             lines.append(
                 f"{self.unread} of them {were} never read for your tags: the run reads each app's "
-                "store page first, and sends only what changes."
+                f"store page first, and sends only what changes.{finding}"
             )
+        if replacing := sum(each.before is not None for each in self.changing):
+            lines.append(f"On {replacing} of them this replaces {replaced}.")
         if self.write.create:
             lines.append(
                 f"Steam lists no tag called {self.write.tag}: this may add it for everyone to see."
@@ -598,6 +616,8 @@ class WriteReport:  # pylint: disable=too-many-instance-attributes  # a field pe
     """The tag, once Steam has it; ``None`` for any other change."""
     without_tag: list[int] = field(default_factory=list)
     """The apps a tag couldn't be reported on, as they don't show it, which weren't sent."""
+    replaced: int = 0
+    """On how many apps a vote on a tag replaced the user's other one."""
 
     @property
     def complete(self) -> bool:
@@ -619,6 +639,9 @@ class WriteReport:  # pylint: disable=too-many-instance-attributes  # a field pe
             already = self.write.already(len(self.unchanged))
             return _unchanged(already, self.unchanged, left_out)
         lines = [f"{self.write.done(len(self.done))}."] if self.done else []
+        if self.replaced:
+            lost = _REPLACED[self.write.action]
+            lines.append(f"On {app_count(self.replaced)} this replaced {lost}.")
         if self.unchanged:
             lines.append(f"{self.write.already(len(self.unchanged), was=True)}.")
         lines += left_out
@@ -748,6 +771,21 @@ def _votes(connection: Connection, tagid: int | None) -> dict[int, str]:
     return {row.appid: row.vote for row in connection.execute(said)}
 
 
+def _tagged(connection: Connection, tagid: int | None) -> tuple[set[int], set[int]]:
+    """
+    Tell which apps show a tag, of those whose tags the database has.
+
+    Most of the catalog has none here: its light entries bring reviews alone.
+
+    :param connection: The profile database.
+    :param tagid: The tag.
+    :return: The apps whose tags it has, and those of them that show this one.
+    """
+    known = connection.scalars(select(AppTag.appid).distinct())
+    shown = connection.scalars(select(AppTag.appid).where(AppTag.tagid == tagid))
+    return set(known), set(shown)
+
+
 def _tag_named(engine: Engine, write: Write) -> tuple[str, int | None]:
     """
     Tell which tag a write names.
@@ -759,6 +797,8 @@ def _tag_named(engine: Engine, write: Write) -> tuple[str, int | None]:
     :raise UserDataError: When no tag has the name and the write may not add it, as only applying
         one may; when the name is blank; or when no sync has fetched Steam's tags.
     """
+    if write.tagid is not None:
+        return write.tag, write.tagid
     name = clean_name(write.tag, "tag")
     if (found := find_tag(engine, name)) is not None:
         return found.name, found.tagid
@@ -777,7 +817,8 @@ def _plan_tagging(
     """
     Work out which apps a tag is to be applied to, reported on or withdrawn from.
 
-    An app no sync has read for the user's tags may hold any vote, so it counts as changing.
+    An app no sync has read for the user's tags may hold any vote, so it counts as changing. So
+    does one to report the tag on whose tags the database lacks, as it may show it.
 
     :param engine: The profile database.
     :param write: The write.
@@ -790,13 +831,18 @@ def _plan_tagging(
     read = _pages(engine)
     with engine.connect() as connection:
         votes = _votes(connection, tagid)
-        tagged = set(connection.scalars(select(AppTag.appid).where(AppTag.tagid == tagid)))
-    if (vote := _VOTES[write.action]) is None:
-        taken = _TAKEN_BACK[write.action]
-        in_place = {appid for appid in wanted if appid in read and votes.get(appid) != taken}
+        known, shown = set[int](), set[int]()
+        if (vote := _VOTES[write.action]) is TagVote.REPORTED:
+            known, shown = _tagged(connection, tagid)
+    if vote is None:
+        in_place = {
+            appid
+            for appid in wanted
+            if appid in read and votes.get(appid) != _TAKEN_BACK[write.action]
+        }
     else:
         in_place = {appid for appid in wanted if votes.get(appid) == vote}
-    without = set(wanted) - in_place - tagged if vote is TagVote.REPORTED else set()
+    without = (known - shown).intersection(wanted) - in_place
     changing = [
         Planned(
             appid,
@@ -808,11 +854,11 @@ def _plan_tagging(
         if appid not in in_place and appid not in without
     ]
     return WritePlan(
-        replace(write, tag=name, create=tagid is None),
+        replace(write, tag=name, tagid=tagid, create=tagid is None),
         changing,
         [appid for appid in wanted if appid in in_place],
-        tagid=tagid,
         unread=sum(each.appid not in read for each in changing),
+        untold=sum(vote is TagVote.REPORTED and each.appid not in known for each in changing),
         without_tag=[appid for appid in wanted if appid in without],
     )
 
@@ -1215,7 +1261,7 @@ async def _apply_tag(
     fetches = SyncReport()
     wanted = list(dict.fromkeys(appids))
     read = await _read_pages(profile, fetch, fetches, wanted)
-    if not read or fetches.stopped:
+    if not read or fetches.stopped or any(SIGNED_OUT in each for each in fetches.failed):
         return WriteReport(write, [], len(wanted), fetches)
     try:
         plan = plan_write(profile.engine, write, [appid for appid in wanted if appid in read])
@@ -1227,7 +1273,7 @@ async def _apply_tag(
         plan.unchanged,
         len(wanted) - len(plan.unchanged) - len(plan.without_tag),
         fetches,
-        tagid=plan.tagid,
+        tagid=plan.write.tagid,
         without_tag=plan.without_tag,
     )
     if not plan.changing:
@@ -1244,6 +1290,9 @@ async def _apply_tag(
         )
     sent = [each.appid for each in plan.changing[: len(report.done) + len(report.failed)]]
     report.unsent -= len(sent)
+    report.replaced = len(
+        set(report.done).intersection(each.appid for each in plan.changing if each.before)
+    )
     if sent:
         read = await _read_pages(profile, fetch, fetches, sent)
         report.misplaced = _unshown(profile.engine, report, read)

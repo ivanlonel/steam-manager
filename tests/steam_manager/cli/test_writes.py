@@ -785,3 +785,18 @@ def test_tags_need_the_lookups_synced(
     )
     assert not steam.asked
     assert logged(folder) == []
+
+
+def test_tag_report_reads_no_page_of_an_app_left_out(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Portal 2 is known not to show the tag: nothing is sent about it, so nothing can fail."""
+    steam = tagged(run, capsys)
+    steam.fail = lambda request: 302 if request.url.path == "/app/620/" else None
+
+    assert run("tag", "report", "Racing", "620", "400", "--yes", steam=steam) == 0
+
+    assert steam.pages_asked() == [400, 400]
+    said = "1 app doesn't show the tag Racing, so there is none to report."
+    assert said in capsys.readouterr().out.splitlines()
+    assert logged(folder) == [("tag report", 400, None, "done")]

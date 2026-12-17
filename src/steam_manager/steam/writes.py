@@ -458,6 +458,8 @@ async def vote_tag(
         taken = int(response.json()["tagid"])
     except (KeyError, TypeError, ValueError) as error:
         raise WriteRefusedError(response, what, "no tag in the answer") from error
+    if not taken:
+        raise WriteRefusedError(response, what, "no tag in the answer")
     if tagid not in {None, taken}:
         raise WriteRefusedError(response, what, "it took another tag")
     return taken
