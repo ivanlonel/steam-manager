@@ -405,7 +405,7 @@ def test_grid_columns_of_the_reports(tmp_path: Path) -> None:
 
 
 def test_v_games_lists_are_list_columns(tmp_path: Path) -> None:
-    """The tags and the three language lists of v_games filter and chart as lists."""
+    """The tags, the user's own and the three language lists of v_games filter as lists."""
     path = tmp_path / "steam.sqlite"
     with first_opened(path) as engine:
         create_views(engine, home_country="BR")
@@ -417,7 +417,13 @@ def test_v_games_lists_are_list_columns(tmp_path: Path) -> None:
     }
     reader.dispose()
 
-    lists = ("tags", "interface_languages", "full_audio_languages", "subtitle_languages")
+    lists = (
+        "tags",
+        "applied_tags",
+        "interface_languages",
+        "full_audio_languages",
+        "subtitle_languages",
+    )
     assert {name: games[name] for name in lists} == dict.fromkeys(lists, ColumnKind.LIST)
 
 

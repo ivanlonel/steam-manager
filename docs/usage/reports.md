@@ -33,6 +33,10 @@ same store data. Signed in.
 : Every app you gave a tracking status or put in a custom list, with the same store data. An app
 no sync has fetched yet is there too, its store data blank until one does.
 
+`v_applied_tags`
+: Every tag you applied to an app in the store, or reported as wrong there, a row per app and tag.
+It knows only the apps a sync has read for them ([Syncing](sync.md#steps)). Signed in.
+
 `v_games`
 : Every app with review totals: its type, whether the store lists it, its reviews and scores,
 its price, its release date, whether it is on the wishlist, owned, ignored or followed, and its
@@ -41,7 +45,7 @@ data, its short texts (not the long descriptions, which its page in the web inte
 three review summaries, its best offer (`offer_*`) and home price, the other sources' figures, its
 play times, achievements (`achievements_*`), wishlist entry (`wishlist_*`) and why it is ignored
 (`ignored_reason`), each blank where the database has nothing. Last come its lists: its tags, the
-heaviest first, its genres, store categories and content descriptors, and the languages of its
+heaviest first, the ones you applied, its genres, store categories and content descriptors, and the languages of its
 interface, full audio and subtitles.
 
 `v_app_scores`

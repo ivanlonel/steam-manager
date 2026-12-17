@@ -406,6 +406,29 @@ def test_a_new_home_country_replaces_the_views(tmp_path: Path) -> None:
     assert prices == [36.99, 9.99]
 
 
+def test_games_lists_the_tags_the_user_applied(tmp_path: Path) -> None:
+    """The user's own tags are a JSON list of names, without the ones reported as wrong."""
+    sample: Sample = {
+        **GAMES,
+        "applied_tag": [
+            {"appid": 620, "tagid": 1664, "name": "Puzzle", "vote": "applied"},
+            {"appid": 620, "tagid": 1685, "name": "Co-op", "vote": "applied"},
+            {"appid": 620, "tagid": 19, "name": "Action", "vote": "reported"},
+            {"appid": 620, "tagid": 7, "name": None, "vote": "applied"},
+            {"appid": 400, "tagid": 19, "name": "Action", "vote": "reported"},
+        ],
+    }
+
+    shown = report_view(tmp_path, "v_games", sample)
+
+    assert shown.columns.index("applied_tags") == shown.columns.index("tags") + 1
+    assert {row["appid"]: row["applied_tags"] for row in shown.rows} == {
+        70: None,
+        400: None,
+        620: '["Co-op","Puzzle"]',
+    }
+
+
 def test_games_lists_tags_heaviest_first(tmp_path: Path) -> None:
     """An app's tags are a JSON list of names, the heaviest first, and nameless tags left out."""
     sample: Sample = {

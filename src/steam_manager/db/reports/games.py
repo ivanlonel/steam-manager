@@ -14,7 +14,7 @@ from steam_manager.db.reports.store_columns import (
     store_categories,
     tracking_columns,
 )
-from steam_manager.db.schema.account import FollowedApp, IgnoredApp, WishlistItem
+from steam_manager.db.schema.account import AppliedTag, FollowedApp, IgnoredApp, WishlistItem
 from steam_manager.db.schema.apps import App, AppText
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import AppLanguage, AppTag
@@ -91,6 +91,25 @@ def _tags(appid: SQLColumnExpression[int]) -> ColumnElement[Any]:
     )
 
 
+def _applied_tags(appid: SQLColumnExpression[int]) -> ColumnElement[Any]:
+    """
+    List the tags the user applied to an app, by name, without the ones they reported.
+
+    :param appid: The app's appid in the report.
+    :return: One JSON array, blank when there is none known; a tag without a name is left out.
+    """
+    names = aggregate_order_by(func.json_group_array(AppliedTag.name), AppliedTag.name)
+    return (
+        select(func.nullif(names, "[]", type_=Text))
+        .where(
+            AppliedTag.appid == appid,
+            AppliedTag.vote == "applied",
+            AppliedTag.name.is_not(None),
+        )
+        .scalar_subquery()
+    )
+
+
 def _languages(
     appid: SQLColumnExpression[int], flag: SQLColumnExpression[bool | None]
 ) -> ColumnElement[Any]:
@@ -115,9 +134,9 @@ def games(home_country: str) -> Report:
     Build the games report: one row per app with review totals, ordered by appid.
 
     The notebook's columns come first, then every column of each table holding one row per app,
-    the short texts but not the BBCode ones, then its tags, genres, store categories, content
-    descriptors and languages. The price shows only for apps the home store
-    described, in its currency, as the notebook showed only Brazilian prices. The library and
+    the short texts but not the BBCode ones, then its tags, the user's own among them, genres,
+    store categories, content descriptors and languages. The price shows only for apps the home
+    store described, in its currency, as the notebook showed only Brazilian prices. The library and
     ignored apps are known only to a sync signed in. The tracking status and custom lists are
     the user's own data.
 
@@ -182,6 +201,7 @@ def games(home_country: str) -> Report:
         _every_column(ignored, prefix="ignored_"),
         {
             "tags": _tags(totals.appid),
+            "applied_tags": _applied_tags(totals.appid),
             "genres": genres(app),
             "store_categories": store_categories(app),
             "content_descriptorids": content_descriptors(app),
