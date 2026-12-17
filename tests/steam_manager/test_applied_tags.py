@@ -1,0 +1,57 @@
+"""Tests for finding a tag by its name."""
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+from steam_manager.applied_tags import FoundTag, find_tag
+from steam_manager.organize.common import UserDataError
+from tests.steam_manager._database import first_opened
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+TAGS = "INSERT INTO tag VALUES (1664, 'Puzzle'), (1685, 'Co-op'), (7, NULL), (21, 'RPG')"
+"""Tags Steam lists, one without a name."""
+VOTES = (
+    "INSERT INTO applied_tag VALUES (620, 90001, 'Portals  & cake', 'applied'),"
+    " (620, 90002, 'rpg', 'applied'), (620, 8, NULL, 'applied')"
+)
+"""Tags of the user's that Steam doesn't list, one a listed tag's name in another case."""
+
+
+@pytest.mark.parametrize(
+    ("name", "found"),
+    [
+        ("Puzzle", FoundTag(1664, "Puzzle")),
+        ("pUZZLE", FoundTag(1664, "Puzzle")),
+        ("portals & cake", FoundTag(90001, "Portals  & cake")),
+        ("rpg", FoundTag(90002, "rpg")),  # the exact one, though Steam lists another
+        ("Rpg", FoundTag(21, "RPG")),  # neither is exact: the one Steam lists
+        ("Puzle", None),
+    ],
+)
+def test_a_tag_is_found_by_its_name(tmp_path: Path, name: str, found: FoundTag | None) -> None:
+    """The exact name wins, then one alike but for its case or spaces, Steam's own first."""
+    with first_opened(tmp_path / "steam.sqlite") as engine:
+        with engine.begin() as connection:
+            for statement in (
+                "INSERT INTO loaded_answer VALUES ('steam', 'tags', '', '', '2026-12-17', 0)",
+                "INSERT INTO app (appid) VALUES (620)",
+                TAGS,
+                VOTES,
+            ):
+                connection.exec_driver_sql(statement)
+
+        assert find_tag(engine, name) == found
+
+
+def test_no_tag_is_known_before_a_sync(tmp_path: Path) -> None:
+    """With Steam's tags never fetched, a name isn't called unknown: what to run is said."""
+    with (
+        first_opened(tmp_path / "steam.sqlite") as engine,
+        pytest.raises(UserDataError, match="no sync has fetched Steam's tags yet") as caught,
+    ):
+        find_tag(engine, "Puzzle")
+
+    assert caught.value.advice == "run steam-manager sync lookups"

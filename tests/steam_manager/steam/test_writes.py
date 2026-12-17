@@ -15,6 +15,7 @@ from steam_manager.steam.writes import (
     IgnoreReason,
     Sorted,
     StoreLogin,
+    TagVote,
     WriteRefusedError,
     add_to_wishlist,
     follow,
@@ -24,6 +25,7 @@ from steam_manager.steam.writes import (
     rename_category,
     reorder_wishlist,
     sort_in_category,
+    vote_tag,
 )
 from steam_manager.transport import RequestFailedError
 from tests._fakes import FakeClock, transport_for
@@ -47,6 +49,8 @@ IGNORE: Final = "https://store.steampowered.com/recommended/ignorerecommendation
 """Where ignoring goes."""
 RANK: Final = "https://store.steampowered.com/wishlist/action"
 """Where ranking the wishlist goes."""
+TAG: Final = "https://store.steampowered.com/tagdata/tagapp"
+"""Where applying, reporting and withdrawing a tag go."""
 
 type Send = Callable[[Transport, StoreLogin], Awaitable[object]]
 """One write about :data:`APPID`, given what sends it and the login."""
@@ -72,6 +76,18 @@ SENDS: Final[dict[str, Send]] = {
     ),
     "rename": lambda transport, login: rename_category(transport, login.token, 100001, "Duo"),
     "notify": lambda transport, login: notify_category(transport, login.token, 100001, on=True),
+    "apply": lambda transport, login: vote_tag(
+        transport, login, APPID, "Puzzle", tagid=1664, vote=TagVote.APPLIED
+    ),
+    "apply a new one": lambda transport, login: vote_tag(
+        transport, login, APPID, "Portals & cake", tagid=None, vote=TagVote.APPLIED
+    ),
+    "report": lambda transport, login: vote_tag(
+        transport, login, APPID, "Puzzle", tagid=1664, vote=TagVote.REPORTED
+    ),
+    "withdraw": lambda transport, login: vote_tag(
+        transport, login, APPID, "Puzzle", tagid=1664, vote=None
+    ),
 }
 """Every write."""
 
@@ -269,21 +285,43 @@ def test_a_refused_category_write_names_the_category(
         ("unfollow", FOLLOW, {"unfollow": "1"}),
         ("ignore", IGNORE, {"remove": "0", "ignore_reason": "0"}),
         ("unignore", IGNORE, {"remove": "1", "ignore_reason": "0"}),
+        ("apply", TAG, {"tag": "Puzzle", "tagid": "1664"}),
+        ("apply a new one", TAG, {"tag": "Portals & cake"}),
+        ("report", TAG, {"tag": "Puzzle", "tagid": "1664", "reporttype": "2"}),
+        ("withdraw", TAG, {"tag": "Puzzle", "tagid": "1664", "withdraw": "1"}),
     ],
 )
 def test_a_store_write_sends_the_session_as_cookie_and_field(
     name: str, url: str, fields: dict[str, str]
 ) -> None:
     """The store takes a change only when the form repeats the session its cookie names."""
-    answered = httpx2.Response(200, json=True if url == FOLLOW else {"success": True})
+    bodies = {FOLLOW: True, IGNORE: {"success": True}, TAG: {"tagid": 1664, "name": "Puzzle"}}
 
-    request = sent(SENDS[name], answered)
+    request = sent(SENDS[name], httpx2.Response(200, json=bodies[url]))
 
     assert (request.method, str(request.url)) == ("POST", url)
     assert request.headers["Cookie"] == (
         f"steamLoginSecure={GABEN}%7C%7Csecret-token; sessionid=secret-session"
     )
     assert form(request) == {"sessionid": "secret-session", "appid": str(APPID)} | fields
+
+
+@pytest.mark.parametrize("tagid", [99, "99"], ids=["number", "text"])
+def test_a_new_tags_id_comes_with_the_answer(tagid: object) -> None:
+    """Steam names the tag it took, which the next apps are sent with."""
+    answer = httpx2.Response(200, json={"tagid": tagid, "name": "Portals & cake"})
+
+    async def apply() -> int:
+        return await vote_tag(
+            transport_for(lambda _: answer, FakeClock()),
+            LOGIN,
+            APPID,
+            "Portals & cake",
+            tagid=None,
+            vote=TagVote.APPLIED,
+        )
+
+    assert asyncio.run(apply()) == 99
 
 
 def test_ignore_sends_the_reason() -> None:
@@ -365,6 +403,20 @@ REFUSALS: Final[dict[str, tuple[str, Callable[[], httpx2.Response], str]]] = {
         lambda: httpx2.Response(200, json=[]),
         "no reason given",
     ),
+    # Recorded live on 2026-12-16: the only answer a tag write has had.
+    "apply, denied": ("apply", lambda: httpx2.Response(500, json="15"), "EResult 15"),
+    "withdraw, denied": ("withdraw", lambda: httpx2.Response(500, json=15), "EResult 15"),
+    "report, no tag": ("report", lambda: httpx2.Response(200, json={}), "no tag in the answer"),
+    "apply, not an object": (
+        "apply",
+        lambda: httpx2.Response(200, json=False),
+        "no tag in the answer",
+    ),
+    "apply, another tag": (
+        "apply",
+        lambda: httpx2.Response(200, json={"tagid": 19, "name": "Action"}),
+        "it took another tag",
+    ),
 }
 """Each refusal Steam gave, or could, with the write that meets it and the reason told."""
 
@@ -391,6 +443,7 @@ def test_a_refusal_is_told_at_once(case: str) -> None:
         ("follow", 500, 6),
         ("rank", 302, 1),
         ("rank", 500, 6),
+        ("apply", 500, 6),
     ],
 )
 def test_a_refused_login_or_an_outage_is_a_failed_request(
@@ -401,6 +454,13 @@ def test_a_refused_login_or_an_outage_is_a_failed_request(
 
     with pytest.raises(RequestFailedError, match=f"after {attempts} attempt"):
         sent(SENDS[name], html)
+
+
+@pytest.mark.parametrize("body", [{"success": False}, None, True, "try later", -1])
+def test_a_tag_writes_500_without_a_result_is_an_outage(body: object) -> None:
+    """Only Steam's number for a refusal makes a 500 an answer; anything else is tried again."""
+    with pytest.raises(RequestFailedError, match="after 6 attempts"):
+        sent(SENDS["apply"], httpx2.Response(500, json=body))
 
 
 def test_a_new_login_draws_its_session() -> None:

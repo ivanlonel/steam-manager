@@ -33,7 +33,13 @@ from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._database import portal_profile
 from tests.steam_manager._locks import write_locked
 from tests.steam_manager._progress import Recorder
-from tests.steam_manager._steam import TOKEN, FakeCategory, FakeSteam, fake_transport
+from tests.steam_manager._steam import (
+    TOKEN,
+    FakeCategory,
+    FakeSteam,
+    fake_transport,
+    store_page,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
@@ -427,6 +433,434 @@ def test_preview_of_no_change_says_so() -> None:
     plan = WritePlan(FOLLOW, [], [620, 400])
 
     assert plan.lines() == ["Nothing to change: at the last sync, 2 apps were already followed."]
+
+
+PUZZLE: Final = 1664
+"""The id of the tag Puzzle, which Steam lists and Portal 2 (620) shows."""
+APPLY: Final = Write(WriteAction.TAG_ADD, tag="Puzzle")
+"""Applying a tag."""
+WITHDRAW: Final = Write(WriteAction.TAG_REMOVE, tag="Puzzle")
+"""Taking it back."""
+REPORT: Final = Write(WriteAction.TAG_REPORT, tag="Puzzle")
+"""Reporting it as wrong."""
+UNREPORT: Final = Write(WriteAction.TAG_UNREPORT, tag="Puzzle")
+"""Taking the report back."""
+VOTED: Final = {400: {"Puzzle": "applied"}, 70: {"Puzzle": "reported"}}
+"""The user's own tags on two apps: one applied to Portal, and reported on Half-Life (70)."""
+
+
+def load_tags(profile: OpenProfile, steam: FakeSteam, *appids: int) -> None:
+    r"""
+    Load Steam's tags, and the user's own on some apps, then forget what it asked.
+
+    :param profile: The profile.
+    :param steam: The fake Steam.
+    :param \*appids: The apps whose pages are read.
+    """
+    steps = {Step.LOOKUPS, Step.APPLIED_TAGS}
+    transport = fake_transport(steam)
+    asyncio.run(sync(profile, transport, steps=steps, access_token=TOKEN, apps=appids))
+    steam.asked.clear()
+
+
+def votes_sent(steam: FakeSteam) -> list[dict[str, object]]:
+    """
+    List the changes to tags a fake Steam was sent.
+
+    :param steam: The fake Steam.
+    :return: Each one's fields but its session, in order.
+    """
+    return [
+        {name: value for name, value in fields.items() if name != "sessionid"}
+        for path, fields in steam.asked
+        if path == "/tagdata/tagapp"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("write", "changing", "unchanged", "without_tag"),
+    [
+        (APPLY, {620: None, 70: {"vote": "reported"}, 999: None}, [400], []),
+        (WITHDRAW, {400: None, 999: None}, [620, 70], []),
+        (REPORT, {620: None}, [70], [400, 999]),
+        (UNREPORT, {70: None, 999: None}, [620, 400], []),
+    ],
+)
+def test_plan_of_a_tag_goes_by_what_the_user_said_of_it(
+    profile: OpenProfile,
+    write: Write,
+    changing: dict[int, object],
+    unchanged: list[int],
+    without_tag: list[int],
+) -> None:
+    """A tag is applied, reported or neither; an app never read (999) may be any of them."""
+    load_tags(profile, FakeSteam(votes=VOTED), 620, 400, 70)
+
+    plan = plan_write(profile.engine, write, [620, 400, 70, 999, 620])
+
+    assert {each.appid: each.before for each in plan.changing} == changing
+    assert (plan.unchanged, plan.without_tag) == (unchanged, without_tag)
+    assert plan.unread == (999 in changing)
+    assert plan.tagid == PUZZLE
+
+
+def test_a_report_replaces_a_tag_applied(profile: OpenProfile) -> None:
+    """The preview and the log keep that the tag was applied."""
+    load_tags(profile, FakeSteam(votes={620: {"Puzzle": "applied"}}), 620)
+
+    plan = plan_write(profile.engine, REPORT, [620])
+
+    assert plan.changing == [Planned(620, "Portal 2", {"vote": "applied"})]
+    assert plan.lines() == [
+        "Report the tag Puzzle as wrong on 1 app:",
+        "  620 Portal 2, which you applied it to",
+        "A report is a public vote: Steam counts it against the tag everyone sees on the app.",
+    ]
+
+
+def test_a_tags_preview_says_what_the_run_will_find_out(profile: OpenProfile) -> None:
+    """It tells a report replaced, the apps never read, and that a tag is a public vote."""
+    load_tags(profile, FakeSteam(votes=VOTED), 620, 400, 70)
+
+    lines = plan_write(profile.engine, APPLY, [620, 70, 400, 998, 999]).lines()
+
+    assert lines == [
+        "Apply the tag Puzzle to 4 apps:",
+        "  620 Portal 2",
+        "  70 Half-Life, which you reported it on",
+        "  998 (not fetched yet)",
+        "  999 (not fetched yet)",
+        "At the last sync, 1 app was already tagged Puzzle by you.",
+        "2 of them have no name in the database.",
+        (
+            "2 of them were never read for your tags: the run reads each app's store page first, "
+            "and sends only what changes."
+        ),
+        "A tag is a public vote: Steam counts it in the tags everyone sees on the app.",
+    ]
+
+
+def test_a_tag_run_takes_three_requests_an_app() -> None:
+    """The time told counts each app's page, read before and after, and those that don't change."""
+    changing = [Planned(appid, f"App {appid}", None) for appid in range(1, 101)]
+
+    assert WritePlan(WITHDRAW, changing, []).lines()[-1] == (
+        "It takes about 8 minutes, as each app's store page is read before and after."
+    )
+    assert "minutes" not in WritePlan(WITHDRAW, changing[:13], []).lines()[-1]
+    assert "about 6 minutes" in WritePlan(WITHDRAW, changing[:1], [*range(200, 420)]).lines()[-1]
+
+
+@pytest.mark.parametrize(
+    ("unchanged", "without_tag", "lines"),
+    [
+        (
+            [],
+            [998, 999],
+            ["Nothing to change: 2 apps don't show the tag Puzzle, so there is none to report."],
+        ),
+        (
+            [70],
+            [999],
+            [
+                (
+                    "Nothing to change: at the last sync, 1 app was already reported as wrongly "
+                    "tagged Puzzle."
+                ),
+                "1 app doesn't show the tag Puzzle, so there is none to report.",
+            ],
+        ),
+    ],
+    ids=["none shows it", "one reported already"],
+)
+def test_preview_of_a_report_with_nothing_to_report(
+    unchanged: list[int], without_tag: list[int], lines: list[str]
+) -> None:
+    """The store's page offers to report only a tag it shows, so the others are left out."""
+    assert WritePlan(REPORT, [], unchanged, without_tag=without_tag).lines() == lines
+
+
+def test_a_tag_goes_by_the_name_steam_gives_it(profile: OpenProfile) -> None:
+    """Another case of a name finds the tag, and creates none."""
+    load_tags(profile, FakeSteam())
+
+    plan = plan_write(
+        profile.engine, Write(WriteAction.TAG_ADD, tag=" puzzle ", create=True), [620]
+    )
+
+    assert (plan.write.tag, plan.write.create, plan.tagid) == ("Puzzle", False, PUZZLE)
+
+
+def test_only_a_tag_write_told_to_takes_a_new_name(profile: OpenProfile) -> None:
+    """A mistyped name would be a new tag for everyone to see, so it is refused."""
+    load_tags(profile, FakeSteam())
+
+    with pytest.raises(UserDataError, match=r"^Steam lists no tag called Puzle$") as caught:
+        plan_write(profile.engine, Write(WriteAction.TAG_ADD, tag="Puzle"), [620])
+    assert caught.value.advice == "add --create to apply it all the same"
+    for action in (WriteAction.TAG_REMOVE, WriteAction.TAG_REPORT, WriteAction.TAG_UNREPORT):
+        with pytest.raises(UserDataError, match=r"none read so far is yours$") as caught:
+            plan_write(profile.engine, Write(action, tag="Puzle", create=True), [620])
+        assert not caught.value.advice
+    with pytest.raises(UserDataError, match=r"^a tag needs a name$"):
+        plan_write(profile.engine, Write(WriteAction.TAG_ADD, create=True), [620])
+
+    plan = plan_write(
+        profile.engine, Write(WriteAction.TAG_ADD, tag=" Puzle ", create=True), [620]
+    )
+
+    assert (plan.write.tag, plan.write.create, plan.tagid) == ("Puzle", True, None)
+    assert plan.lines()[-2:] == [
+        "Steam lists no tag called Puzle: this may add it for everyone to see.",
+        "A tag is a public vote: Steam counts it in the tags everyone sees on the app.",
+    ]
+
+
+def test_a_tag_is_planned_for_every_catalog_app(profile: OpenProfile) -> None:
+    """A wide filter doesn't hold up the page."""
+    load_tags(profile, FakeSteam(votes=VOTED), 400)
+    began = time.monotonic()
+
+    plan = plan_write(profile.engine, REPORT, range(1, 100_001))
+
+    took = time.monotonic() - began
+    assert [each.appid for each in plan.changing] == [620]
+    assert len(plan.without_tag) == 99_999
+    assert took < 10  # over 20 s when each app is looked for in a list
+
+
+def test_a_tag_goes_only_where_the_page_lacks_it(profile: OpenProfile) -> None:
+    """The run reads every app's page, sends what still changes, and reads those pages again."""
+    steam = FakeSteam(votes={400: {"Puzzle": "applied"}, 620: {"Puzzle": "reported"}})
+    load_tags(profile, steam)
+
+    report = applied(profile, steam, APPLY, [620, 400])
+
+    assert steam.pages_asked() == [400, 620, 620]
+    assert votes_sent(steam) == [{"appid": "620", "tag": "Puzzle", "tagid": "1664"}]
+    assert steam.votes == {400: {"Puzzle": "applied"}, 620: {"Puzzle": "applied"}}
+    assert (report.done, report.unchanged, report.complete) == ([620], [400], True)
+    assert report.lines() == [
+        "Applied the tag Puzzle to 1 app.",
+        "1 app was already tagged Puzzle by you.",
+    ]
+    with profile.engine.connect() as connection:
+        (row,) = connection.execute(select(SteamWrite.__table__)).all()
+    assert (row.action, row.appid, row.outcome, row.tag) == ("tag add", 620, "done", "Puzzle")
+    assert (json.loads(row.before), row.category) == ({"vote": "reported"}, None)
+
+
+@pytest.mark.parametrize(
+    ("write", "vote", "fields", "left"),
+    [
+        (WITHDRAW, "applied", {"withdraw": "1"}, {}),
+        (REPORT, None, {"reporttype": "2"}, {"Puzzle": "reported"}),
+        (UNREPORT, "reported", {"withdraw": "1"}, {}),
+    ],
+    ids=["withdraw", "report", "unreport"],
+)
+def test_each_change_to_a_tag_is_sent(
+    profile: OpenProfile,
+    write: Write,
+    vote: str | None,
+    fields: dict[str, str],
+    left: dict[str, str],
+) -> None:
+    """Withdrawing takes back a tag and a report alike, and the page then shows it."""
+    steam = FakeSteam(votes={620: {"Puzzle": vote}} if vote else {})
+    load_tags(profile, steam)
+
+    report = applied(profile, steam, write, [620])
+
+    assert votes_sent(steam) == [{"appid": "620", "tag": "Puzzle", "tagid": "1664"} | fields]
+    assert steam.votes[620] == left
+    assert (report.done, report.complete) == ([620], True)
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_an_app_whose_page_cant_be_read_isnt_sent(profile: OpenProfile, *, known: bool) -> None:
+    """What it holds isn't known, even when an older sync read it; the others go on."""
+    steam = FakeSteam()
+    load_tags(profile, steam, *([400] if known else []))
+    steam.fail = lambda request: 302 if request.url.path == "/app/400/" else None
+
+    report = applied(profile, steam, APPLY, [400, 620])
+
+    assert [fields["appid"] for fields in votes_sent(steam)] == ["620"]
+    assert (report.done, report.failed, report.unsent) == ([620], [], 1)
+    assert report.lines() == ["Applied the tag Puzzle to 1 app.", "1 app wasn't sent."]
+    assert not report.complete
+    assert ["/app/400/" in line for line in report.fetches.failed] == [True]
+
+
+@pytest.mark.parametrize("answer", [302, 200], ids=["no page", "signed out"])
+def test_a_run_that_reads_no_page_sends_nothing(profile: OpenProfile, answer: int) -> None:
+    """Without one page read, no app is called unchanged: none was sent."""
+    steam = FakeSteam()
+    load_tags(profile, steam)
+    page = "<script>g_AccountID = 0;</script>"
+    steam.fail = lambda request: (
+        httpx2.Response(answer, html=page) if request.url.path.startswith("/app/") else None
+    )
+
+    report = applied(profile, steam, APPLY, [400, 620])
+
+    assert votes_sent(steam) == []
+    assert (report.unsent, report.lines()) == (2, ["2 apps weren't sent."])
+    assert not report.complete
+
+
+def test_a_store_that_stops_between_pages_is_sent_nothing(profile: OpenProfile) -> None:
+    """The host takes nothing more, so no app is logged as sent, even those already read."""
+    steam = FakeSteam()
+    load_tags(profile, steam)
+    steam.fail = lambda request: (
+        httpx2.Response(429, headers={"Retry-After": "7200"})
+        if request.url.path == "/app/620/"
+        else None
+    )
+
+    report = applied(profile, steam, APPLY, [400, 620])
+
+    assert (votes_sent(steam), logged(profile)) == ([], [])
+    assert (report.unsent, len(report.fetches.stopped)) == (2, 1)
+
+
+def test_a_tag_the_page_doesnt_show_is_told(profile: OpenProfile) -> None:
+    """Steam said yes, and the page read right after doesn't have the tag: try again."""
+    answer = httpx2.Response(200, json={"tagid": PUZZLE, "name": "Puzzle"})
+    steam = FakeSteam()
+    load_tags(profile, steam)
+    steam.fail = failing("tagapp", 620, lambda: answer)
+
+    report = applied(profile, steam, APPLY, [620, 400])
+
+    assert (report.done, report.failed, report.misplaced) == ([620, 400], [], 1)
+    assert report.lines()[-1] == (
+        "Steam doesn't show 1 app tagged Puzzle by you, though it took the change: try again."
+    )
+    assert not report.complete
+
+
+def test_a_tag_isnt_blamed_on_a_page_not_read_again(profile: OpenProfile) -> None:
+    """An app whose page fails after the change is reported as that alone; the other is checked."""
+    steam = FakeSteam()
+    load_tags(profile, steam)
+    steam.fail = lambda request: (
+        302 if request.url.path == "/app/400/" and votes_sent(steam) else None
+    )
+
+    report = applied(profile, steam, APPLY, [400, 620])
+
+    assert (report.done, report.misplaced) == ([400, 620], 0)
+    assert len(report.fetches.failed) == 1
+    assert not report.complete
+
+
+def test_a_lock_after_a_tag_went_blames_no_app(profile: OpenProfile) -> None:
+    """A page read again but never loaded tells nothing, so no app is said to lack the tag."""
+    steam = FakeSteam()
+    load_tags(profile, steam)
+    event.listen(
+        profile.engine,
+        "checkout",
+        lambda connection, *_: connection.execute("PRAGMA busy_timeout = 0"),
+    )
+
+    with ExitStack() as held:
+        locks = iter([write_locked(profile.folder / DATABASE_FILE)])
+
+        def fail(request: httpx2.Request) -> None:
+            if votes_sent(steam) and request.url.path == "/app/620/":
+                for lock in locks:
+                    held.enter_context(lock)
+
+        steam.fail = fail
+        report = applied(profile, steam, APPLY, [620])
+
+    assert report.lines() == ["Applied the tag Puzzle to 1 app."]
+    assert logged(profile) == [("tag add", 620, "done")]
+    assert report.fetches.stopped == ["another program is writing this profile's files"]
+    assert (report.misplaced, report.complete) == (0, False)
+
+
+def test_an_app_whose_tags_no_model_reads_isnt_sent(profile: OpenProfile) -> None:
+    """Its page came, but what it says isn't known; the others go on."""
+    steam = FakeSteam()
+    load_tags(profile, steam)
+    odd = httpx2.Response(200, html=store_page(400, [{"name": "Puzzle"}]))
+    steam.fail = lambda request: odd if request.url.path == "/app/400/" else None
+
+    report = applied(profile, steam, APPLY, [400, 620])
+
+    assert [fields["appid"] for fields in votes_sent(steam)] == ["620"]
+    assert (report.done, report.unsent, report.complete) == ([620], 1, False)
+
+
+def test_a_new_tag_takes_the_id_steam_gives_it(profile: OpenProfile) -> None:
+    """The first app's answer names the tag, so that the next ones are sent the same."""
+    steam = FakeSteam()
+    load_tags(profile, steam)
+
+    report = applied(
+        profile, steam, Write(WriteAction.TAG_ADD, tag="Portals", create=True), [620, 400]
+    )
+
+    first, second = votes_sent(steam)
+    assert "tagid" not in first
+    assert second["tagid"] == str(steam.tags["Portals"])
+    assert (report.done, report.misplaced, report.complete) == ([620, 400], 0, True)
+
+
+def test_a_refused_tag_is_logged_and_tried_for_the_next_app(profile: OpenProfile) -> None:
+    """Steam's refusal names its number, and says nothing of a wishlist category."""
+    steam = FakeSteam()
+    load_tags(profile, steam)
+    steam.fail = failing("tagapp", 620, lambda: httpx2.Response(500, json="15"))
+
+    report = applied(
+        profile, steam, Write(WriteAction.TAG_ADD, tag="Portals", create=True), [620, 400]
+    )
+
+    assert report.lines() == [
+        "Applied the tag Portals to 1 app.",
+        "1 app failed: 620 Portal 2 (EResult 15).",
+    ]
+    assert logged(profile) == [
+        ("tag add", 620, "failed: EResult 15"),
+        ("tag add", 400, "done"),
+    ]
+
+
+def test_a_tag_gone_since_the_preview_changes_nothing(profile: OpenProfile) -> None:
+    """A tag known only from an app that had it, and no longer does, can't be named: it is told."""
+    steam = FakeSteam()
+    steam.tags["Portals"] = 900_000
+    steam.votes = {620: {"Portals": "applied"}}
+    load_tags(profile, steam, 620)
+    steam.votes = {}
+
+    report = applied(profile, steam, Write(WriteAction.TAG_REMOVE, tag="Portals"), [620])
+
+    assert (votes_sent(steam), report.lines()) == ([], ["1 app wasn't sent."])
+    assert report.fetches.stopped == [
+        "Steam lists no tag called Portals, and none read so far is yours"
+    ]
+    assert not report.complete
+
+
+def test_a_report_leaves_out_the_apps_without_the_tag(profile: OpenProfile) -> None:
+    """The run says so, and sends the others."""
+    steam = FakeSteam()
+    load_tags(profile, steam)
+
+    report = applied(profile, steam, REPORT, [620, 999])
+
+    assert [fields["appid"] for fields in votes_sent(steam)] == ["620"]
+    assert report.lines() == [
+        "Reported the tag Puzzle as wrong on 1 app.",
+        "1 app doesn't show the tag Puzzle, so there is none to report.",
+    ]
 
 
 def test_apply_fetches_before_and_after_and_logs_each_app(profile: OpenProfile) -> None:
@@ -1158,13 +1592,20 @@ def test_a_sync_after_a_cut_off_run_fetches_its_list(
         WriteAction.FOLLOW,
         WriteAction.IGNORE,
         WriteAction.CATEGORY_ADD,
+        WriteAction.TAG_ADD,
+        WriteAction.TAG_REPORT,
     }
     held = [] if adds else [620, 400]
     wishlist = {} if adds and action is not WriteAction.CATEGORY_ADD else {400: 1, 620: 2}
     coop = {7: FakeCategory("Co-op", set(held))}
-    steam = FakeSteam(wishlist=wishlist, categories=coop, followed=held, ignored=held)
+    vote = "reported" if action is WriteAction.TAG_UNREPORT else "applied"
+    votes = {appid: {"Puzzle": vote} for appid in held}
+    steam = FakeSteam(wishlist=wishlist, categories=coop, followed=held, ignored=held, votes=votes)
     load(profile, steam)
-    write = Write(action, category="Co-op")
+    load_tags(profile, steam, 620, 400)
+    with profile.engine.begin() as connection:  # only a tag an app shows is reported
+        connection.exec_driver_sql("INSERT INTO app_tag (appid, tagid) VALUES (400, 1664)")
+    write = Write(action, category="Co-op", tag="Puzzle")
 
     async def cancelling(request: httpx2.Request) -> httpx2.Response:
         answer = steam(request)
