@@ -263,6 +263,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   app is already without the tag.
 - `tag` doesn't read again an app read before when nothing seems to change there; the guide names the
   browser's **Sync this app**.
+- The browser's *Name* box offers a tag whose name is blank or holds a control character, which every
+  request refuses.
 - In a tag's preview, "1 of them was never read" can follow the sentence on the apps left out, so
   "them" is ambiguous.
 - A run on tags reads every app's page before its first vote, so a wide one that Steam refuses shows it
