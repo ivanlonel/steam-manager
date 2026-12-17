@@ -15,6 +15,7 @@ from hypothesis import strategies as st
 
 from steam_manager.answers import Kind
 from steam_manager.steam.account import (
+    SIGNED_OUT,
     achievement_progress,
     applied_tags,
     game_notes,
@@ -480,7 +481,12 @@ def test_a_page_without_the_apps_tags_is_a_failure(page: str) -> None:
 
 def test_apps_without_a_store_page_dont_stop_the_store() -> None:
     """Steam sends a delisted app's page home: each fails alone, however many come in a row."""
-    handler, requests = recorder(status=302)
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(302, headers={"Location": "https://store.steampowered.com/"})
+
     transport = transport_for(handler, FakeClock())
 
     async def ask_each() -> None:
@@ -491,6 +497,29 @@ def test_apps_without_a_store_page_dont_stop_the_store() -> None:
     asyncio.run(ask_each())
 
     assert len(requests) == FAILURE_STREAK_LIMIT + 1
+
+
+@pytest.mark.parametrize(
+    ("location", "reason"),
+    [
+        ("https://login.steampowered.com/jwt/refresh?redir=app%2F620", SIGNED_OUT),
+        ("https://store.steampowered.com/login/?redir=app%2F620", SIGNED_OUT),
+        ("/login/", SIGNED_OUT),
+        ("https://store.steampowered.com/agecheck/app/620/", "sent to another page"),
+        ("https://store.steampowered.com/app/400/Portal/", "sent to another page"),
+        (None, "sent to another page"),
+    ],
+)
+def test_a_page_sent_elsewhere_isnt_called_missing(location: str | None, reason: str) -> None:
+    """Only the store's home stands for no page: a login refuses the token, which ends a step."""
+    headers = {} if location is None else {"Location": location}
+    transport = transport_for(lambda _: httpx2.Response(302, headers=headers), FakeClock())
+
+    with pytest.raises(RequestFailedError) as caught:
+        asyncio.run(applied_tags(transport, GABEN, TOKEN, 620, language="english"))
+
+    assert caught.value.reason == reason
+    assert "redir" not in str(caught.value)
 
 
 SECRETS: Final = st.text(
