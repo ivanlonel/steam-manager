@@ -14,6 +14,7 @@ from sqlalchemy import Integer, Text, aggregate_order_by, and_, case, cast, func
 from sqlalchemy.orm import aliased
 
 from steam_manager.db.reports.scores import labelled, score_label
+from steam_manager.db.schema.account import WishlistCategory, WishlistItemCategory
 from steam_manager.db.schema.apps import App, AppText
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import (
@@ -23,12 +24,13 @@ from steam_manager.db.schema.classification import (
     AppGenre,
     AppInteractiveElement,
     AppManufacturer,
+    AppRatingDescriptor,
 )
 from steam_manager.db.schema.creators import AppCredit, Credit
 from steam_manager.db.schema.igdb import IgdbApp
 from steam_manager.db.schema.itad import ItadApp
 from steam_manager.db.schema.lookups import Anticheat, Genre, RatingAgency, StoreCategory
-from steam_manager.db.schema.offers import AppOffer, Offer, OfferPrice
+from steam_manager.db.schema.offers import AppOffer, Offer, OfferDiscount, OfferPrice
 from steam_manager.db.schema.relations import AppRelated
 from steam_manager.db.schema.reviews import AppReviewSummary, AppReviewTotal
 from steam_manager.db.schema.store_lists import AppSteamAward
@@ -43,16 +45,19 @@ if TYPE_CHECKING:
 
 __all__ = [
     "Store",
+    "active_discounts",
     "content_descriptors",
     "epoch",
     "genres",
     "itad_columns",
     "json_rows",
     "outside_columns",
+    "rating_descriptors",
     "related_ids",
     "store_categories",
     "store_columns",
     "tracking_columns",
+    "wishlist_categories",
 ]
 
 
@@ -283,6 +288,69 @@ def _json_true(column: SQLColumnExpression[bool | None]) -> ColumnElement[Any]:
     :return: ``true`` or ``false``, as JSON.
     """
     return func.json(case((column.is_(True), "true"), else_="false"))
+
+
+def wishlist_categories(appid: SQLColumnExpression[int]) -> ColumnElement[Any]:
+    """
+    List the wishlist categories an app is in.
+
+    :param appid: The app's appid in the report.
+    :return: Their names, in the categories' own order, as one JSON array.
+    """
+    return json_rows(
+        func.json_quote(WishlistCategory.name),
+        WishlistCategory.categoryid,
+        join(
+            WishlistItemCategory,
+            WishlistCategory,
+            WishlistCategory.categoryid == WishlistItemCategory.categoryid,
+        ),
+        WishlistItemCategory.appid == appid,
+    )
+
+
+def rating_descriptors(app: type[App]) -> ColumnElement[Any]:
+    """
+    List what an app's age rating warns of.
+
+    :param app: The app's alias.
+    :return: The agency's descriptors, in the store's order, as one JSON array.
+    """
+    return json_rows(
+        func.json_quote(AppRatingDescriptor.descriptor),
+        AppRatingDescriptor.position,
+        AppRatingDescriptor,
+        AppRatingDescriptor.appid == app.appid,
+    )
+
+
+def active_discounts(store: Store, home_country: str) -> ColumnElement[Any]:
+    """
+    List the discounts of an app's best offer, for an app the home store described.
+
+    :param store: The report's aliases.
+    :param home_country: The profile's home country, the only one whose discounts show.
+    :return: One JSON object per discount, as the store item writes them.
+    """
+    discount = func.json_object(
+        "discount_amount",
+        cast(OfferDiscount.discount_amount, Text),
+        "discount_description",
+        OfferDiscount.discount_description,
+        "discount_end_date",
+        epoch(OfferDiscount.discount_end_date),
+    )
+    return json_rows(
+        discount,
+        OfferDiscount.position,
+        OfferDiscount,
+        and_(
+            OfferDiscount.kind == store.best.kind,
+            OfferDiscount.id == store.best.id,
+            OfferDiscount.country == home_country,
+            store.app.store_country == home_country,
+        ),
+    )
 
 
 def related_ids(app: type[App], kind: str) -> ColumnElement[Any]:

@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Reports: `v_games` shows every column the database holds once per app after its own: the store data, the short texts, the three review summaries, the best offer and its home price, the other sources' figures, and the library, achievement, wishlist and ignored details.
 - Reports: `v_games` lists each app's tags, the heaviest first, its genres, store categories, content descriptors, and the languages of its interface, full audio and subtitles; the header filter offers the tags' and languages' names.
 - Reports: `v_applied_tags` lists the tags you applied to each app, or reported on it, and `v_games` shows the applied ones in `applied_tags`, which its header filters.
+- Reports: `v_games` lists every app on one of the account's lists or organized by you, those the store no longer describes too, and shows what only the lists' own reports had: wishlist categories, discounts, publishers, developers, franchises, demos, playtests, Steam awards and more.
 - Web interface: the pager offers 500, 1000, 2500, 5000 and 10000 rows a page, and All, which shows every row the filter keeps on one page, up to 5 million values.
 
 ### Changed
@@ -29,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Reports: `v_wishlist` orders the apps Steam keeps one number for, the unranked ones above all, by the date added and then the appid, as the store's page does, so its `original_sort_order` is the rank shown there.
 - Web interface: a grid opens on 100 rows a page instead of 50.
 - Web interface: a page carries only the columns the grid shows, so a large page of a wide report loads faster; showing a column reads the page again.
+- Web interface: a grid counts its rows without working out the columns the filter doesn't read, which makes `v_games` open faster.
+- Reports: in `v_games`, a game owned and never played shows 0 minutes instead of blanks, and an app without a name in the store takes the one your library gives it.
 
 ### Fixed
 

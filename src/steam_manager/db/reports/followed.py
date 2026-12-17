@@ -7,22 +7,20 @@ as 0 rather than blank for apps the catalog holds totals for.
 
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Text, and_, case, cast, func
+from sqlalchemy import case, func
 from sqlalchemy.orm import aliased
 
 from steam_manager.db.reports.scores import scores
 from steam_manager.db.reports.store_columns import (
     Store,
+    active_discounts,
     content_descriptors,
-    epoch,
     genres,
-    json_rows,
+    rating_descriptors,
     related_ids,
     store_columns,
 )
 from steam_manager.db.schema.account import FollowedApp, IgnoredApp
-from steam_manager.db.schema.classification import AppRatingDescriptor
-from steam_manager.db.schema.offers import OfferDiscount
 
 if TYPE_CHECKING:
     from sqlalchemy import SQLColumnExpression, Subquery
@@ -40,23 +38,8 @@ def catalog_columns(store: Store, home_country: str) -> dict[str, SQLColumnExpre
     :param home_country: The profile's home country, the only one whose discounts show.
     :return: The columns, in the tab's order.
     """
-    a, f, s, o, x, p = (
-        store.app,
-        store.filtered,
-        store.totals,
-        store.best,
-        store.offer,
-        store.price,
-    )
+    a, f, s, x, p = store.app, store.filtered, store.totals, store.offer, store.price
     in_catalog = s.appid.is_not(None)
-    discount = func.json_object(
-        "discount_amount",
-        cast(OfferDiscount.discount_amount, Text),
-        "discount_description",
-        OfferDiscount.discount_description,
-        "discount_end_date",
-        epoch(OfferDiscount.discount_end_date),
-    )
     return {
         "type": a.type,
         "is_listed": a.is_listed,
@@ -80,24 +63,9 @@ def catalog_columns(store: Store, home_country: str) -> dict[str, SQLColumnExpre
         "content_descriptorids": content_descriptors(store.listed),
         "demo_appid": related_ids(a, "demo"),
         "standalone_demo_appid": related_ids(a, "standalone_demo"),
-        "descriptors": json_rows(
-            func.json_quote(AppRatingDescriptor.descriptor),
-            AppRatingDescriptor.position,
-            AppRatingDescriptor,
-            AppRatingDescriptor.appid == a.appid,
-        ),
+        "descriptors": rating_descriptors(a),
         "interactive_elements": a.rating_interactive_elements,
-        "active_discounts": json_rows(
-            discount,
-            OfferDiscount.position,
-            OfferDiscount,
-            and_(
-                OfferDiscount.kind == o.kind,
-                OfferDiscount.id == o.id,
-                OfferDiscount.country == home_country,
-                a.store_country == home_country,
-            ),
-        ),
+        "active_discounts": active_discounts(store, home_country),
         "recurrence_info.packageid": x.renewal_id,
         "recurrence_info.billing_agreement_type": x.billing_agreement_type,
         "recurrence_info.renewal_time_unit": x.renewal_time_unit,

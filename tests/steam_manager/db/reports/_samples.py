@@ -247,6 +247,39 @@ FULL_GAME: Final[Sample] = {
 }
 """A Brazilian full entry with every store column filled, and an app sold as a bundle."""
 
+OWNED: Final[Sample] = {
+    **FULL_GAME,
+    "owned_game": [
+        {"appid": 70, "library_name": "Half-Life", "has_workshop": 0, "has_dlc": 0},
+        {
+            "appid": 620,
+            "library_name": "Portal 2",
+            "sort_as": "Portal Two",
+            "has_workshop": 1,
+            "has_market": 0,
+            "has_dlc": 1,
+            "has_community_visible_stats": 1,
+            "has_leaderboards": 1,
+            "family_shared": 1,
+        },
+    ],
+    "playtime": [
+        {
+            "appid": 620,
+            "last_playtime": "2025-11-24 16:00:00",
+            "playtime_forever": 600,
+            "playtime_deck_forever": 120,
+            "playtime_windows_forever": 480,
+            "playtime_linux_forever": 0,
+            "playtime_mac_forever": 0,
+            "playtime_2weeks": 30,
+            "playtime_disconnected": 5,
+        },
+    ],
+    "private_app": [{"appid": 70}],
+}
+"""Two owned apps: one private and never played, one family-shared and played."""
+
 FALLBACK_ONLY: Final[Sample] = {
     **LOOKUPS,
     "app": [{"appid": 10, "name": "Counter-Strike", "store_country": "US", "success": 1}],

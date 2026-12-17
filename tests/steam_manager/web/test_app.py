@@ -370,7 +370,7 @@ def test_values_lists_a_list_columns_names(client: TestClient, profile: WebProfi
     assert answer.status_code == 200
     assert answer.json() == {"values": ["Co-op", "Later"]}
     assert client.get(f"/p/{STEAMID}/values/v_games/name").status_code == 400
-    assert client.get(f"/p/{STEAMID}/values/v_games/wishlist_categories").status_code == 400
+    assert client.get(f"/p/{STEAMID}/values/v_games/publishers").status_code == 400
 
 
 def test_columns_are_kept(client: TestClient, profile: WebProfile) -> None:

@@ -1910,16 +1910,32 @@ The owner's decisions of 2026-12-15 (milestone 3, part 6):
   `igdb_app` and `itad_app` (`itad_game_id`; not `country`), `owned_game`, `playtime`, whether the
   app is private (`is_private`), `achievement_progress` as `achievements_*`, `wishlist_item` as
   `wishlist_*` and `ignored_app` as `ignored_*`. Values show as stored, blank where the table has
-  no row. Lookups behind foreign keys, such as `rating_type`, stay out: they describe the agency
-  or the software, not the app. Two sets of columns naming the same column fail the build, never
-  one replacing the other (builder's calls: the order, the prefixes, the lookups).
+  no row. Two sets of columns naming the same column fail the build, never
+  one replacing the other (builder's calls: the order, the prefixes).
 - `v_games` ends with the lists the owner chose, each blank when the app has none: `tags`, a JSON
   array of the tags' names, the heaviest first (then by `tagid`); `applied_tags`, the same of the tags the user
   applied, by name and without the reported ones (milestone 4, part 4); `genres`, `store_categories` and
   `content_descriptorids` as the other reports show them; and `interface_languages`,
   `full_audio_languages` and `subtitle_languages`, JSON arrays of the names of the languages the app
   supports that way, in Steam's order of languages. A tag or language without a name is left out.
-  Credits and related apps stay out.
+
+The owner's decisions of 2026-12-17 ([Presets](#presets)), by which `v_games` can stand in for the account's lists:
+
+- It lists every **account app**, with review totals or without, such as one the store no longer describes or no sync has
+  fetched. One without a name in the store takes the one its library gives. `review_count` is blank,
+  not 0, where there are no totals.
+- After the languages come the facts only the lists had, each with its values: `wishlist_categories`, `hist_positive`,
+  `hist_negative`, `active_discounts`, `publishers`, `developers`, `franchises`, `manufacturers`, `demos`,
+  `standalone_demos`, `playtests`, `dlc_parent_appids`, `related_f2p_appid`, `related_f2p_header_text`,
+  `related_f2p_description_text`, `season_pass_appid`, `interactive_elements`, `rating_type`, `steam_awards`,
+  `available_documents`, `genreids`, `anticheat_name_loc` and `rating_descriptors`. The lists' other columns are there under
+  the names of the tables' columns, such as `followed` for `is_followed`, or follow from them, such as `packageid` from
+  `offer_kind` and `offer_id`. The parity test names each.
+- An owned app never played shows 0 in each count of minutes, `playtime_2weeks` included. Its dates stay blank, and so do the
+  minutes of an app neither owned nor played.
+- The grid counts a report's rows through a `LIMIT`, so that SQLite leaves out the columns and joins the filter doesn't read:
+  it won't merge a query that ends in an `ORDER BY` into a count. On the owner's catalog of 224,943 apps the count of
+  `v_games` fell from 348 to 67 ms, and an export of every column grew from 9 to 17 seconds (builder's call).
 
 ### Loader
 

@@ -220,6 +220,22 @@ def test_read_page_reads_only_the_columns_asked(reader: Engine) -> None:
     assert found.total == 5
 
 
+def test_read_page_counts_without_working_out_the_columns(tmp_path: Path) -> None:
+    """A wide report's column neither shown nor filtered costs nothing: here, it would fail."""
+    padding = ", ".join(f"0 AS c{number}" for number in range(64))
+    reader = made_reader(
+        tmp_path,
+        "CREATE TABLE t (n INTEGER PRIMARY KEY, x INTEGER)",
+        "INSERT INTO t VALUES (1, -9223372036854775808), (2, 5), (3, 6)",
+        f"CREATE VIEW wide AS SELECT {padding}, n, abs(x) AS distance FROM t ORDER BY n",  # noqa: S608  # the test's own
+    )
+
+    found = read_page(reader, "wide", columns=["n"], where="n < 3", order="", page=1, size=100)
+
+    reader.dispose()
+    assert (found.total, found.rows) == (2, [(1,), (2,)])
+
+
 def test_read_page_refuses_an_unknown_column(reader: Engine) -> None:
     """A column the table doesn't have is refused, not read as a string, as SQLite would."""
     with pytest.raises(QueryError, match="t has no column 'nope'"):
