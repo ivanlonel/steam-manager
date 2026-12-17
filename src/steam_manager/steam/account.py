@@ -1,5 +1,7 @@
 """Ask Steam what only a signed-in account can read: its library, play times and own lists."""
 
+import json
+import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
@@ -13,6 +15,7 @@ from steam_manager.steam.webapi import (
     report_unknown,
     response_answer,
 )
+from steam_manager.transport import RequestFailedError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, MutableSet, Sequence
@@ -26,7 +29,9 @@ __all__ = [
     "ACCOUNT_INTERVAL",
     "ACHIEVEMENTS_BATCH",
     "MEMBERSHIPS_PAGE",
+    "SIGNED_OUT",
     "achievement_progress",
+    "applied_tags",
     "game_notes",
     "games_with_notes",
     "last_played_times",
@@ -44,6 +49,11 @@ ACHIEVEMENTS_BATCH: Final = 100
 """The most apps one ``GetAchievementsProgress`` request may ask about."""
 MEMBERSHIPS_PAGE: Final = 1000
 """The page size asked of ``GetWishlistSortedFiltered``, which may answer every item anyway."""
+SIGNED_OUT: Final = "signed out: the token was refused"
+"""Why a store page isn't the account's: every page after it would be refused alike."""
+
+_ELSEWHERE: Final = 302
+"""The status of an app without a store page of its own: Steam sends a delisted one's home."""
 
 
 async def owned_games(transport: Transport, steamid: int, token: str, *, language: str) -> Answer:
@@ -345,3 +355,82 @@ async def store_userdata(transport: Transport, steamid: int, token: str) -> Answ
         check=_signed_in,
     )
     return response_answer(Kind.STORE_USERDATA, response, key=str(steamid))
+
+
+def _is_the_accounts(response: httpx2.Response) -> str | None:
+    """
+    Tell an account's store page from a signed-out one, which lists no tag of the user's.
+
+    :param response: The answer.
+    :return: ``None`` when it is the account's, or no page at all, else what is wrong with it.
+    """
+    if response.is_success and not re.search(r"\bg_AccountID\s*=\s*[1-9]", response.text):
+        return SIGNED_OUT
+    return None
+
+
+def _own_tags(page: str, appid: int) -> list[object] | None:
+    """
+    Read the user's own tags out of a store page, which hands them to its tagging script.
+
+    The script's call is ``InitAppTagModal(appid, [the app's tags], [the user's], …)``. The lists
+    are read as JSON, since a tag's name can hold what would end one.
+
+    :param page: The page.
+    :param appid: The app it should be about.
+    :return: The tags, or ``None`` when the page gives none to read.
+    """
+    script = re.search(rf"\bInitAppTagModal\(\s*{appid}\s*,\s*", page)
+    if script is None:
+        return None
+    decoder = json.JSONDecoder()
+    try:
+        _, end = decoder.raw_decode(page, script.end())
+        comma = re.compile(r"\s*,\s*").match(page, end)
+        mine, _ = decoder.raw_decode(page, comma.end() if comma else end)
+    except ValueError:
+        return None
+    return mine if isinstance(mine, list) else None
+
+
+async def applied_tags(
+    transport: Transport, steamid: int, token: str, appid: int, *, language: str
+) -> Answer:
+    """
+    Fetch the tags an account applied to one app, or reported on it, from the app's store page.
+
+    Of the page, which holds tokens and the account's name, the answer keeps those tags alone.
+
+    :param transport: Sends the request.
+    :param steamid: The account's SteamID64.
+    :param token: Its access token, sent in the login cookie.
+    :param appid: The app.
+    :param language: Steam's name for the language of the tags' names, such as ``english``.
+    :return: The answer, keyed by *appid*.
+    :raise RequestFailedError: When the store has no page for the app, or one without its tags,
+        as for an app it doesn't sell in the account's country. It is asked once, and counts for
+        nothing in the host's failures in a row: the next app's page may well be there.
+    """
+    url = f"{STORE}/app/{appid}/"
+    response = await transport.get(
+        url,
+        interval=ACCOUNT_INTERVAL,
+        params={"l": language},
+        headers={"Cookie": f"steamLoginSecure={steamid}%7C%7C{token}"},
+        allow=(_ELSEWHERE,),
+        check=_is_the_accounts,
+    )
+    arrived = datetime.now(UTC)
+    gone = response.status_code == _ELSEWHERE
+    tags = None if gone else _own_tags(response.text, appid)
+    if tags is None:
+        raise RequestFailedError(
+            response.request.method,
+            url,
+            status=response.status_code,
+            reason="no store page of its own" if gone else "no tags on the page",
+            attempts=1,
+        )
+    return item_answer(
+        Kind.APPLIED_TAGS, {"user_tags": tags}, key=str(appid), country="", fetched_at=arrived
+    )

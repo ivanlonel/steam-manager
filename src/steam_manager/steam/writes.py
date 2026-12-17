@@ -3,7 +3,7 @@
 import json
 import secrets
 from dataclasses import dataclass, field
-from enum import IntEnum
+from enum import IntEnum, StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, NamedTuple, Self
 
@@ -24,6 +24,7 @@ __all__ = [
     "IgnoreReason",
     "Sorted",
     "StoreLogin",
+    "TagVote",
     "WriteRefusedError",
     "add_to_wishlist",
     "follow",
@@ -59,6 +60,15 @@ class IgnoreReason(IntEnum):
     def label(self) -> str:
         """The reason in words, as the database keeps it."""
         return self.name.lower().replace("_", " ")
+
+
+class TagVote(StrEnum):
+    """What the user told Steam of a tag on an app, as the database keeps it."""
+
+    APPLIED = "applied"
+    """It fits the app: the user applied it."""
+    REPORTED = "reported"
+    """It is wrong for the app: the user reported it."""
 
 
 @dataclass(frozen=True, slots=True)

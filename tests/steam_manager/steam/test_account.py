@@ -16,6 +16,7 @@ from hypothesis import strategies as st
 from steam_manager.answers import Kind
 from steam_manager.steam.account import (
     achievement_progress,
+    applied_tags,
     game_notes,
     games_with_notes,
     last_played_times,
@@ -26,8 +27,9 @@ from steam_manager.steam.account import (
     wishlist_categories,
     wishlist_memberships,
 )
-from steam_manager.transport import RequestFailedError
+from steam_manager.transport import FAILURE_STREAK_LIMIT, MAX_RETRIES, RequestFailedError
 from tests._fakes import FakeClock, recorder, transport_for
+from tests.steam_manager._steam import Item, store_page
 from tests.steam_manager._tokens import fake_token
 
 if TYPE_CHECKING:
@@ -416,6 +418,81 @@ def test_a_userdata_page_that_isnt_json_is_a_failure() -> None:
         asyncio.run(store_userdata(transport_for(handler, FakeClock()), GABEN, TOKEN))
 
 
+MINE: Final[list[Item]] = [
+    {"tagid": 1664, "name": "Puzzle", "browseable": True, "is_reported": False},
+    {"tagid": 99, "name": 'Odd "], [" name/', "browseable": False, "is_reported": True},
+]
+"""The user's own tags as a store page lists them, one with what would end a list in its name."""
+
+
+def test_applied_tags_come_from_the_signed_in_store_page() -> None:
+    """Only the user's own tags are archived, not the app's, nor the token the page holds too."""
+    shown: list[Item] = [{"tagid": 19, "name": "Action ], [", "count": 7, "browseable": True}]
+    handler, requests = recorder(text=store_page(620, MINE, shown=shown, token=TOKEN))
+
+    answer = asyncio.run(
+        applied_tags(transport_for(handler, FakeClock()), GABEN, TOKEN, 620, language="brazilian")
+    )
+
+    assert str(requests[0].url) == "https://store.steampowered.com/app/620/?l=brazilian"
+    assert requests[0].headers["Cookie"] == f"steamLoginSecure={GABEN}%7C%7C{TOKEN}"
+    assert (answer.kind, answer.key, answer.country) == (Kind.APPLIED_TAGS, "620", "")
+    assert json.loads(answer.body) == {"user_tags": MINE}
+
+
+def test_a_signed_out_page_is_no_empty_list() -> None:
+    """A page that isn't the account's lists no tag of the user's: a failure, tried again."""
+    handler, requests = recorder(text=store_page(620, [], signed_in=False))
+
+    with pytest.raises(RequestFailedError, match="signed out"):
+        asyncio.run(
+            applied_tags(
+                transport_for(handler, FakeClock()), GABEN, TOKEN, 620, language="english"
+            )
+        )
+
+    assert len(requests) == MAX_RETRIES + 1
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "<script>g_AccountID = 22202;</script>",
+        store_page(400, MINE),
+        store_page(620, MINE).partition("is_reported")[0],
+        store_page(620, []).replace("[]", "null"),
+    ],
+    ids=["no call", "another app's", "cut short", "no list"],
+)
+def test_a_page_without_the_apps_tags_is_a_failure(page: str) -> None:
+    """A page that gives no tags to read is told by its app's address, and asked once."""
+    handler, requests = recorder(text=page)
+
+    with pytest.raises(RequestFailedError, match=r"/app/620/ failed: no tags on the page"):
+        asyncio.run(
+            applied_tags(
+                transport_for(handler, FakeClock()), GABEN, TOKEN, 620, language="english"
+            )
+        )
+
+    assert len(requests) == 1
+
+
+def test_apps_without_a_store_page_dont_stop_the_store() -> None:
+    """Steam sends a delisted app's page home: each fails alone, however many come in a row."""
+    handler, requests = recorder(status=302)
+    transport = transport_for(handler, FakeClock())
+
+    async def ask_each() -> None:
+        for appid in range(1, FAILURE_STREAK_LIMIT + 2):
+            with pytest.raises(RequestFailedError, match="no store page"):
+                await applied_tags(transport, GABEN, TOKEN, appid, language="english")
+
+    asyncio.run(ask_each())
+
+    assert len(requests) == FAILURE_STREAK_LIMIT + 1
+
+
 SECRETS: Final = st.text(
     alphabet=string.ascii_letters + string.digits + string.punctuation, min_size=16
 ).map(lambda text: f"secret-{text}")
@@ -429,6 +506,7 @@ def test_no_token_in_a_failure(token: str) -> None:
     for fetch in (
         owned_games(transport_for(refused, FakeClock()), GABEN, token, language="english"),
         store_userdata(transport_for(refused, FakeClock()), GABEN, token),
+        applied_tags(transport_for(refused, FakeClock()), GABEN, token, 620, language="english"),
     ):
         with pytest.raises(RequestFailedError) as caught:
             asyncio.run(fetch)

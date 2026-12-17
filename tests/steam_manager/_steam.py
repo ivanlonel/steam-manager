@@ -85,6 +85,47 @@ def sold(appid: int, **fields: object) -> Item:
     } | fields
 
 
+def store_page(
+    appid: int,
+    mine: Sequence[Item],
+    *,
+    shown: Sequence[Item] = (),
+    signed_in: bool = True,
+    token: str = TOKEN,
+) -> str:
+    """
+    Write what matters of an app's store page: who is signed in, and what its tagging script gets.
+
+    A page signed out makes the same call, with no tag of the user's, as a copy of 620's kept by
+    the Web Archive does (read 2026-12-17).
+
+    :param appid: The app.
+    :param mine: The user's own tags, as the page lists them.
+    :param shown: The app's tags, as the page lists them.
+    :param signed_in: Whether the page is an account's.
+    :param token: A token the page also holds, as a signed-in one does.
+    :return: The page.
+    """
+    lists = [json.dumps(list(tags)).replace("/", r"\/") for tags in (shown, mine)]
+    account, name = (22202, "a-login-name") if signed_in else (0, "")
+    return f"""<!DOCTYPE html>
+<html><body>
+<script>g_AccountID = {account};</script>
+<div id="application_config" data-account="{name}" data-store_token="{token}"></div>
+<script type="text/javascript">
+    $J( function() {{
+        InitAppTagModal( {appid},
+            {lists[0]},
+            {lists[1]},
+            "1_5_9__410",
+            "1_5_9__411",
+            null,
+            false       );
+    }});
+</script>
+</body></html>"""
+
+
 @dataclass
 class FakeCategory:
     """A wishlist category, as the fake Steam keeps it."""
@@ -114,6 +155,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         owned: Sequence[int] | None = None,
         ignored: Sequence[int] | Mapping[int, int] | None = None,
         private: Sequence[int] | None = None,
+        votes: Mapping[int, Mapping[str, str]] | None = None,
         envelope: Mapping[str, object] | None = None,
         token: str = TOKEN,
         fail: Callable[[httpx2.Request], int | httpx2.Response | None] | None = None,
@@ -135,6 +177,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         :param ignored: The ignored apps, each with Steam's number for why, 0 for a list without
             them; the recorded ones when ``None``.
         :param private: The private apps; the recorded ones when ``None``.
+        :param votes: By app, the names of the tags the user applied or reported there, each with
+            ``applied`` or ``reported``.
         :param envelope: Fields sent beside the items of every ``GetItems`` and
             ``GetAchievementsProgress`` answer.
         :param token: The access token it accepts.
@@ -160,10 +204,19 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         self.ignored: dict[int, int] | None = None
         """Why each ignored app is, by Steam's number; the recorded ones when ``None``."""
         if ignored is not None:
-            reasons = ignored if isinstance(ignored, Mapping) else dict.fromkeys(ignored, 0)
-            self.ignored = dict(reasons)
+            self.ignored = dict(
+                ignored if isinstance(ignored, Mapping) else dict.fromkeys(ignored, 0)
+            )
         self.private = private
         """The private apps; the recorded ones when ``None``."""
+        self.votes: dict[int, dict[str, str]] = {
+            appid: dict(tags) for appid, tags in (votes or {}).items()
+        }
+        """By app, the user's own tags there, each ``applied`` or ``reported``."""
+        self.tags: dict[str, int] = {
+            tag["name"]: tag["tagid"] for tag in (recorded("tags.json") or {})["response"]["tags"]
+        }
+        """Each tag's id, by its name."""
         self.envelope: dict[str, object] = dict(envelope or {})
         """Fields sent beside the items of every batched answer the sync asks."""
         self.token = token
@@ -202,16 +255,40 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             return status
         if status is not None:
             return httpx2.Response(status, json={"response": {}})
-        if path == "/dynamicstore/userdata/":
-            if not request.headers.get("Cookie", "").endswith(f"%7C%7C{self.token}"):
-                return httpx2.Response(200, json=recorded("account/store_userdata_refused.json"))
+        cookie = request.headers.get("Cookie", "")
+        signed_in = cookie.endswith(f"%7C%7C{self.token}")
+        if request.url.host == "store.steampowered.com" and path.startswith("/app/"):
+            answer = self._store_page(int(path.split("/")[2]), signed_in=signed_in)
+        elif path == "/dynamicstore/userdata/" and not signed_in:
+            answer = httpx2.Response(200, json=recorded("account/store_userdata_refused.json"))
         elif params.get("access_token", self.token) != self.token:
-            return httpx2.Response(
-                401, html="<html><head><title>401 Unauthorized</title></head></html>"
-            )
-        if (written := self._write(path, params, request.headers.get("Cookie", ""))) is not None:
-            return written
-        return httpx2.Response(200, json=self._answer(path, params))
+            page = "<html><head><title>401 Unauthorized</title></head></html>"
+            answer = httpx2.Response(401, html=page)
+        elif (written := self._write(path, params, cookie)) is not None:
+            answer = written
+        else:
+            answer = httpx2.Response(200, json=self._answer(path, params))
+        return answer
+
+    def _store_page(self, appid: int, *, signed_in: bool) -> httpx2.Response:
+        """
+        Make an app's store page, with the user's own tags when it is theirs.
+
+        :param appid: The app.
+        :param signed_in: Whether the login cookie holds the token.
+        :return: The answer.
+        """
+        mine: list[Item] = [
+            {
+                "tagid": self.tags[name],
+                "name": name,
+                "browseable": True,
+                "is_reported": vote == "reported",
+            }
+            for name, vote in self.votes.get(appid, {}).items()
+        ]
+        page = store_page(appid, mine if signed_in else [], signed_in=signed_in, token=self.token)
+        return httpx2.Response(200, html=page)
 
     def _write(self, path: str, params: Mapping[str, Any], cookie: str) -> httpx2.Response | None:
         """
@@ -393,7 +470,23 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
 
         :return: The appids.
         """
-        return [int(path.split("/")[2]) for path, _ in self.asked if path.startswith("/app/")]
+        return [
+            int(path.split("/")[2])
+            for path, _ in self.asked
+            if path.startswith("/app/") and path.endswith("/v2")
+        ]
+
+    def pages_asked(self) -> list[int]:
+        """
+        List the apps whose store page was read, in order.
+
+        :return: The appids.
+        """
+        return [
+            int(path.split("/")[2])
+            for path, _ in self.asked
+            if path.startswith("/app/") and not path.endswith("/v2")
+        ]
 
     def igdb_asked(self) -> list[list[int]]:
         """

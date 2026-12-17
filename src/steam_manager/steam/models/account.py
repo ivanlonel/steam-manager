@@ -6,6 +6,8 @@ from steam_manager.steam.models.base import SteamModel
 
 __all__ = [
     "AchievementProgressItem",
+    "AppliedTagItem",
+    "AppliedTagsAnswer",
     "FollowedAppsAnswer",
     "FollowedAppsResponse",
     "GameNote",
@@ -411,3 +413,23 @@ class GameNotesAnswer(SteamModel):
 
     response: GameNotesResponse | None = None
     """The notes."""
+
+
+class AppliedTagItem(SteamModel):
+    """A tag the user applied to an app, or reported on it, as the app's store page lists it."""
+
+    tagid: int | None = None
+    """The tag."""
+    name: str | None = None
+    """Its name, in the language the page was asked in."""
+    browseable: bool | None = None
+    """Whether the store has a page of the apps with it: nothing of the user's, so not stored."""
+    is_reported: bool | None = None
+    """Whether the user reported it as wrong for the app, rather than applied it."""
+
+
+class AppliedTagsAnswer(SteamModel):
+    """The user's own tags on one app, which is all that is archived of the app's store page."""
+
+    user_tags: tuple[AppliedTagItem, ...]
+    """The tags."""
