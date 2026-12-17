@@ -29,6 +29,7 @@ def steam_writes() -> Report:
         "reason": SteamWrite.reason,
         "rank": SteamWrite.rank,
         "category": SteamWrite.category,
+        "tag": SteamWrite.tag,
         "outcome": SteamWrite.outcome,
         "before": SteamWrite.before,
     }
