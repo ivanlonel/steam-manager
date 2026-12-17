@@ -1,7 +1,8 @@
 """Tests for reading a page of a table or a report, filtered and ordered by the user."""
 
 import time
-from typing import TYPE_CHECKING
+from contextlib import closing
+from typing import TYPE_CHECKING, Final
 
 import pytest
 from sqlalchemy import (
@@ -19,6 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import DatabaseError, OperationalError
 
 from steam_manager.browse.grid import (
+    BUILT_IN,
     DEFAULT_COLUMNS,
     EVERY_ROW,
     LIST_COLUMNS,
@@ -30,6 +32,7 @@ from steam_manager.browse.grid import (
     column_filter,
     filtered_appids,
     grid_columns,
+    grid_presets,
     guarded,
     list_values,
     open_reader,
@@ -40,13 +43,21 @@ from steam_manager.browse.grid import (
 )
 from steam_manager.browse.sql import FragmentError, QueryError
 from steam_manager.db.reports import create_views, reports
+from steam_manager.presets import GridPreset
+from steam_manager.profiles import Settings
+from steam_manager.steam.community import INDIVIDUAL_BASE
 from tests.steam_manager._database import first_opened
+from tests.steam_manager.db.reports._parity import report_database
+from tests.steam_manager.db.reports._samples import OWNED as OWNED_APPS
+from tests.steam_manager.db.reports._samples import TRACKED
 
 if TYPE_CHECKING:
     from collections.abc import Generator
     from pathlib import Path
 
     from sqlalchemy import Engine
+
+    from tests.steam_manager.db.reports._parity import Sample
 
 ROWS = 7
 """The rows of the test table: n from 1 to 7."""
@@ -771,3 +782,74 @@ def test_sorted_appids_refuses_unknown_names(listed: Engine) -> None:
     """A name that is neither a table nor a view never reaches SQL."""
     with pytest.raises(QueryError, match="no table or report"):
         sorted_appids(listed, "nope", order="appid", ties="place")
+
+
+LISTS: Final[Sample] = {
+    **OWNED_APPS,  # 70 and 620
+    "followed_app": [{"appid": 620}],
+    "ignored_app": [{"appid": 70, "reason": "owned elsewhere"}],
+    **TRACKED,  # 620
+    "custom_list_app": [*TRACKED["custom_list_app"], {"custom_list": "Co-op", "appid": 999}],
+    "playtime": [*OWNED_APPS["playtime"], {"appid": 625, "playtime_forever": 12}],  # not owned
+}
+"""Apps on each of the account's lists, and 999 in a custom list alone, which no sync fetched."""
+
+
+def test_built_in_presets_keep_what_their_reports_listed(tmp_path: Path) -> None:
+    """Each built-in preset of v_games keeps the apps of the report it stands for, in its order."""
+    views = {
+        "Owned": "v_owned",
+        "Ignored": "v_ignored",
+        "Followed": "v_followed",
+        "Tracked": "v_tracked",
+    }
+    with closing(report_database(tmp_path, LISTS, home_country="BR")) as connection:
+        games = {
+            name
+            for (name,) in connection.execute("SELECT name FROM pragma_table_xinfo('v_games')")
+        }
+        found = {}
+        for name, view in views.items():
+            preset = BUILT_IN["v_games"][name]
+            kept = select_text(
+                "v_games", columns=["appid"], where=preset.where, order=preset.order
+            )
+            listed = f"SELECT appid FROM {view}"  # noqa: S608  # the test's own names
+            found[name] = (
+                connection.execute(kept).fetchall(),
+                connection.execute(listed).fetchall(),
+            )
+            assert set(preset.columns) <= games, name
+
+    assert found == {
+        "Owned": ([(70,), (620,)],) * 2,
+        "Ignored": ([(70,)],) * 2,
+        "Followed": ([(620,)],) * 2,
+        "Tracked": ([(620,), (999,)],) * 2,
+    }
+    assert set(BUILT_IN) == {"v_games"}
+
+
+def test_grid_presets_offer_the_built_in_ones_first() -> None:
+    """A grid's presets are its built-in ones, then the user's, each set in its names' order."""
+    settings = Settings(
+        steamid=INDIVIDUAL_BASE + 1,
+        home_country="BR",
+        grid_presets=frozendict(
+            {
+                "v_games": frozendict({"short": GridPreset(where="1"), "Long": GridPreset()}),
+                "t": frozendict({"Mine": GridPreset(order="n")}),
+            }
+        ),
+    )
+
+    assert list(grid_presets(settings, "v_games")) == [
+        "Followed",
+        "Ignored",
+        "Owned",
+        "Tracked",
+        "Long",
+        "short",
+    ]
+    assert grid_presets(settings, "t") == {"Mine": GridPreset(order="n")}
+    assert grid_presets(settings, "v_wishlist") == {}

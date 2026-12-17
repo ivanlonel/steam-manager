@@ -22,6 +22,7 @@ from steam_manager.browse.sql import FragmentError, QueryError, check_fragment, 
 from steam_manager.db.schema import Flag, SteamBase
 from steam_manager.db.user_tables import UserBase
 from steam_manager.export import exportable
+from steam_manager.presets import GridPreset
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping, Sequence
@@ -33,9 +34,11 @@ if TYPE_CHECKING:
     from sqlalchemy.types import TypeEngine
 
     from steam_manager.db.reports.scores import Report
+    from steam_manager.profiles import Settings
 
 __all__ = [
     "ALL_CELLS",
+    "BUILT_IN",
     "DEFAULT_COLUMNS",
     "DEFAULT_PAGE_SIZE",
     "EVERY_ROW",
@@ -49,6 +52,7 @@ __all__ = [
     "column_filter",
     "filtered_appids",
     "grid_columns",
+    "grid_presets",
     "guarded",
     "list_values",
     "open_reader",
@@ -161,6 +165,52 @@ DEFAULT_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     }
 )
 """The columns a report shows until the user chooses; a grid not named here shows them all."""
+
+BUILT_IN: Final[Mapping[str, Mapping[str, GridPreset]]] = MappingProxyType(
+    {
+        "v_games": MappingProxyType(
+            {
+                "Followed": GridPreset(where="followed", columns=_with_tail(("appid", "name"))),
+                "Ignored": GridPreset(
+                    where="ignored", columns=_with_tail(("appid", "name", "ignored_reason"))
+                ),
+                "Owned": GridPreset(
+                    where="owned",
+                    columns=_with_tail(("appid", "name", "playtime_forever", "last_playtime")),
+                ),
+                "Tracked": GridPreset(
+                    where="tracking_status IS NOT NULL OR custom_lists IS NOT NULL",
+                    columns=_with_tail(
+                        (
+                            "appid",
+                            "name",
+                            "tracking_status",
+                            "tracking_status_changed",
+                            "custom_lists",
+                        )
+                    ),
+                ),
+            }
+        )
+    }
+)
+"""The presets steam-manager brings, by grid, then by name; they can be copied, not changed."""
+
+
+def grid_presets(settings: Settings, name: str) -> dict[str, GridPreset]:
+    """
+    List a grid's presets: those steam-manager brings, then the user's, each set by name.
+
+    :param settings: The profile's settings, which hold the user's.
+    :param name: The grid.
+    :return: The presets, by name.
+    """
+    sets: tuple[Mapping[str, GridPreset], ...] = (
+        BUILT_IN.get(name, {}),
+        settings.grid_presets.get(name, {}),
+    )
+    return {key: kept[key] for kept in sets for key in sorted(kept, key=str.casefold)}
+
 
 _COLUMNS: Final = text(
     "SELECT name, type FROM pragma_table_xinfo(:name) WHERE hidden != 1 ORDER BY cid"

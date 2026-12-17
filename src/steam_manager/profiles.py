@@ -32,6 +32,7 @@ from steam_manager.db.schema.progress import LoadedArchive
 from steam_manager.db.steam_schema import ensure_steam_schema
 from steam_manager.db.user_schema import upgrade_user_tables
 from steam_manager.loader import LoadReport, load, rebuild
+from steam_manager.presets import ChartPreset, GridPreset, Ranking
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.store import API_LANGUAGES
 
@@ -50,7 +51,6 @@ __all__ = [
     "REPLACE_SECONDS",
     "SETTINGS_FILE",
     "OpenProfile",
-    "Ranking",
     "Settings",
     "SettingsError",
     "create_profile",
@@ -164,17 +164,6 @@ def _aged(kind: Kind) -> Kind:
     return kind
 
 
-class Ranking(BaseModel):
-    """How a profile ranks its wishlist: the sort, and the ranks whose apps stay."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    by: str
-    """The SQL ORDER BY over the wishlist's report, such as ``wilson_score DESC``."""
-    keep: str = ""
-    """The ranks whose apps stay where they are, such as ``1-20,101-150``; empty for none."""
-
-
 class Settings(BaseModel):
     """What a profile is about, and how its sync behaves."""
 
@@ -203,6 +192,18 @@ class Settings(BaseModel):
     """The columns the user chose to show in each grid, in order; others show their defaults."""
     ranking: Ranking | None = Field(default=None, exclude_if=lambda ranking: ranking is None)
     """The ranking last sent to Steam, which the next one starts from."""
+    grid_presets: frozendict[str, frozendict[str, GridPreset]] = Field(
+        default_factory=frozendict, exclude_if=lambda presets: not presets
+    )
+    """The user's presets of each grid, by its name, then by theirs."""
+    chart_presets: frozendict[str, frozendict[str, ChartPreset]] = Field(
+        default_factory=frozendict, exclude_if=lambda presets: not presets
+    )
+    """The user's presets of each grid's chart, by the grid's name, then by theirs."""
+    ranking_presets: frozendict[str, frozendict[str, Ranking]] = Field(
+        default_factory=frozendict, exclude_if=lambda presets: not presets
+    )
+    """The user's rankings, under ``v_wishlist``, by their name."""
 
     @field_validator("home_country")
     @classmethod

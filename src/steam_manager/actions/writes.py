@@ -10,7 +10,8 @@ lazy from pathlib import Path
 from steam_manager.actions.summaries import sync_summary
 from steam_manager.actions.sync import SyncOutcome, access
 from steam_manager.browse.grid import sorted_appids
-from steam_manager.profiles import Ranking, open_profile, read_settings, save_settings
+from steam_manager.presets import Ranking
+from steam_manager.profiles import open_profile, read_settings, save_settings
 from steam_manager.ranking import RankPlan, keep_places, kept_ranks, plan_ranking
 from steam_manager.steam.signin import SignInError
 from steam_manager.sync import SyncReport, showing

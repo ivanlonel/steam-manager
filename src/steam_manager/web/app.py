@@ -69,7 +69,8 @@ from steam_manager.export import (
 )
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.organize.common import UserDataError, app_count, clean_name, unknown_apps
-from steam_manager.profiles import Ranking, SettingsError, read_settings, save_settings
+from steam_manager.presets import Ranking
+from steam_manager.profiles import SettingsError, read_settings, save_settings
 from steam_manager.ranking import last_ranking, order_before, plan_ranking
 from steam_manager.steam.store import API_LANGUAGES
 from steam_manager.steam.writes import IgnoreReason

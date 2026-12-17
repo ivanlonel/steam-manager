@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
     from steam_manager.actions.context import Context
     from steam_manager.actions.sync import SyncOutcome
-    from steam_manager.profiles import Ranking
+    from steam_manager.presets import Ranking
     from steam_manager.sync import Progress
 
 __all__ = ["register"]

@@ -20,11 +20,11 @@ from steam_manager.db.schema.apps import App
 from steam_manager.db.steam_schema import ensure_steam_schema
 from steam_manager.db.user_tables import CustomList, CustomListApp, TrackedApp, TrackingStatus
 from steam_manager.loader import LoadReport, load
+from steam_manager.presets import ChartPreset, GridPreset, Ranking
 from steam_manager.profiles import (
     ARCHIVE_FILE,
     DATABASE_FILE,
     SETTINGS_FILE,
-    Ranking,
     Settings,
     SettingsError,
     create_profile,
@@ -235,6 +235,46 @@ def test_settings_keep_the_ranking(tmp_path: Path) -> None:
     assert json.loads((folder / SETTINGS_FILE).read_bytes())["ranking"] == {
         "by": "wilson_score DESC",
         "keep": "1-20",
+    }
+
+
+def test_settings_without_presets_are_written_as_before(tmp_path: Path) -> None:
+    """A profile without presets writes the very file it wrote before presets existed."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+
+    assert (folder / SETTINGS_FILE).read_text(encoding="utf-8") == (
+        f'{{\n  "steamid": {STEAMID},\n  "home_country": "BR",\n  "fallback_countries": [\n'
+        '    "US"\n  ],\n  "language": "english",\n  "max_ages": {},\n'
+        '  "augmented_steam": false,\n  "itad": false\n}'
+    )
+
+
+def test_settings_keep_presets(tmp_path: Path) -> None:
+    """Each kind of preset round-trips through the settings file, by report, then by name."""
+    short = GridPreset(where="hltb_story_minutes < 300", order="name", columns=("appid", "name"))
+    chosen = Settings(
+        steamid=STEAMID,
+        home_country="BR",
+        grid_presets=frozendict({"v_games": frozendict({"Short": short})}),
+        chart_presets=frozendict(
+            {"v_games": frozendict({"Years": ChartPreset(kind="line", x="steam_release_date")})}
+        ),
+        ranking_presets=frozendict(
+            {"v_wishlist": frozendict({"Best": Ranking(by="wilson_score DESC", keep="1-20")})}
+        ),
+    )
+
+    folder = create_profile(tmp_path, chosen)
+
+    assert read_settings(folder) == chosen
+    assert json.loads((folder / SETTINGS_FILE).read_bytes())["grid_presets"] == {
+        "v_games": {
+            "Short": {
+                "where": "hltb_story_minutes < 300",
+                "order": "name",
+                "columns": ["appid", "name"],
+            }
+        }
     }
 
 
