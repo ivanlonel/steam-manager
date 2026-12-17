@@ -627,7 +627,7 @@ The builder's calls for part 3 (2026-12-13):
   `{"apps": 0, "message": …}`; a search asks first,
   `Sync <n apps>, every one the filter keeps? It asks every source the profile uses about each again.`,
   and starts once sent again with `apply`. The run, `what` `apps`, is `run_sync` with the
-  per-app steps, forced, and renews no sign-in, since none of those steps needs one. The grid offers
+  per-app steps, forced; since milestone 4, part 4, it renews the sign-in, for `applied-tags`. The grid offers
   a Sync menu wherever it offers Organize, and an app's page a *Sync this app* button; each opens
   the Sync page once the run starts. Chosen apps from the command line wait until someone asks.
 
@@ -1036,7 +1036,7 @@ steam-manager signout                       # end the sign-in at Steam and forge
 steam-manager igdb keep | forget            # the Twitch app a profile asks IGDB with
 steam-manager itad keep | forget            # the key a profile asks IsThereAnyDeal with
 steam-manager sync [lookups | wishlist | followed | ignored | library | augmented | catalog | apps
-                   | itad | igdb | reviews] [--force] [--augmented-all]
+                   | itad | igdb | reviews | applied-tags] [--force] [--augmented-all]
 steam-manager catalog fetch --full          # every listed app as a full entry; resumable
 steam-manager catalog import <folder>       # Kaggle steam-games files
 steam-manager rebuild                       # replay the archive through the loader
@@ -1321,16 +1321,17 @@ All on `api.steampowered.com` unless a host is given. None needs a credential.
 
 **Signed in** (milestone 2; verified 2026-12-01). Each needs the access token of *The account*:
 
-| Purpose              | Endpoint                                                     | Notes                                                                                                                                                                                                                                                                            |
-| -------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Library              | `IPlayerService/GetOwnedGames`                               | The notebook's input, plus every free game, played or not (`include_all_free_games`, the owner's decision of 2026-12-02): app info, extended info, free licences and family licences, unvetted apps too. Family-shared apps carry `family_shared`; `game_count` leaves them out. |
-| Play times           | `IPlayerService/ClientGetLastPlayedTimes`                    | `min_last_played` 0. First and last play per platform; it also lists played apps the library doesn't hold.                                                                                                                                                                       |
-| Private apps         | `IAccountPrivateAppsService/GetPrivateAppList`               |                                                                                                                                                                                                                                                                                  |
-| Wishlist categories  | `IWishlistService/GetWishlistCategories`                     | `categoryid` comes as text.                                                                                                                                                                                                                                                      |
-| Category memberships | `IWishlistService/GetWishlistSortedFiltered`                 | Each item's `category_ids`, as text, beside a partial store item. `GetWishlist` doesn't carry them, signed in or not. One answer held all 3,061 items of the wishlist checked, whatever `page_size` asked.                                                                       |
-| Achievement progress | `IPlayerService/GetAchievementsProgress`                     | POST only; up to 100 appids.                                                                                                                                                                                                                                                     |
-| Game notes           | `IUserGameNotesService/GetGamesWithNotes`, `GetNotesForGame` | POST only. The account checked had none, so their fixtures follow the notebook's columns.                                                                                                                                                                                        |
-| Ignored apps         | `store.steampowered.com/dynamicstore/userdata/`              | The login cookie. `rgIgnoredApps` maps an appid to a reason: 0 is "not interested", 2 "owned elsewhere" (Augmented Steam's docs).                                                                                                                                                |
+| Purpose              | Endpoint                                                     | Notes                                                                                                                                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Library              | `IPlayerService/GetOwnedGames`                               | The notebook's input, plus every free game, played or not (`include_all_free_games`, the owner's decision of 2026-12-02): app info, extended info, free licences and family licences, unvetted apps too. Family-shared apps carry `family_shared`; `game_count` leaves them out.                     |
+| Play times           | `IPlayerService/ClientGetLastPlayedTimes`                    | `min_last_played` 0. First and last play per platform; it also lists played apps the library doesn't hold.                                                                                                                                                                                           |
+| Private apps         | `IAccountPrivateAppsService/GetPrivateAppList`               |                                                                                                                                                                                                                                                                                                      |
+| Wishlist categories  | `IWishlistService/GetWishlistCategories`                     | `categoryid` comes as text.                                                                                                                                                                                                                                                                          |
+| Category memberships | `IWishlistService/GetWishlistSortedFiltered`                 | Each item's `category_ids`, as text, beside a partial store item. `GetWishlist` doesn't carry them, signed in or not. One answer held all 3,061 items of the wishlist checked, whatever `page_size` asked.                                                                                           |
+| Achievement progress | `IPlayerService/GetAchievementsProgress`                     | POST only; up to 100 appids.                                                                                                                                                                                                                                                                         |
+| Game notes           | `IUserGameNotesService/GetGamesWithNotes`, `GetNotesForGame` | POST only. The account checked had none, so their fixtures follow the notebook's columns.                                                                                                                                                                                                            |
+| Ignored apps         | `store.steampowered.com/dynamicstore/userdata/`              | The login cookie. `rgIgnoredApps` maps an appid to a reason: 0 is "not interested", 2 "owned elsewhere" (Augmented Steam's docs).                                                                                                                                                                    |
+| Applied tags         | `store.steampowered.com/app/<appid>/`                        | The login cookie. The second list the page gives `InitAppTagModal`: each tag of the user's with `tagid`, `name`, `browseable` and `is_reported`. A signed-out page gives an empty one, so the page must also name the account (`g_AccountID`, 0 when signed out). An app without a page answers 302. |
 
 **Signed-in writes** (milestone 4; part 1's verified live 2026-12-15, part 2's ranking and part 3's
 categories 2026-12-16, each change undone). All POST, and each sets a state, so one sent again changes nothing more:
@@ -1421,7 +1422,9 @@ The builder's calls, where the owner set no value:
     `store_userdata`, `wishlist_categories` and `games_with_notes`, keyed by SteamID;
     `wishlist_item_categories` (one wishlisted app's share of `GetWishlistSortedFiltered`) and
     `achievement_progress` (one app's share of a request for up to 100), keyed by appid, in no
-    country; and `game_notes`, keyed by appid, or `shortcut-<id>` for a non-Steam game.
+    country; `game_notes`, keyed by appid, or `shortcut-<id>` for a non-Steam game; and
+    `applied_tags` (milestone 4, part 4), `{"user_tags": [...]}`, keyed by appid: the one list taken
+    from the app's store page, never the page itself.
 - **Profiles:** a person's SteamID64 is 76561197960265728 plus a 32-bit account id. A vanity
   URL, or its bare name (letters, digits, `_` and `-`, not digits alone), resolves through
   `steamcommunity.com/id/<name>?xml=1`; a missing one answers 200 with an `<error>` element.
@@ -2008,8 +2011,8 @@ The builder's calls (2026-11-28):
 The builder's calls (2026-11-28):
 
 - **Steps** run in this order, whatever order they are given in, with a load after each:
-  `lookups`, `wishlist`, `followed`, `ignored`, `library`, `augmented`, `catalog`, `apps`,
-  `itad` (milestone 2, part 5), `igdb`, `reviews`. The loader
+  `lookups`, `wishlist`, `followed`, `ignored`, `library`, `applied-tags` (milestone 4, part 4),
+  `augmented`, `catalog`, `apps`, `itad` (milestone 2, part 5), `igdb`, `reviews`. The loader
   checks store categories while it reads apps, the apps step reads the account lists from the
   database, and the reviews step reads review summaries from it. A load runs only when the step
   archived something. `augmented` starts once the account lists are loaded and runs alongside
@@ -2020,7 +2023,11 @@ The builder's calls (2026-11-28):
   `library` asks the library, play times, private apps and the list of games with notes, and the
   first of them that fails ends the step: a refused token fails each alike, and a run of failures
   would stop the host for the later steps. Then it asks the achievement progress of every owned
-  app, 100 apps a request, and the notes of each game the latest list names. The account apps
+  app, 100 apps a request, and the notes of each game the latest list names. `applied-tags`
+  (2026-12-17) reads a store page per app. A page that isn't the account's is asked again as any
+  failed request, and ends the step when it stays so, since every page after it would be refused
+  alike; an app without a store page of its own (delisted, or never there) is reported, and the
+  others go on. The account apps
   are the wishlist's, the followed, the library's and the ignored ones, and from part 3 those
   the user gave a tracking status or put in a custom list (2026-12-08).
 - **Country passes:** full entries are asked a country at a time. The home country is asked
@@ -2097,7 +2104,8 @@ The builder's calls (2026-11-28):
   unasked again (builder's call, 2026-12-14); signed in, the library,
   play times, private apps, userdata, wishlist categories and their memberships, and the list of
   games with notes 1 hour, achievement progress and each game's notes 1 day. Light entries go
-  stale with their listing, and genre names are asked only for a genre without one.
+  stale with their listing, and genre names are asked only for a genre without one. The tags applied
+  to an app known to have one 7 days, as only the user's votes change them (milestone 4, part 4).
 - **Failures:** a request that fails after its retries skips its unit (one batch of 100, one
   app, one listing, one lookup), is reported by its endpoint alone, and the step goes on. A
   listing that strays from Steam's total is reported and its `listing` answer isn't archived.
@@ -2112,7 +2120,7 @@ The builder's calls (2026-11-28):
 - **Full catalog:** `catalog fetch --full` runs the country passes over every app with
   `is_listed` 1, and resumes through staleness.
 - **Chosen apps** (milestone 3, part 3; the owner's decisions of 2026-12-13): a sync given
-  chosen apps runs its per-app steps (`apps`, `augmented`, `itad`, `igdb`, `reviews`) on them
+  chosen apps runs its per-app steps (`applied-tags` when signed in, `apps`, `augmented`, `itad`, `igdb`, `reviews`) on them
   instead of the account apps. `apps` asks no app they point at; `igdb` asks them though no
   catalog is listed, since the owner chose to tell IGDB which apps were chosen; `reviews` gets
   exact totals for those of them above `EXACT_UP_TO` reviews. The caller names the steps and
@@ -2122,7 +2130,7 @@ The builder's calls (2026-11-28):
   since `augmented` runs alongside the later steps. The command line draws it, leaving each
   finished bar above the open ones, and the library's default shows nothing. The parts, each
   beginning even when nothing in it is stale: `lookups`, `wishlist` (its category requests included), `followed`,
-  `ignored`, `library`, `notes`, `players`, `genres`, `histograms` and `augmented`, counting
+  `ignored`, `library`, `notes`, `applied tags`, `players`, `genres`, `histograms` and `augmented`, counting
   requests; `achievements` and `igdb`, counting apps, `igdb` failed when Twitch refuses or
   gives no token; `catalog <CC>`, counting the light
   entries Steam sends against the total its first page reports; `full entries <CC>` and `referenced apps <CC>`,

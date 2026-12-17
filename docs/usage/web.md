@@ -420,7 +420,7 @@ A second Ctrl-C ends the server at once, but the command still stops the sync an
 ### Syncing chosen apps
 
 A sync can ask about chosen apps alone, instead of the account's: Steam's full entry, current
-players, review totals and histogram for each, and Augmented Steam, IsThereAnyDeal and IGDB when the
+players, review totals and histogram for each, the tags you applied to it when signed in, and Augmented Steam, IsThereAnyDeal and IGDB when the
 profile asks them. Each is asked again whatever its answer's age, and the apps a chosen one points
 at, such as its DLC, aren't asked. IGDB then learns which apps you chose, even before the catalog is
 listed ([IGDB](igdb.md)).

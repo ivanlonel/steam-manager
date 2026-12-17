@@ -1,5 +1,7 @@
 """
-The account's lists: the wishlist and followed apps, and, signed in, ignored apps and categories.
+The account's lists: the wishlist and followed apps, and signed in, ignored apps and more.
+
+More is the wishlist's categories and the tags the user applied.
 
 They come from archived answers like the rest of the Steam tables, so they are dropped,
 recreated and rebuilt with them.
@@ -11,7 +13,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.base import STRICT, STRICT_WITHOUT_ROWID, SteamBase
 
-__all__ = ["FollowedApp", "IgnoredApp", "WishlistCategory", "WishlistItem", "WishlistItemCategory"]
+__all__ = [
+    "AppliedTag",
+    "FollowedApp",
+    "IgnoredApp",
+    "WishlistCategory",
+    "WishlistItem",
+    "WishlistItemCategory",
+]
 
 
 class WishlistItem(SteamBase):
@@ -78,3 +87,19 @@ class WishlistItemCategory(SteamBase):
         ForeignKey(WishlistCategory.categoryid), primary_key=True
     )
     """The category."""
+
+
+class AppliedTag(SteamBase):
+    """A tag the user applied to an app, or reported on it, of the apps whose page was read."""
+
+    __tablename__ = "applied_tag"
+    __table_args__ = STRICT_WITHOUT_ROWID
+
+    appid: Mapped[int] = mapped_column(ForeignKey(App.appid), primary_key=True)
+    """The app."""
+    tagid: Mapped[int] = mapped_column(primary_key=True)
+    """The tag, which Steam's list of tags may not have."""
+    name: Mapped[str | None]
+    """Its name, as the app's store page gives it."""
+    vote: Mapped[str]
+    """``applied``, or ``reported`` for one the user told Steam is wrong for the app."""

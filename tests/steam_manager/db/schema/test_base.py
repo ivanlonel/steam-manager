@@ -56,6 +56,7 @@ STEAM_TABLES: Final = frozenset(
         "app_dlc_dependency",
         "app_featured_creator",
         "app_track",
+        "applied_tag",
         "augmented_app",
         "igdb_app",
         "itad_app",

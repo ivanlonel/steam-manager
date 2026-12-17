@@ -39,6 +39,7 @@ from steam_manager.archive import CorruptAnswerError
 from steam_manager.augmented_steam import AugmentedAppAnswer
 from steam_manager.db.schema import SteamBase
 from steam_manager.db.schema.account import (
+    AppliedTag,
     FollowedApp,
     IgnoredApp,
     WishlistCategory,
@@ -92,6 +93,7 @@ from steam_manager.loader.store_item import describe
 from steam_manager.loader.write import ForeignKeyViolationError, Writer, check_foreign_keys
 from steam_manager.steam.models.account import (
     AchievementProgressItem,
+    AppliedTagsAnswer,
     FollowedAppsAnswer,
     GameNotesAnswer,
     GamesWithNotesAnswer,
@@ -484,6 +486,7 @@ class _Load:
         self._replace_list(Kind.PRIVATE_APPS, PrivateAppsAnswer, private, PrivateApp)
         self._replace_list(Kind.STORE_USERDATA, StoreUserdataAnswer, ignored, IgnoredApp)
         self._categories()
+        self._applied_tags()
         self._achievements()
         self._notes()
         if self._known.listed is not None:
@@ -1187,6 +1190,18 @@ class _Load:
                 )
             )
         )
+
+    def _applied_tags(self) -> None:
+        """Replace the user's tags on each app whose store page was read again."""
+        new = Rows()
+        appids = []
+        for key, stamp in self._latest_changed(Kind.APPLIED_TAGS).items():
+            found = self._turn(stamp, AppliedTagsAnswer, partial(account.applied, int(key)))
+            if found is not None:
+                appids.append(int(key))
+                new.extend(found)
+        self._writer.clear([AppliedTag], appids)
+        self._writer.write(new, home=True)
 
     def _achievements(self) -> None:
         """Replace the achievement progress of the apps the library's rows list."""

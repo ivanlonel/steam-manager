@@ -18,6 +18,7 @@ from steam_manager.archive import Archive, Stamp
 from steam_manager.augmented_steam import AUGMENTED_STEAM
 from steam_manager.db.reports import create_views
 from steam_manager.db.schema.account import (
+    AppliedTag,
     FollowedApp,
     IgnoredApp,
     WishlistCategory,
@@ -1112,6 +1113,23 @@ def test_the_latest_augmented_answer_fills_the_row(archive: Archive, engine: Eng
     assert [tuple(row) for row in stored] == [(620, 600)]
 
 
+def test_an_apps_tags_replace_its_own_alone(archive: Archive, engine: Engine) -> None:
+    """An app whose last tag was withdrawn loses its rows, and another app keeps its own."""
+    votes = recorded("account/applied_tags.json")
+    put(archive, Kind.APPLIED_TAGS, "620", "", votes)
+    put(archive, Kind.APPLIED_TAGS, "400", "", votes)
+    load(archive, engine, countries=COUNTRIES)
+    later = AT + timedelta(hours=1)
+    put(archive, Kind.APPLIED_TAGS, "620", "", '{"user_tags": []}', at=later)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    with engine.connect() as connection:
+        query = select(AppliedTag.appid, AppliedTag.tagid, AppliedTag.vote)
+        stored = connection.execute(query.order_by(AppliedTag.tagid)).all()
+    assert [tuple(row) for row in stored] == [(400, 21, "reported"), (400, 1664, "applied")]
+
+
 def test_an_empty_augmented_answer_keeps_the_previous_row(
     archive: Archive, engine: Engine
 ) -> None:
@@ -1374,6 +1392,7 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
     countless = '{"positive": "5"}'
     put(archive, Kind.REVIEW_TOTALS, "620", "", countless, at=AT + MONTH, source=KAGGLE)
     put(archive, Kind.AUGMENTED_APP, "620", "", '{"hltb":', source=AUGMENTED_STEAM)
+    put(archive, Kind.APPLIED_TAGS, "620", "", "{}")
 
     report = load(archive, engine, countries=COUNTRIES)
 
@@ -1386,6 +1405,7 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
         "app_genres",
         "review_totals",
         "augmented_app",
+        "applied_tags",
     }
     assert named(engine)[620] == ("Portal 2", "BR", 1)
     assert wishlisted(engine) == []
@@ -1549,6 +1569,7 @@ ACCOUNT_TABLES: Final = (
     IgnoredApp,
     WishlistCategory,
     WishlistItemCategory,
+    AppliedTag,
 )
 """The tables only a signed-in account's answers fill."""
 
@@ -1585,6 +1606,7 @@ def signed_in(archive: Archive) -> None:
     put_items(archive, Kind.WISHLIST_ITEM_CATEGORIES, "wishlist_sorted_filtered", "items")
     put_items(archive, Kind.ACHIEVEMENT_PROGRESS, "achievement_progress", "achievement_progress")
     put(archive, Kind.GAME_NOTES, "620", "", recorded("account/game_notes.json"))
+    put(archive, Kind.APPLIED_TAGS, "620", "", recorded("account/applied_tags.json"))
 
 
 def sorted_values(engine: Engine, values: InstrumentedAttribute[object]) -> list[object]:
@@ -1633,6 +1655,7 @@ def test_a_signed_in_account_loads_with_nothing_unknown(archive: Archive, engine
         "ignored_app": 3,
         "wishlist_category": 2,
         "wishlist_item_category": 3,
+        "applied_tag": 2,
     }
 
 
@@ -1718,6 +1741,14 @@ LATER: Final = AT + timedelta(hours=1)
             GameNote.title,
             ["A note"],
             ["Renamed"],
+        ),
+        (
+            Kind.APPLIED_TAGS,
+            "620",
+            '{"user_tags": []}',
+            AppliedTag.tagid,
+            [21, 1664],
+            [],
         ),
     ],
 )

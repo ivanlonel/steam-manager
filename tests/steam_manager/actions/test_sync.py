@@ -22,13 +22,15 @@ if TYPE_CHECKING:
     from tests._fakes import MemoryStore
 
 
-def test_a_run_of_chosen_apps_asks_them_alone_without_signing_in(
-    home: Path, store: MemoryStore
+@pytest.mark.parametrize("signed_in", [True, False])
+def test_a_run_of_chosen_apps_asks_them_alone(
+    home: Path, store: MemoryStore, *, signed_in: bool
 ) -> None:
-    """Chosen apps are asked again each run, alone, and the sign-in isn't renewed for them."""
+    """Chosen apps are asked again each run, alone, with their store pages when signed in."""
     folder = add_profile(home)
     auth = Auth()
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    if signed_in:
+        remember(store, GABEN, SignIn(auth.refresh, renewable=True))
     steam = FakeSteam(fail=auth, token=ACCESS, wishlist=[400], followed=[])
     context = fake_context(home, steam, store)
 
@@ -39,7 +41,8 @@ def test_a_run_of_chosen_apps_asks_them_alone_without_signing_in(
         assert outcome.code == 0
 
     assert steam.items_asked("BR") == [620, 620]
-    assert not {"GenerateAccessTokenForApp", "GetWishlist"} & set(steam.methods())
+    assert steam.pages_asked() == ([620, 620] if signed_in else [])
+    assert "GetWishlist" not in steam.methods()
 
 
 @pytest.mark.parametrize("run", ["sync", "catalog"])

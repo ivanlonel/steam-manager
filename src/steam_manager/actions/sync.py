@@ -38,11 +38,18 @@ if TYPE_CHECKING:
 
 __all__ = ["SyncOutcome", "access", "run_full_catalog", "run_sync"]
 
-_SIGNED_IN: Final = (Step.IGNORED, Step.LIBRARY)
+_SIGNED_IN: Final = (Step.IGNORED, Step.LIBRARY, Step.APPLIED_TAGS)
 """The steps that need a sign-in."""
 _TOKENED: Final = frozenset({Step.WISHLIST, *_SIGNED_IN})
 """The steps that use an access token: the wishlist reads more with one."""
-_PER_APP: Final = (Step.APPS, Step.AUGMENTED, Step.ITAD, Step.IGDB, Step.REVIEWS)
+_PER_APP: Final = (
+    Step.APPLIED_TAGS,
+    Step.AUGMENTED,
+    Step.APPS,
+    Step.ITAD,
+    Step.IGDB,
+    Step.REVIEWS,
+)
 """The steps that ask about each app: the ones chosen apps get."""
 
 
@@ -268,8 +275,8 @@ async def run_sync(  # pylint: disable=too-many-locals  # the command's options,
     :param catalog_reviews: Fetch exact review totals for every app with enough reviews.
     :param augmented_all: Ask Augmented Steam about every stale account app, 18 s apart.
     :param appids: Chosen apps, which every per-app source the profile uses is asked about
-        again, in place of *steps*: no other app, and no sign-in renewal, which no per-app step
-        needs. ``None`` runs *steps*.
+        again, in place of *steps*, and no other app. A sign-in renews for their store pages,
+        which show the tags the user applied. ``None`` runs *steps*.
     :param progress: Shows the parts as they run.
     :return: What the run ended with; its code is the ``sync`` command's.
     :raise SettingsError: When the profile's settings can't be read.

@@ -5,9 +5,10 @@ from collections import Counter
 from pathlib import Path
 from typing import Final
 
-from steam_manager.loader.account import categories, followed, ignored, wishlist
+from steam_manager.loader.account import applied, categories, followed, ignored, wishlist
 from steam_manager.loader.rows import Findings, Rows
 from steam_manager.steam.models.account import (
+    AppliedTagsAnswer,
     FollowedAppsAnswer,
     StoreUserdataAnswer,
     WishlistAnswer,
@@ -83,6 +84,39 @@ def test_a_userdata_field_nothing_declares_is_reported() -> None:
     ignored(StoreUserdataAnswer.model_validate(data), rows, findings)
 
     assert findings.unknown == Counter({"store_userdata.rgSomethingNew": 1})
+
+
+def test_each_vote_on_a_tag_is_a_row() -> None:
+    """A tag the user applied and one they reported differ by the vote, with the page's names."""
+    answer = AppliedTagsAnswer.model_validate(
+        {
+            "user_tags": [
+                {"tagid": 1664, "name": "Puzzle", "browseable": True},
+                {"tagid": 19, "name": "Action", "browseable": True, "is_reported": False},
+                {"tagid": 21, "name": "Adventure", "browseable": True, "is_reported": True},
+            ]
+        }
+    )
+    rows, findings = Rows(), Findings()
+
+    applied(620, answer, rows, findings)
+
+    assert rows.tables["applied_tag"] == [
+        {"appid": 620, "tagid": 1664, "name": "Puzzle", "vote": "applied"},
+        {"appid": 620, "tagid": 19, "name": "Action", "vote": "applied"},
+        {"appid": 620, "tagid": 21, "name": "Adventure", "vote": "reported"},
+    ]
+    assert findings.unknown == Counter()
+
+
+def test_a_field_steam_adds_to_the_users_tags_is_reported() -> None:
+    """Whether one can browse by a tag isn't stored, but a field nothing declares is counted."""
+    answer = AppliedTagsAnswer.model_validate({"user_tags": [{"tagid": 1664, "weight": 3}]})
+    rows, findings = Rows(), Findings()
+
+    applied(620, answer, rows, findings)
+
+    assert findings.unknown == Counter({"applied_tags.user_tags[].weight": 1})
 
 
 def wishlist_categories() -> WishlistCategoriesAnswer:

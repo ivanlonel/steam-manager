@@ -21,6 +21,11 @@ wishlist step reads a private profile's wishlist too, and also the wishlist's ca
 : Signed in only: the library with its play times, the apps marked private and the games with
 notes; then each owned app's achievement progress and each game's notes.
 
+`applied-tags`
+: Signed in only: the tags you applied to apps in the store, or reported as wrong there. Steam has
+no list of them, so this step reads the store page of each app known to have one, a page a
+second. It learns of an app when you [sync that app](web.md#syncing-chosen-apps).
+
 The wishlist's, the followed, the library's and the ignored apps, and those you gave a tracking
 status or put in a custom list, are the **account apps**.
 
@@ -64,7 +69,7 @@ The first signed-in sync takes much longer than the ones before it: the library'
 apps are account apps too, so it asks their players and full entries, about 6,000 more apps for
 a large library.
 
-A sync that runs `wishlist`, `ignored` or `library` first renews the profile's sign-in. When the
+A sync that runs `wishlist`, `ignored`, `library` or `applied-tags` first renews the profile's sign-in. When the
 sign-in no longer works (it expired, or was ended at Steam, or a pasted token's day is over), the
 steps that need none still run, and the summary ends with why:
 
@@ -79,7 +84,7 @@ store that failed is named the same way, without the advice to sign in. If it fa
 sign-in Steam had just extended, the summary says whether that sign-in was ended at Steam: sign in
 again once the store works.
 
-Naming `ignored` or `library` for a profile that isn't signed in exits 1 before asking anything. On
+Naming `ignored`, `library` or `applied-tags` for a profile that isn't signed in exits 1 before asking anything. On
 a system with no credential store, which can't keep a sign-in, the summary ends `Sign-in: …` with the reason and the sync exits 0.
 
 ## What is stale
@@ -161,9 +166,9 @@ when a host stopped, when the profile's sign-in no longer works, when Twitch ref
 app or the credential store failed to give it, when IsThereAnyDeal refused its key or a profile
 that turned IsThereAnyDeal on keeps none, and when it couldn't start: a command line it can't
 read, no profile it can choose, a `settings.json` with a mistake, `augmented` or
-`--augmented-all` asked of a profile that hasn't turned Augmented Steam on, `ignored` or
-`library` asked of a profile that isn't signed in, `itad` asked of a profile that hasn't turned
-IsThereAnyDeal on or keeps no key, or `igdb` asked of a profile that keeps no Twitch app.
+`--augmented-all` asked of a profile that hasn't turned Augmented Steam on, `ignored`,
+`library` or `applied-tags` asked of a profile that isn't signed in, `itad` asked of a profile that
+hasn't turned IsThereAnyDeal on or keeps no key, or `igdb` asked of a profile that keeps no Twitch app.
 
 A store that lists no app at all is warned about after the sync: Steam answers a country code it
 doesn't know, such as `UK` (the United Kingdom is `GB`), with an empty store rather than an error.
