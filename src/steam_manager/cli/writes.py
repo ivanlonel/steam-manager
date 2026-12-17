@@ -1,4 +1,4 @@
-"""The commands that change the account's lists on Steam: its wishlist, follows and ignores."""
+"""The commands that change the account on Steam: its wishlist, follows, ignores and tags."""
 
 import asyncio
 from typing import TYPE_CHECKING, Literal
@@ -393,10 +393,87 @@ class _Writes:
         """
         return self._write(Write(WriteAction.UNIGNORE), apps, yes=yes, profile=profile)
 
+    @refusing
+    def tag_add(
+        self,
+        name: str,
+        apps: Sequence[str],
+        *,
+        create: bool = False,
+        yes: bool = False,
+        profile: str | None = None,
+    ) -> int:
+        """
+        Apply a tag to apps on Steam, after showing what would change.
+
+        A tag is a public vote: Steam counts it in the tags everyone sees on the app.
+
+        :param name: The tag's name, whatever the case.
+        :param apps: The apps, each by appid or store URL.
+        :param create: Apply the tag even when Steam lists none of that name, which may add it for
+            everyone to see.
+        :param yes: Send without asking.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code: 1 when nothing could be sent, or an app failed.
+        """
+        write = Write(WriteAction.TAG_ADD, tag=name, create=create)
+        return self._write(write, apps, yes=yes, profile=profile)
+
+    @refusing
+    def tag_remove(
+        self, name: str, apps: Sequence[str], *, yes: bool = False, profile: str | None = None
+    ) -> int:
+        """
+        Withdraw a tag you applied to apps on Steam, after showing what would change.
+
+        :param name: The tag's name, whatever the case.
+        :param apps: The apps, each by appid or store URL.
+        :param yes: Send without asking.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code: 1 when nothing could be sent, or an app failed.
+        """
+        write = Write(WriteAction.TAG_REMOVE, tag=name)
+        return self._write(write, apps, yes=yes, profile=profile)
+
+    @refusing
+    def tag_report(
+        self, name: str, apps: Sequence[str], *, yes: bool = False, profile: str | None = None
+    ) -> int:
+        """
+        Report a tag as wrong for apps on Steam, after showing what would change.
+
+        A report is a public vote: Steam counts it against the tag everyone sees on the app.
+
+        :param name: The tag's name, whatever the case.
+        :param apps: The apps, each by appid or store URL.
+        :param yes: Send without asking.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code: 1 when nothing could be sent, or an app failed.
+        """
+        write = Write(WriteAction.TAG_REPORT, tag=name)
+        return self._write(write, apps, yes=yes, profile=profile)
+
+    @refusing
+    def tag_unreport(
+        self, name: str, apps: Sequence[str], *, yes: bool = False, profile: str | None = None
+    ) -> int:
+        """
+        Take back your report of a tag on apps, after showing what would change.
+
+        :param name: The tag's name, whatever the case.
+        :param apps: The apps, each by appid or store URL.
+        :param yes: Send without asking.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code: 1 when nothing could be sent, or an app failed.
+        """
+        return self._write(
+            Write(WriteAction.TAG_UNREPORT, tag=name), apps, yes=yes, profile=profile
+        )
+
 
 def register(app: App, context: Context) -> None:
     """
-    Add the ``wishlist`` commands, ``follow``, ``ignore`` and their opposites.
+    Add the ``wishlist`` and ``tag`` commands, ``follow``, ``ignore`` and their opposites.
 
     :param app: The command line.
     :param context: What they run with.
@@ -418,3 +495,9 @@ def register(app: App, context: Context) -> None:
     app.command(commands.unfollow)
     app.command(commands.ignore)
     app.command(commands.unignore)
+    tag = App(name="tag", help="Apply tags to apps on Steam, report them, or take either back.")
+    tag.command(commands.tag_add, name="add")
+    tag.command(commands.tag_remove, name="remove")
+    tag.command(commands.tag_report, name="report")
+    tag.command(commands.tag_unreport, name="unreport")
+    app.command(tag)

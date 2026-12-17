@@ -1000,6 +1000,19 @@ the web interface joins their sections as it lands.
   - A tag is a public vote, so the preview of one applied or reported says so. A report goes only to the apps the
     database shows with that tag, as the store's page offers it on those alone.
   - A run changes one tag. The commands take apps and the browser's grid a filter too, as for the other writes.
+  - Builder's calls (2026-12-17): a tag is found by its name as a category is, whatever the case, the spaces and how its
+    accents are composed, among the tags Steam lists and then those read as the user's: a tag the user made up is on no
+    list of Steam's. Without the `lookups` every name would look new, so the write is refused before their first sync.
+    Only `tag add` takes a name neither has, and only when told to: `--create`, as Steam may then show it to everyone.
+    The other three have nothing of that name to change.
+  - A withdrawal takes back only its own vote: `tag remove` leaves a report as it is, and `tag unreport` an applied tag.
+    Its `before` is NULL, as the action says what it took back; a vote that replaces the other has it in `before`, as
+    `{"vote": "applied"}` or `{"vote": "reported"}`.
+  - The run plans from the pages read at its start: one that came and could be read. An app whose page didn't is counted
+    as not sent, with its request among the failures. When the store stops answering before the first vote, nothing is
+    sent. After the votes the run reads the pages of the apps it sent, and counts those that don't show the change; it
+    says nothing of one whose page couldn't be read again, and exits 1.
+  - The preview tells the time of a run whose pages take over a minute, at 1.5 seconds a page or a vote.
 
 ### Later milestones
 
@@ -1055,6 +1068,8 @@ steam-manager wishlist add <app>... | remove <app>... [--yes]   # the account's 
 steam-manager wishlist rank [--by <order>] [--keep <ranges>] [--undo] [--yes]   # in a new order
 steam-manager follow <app>... | unfollow <app>... | unignore <app>... [--yes]
 steam-manager ignore <app>... [--owned-elsewhere] [--yes]
+steam-manager tag add <name> <app>... [--create] [--yes]
+steam-manager tag remove | report | unreport <name> <app>... [--yes]
 ```
 
 A profile is chosen with `--profile` or `STEAM_MANAGER_PROFILE`; with a single profile it is
@@ -1224,6 +1239,9 @@ The builder's calls:
     wishlist is counted and is no failure. A match's filter runs over `v_wishlist`, where a quoted name that no column
     has is an error, as in a ranking's sort: the grid's reading of it, as text, would keep no row and empty the
     category. An empty filter keeps the whole wishlist.
+  - `tag add`, `remove`, `report` and `unreport` (part 4; builder's calls, 2026-12-17) take the tag's name, then the
+    apps. `tag add --create` applies a name Steam doesn't list. Their preview says that a vote is public, how many
+    apps were never read for the user's tags, which don't show a tag to report, and how long a long run takes.
 - **A question whose input ends** without an answer, as at Ctrl-D, counts as one asked without a terminal:
   the command exits 1, saying to confirm with `--yes` (2026-12-16). On Windows the null device passes for a
   terminal, so `< NUL` reached the question and exited 0.
@@ -1380,6 +1398,9 @@ the second on (read 2026-12-16).
   - An app that doesn't exist gets the same 200, so only its page tells that nothing was tagged.
   - A refusal, seen on 2026-12-16 for every one of these, is a 500 with the body `"15"` (EResult 15, access denied), and the
     page's list shows no change.
+- What the application takes for an answer (builder's calls, 2026-12-17): 200 with a JSON object that holds `tagid` is
+  done, as the page's script reads it, unless that isn't the tag sent by its id; a 500 whose body is Steam's number,
+  text or not, is a refusal with that EResult; any other 500 is an outage, retried.
 
 The builder's calls (2026-12-02): a userdata answer with no owned app is a refused token, and
 fails as an error answer does, retried; an account that owns no app at all therefore can't load
