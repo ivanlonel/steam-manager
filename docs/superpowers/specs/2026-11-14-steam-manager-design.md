@@ -1321,17 +1321,17 @@ All on `api.steampowered.com` unless a host is given. None needs a credential.
 
 **Signed in** (milestone 2; verified 2026-12-01). Each needs the access token of *The account*:
 
-| Purpose              | Endpoint                                                     | Notes                                                                                                                                                                                                                                                                                                |
-| -------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Library              | `IPlayerService/GetOwnedGames`                               | The notebook's input, plus every free game, played or not (`include_all_free_games`, the owner's decision of 2026-12-02): app info, extended info, free licences and family licences, unvetted apps too. Family-shared apps carry `family_shared`; `game_count` leaves them out.                     |
-| Play times           | `IPlayerService/ClientGetLastPlayedTimes`                    | `min_last_played` 0. First and last play per platform; it also lists played apps the library doesn't hold.                                                                                                                                                                                           |
-| Private apps         | `IAccountPrivateAppsService/GetPrivateAppList`               |                                                                                                                                                                                                                                                                                                      |
-| Wishlist categories  | `IWishlistService/GetWishlistCategories`                     | `categoryid` comes as text.                                                                                                                                                                                                                                                                          |
-| Category memberships | `IWishlistService/GetWishlistSortedFiltered`                 | Each item's `category_ids`, as text, beside a partial store item. `GetWishlist` doesn't carry them, signed in or not. One answer held all 3,061 items of the wishlist checked, whatever `page_size` asked.                                                                                           |
-| Achievement progress | `IPlayerService/GetAchievementsProgress`                     | POST only; up to 100 appids.                                                                                                                                                                                                                                                                         |
-| Game notes           | `IUserGameNotesService/GetGamesWithNotes`, `GetNotesForGame` | POST only. The account checked had none, so their fixtures follow the notebook's columns.                                                                                                                                                                                                            |
-| Ignored apps         | `store.steampowered.com/dynamicstore/userdata/`              | The login cookie. `rgIgnoredApps` maps an appid to a reason: 0 is "not interested", 2 "owned elsewhere" (Augmented Steam's docs).                                                                                                                                                                    |
-| Applied tags         | `store.steampowered.com/app/<appid>/`                        | The login cookie. The second list the page gives `InitAppTagModal`: each tag of the user's with `tagid`, `name`, `browseable` and `is_reported`. A signed-out page gives an empty one, so the page must also name the account (`g_AccountID`, 0 when signed out). An app without a page answers 302. |
+| Purpose              | Endpoint                                                     | Notes                                                                                                                                                                                                                                                                                                                         |
+| -------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Library              | `IPlayerService/GetOwnedGames`                               | The notebook's input, plus every free game, played or not (`include_all_free_games`, the owner's decision of 2026-12-02): app info, extended info, free licences and family licences, unvetted apps too. Family-shared apps carry `family_shared`; `game_count` leaves them out.                                              |
+| Play times           | `IPlayerService/ClientGetLastPlayedTimes`                    | `min_last_played` 0. First and last play per platform; it also lists played apps the library doesn't hold.                                                                                                                                                                                                                    |
+| Private apps         | `IAccountPrivateAppsService/GetPrivateAppList`               |                                                                                                                                                                                                                                                                                                                               |
+| Wishlist categories  | `IWishlistService/GetWishlistCategories`                     | `categoryid` comes as text.                                                                                                                                                                                                                                                                                                   |
+| Category memberships | `IWishlistService/GetWishlistSortedFiltered`                 | Each item's `category_ids`, as text, beside a partial store item. `GetWishlist` doesn't carry them, signed in or not. One answer held all 3,061 items of the wishlist checked, whatever `page_size` asked.                                                                                                                    |
+| Achievement progress | `IPlayerService/GetAchievementsProgress`                     | POST only; up to 100 appids.                                                                                                                                                                                                                                                                                                  |
+| Game notes           | `IUserGameNotesService/GetGamesWithNotes`, `GetNotesForGame` | POST only. The account checked had none, so their fixtures follow the notebook's columns.                                                                                                                                                                                                                                     |
+| Ignored apps         | `store.steampowered.com/dynamicstore/userdata/`              | The login cookie. `rgIgnoredApps` maps an appid to a reason: 0 is "not interested", 2 "owned elsewhere" (Augmented Steam's docs).                                                                                                                                                                                             |
+| Applied tags         | `store.steampowered.com/app/<appid>/`                        | The login cookie. The second list the page gives `InitAppTagModal`: each tag of the user's with `tagid`, `name`, `browseable`, `is_reported`, `report_type` and `weight`. A signed-out page gives an empty one, so the page must also name the account (`g_AccountID`, 0 when signed out). An app without a page answers 302. |
 
 **Signed-in writes** (milestone 4; part 1's verified live 2026-12-15, part 2's ranking and part 3's
 categories 2026-12-16, each change undone). All POST, and each sets a state, so one sent again changes nothing more:
@@ -1362,21 +1362,24 @@ Creating a category by its name is the one part not tried live, as Steam has no 
 from the store's page, which names a new category in the first request and uses the id it answers with from
 the second on (read 2026-12-16).
 
-**Applied tags** (part 4, 2026-12-16):
+**Applied tags** (part 4, 2026-12-16 and 17):
 
 - Reading works. The signed-in page `store.steampowered.com/app/<appid>/?l=english` (150 to 340 KB, 1 to 2 seconds) calls
   `InitAppTagModal( <appid>, [<the app's tags>], [<the user's>], …)`, each tag with `tagid`, `name` and whether one can browse by it, the app's
-  with `count` and, by the store's script, the user's with `is_reported`. Twenty pages a second apart took 31 seconds
+  with `count`. The user's have `is_reported` (1, or `null` for a tag applied), `report_type` (2, or `null`) and `weight`
+  (-1 for a report, 1 for a tag applied), so the last two say no more than the first. Twenty pages a second apart took 31 seconds
   and none was throttled. Two age-gated apps gave their list without the age form's cookies. An app that doesn't
   exist and a delisted one redirect (302) to the store's home page, so one sent anywhere else isn't called missing: a
   login refuses the token, which ends the step, and any other address is reported without its name.
-- Writing hasn't been seen to work. The store's script sends `POST store.steampowered.com/tagdata/tagapp` with
-  `appid`, `sessionid`, `tag` (the name) and `tagid` when known; `withdraw=1` takes back a tag or a report, and
-  `reporttype=2` reports. Sent with the same cookies as a follow, for a tag the app shows, each of these answered 500
-  with the body `"15"` (EResult 15, access denied), and so did one for an app that doesn't exist. The page's list showed no
-  change. The store's own page, in a browser, sent the same four fields for the same tag and got a 500 too, so the headers and
-  cookies only it sends aren't what was missing. Try again once the page's own control works: until then, whether a
-  write needs anything more isn't known.
+- Writing works, checked on a tag the app shows. The store's script sends `POST store.steampowered.com/tagdata/tagapp`
+  with `appid`, `sessionid`, `tag` (the name) and `tagid` when known; `withdraw=1` takes back a tag or a report, and
+  `reporttype=2` reports. The cookies a follow needs are enough. The answer is 200 and an object: `tagid`, `name`,
+  `withdraw`, `is_reported`, `browseable` and `weight`.
+  - The page's list shows each change at its next read, at once, and a tag applied still showed 30 seconds later.
+  - The same vote sent again answers the same and changes nothing more. Applying a tag replaces the report of it.
+  - An app that doesn't exist gets the same 200, so only its page tells that nothing was tagged.
+  - A refusal, seen on 2026-12-16 for every one of these, is a 500 with the body `"15"` (EResult 15, access denied), and the
+    page's list shows no change.
 
 The builder's calls (2026-12-02): a userdata answer with no owned app is a refused token, and
 fails as an error answer does, retried; an account that owns no app at all therefore can't load
