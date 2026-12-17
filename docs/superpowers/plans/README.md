@@ -1,10 +1,11 @@
-# Milestones 1 to 4: where they stand
+# Milestones 1 to 4 and presets: where they stand
 
 Milestone 1 is done; v0.1.0 is its release. Milestone 2 began with its interview with the owner
 on 2026-12-01, which set its parts below; it is done, and v0.2.0 is its release. Milestone 3, the
 web interface, began with its interview with the owner on 2026-12-12, which set its parts below;
 it is done, and v0.3.0 is its release. Milestone 4, Steam writes, began with its interview with
-the owner on 2026-12-14, which set its parts below.
+the owner on 2026-12-14, which set its parts below; it is done. Presets come next, ahead of
+milestone 5, and v0.4.0 is the release of both.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -195,6 +196,24 @@ app, cleans up those applied before, and reports wrong tags; a tag name Steam do
 says to create it; and the live checks use one tag that Zup! S already shows, so the first new name is the owner's.
 Part 4 also pays down every deferred minor of part 3, since milestone 4 has no part 5. Its plan is
 `2026-12-16-m4-part4-applied-tags.md`.
+
+## Presets
+
+The owner's order (2026-12-17):
+
+| Part | Stage                                                                                                            | Pull request |
+| ---: | ---------------------------------------------------------------------------------------------------------------- | ------------ |
+|    1 | `v_games` lists every account app and holds every fact of the account's lists, then four of milestone 4's minors |              |
+|    2 | Presets, and the commands that take one                                                                          |              |
+|    3 | Presets in the browser: grids, charts and rankings                                                               |              |
+|    4 | Built-in presets in place of `v_owned`, `v_ignored`, `v_followed` and `v_tracked`                                |              |
+|    5 | The v0.4.0 release                                                                                               |              |
+
+The owner's decisions of 2026-12-17: a grid's preset holds its filter, its sort and its columns, opens from a menu on the
+grid, and changes only on *Save*; grids, charts and rankings are saved separately; `export`, `wishlist rank` and `wishlist category match` take a preset; built-in presets can't be changed, only saved under another name; and v0.4.0 waits for
+presets and for the fewer reports. The owner also expects to sync the tracking statuses and custom lists with other services
+later, such as IGDB lists or Notion databases, which milestone 6 now names. Its plan is
+`2026-12-17-presets-and-fewer-views.md`.
 
 ## How a stage runs
 

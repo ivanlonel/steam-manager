@@ -53,6 +53,11 @@ A named table of results over the database, such as the games or the wishlist, w
 application computes and also writes into the database as a view.
 _Avoid_: View (for the report itself), tab
 
+**Preset**:
+A named filter, sort and columns of a grid, a named chart, or a named ranking, which a profile keeps or
+steam-manager brings.
+_Avoid_: Saved filter, saved view, template
+
 ### Store data
 
 **App**:
@@ -149,7 +154,8 @@ An app's place on the wishlist, counted from 1 as the store's wishlist page coun
 _Avoid_: Priority (the number Steam keeps, which may skip some), position
 
 **Ranking**:
-The sort and the kept ranges of ranks that a profile keeps, which give the wishlist a new order.
+The sort and the kept ranges of ranks that give the wishlist a new order. A profile keeps the last one
+sent, and others as presets.
 _Avoid_: Order (alone), saved sort
 
 **Change event**:
