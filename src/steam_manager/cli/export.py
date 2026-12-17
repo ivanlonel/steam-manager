@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Final
 lazy from pathlib import Path  # cyclopts reads the annotations of a command
 
 from steam_manager.actions.summaries import load_summary
+from steam_manager.browse.grid import grid_presets
+from steam_manager.browse.sql import QueryError
 from steam_manager.cli.common import fail, shown_opening
 from steam_manager.export import (
     Format,
@@ -18,9 +20,12 @@ from steam_manager.export import (
     TooManyRowsError,
     UnknownNameError,
     check_extra,
+    declared_types,
     export,
 )
 from steam_manager.loader import LoadReport
+from steam_manager.organize.common import UserDataError
+from steam_manager.presets import find_preset
 from steam_manager.profiles import open_profile
 
 if TYPE_CHECKING:
@@ -28,6 +33,8 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
 
     from steam_manager.actions.context import Context
+    from steam_manager.presets import GridPreset
+    from steam_manager.profiles import OpenProfile
 
 __all__ = ["register"]
 
@@ -89,18 +96,42 @@ def _clear_parts(output: Path, now: datetime) -> None:
                 part.unlink()
 
 
-def _to_stdout(engine: Engine, name: str, fmt: Format) -> int:
+def _preset(opened: OpenProfile, name: str, asked: str | None) -> GridPreset | None:
+    """
+    Find the preset asked for, and warn of each column it names that the table lacks.
+
+    :param opened: The profile.
+    :param name: The table or report.
+    :param asked: The preset's name, or ``None`` for none.
+    :return: The preset, or ``None``.
+    """
+    if asked is None:
+        return None
+    _, preset = find_preset(grid_presets(opened.settings, name), asked, report=name)
+    with opened.engine.connect() as connection:
+        columns = declared_types(connection, name)
+    for column in preset.columns:
+        if columns and column not in columns:
+            print(
+                f"warning: {name} has no column {column!r}, which the preset names",
+                file=sys.stderr,
+            )
+    return preset
+
+
+def _to_stdout(engine: Engine, name: str, fmt: Format, preset: GridPreset | None) -> int:
     """
     Export to standard output, ending quietly when its reader stops early.
 
     :param engine: The profile database.
     :param name: The table or report.
     :param fmt: The format.
+    :param preset: The preset that filters, orders and picks the columns, or ``None``.
     :return: The exit code: 1 when standard output didn't take it all.
     :raise UnknownNameError: When the name is neither a table nor a report.
     """
     try:
-        export(engine, name, fmt, sys.stdout.buffer)
+        export(engine, name, fmt, sys.stdout.buffer, preset=preset)
         sys.stdout.buffer.flush()
     except OSError as error:
         # Python flushes standard output again on exit: pointed at nothing, that can't fail.
@@ -129,6 +160,7 @@ def register(app: App, context: Context) -> None:
         *,
         format: Format | None = None,  # noqa: A002  # the option is --format
         output: Path | None = None,
+        preset: str | None = None,
         profile: str | None = None,
     ) -> int:
         """
@@ -139,6 +171,8 @@ def register(app: App, context: Context) -> None:
             output gets CSV.
         :param output: The file to write, replaced only once the export is whole; standard
             output when left out.
+        :param preset: A preset of the table's grid, whatever the case: only the rows its
+            filter keeps, in its order and its columns.
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code.
         """
@@ -151,8 +185,9 @@ def register(app: App, context: Context) -> None:
             if opened.report != LoadReport():
                 print("\n".join(load_summary(opened.report)), file=sys.stderr)
             try:
+                chosen = _preset(opened, name, preset)
                 if output is None:
-                    return _to_stdout(opened.engine, name, fmt)
+                    return _to_stdout(opened.engine, name, fmt, chosen)
                 _clear_parts(output, context.now())
                 # Written beside the file, then moved over it: a failed export keeps the old one.
                 # Each export has its own part file, so two to one file never share one.
@@ -162,11 +197,17 @@ def register(app: App, context: Context) -> None:
                 part = Path(part_name)
                 try:
                     with os.fdopen(handle, "wb") as stream:
-                        written = export(opened.engine, name, fmt, stream)
+                        written = export(opened.engine, name, fmt, stream, preset=chosen)
                     part.replace(output)
                 finally:
                     part.unlink(missing_ok=True)
-            except (UnknownNameError, TooManyRowsError, MissingExtraError) as error:
+            except (
+                UnknownNameError,
+                TooManyRowsError,
+                MissingExtraError,
+                UserDataError,
+                QueryError,
+            ) as error:
                 return fail(str(error))
             except OSError as error:
                 return fail(f"can't write {output}: {error.strerror or error}")

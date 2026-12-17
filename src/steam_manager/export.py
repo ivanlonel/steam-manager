@@ -15,11 +15,16 @@ from importlib import import_module
 from typing import IO, TYPE_CHECKING, Any, Final
 
 from sqlalchemy import select, table, text
+from sqlalchemy.exc import DBAPIError
+
+lazy from steam_manager.browse.grid import guarded, query_error, select_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
     from sqlalchemy import Connection, Engine
+
+    from steam_manager.presets import GridPreset
 
 __all__ = [
     "EXCEL_ROWS",
@@ -351,30 +356,57 @@ def export_rows(  # the query, its format and output, and how Parquet and Excel 
     return writer(list(result.keys()), result, output)
 
 
-def export(
-    engine: Engine, name: str, fmt: Format, output: IO[bytes], *, excel_rows: int = EXCEL_ROWS
+def export(  # the table, its format and output, the preset, and how Excel takes it
+    engine: Engine,
+    name: str,
+    fmt: Format,
+    output: IO[bytes],
+    *,
+    preset: GridPreset | None = None,
+    excel_rows: int = EXCEL_ROWS,
 ) -> int:
     """
-    Export a table or a report.
+    Export a table or a report, whole or as a preset of its grid keeps it.
 
     :param engine: The profile database.
     :param name: The table's or the report's name, as :func:`exportable` lists it.
     :param fmt: The format.
     :param output: Where it goes, opened for binary writing; it stays open.
+    :param preset: The filter, order and columns, run as the grid runs them, allowed only to
+        read; a column the table lacks is left out, and none named exports every one.
     :param excel_rows: The rows an Excel sheet holds below its header.
     :return: The rows written.
     :raise UnknownNameError: When the name is neither a table nor a report; nothing runs.
     :raise TooManyRowsError: When Excel is asked for more rows than a sheet holds; nothing is
         written.
     :raise MissingExtraError: When the format needs an extra that isn't installed.
+    :raise steam_manager.browse.sql.QueryError: When the preset's filter or order is refused, by
+        the grid's checks or by SQLite; the message says why.
     """
     check_extra(fmt)
     names = exportable(engine)
     if name not in names:
         raise UnknownNameError(name, names)
-    every_row = str(select(text("*")).select_from(table(name)).compile(engine))
     with engine.connect() as connection:
-        declared = list(declared_types(connection, name).values())
-        return export_rows(
-            connection, every_row, fmt, output, declared=declared, excel_rows=excel_rows
-        )
+        types = declared_types(connection, name)
+        if preset is None:
+            every_row = str(select(text("*")).select_from(table(name)).compile(engine))
+            return export_rows(
+                connection,
+                every_row,
+                fmt,
+                output,
+                declared=list(types.values()),
+                excel_rows=excel_rows,
+            )
+        columns = [column for column in preset.columns if column in types] or list(types)
+        kept = select_text(name, columns=columns, where=preset.where, order=preset.order)
+        declared = [types[column] for column in columns]
+        try:
+            with guarded(connection, seconds=None):
+                return export_rows(
+                    connection, kept, fmt, output, declared=declared, excel_rows=excel_rows
+                )
+        except DBAPIError as error:
+            # Without a time limit nothing interrupts it, so the limit named is never read.
+            raise query_error(error, 0) from error

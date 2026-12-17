@@ -1067,6 +1067,9 @@ The builder's calls (2026-12-17):
   never played shows 0 minutes, so that `playtime_forever = 0` finds it, and an app the account doesn't own shows blanks.
 - An app without a name in the store takes the one the account's library gives it.
 - `--preset` is refused beside an option that says the same thing: `--by`, `--keep`, `--undo` or `--where`.
+- `export --preset` runs the preset as the grid does, allowed only to read, but without the grid's time limit, as an export
+  of every row has none. A column the preset names that the report no longer has is left out, with a warning on standard
+  error; SQLite would otherwise write the column's name in every row.
 
 ### Later milestones
 
@@ -1109,6 +1112,7 @@ steam-manager catalog import <folder>       # Kaggle steam-games files
 steam-manager rebuild                       # replay the archive through the loader
 steam-manager status                        # what is archived, how old, what is stale
 steam-manager export <table or report> [--format csv|tsv|json|jsonl|parquet|xlsx] [--output FILE]
+                     [--preset NAME]          # only what a preset of its grid keeps
 steam-manager db path | check               # where the database is; integrity and foreign keys
 steam-manager web [--port PORT] [--no-browser]   # the profiles in the browser, on this computer
 steam-manager tracking set <status> <app>... | clear <app>... | show [<status>]
@@ -1119,7 +1123,9 @@ steam-manager lists create <name> | delete <name> [--yes] | rename <name> <new>
                     | add <list> <app>... | remove <list> <app>... | show [<list>]
                     | import <file> [--yes]      # custom lists; a CSV file replaces their apps
 steam-manager wishlist add <app>... | remove <app>... [--yes]   # the account's wishlist on Steam
-steam-manager wishlist rank [--by <order>] [--keep <ranges>] [--undo] [--yes]   # in a new order
+steam-manager wishlist rank [--by <order>] [--keep <ranges>] [--preset <name>] [--undo] [--yes]
+steam-manager wishlist category add | remove <name> <app>... | match <name> --where <filter> | --preset <name>
+                                | rename <name> <new> | notify <name> on|off   # the wishlist's categories
 steam-manager follow <app>... | unfollow <app>... | unignore <app>... [--yes]
 steam-manager ignore <app>... [--owned-elsewhere] [--yes]
 steam-manager tag add <name> <app>... [--create] [--yes]

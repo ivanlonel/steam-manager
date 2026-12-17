@@ -18,10 +18,11 @@ from steam_manager.actions.writes import (
     run_category_change,
     run_write,
 )
-from steam_manager.browse.grid import filtered_appids
+from steam_manager.browse.grid import filtered_appids, grid_presets
 from steam_manager.cli.common import asked, fail, organizing, printed, refusing
 from steam_manager.cli.output import stderr_progress
 from steam_manager.organize.common import UserDataError
+from steam_manager.presets import Ranking, find_preset
 from steam_manager.profiles import read_settings
 from steam_manager.ranking import last_ranking, order_before, plan_ranking
 from steam_manager.steam.store import appid_from
@@ -34,7 +35,6 @@ if TYPE_CHECKING:
 
     from steam_manager.actions.context import Context
     from steam_manager.actions.sync import SyncOutcome
-    from steam_manager.presets import Ranking
     from steam_manager.sync import Progress
 
 __all__ = ["register"]
@@ -169,11 +169,12 @@ class _Writes:
         return self._write(Write(WriteAction.WISHLIST_REMOVE), apps, yes=yes, profile=profile)
 
     @refusing
-    def rank(
+    def rank(  # pylint: disable=too-many-locals  # its options, then the ranking they ask for
         self,
         *,
         by: str | None = None,
         keep: str | None = None,
+        preset: str | None = None,
         undo: bool = False,
         yes: bool = False,
         profile: str | None = None,
@@ -181,18 +182,24 @@ class _Writes:
         """
         Put the account's Steam wishlist in a new order, after showing the new ranks.
 
-        Without ``--by`` or ``--keep``, the profile's last ranking says.
+        Without ``--by``, ``--keep`` or ``--preset``, the profile's last ranking says.
 
         :param by: The order, as an SQL ORDER BY over the columns of the ``v_wishlist`` report,
             such as ``"wilson_score DESC"``.
         :param keep: The ranks whose apps stay where they are, such as ``1-20,101-150``; empty for
             none.
+        :param preset: A ranking the browser kept under a name, whatever the case, in place of
+            ``--by`` and ``--keep``.
         :param undo: Put back the order from before the last ranking instead.
         :param yes: Send without asking.
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code: 1 when nothing could be sent, or Steam refused the order.
-        :raise UserDataError: When no order is given and none was kept, or the options disagree.
+        :raise UserDataError: When no order is given and none was kept, the options disagree, or
+            no ranking has the preset's name.
         """
+        if preset is not None and (by is not None or keep is not None or undo):
+            message = "--preset names a whole ranking, so it takes no --by, --keep or --undo"
+            raise UserDataError(message)
         if undo and (by is not None or keep is not None):
             message = "--undo puts an old order back, so it takes no --by or --keep"
             raise UserDataError(message)
@@ -205,7 +212,16 @@ class _Writes:
                     f"{last_ranking(opened.engine)} UTC."
                 )
             else:
-                ranking = asked_ranking(read_settings(opened.folder).ranking, by, keep)
+                settings = read_settings(opened.folder)
+                ranking = (
+                    asked_ranking(settings.ranking, by, keep)
+                    if preset is None
+                    else find_preset(
+                        settings.ranking_presets.get("v_wishlist") or {},
+                        preset,
+                        report="v_wishlist",
+                    )[1]
+                )
                 if ranking is None:
                     message = (
                         "the profile keeps no ranking yet: give its order with --by, "
@@ -269,7 +285,8 @@ class _Writes:
         self,
         name: str,
         *,
-        where: str,
+        where: str | None = None,
+        preset: str | None = None,
         create: bool = False,
         yes: bool = False,
         profile: str | None = None,
@@ -282,14 +299,24 @@ class _Writes:
         :param name: The category's name, whatever the case.
         :param where: The filter, as an SQL condition over the columns of the ``v_wishlist``
             report, such as ``"wilson_score >= 90"``; empty for the whole wishlist.
+        :param preset: A preset of the ``v_wishlist`` grid, whatever the case, whose filter
+            to take in place of ``--where``.
         :param create: Create the category when the wishlist has none of that name. Steam can
             rename one but not delete it.
         :param yes: Send without asking.
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code: 1 when nothing could be sent, or an app failed.
+        :raise UserDataError: When the filter is given both ways, or neither.
         """
+        if (where is None) == (preset is None):
+            message = "give the filter with either --where or --preset"
+            raise UserDataError(message)
         with organizing(self._context, profile) as opened:
-            appids = filtered_appids(opened.engine, "v_wishlist", where=where, strict=True)
+            if preset is not None:
+                presets = grid_presets(read_settings(opened.folder), "v_wishlist")
+                where = find_preset(presets, preset, report="v_wishlist")[1].where
+            # Never None here: the check above leaves one of the two.
+            appids = filtered_appids(opened.engine, "v_wishlist", where=where or "", strict=True)
             plans = match_category(opened.engine, name, appids, create=create)
         print("\n".join(line for plan in plans for line in plan.lines()))
         if not plans[0].changing:

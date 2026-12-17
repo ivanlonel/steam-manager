@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING, NoReturn
 import pytest
 
 from steam_manager.credentials import SignIn, remember
-from steam_manager.presets import Ranking
-from steam_manager.profiles import DATABASE_FILE, SETTINGS_FILE, read_settings
+from steam_manager.presets import GridPreset, Ranking
+from steam_manager.profiles import DATABASE_FILE, SETTINGS_FILE, read_settings, save_settings
 from tests.steam_manager._accounts import ACCESS, GABEN, add_profile
 from tests.steam_manager._database import first_opened
 from tests.steam_manager._steam import FakeCategory, FakeSteam
@@ -372,6 +372,10 @@ def test_wishlist_rank_that_cant_be_kept_sends_nothing(
         (["--by", "appid", "--keep", "9-1"], '"9-1" isn\'t a range of ranks'),
         (["--by", '"wilson_rating"'], "no such column"),
         (["--by", "appid; x"], "the order holds a ';'"),
+        (["--preset", "Best", "--by", "appid"], "--preset names a whole ranking, so it takes no"),
+        (["--preset", "Best", "--keep", ""], "--preset names a whole ranking, so it takes no"),
+        (["--preset", "Best", "--undo"], "--preset names a whole ranking, so it takes no"),
+        (["--preset", "Best"], "v_wishlist has no preset 'Best'; it has none"),
     ],
 )
 def test_wishlist_rank_refuses_what_it_cant_work_out(
@@ -387,6 +391,21 @@ def test_wishlist_rank_refuses_what_it_cant_work_out(
     assert output.err.splitlines()[-1].startswith(f"error: {message}")
     assert not steam.asked
     assert read_settings(folder).ranking is None
+
+
+def test_wishlist_rank_takes_a_preset(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A ranking kept under a name ranks as its order and ranks say, and is then the last one."""
+    steam = ranked(run, capsys)
+    best = frozendict({"v_wishlist": frozendict({"Best": Ranking(by="appid", keep="2")})})
+    save_settings(folder, read_settings(folder).model_copy(update={"ranking_presets": best}))
+
+    assert run("wishlist", "rank", "--preset", "best", "--yes", steam=steam) == 0
+
+    assert steam.wishlist == {10: 1, 400: 2, 70: 3, 620: 4}
+    assert capsys.readouterr().out.startswith("Rank the wishlist by appid, keeping ranks 2.\n")
+    assert read_settings(folder).ranking == Ranking(by="appid", keep="2")
 
 
 def test_wishlist_rank_without_a_terminal_needs_yes(
@@ -474,6 +493,24 @@ def test_wishlist_category_match_previews_both_halves_then_sends_them(
     ]
 
 
+def test_wishlist_category_match_takes_a_presets_filter(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A preset of the wishlist's grid gives the filter, whatever the case of its name."""
+    steam = sorted_wishlist(run, capsys)
+    pair = frozendict(
+        {"v_wishlist": frozendict({"Pair": GridPreset(where="appid IN (620, 400)")})}
+    )
+    save_settings(folder, read_settings(folder).model_copy(update={"grid_presets": pair}))
+
+    assert (
+        run("wishlist", "category", "match", "Co-op", "--preset", "pair", "--yes", steam=steam)
+        == 0
+    )
+
+    assert in_category(steam) == {620, 400}
+
+
 def test_wishlist_category_match_with_nothing_to_change_asks_nothing(
     run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -543,6 +580,12 @@ def test_a_wishlist_category_is_created_only_when_asked(
         (["add", " ", "620", "--create"], "a wishlist category needs a name"),
         (["match", "Co-op", "--where", "nope = 1"], "no such column: nope"),
         (["match", "Co-op", "--where", '"nope" = 1'], 'no such column: "nope"'),
+        (["match", "Co-op"], "give the filter with either --where or --preset"),
+        (
+            ["match", "Co-op", "--where", "", "--preset", "x"],
+            "give the filter with either --where or --preset",
+        ),
+        (["match", "Co-op", "--preset", "x"], "v_wishlist has no preset 'x'; it has none"),
     ],
 )
 def test_wishlist_category_refuses_what_it_cant_do(
