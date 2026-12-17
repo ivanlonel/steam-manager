@@ -40,7 +40,7 @@ account and not just reading it; analysis the notebooks don't do.
   Biome checks them from a Node environment prek makes for its hook, which the application never
   needs.
 - The owner's two personal filter views (`v_add_to_most_wanted`, `v_add_to_backlog`) are not
-  ported as fixed views; saved filters in milestone 6 replace them.
+  ported as fixed views; presets replace them, each user's own in their profile.
 
 ## Anti-goals
 
@@ -1035,6 +1035,39 @@ the web interface joins their sections as it lands.
     `not read yet` before the app's store page was read for them, with the boxes there all the same. A tag Steam sent
     without a name is left out, as no request could name it; the page's `applied_tag` section shows it.
 
+### Presets
+
+They come after milestone 4 and before milestone 5, and v0.4.0 waits for them and for the fewer reports (the owner,
+2026-12-17).
+
+The owner's decisions (the interview of 2026-12-17):
+
+- A **preset** of a grid holds its filter, its sort and its columns. A preset of a chart holds the whole chart, and one of
+  a **ranking** its sort and kept ranks. Each is saved whole, so a change to one never changes another.
+- Changing a preset that is open saves nothing until *Save*, or *Save as* for a new name.
+- Presets also work in `export`, `wishlist rank` and `wishlist category match`. Saving, renaming and deleting stay in the
+  browser.
+- A grid's presets open from a menu on the grid.
+- The ranking a profile keeps, the last one sent, stays what the Ranking page opens with. Named ones come beside it.
+- steam-manager brings four presets of `v_games`, *Owned*, *Ignored*, *Followed* and *Tracked*. They can't be changed, only
+  saved under another name, so that a later release can improve them.
+- They replace the reports `v_owned`, `v_ignored`, `v_followed` and `v_tracked`. `v_games` therefore lists every **account
+  app**, those the store no longer describes too, and holds every fact the four had.
+
+The builder's calls (2026-12-17):
+
+- Presets live in `settings.json`, by report or table and then by name, as the column choices do; a table of the user's would
+  need a migration and give nothing more. An older steam-manager refuses a file that holds one, as it does one with
+  a ranking.
+- A grid, a chart or a ranking has one preset of a name, whatever its case and spaces, and none takes a built-in one's
+  name.
+- `v_wishlist` stays: ranking and the category match read its columns. Its presets are its own.
+- `v_games` keeps its own way of showing a value where the four differed: the release date as a date, a share of
+  positive reviews only where there are reviews, and a flag the store never sent as blank. One thing changes: an owned app
+  never played shows 0 minutes, so that `playtime_forever = 0` finds it, and an app the account doesn't own shows blanks.
+- An app without a name in the store takes the one the account's library gives it.
+- `--preset` is refused beside an option that says the same thing: `--by`, `--keep`, `--undo` or `--where`.
+
 ### Later milestones
 
 Each starts with its own interview with the owner before any of its code.
@@ -1048,11 +1081,11 @@ Each starts with its own interview with the owner before any of its code.
    ([The web interface](#the-web-interface-milestone-3)).
 1. Steam writes: reorder the wishlist, add and remove wishlist items, edit **wishlist
    categories**, follow and ignore, and the tags the user applies. Each previews and changes nothing
-   until confirmed ([Steam writes](#steam-writes-milestone-4)).
+   until confirmed ([Steam writes](#steam-writes-milestone-4)). [Presets](#presets) follow, before the next milestone.
 1. Client protocol: licenses, PICS app and package info, PICS change feed, **library
    collections** (read-only).
-1. Extras: change feed, bundle advisor, saved filters and more than one ranking, local Steam client data,
-   Notion sync, MCP server, scheduled sync and notifications, family-sharing library.
+1. Extras: change feed, bundle advisor, local Steam client data, syncing the tracking statuses and custom lists with
+   other services, such as IGDB lists or Notion databases (the owner, 2026-12-17), MCP server, scheduled sync and notifications, family-sharing library.
 
 ## Milestone 1 in detail
 
