@@ -1,11 +1,12 @@
 """Tests for the library reports, compared with the notebook's views."""
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from tests.steam_manager.db.reports._parity import mismatches, notebook_view, report_view
 from tests.steam_manager.db.reports._samples import (
     FULL_GAME,
     OUTSIDE_COLUMNS,
+    OWNED,
     TRACKING_COLUMNS,
     itad_spliced,
 )
@@ -14,39 +15,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tests.steam_manager.db.reports._parity import Sample
-
-OWNED: Final[Sample] = {
-    **FULL_GAME,
-    "owned_game": [
-        {"appid": 70, "library_name": "Half-Life", "has_workshop": 0, "has_dlc": 0},
-        {
-            "appid": 620,
-            "library_name": "Portal 2",
-            "sort_as": "Portal Two",
-            "has_workshop": 1,
-            "has_market": 0,
-            "has_dlc": 1,
-            "has_community_visible_stats": 1,
-            "has_leaderboards": 1,
-            "family_shared": 1,
-        },
-    ],
-    "playtime": [
-        {
-            "appid": 620,
-            "last_playtime": "2025-11-24 16:00:00",
-            "playtime_forever": 600,
-            "playtime_deck_forever": 120,
-            "playtime_windows_forever": 480,
-            "playtime_linux_forever": 0,
-            "playtime_mac_forever": 0,
-            "playtime_2weeks": 30,
-            "playtime_disconnected": 5,
-        },
-    ],
-    "private_app": [{"appid": 70}],
-}
-"""Two owned apps: one private and never played, one family-shared and played."""
 
 
 def test_owned_has_the_notebooks_columns_with_the_owners_changes(tmp_path: Path) -> None:

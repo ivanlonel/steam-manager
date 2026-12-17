@@ -38,15 +38,19 @@ no sync has fetched yet is there too, its store data blank until one does.
 It knows only the apps a sync has read for them ([Syncing](sync.md#steps)). Signed in.
 
 `v_games`
-: Every app with review totals: its type, whether the store lists it, its reviews and scores,
+: Every app with review totals, and every app on one of the account's lists or organized by you, even
+one the store no longer describes: its type, whether the store lists it, its reviews and scores,
 its price, its release date, whether it is on the wishlist, owned, ignored or followed, and its
 tracking status and custom lists. Then every column the database holds once per app: its store
 data, its short texts (not the long descriptions, which its page in the web interface shows), its
 three review summaries, its best offer (`offer_*`) and home price, the other sources' figures, its
 play times, achievements (`achievements_*`), wishlist entry (`wishlist_*`) and why it is ignored
 (`ignored_reason`), each blank where the database has nothing. Last come its lists: its tags, the
-heaviest first, the ones you applied, its genres, store categories and content descriptors, and the languages of its
-interface, full audio and subtitles.
+heaviest first, the ones you applied, its genres, store categories and content descriptors, the languages of its
+interface, full audio and subtitles, its wishlist categories, its best offer's discounts, its publishers,
+developers, franchises and manufacturers, its demos and playtests, what its age rating warns of, its Steam
+awards, and more. A game you own and never played shows 0 minutes, and an app you don't own a blank, so
+`owned AND playtime_forever = 0` finds the unplayed ones.
 
 `v_app_scores`
 : Every app's review summary, totals and scores.

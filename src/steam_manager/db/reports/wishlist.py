@@ -7,12 +7,17 @@ with no price, and counts as not sold at home.
 
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Integer, case, exists, func, join, literal, select
+from sqlalchemy import Integer, case, exists, func, literal, select
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.functions import coalesce
 
 from steam_manager.db.reports.scores import history_total, labelled, scores
-from steam_manager.db.reports.store_columns import Store, genres, json_rows, store_columns
+from steam_manager.db.reports.store_columns import (
+    Store,
+    genres,
+    store_columns,
+    wishlist_categories,
+)
 from steam_manager.db.schema.account import (
     FollowedApp,
     WishlistCategory,
@@ -113,16 +118,7 @@ def wishlist(home_country: str) -> Report:
         "original_sort_order": func.row_number(type_=Integer).over(order_by=order),
         "name": named.name,
         # The notebook made a column per category; one list holds any account's.
-        "wishlist_categories": json_rows(
-            func.json_quote(WishlistCategory.name),
-            WishlistCategory.categoryid,
-            join(
-                WishlistItemCategory,
-                WishlistCategory,
-                WishlistCategory.categoryid == WishlistItemCategory.categoryid,
-            ),
-            WishlistItemCategory.appid == item.appid,
-        ),
+        "wishlist_categories": wishlist_categories(item.appid),
         **scored_store_columns(store, home_country),
         **history_and_players(store),
     }

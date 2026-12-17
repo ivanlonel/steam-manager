@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from contextlib import closing
+from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -32,14 +33,116 @@ from tests.steam_manager.db.reports._samples import (
     ITAD_COLUMNS,
     ITAD_VALUES,
     OUTSIDE_COLUMNS,
+    OWNED,
     TRACKED,
     TRACKING_COLUMNS,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from tests.steam_manager.db.reports._parity import Sample
+
+LISTED: Final[Sample] = {
+    **OWNED,  # and follows both
+    "app_review_histogram": [{"appid": 620, "rollup_type": "week"}],
+    "review_history": [
+        {
+            "appid": 620,
+            "is_recent": recent,
+            "date": f"2026-1{recent}-01",
+            "recommendations_up": up,
+            "recommendations_down": down,
+        }
+        for recent, up, down in ((0, 90, 4), (1, 9, 1))
+    ],
+    "playtime": [*OWNED["playtime"], {"appid": 625, "playtime_forever": 12}],  # 625 isn't owned
+    "ignored_app": [
+        {"appid": 70, "reason": "owned elsewhere"},
+        {"appid": 620, "reason": "not interested"},
+    ],
+}
+"""Two apps owned, ignored and followed: one never played and private, one with every fact."""
+
+PLAYED_ELSEWHERE: Final = [{"appid": 624, "position": 1}, {"appid": 625, "position": 2}]
+"""Two wishlisted apps, neither owned; the second was played, as a family member's can be."""
+
+RENAMED: Final[Mapping[str, str]] = {
+    "unvailable_for_country_restriction": "unavailable_for_country_restriction",
+    "is_followed": "followed",
+    "rtime_last_played": "last_playtime",
+    "purchase_option_name": "offer_name",
+    "must_purchase_as_set": "offer_must_purchase_as_set",
+    "package_group": "offer_package_group",
+    "free_with_master_sub_appid": "offer_free_with_master_sub_appid",
+    "recurrence_info.packageid": "offer_renewal_id",
+    "recurrence_info.billing_agreement_type": "offer_billing_agreement_type",
+    "recurrence_info.renewal_time_unit": "offer_renewal_time_unit",
+    "recurrence_info.renewal_time_period": "offer_renewal_time_period",
+    "recurrence_info.renewal_price_in_cents": "renewal_price_in_cents",
+    "recurrence_info.formatted_renewal_price": "formatted_renewal_price",
+    "descriptors": "rating_descriptors",
+    "interactive_elements": "rating_interactive_elements",
+    "survey_interactive_elements": "interactive_elements",
+    "extra.steam_award": "steam_awards",
+}
+"""What ``v_games`` calls the columns of the notebook's lists whose names say less."""
+
+
+def _seconds(date: object) -> int | None:
+    """
+    Turn a date of the database into the epoch seconds the notebook shows.
+
+    :param date: The date, as ISO 8601 text, or ``None``.
+    :return: The seconds, or ``None``.
+    """
+    return None if date is None else int(datetime.fromisoformat(f"{date}+00:00").timestamp())
+
+
+def _ids(related: object) -> str | None:
+    """
+    List the appids of an app's demos, as the notebook does beside the demos themselves.
+
+    :param related: The demos, as a JSON array of objects, or ``None``.
+    :return: The appids, as JSON, or ``None``.
+    """
+    return json.dumps([each["appid"] for each in json.loads(str(related))]) if related else None
+
+
+def _free_weekend(row: Mapping[str, object]) -> str | None:
+    """
+    Write an app's free weekend as the notebook does, in one JSON object.
+
+    :param row: The app's row of ``v_games``.
+    :return: The object, or ``None`` without a free weekend.
+    """
+    if row["free_weekend_start"] is None:
+        return None
+    weekend = {
+        "start_time": _seconds(row["free_weekend_start"]),
+        "end_time": _seconds(row["free_weekend_end"]),
+        "text": row["free_weekend_text"],
+        "appid": row["free_weekend_appid"],
+    }
+    return json.dumps(weekend, separators=(",", ":"))
+
+
+WORKED_OUT: Final[Mapping[str, Callable[[Mapping[str, object]], object]]] = {
+    "item_type": lambda _: 0,  # an app, which every row is
+    "visible": lambda row: int(row["success"] == 1),
+    "store_url_slug": lambda row: (
+        None if row["store_url_path"] is None else str(row["store_url_path"]).rpartition("/")[2]
+    ),
+    "free_weekend": _free_weekend,
+    "packageid": lambda row: row["offer_id"] if row["offer_kind"] == "package" else None,
+    "bundleid": lambda row: row["offer_id"] if row["offer_kind"] == "bundle" else None,
+    "release_from_early_access_date": lambda row: _seconds(row["release_from_early_access_date"]),
+    "demo_appid": lambda row: _ids(row["demos"]),
+    "standalone_demo_appid": lambda row: _ids(row["standalone_demos"]),
+    "playtime_2weeks": lambda row: row["playtime_2weeks"] or None,  # the notebook's blank for 0
+}
+"""How the notebook's other columns follow from those of ``v_games``."""
 
 ACCOUNT_COLUMNS: Final = ("on_notion",)
 """The notebook's column that is the owner's own: Notion's flag, never shown."""
@@ -414,6 +517,73 @@ def test_games_finds_one_app_by_its_key(tmp_path: Path) -> None:
 
     assert "SEARCH app_review_total USING INTEGER PRIMARY KEY (rowid=?)" in steps
     assert [step for step in steps if step.startswith("SCAN") and step != "SCAN d"] == []
+
+
+def _called(column: str) -> str:
+    """
+    Say what ``v_games`` calls a column of the notebook's lists.
+
+    :param column: The notebook's name, which may hold the answer's dots.
+    :return: The name in ``v_games``.
+    """
+    plain = column.removeprefix("extra.").removeprefix("links_and_info.")
+    return RENAMED.get(column) or plain.replace("vr_support.", "vr_").replace(".", "_")
+
+
+@pytest.mark.parametrize("view", ["v_owned", "v_ignored", "v_followed"])
+def test_games_holds_every_fact_of_the_notebooks_lists(tmp_path: Path, view: str) -> None:
+    """Each column of the library, the ignored and the followed apps is there, or follows."""
+    expected = notebook_view(view, LISTED)
+    games = report_view(tmp_path, "v_games", LISTED)
+    plain = [column for column in expected.columns if column not in WORKED_OUT]
+    assert [column for column in plain if _called(column) not in games.columns] == []
+
+    mine = [
+        {column: row[_called(column)] for column in plain}
+        | {column: WORKED_OUT[column](row) for column in expected.columns if column in WORKED_OUT}
+        for row in games.rows
+        if row["appid"] in {70, 620}
+    ]
+    for row in expected.rows:  # v_games shows the day alone, as the notebook's own does
+        row["steam_release_date"] = (
+            row["steam_release_date"] and str(row["steam_release_date"])[:10]
+        )
+    assert mismatches(expected.rows, mine) == []
+    assert [row["appid"] for row in expected.rows] == [70, 620]
+
+
+def test_games_shows_no_minutes_for_a_game_never_played(tmp_path: Path) -> None:
+    """An owned one shows 0 in each counter, to be filtered by; an app not owned shows blanks."""
+    shown = report_view(tmp_path, "v_games", {**LISTED, "wishlist_item": PLAYED_ELSEWHERE})
+    minutes = [column for column in shown.columns if column.startswith("playtime_")]
+    rows = {row["appid"]: row for row in shown.rows}
+
+    assert len(minutes) == 7
+    assert {rows[70][column] for column in minutes} == {0}
+    assert rows[70]["last_playtime"] is None
+    assert {rows[624][column] for column in minutes} == {None}
+    assert (rows[625]["playtime_forever"], rows[625]["playtime_2weeks"]) == (12, None)
+
+
+def test_games_lists_the_wishlist_categories(tmp_path: Path) -> None:
+    """A wishlisted app's categories are one list of names, as the wishlist report has them."""
+    sample: Sample = {
+        **LISTED,
+        "wishlist_item": [{"appid": 620, "position": 1}],
+        "wishlist_category": [
+            {"categoryid": 2, "name": "Later"},
+            {"categoryid": 1, "name": "Duo"},
+        ],
+        "wishlist_item_category": [
+            {"appid": 620, "categoryid": 2},
+            {"appid": 620, "categoryid": 1},
+        ],
+    }
+
+    rows = {row["appid"]: row for row in report_view(tmp_path, "v_games", sample).rows}
+
+    assert rows[620]["wishlist_categories"] == '["Duo","Later"]'
+    assert rows[70]["wishlist_categories"] is None
 
 
 def test_a_free_app_has_no_price(tmp_path: Path) -> None:

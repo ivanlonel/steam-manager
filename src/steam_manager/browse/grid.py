@@ -454,8 +454,11 @@ def _count(connection: Connection, name: str, where: str) -> int:
     :param where: The user's filter; empty for none.
     :return: The count.
     """
-    counted = select_text(name, columns=(), where=where, order="")
-    count = f"SELECT count(*) FROM (\n{counted}\n)"  # noqa: S608  # checked, run read-only
+    kept = select_text(name, columns=(), where=where, order="").removeprefix("SELECT *")
+    # A report ends in an ORDER BY, so SQLite won't merge it into a count and works out columns and
+    # joins nobody reads. It merges it into a query that stops at a LIMIT, as a count of v_games
+    # shows: 67 ms instead of 348 (measured 2026-12-17).
+    count = f"SELECT count(*) FROM (\nSELECT 1{kept}\nLIMIT -1)"  # noqa: S608  # checked, run read-only
     return int(connection.exec_driver_sql(count).scalar_one())
 
 

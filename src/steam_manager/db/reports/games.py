@@ -15,27 +15,42 @@ from sqlalchemy import (
     union,
 )
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql.functions import coalesce
 
 from steam_manager.db.account_apps import ACCOUNT_SELECTS
-from steam_manager.db.reports.scores import labelled, merged, score_label, scores
+from steam_manager.db.reports.scores import (
+    history_total,
+    labelled,
+    merged,
+    score_label,
+    scores,
+)
 from steam_manager.db.reports.store_columns import (
+    Store,
+    active_discounts,
     content_descriptors,
     genres,
     itad_columns,
     outside_columns,
+    rating_descriptors,
     store_categories,
+    store_columns,
     tracking_columns,
+    wishlist_categories,
 )
 from steam_manager.db.schema.account import AppliedTag, FollowedApp, IgnoredApp, WishlistItem
-from steam_manager.db.schema.apps import App, AppText
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import AppLanguage, AppTag
 from steam_manager.db.schema.igdb import IgdbApp
 from steam_manager.db.schema.itad import ItadApp
 from steam_manager.db.schema.library import AchievementProgress, OwnedGame, Playtime, PrivateApp
 from steam_manager.db.schema.lookups import Language, Tag
-from steam_manager.db.schema.offers import AppOffer, Offer, OfferPrice
-from steam_manager.db.schema.reviews import AppReviewHistogram, AppReviewSummary, AppReviewTotal
+from steam_manager.db.schema.reviews import (
+    AppReviewHistogram,
+    AppReviewSummary,
+    AppReviewTotal,
+    ReviewHistory,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -49,6 +64,28 @@ __all__ = ["games"]
 
 _SHOWN_APP_COLUMNS: Final = ("name", "type", "is_listed", "steam_release_date")
 """The columns of ``app`` the notebook's columns show already."""
+
+_LISTED_COLUMNS: Final = {
+    "publishers": "publishers",
+    "developers": "developers",
+    "franchises": "franchises",
+    "manufacturers": "extra.links_and_info.manufacturers",
+    "demos": "demos",
+    "standalone_demos": "standalone_demos",
+    "playtests": "playtests",
+    "dlc_parent_appids": "dlc_parent_appids",
+    "related_f2p_appid": "related_f2p.appid",
+    "related_f2p_header_text": "related_f2p.header_text",
+    "related_f2p_description_text": "related_f2p.description_text",
+    "season_pass_appid": "extra.season_pass.appid",
+    "interactive_elements": "extra.interactive_elements",
+    "rating_type": "rating_type",
+    "steam_awards": "extra.steam_award",
+    "available_documents": "extra.links_and_info.available_documents",
+    "genreids": "extra.links_and_info.genreids",
+    "anticheat_name_loc": "extra.anticheat.name_loc",
+}
+"""The store columns no table holds once per app, and what the account's lists call each."""
 
 
 def _every_column(
@@ -141,13 +178,29 @@ def _languages(
     )
 
 
+def _play_times(library: type[OwnedGame]) -> dict[str, SQLColumnExpression[Any]]:
+    """
+    Name an app's play times: 0 minutes for a game owned and never played, to be filtered by.
+
+    :param library: The library's alias in the report.
+    :return: The columns, in the table's order, by name.
+    """
+    return {
+        name: case((library.appid.is_not(None), coalesce(column, 0)), else_=column)
+        if name.startswith("playtime_")
+        else column
+        for name, column in _every_column(Playtime).items()
+    }
+
+
 def games(home_country: str) -> Report:
     """
     Build the games report: one row per app with review totals or of the account's, by appid.
 
     The notebook's columns come first, then every column of each table holding one row per app,
     the short texts but not the BBCode ones, then its tags, the user's own among them, genres,
-    store categories, content descriptors and languages. The price shows only for apps the home
+    store categories, content descriptors and languages, then what else the account's own lists
+    say of an app, such as its credits and demos. The price shows only for apps the home
     store described, in its currency, as the notebook showed only Brazilian prices. The library and
     ignored apps are known only to a sync signed in. The tracking status and custom lists are
     the user's own data. The account apps the store no longer describes are there too, under the
@@ -159,21 +212,21 @@ def games(home_country: str) -> Report:
     # One flat UNION: through UNION ALL the grid's first page took 278 ms instead of none, and
     # read from ``app`` the report would miss the apps no sync has fetched (measured 2026-12-17).
     appid = union(select(AppReviewTotal.appid), *ACCOUNT_SELECTS).subquery("d").c.appid
-    totals = aliased(AppReviewTotal, name="s")
-    app = aliased(App, name="a")
-    summary = aliased(AppReviewSummary, name="f")
-    language = aliased(AppReviewSummary, name="l")
-    unfiltered = aliased(AppReviewSummary, name="u")
-    best = aliased(AppOffer, name="o")
-    offer = aliased(Offer, name="x")
-    price = aliased(OfferPrice, name="p")
+    store = Store.aliases()
+    totals, app, summary = store.totals, store.app, store.filtered
+    best, offer, price = store.best, store.offer, store.price
+    listed = store_columns(store, home_country)
     # Aliased, so that the flags' EXISTS below reads the tables, not these joins.
     wished = aliased(WishlistItem, name="w")
     library = aliased(OwnedGame, name="g")
     ignored = aliased(IgnoredApp, name="i")
     notebook: Columns = {
         "appid": appid,
-        "name": func.coalesce(app.name, library.library_name),
+        # Looked up, not read from the library's join, which a search by name would need.
+        "name": func.coalesce(
+            app.name,
+            select(OwnedGame.library_name).where(OwnedGame.appid == appid).scalar_subquery(),
+        ),
         "type": app.type,
         "is_listed": app.is_listed,
         "review_count": case(
@@ -199,10 +252,10 @@ def games(home_country: str) -> Report:
     columns = merged(
         notebook,
         _every_column(app, leave_out=_SHOWN_APP_COLUMNS),
-        _every_column(AppText),
+        _every_column(store.text),
         {"review_score": summary.review_score, "review_score_label": score_label(summary)},
-        _summary(language, "language_"),
-        _summary(unfiltered, "unfiltered_"),
+        _summary(store.language, "language_"),
+        _summary(store.unfiltered, "unfiltered_"),
         _every_column(AppReviewHistogram, prefix="histogram_"),
         {"offer_kind": offer.kind, "offer_id": offer.id},
         _every_column(best, prefix="offer_", leave_out={"is_best"}),
@@ -213,7 +266,7 @@ def games(home_country: str) -> Report:
         _every_column(IgdbApp, leave_out=outside_columns()),
         _every_column(ItadApp, leave_out={*itad_columns(), "country"}),
         _every_column(library),
-        _every_column(Playtime),
+        _play_times(library),
         {"is_private": exists().where(PrivateApp.appid == appid)},
         _every_column(AchievementProgress, prefix="achievements_"),
         _every_column(wished, prefix="wishlist_"),
@@ -227,6 +280,12 @@ def games(home_country: str) -> Report:
             "interface_languages": _languages(appid, AppLanguage.supported),
             "full_audio_languages": _languages(appid, AppLanguage.full_audio),
             "subtitle_languages": _languages(appid, AppLanguage.subtitles),
+            "wishlist_categories": wishlist_categories(appid),
+            "hist_positive": history_total(ReviewHistory.recommendations_up, appid),
+            "hist_negative": history_total(ReviewHistory.recommendations_down, appid),
+            "active_discounts": active_discounts(store, home_country),
+            **{name: listed[theirs] for name, theirs in _LISTED_COLUMNS.items()},
+            "rating_descriptors": rating_descriptors(app),
         },
     )
     return (
@@ -234,10 +293,16 @@ def games(home_country: str) -> Report:
         .select_from(appid.table)
         .outerjoin(totals, totals.appid == appid)
         .outerjoin(app, app.appid == appid)
-        .outerjoin(AppText, AppText.appid == appid)
+        .outerjoin(store.text, store.text.appid == appid)
         .outerjoin(summary, and_(summary.appid == appid, summary.scope == "filtered"))
-        .outerjoin(language, and_(language.appid == appid, language.scope == "language"))
-        .outerjoin(unfiltered, and_(unfiltered.appid == appid, unfiltered.scope == "unfiltered"))
+        .outerjoin(
+            store.language,
+            and_(store.language.appid == appid, store.language.scope == "language"),
+        )
+        .outerjoin(
+            store.unfiltered,
+            and_(store.unfiltered.appid == appid, store.unfiltered.scope == "unfiltered"),
+        )
         .outerjoin(AppReviewHistogram, AppReviewHistogram.appid == appid)
         .outerjoin(best, and_(best.appid == appid, best.is_best.is_(True)))
         .outerjoin(offer, and_(offer.kind == best.kind, offer.id == best.id))
