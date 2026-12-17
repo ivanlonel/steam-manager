@@ -23,8 +23,8 @@ notes; then each owned app's achievement progress and each game's notes.
 
 `applied-tags`
 : Signed in only: the tags you applied to apps in the store, or reported as wrong there. Steam has
-no list of them, so this step reads the store page of each app known to have one, a page a
-second. It learns of an app when you [sync that app](web.md#syncing-chosen-apps).
+no list of them, so this step reads the store page of each app known to have one, about a second and a half
+a page. It learns of an app when you [sync that app](web.md#syncing-chosen-apps).
 
 The wishlist's, the followed, the library's and the ignored apps, and those you gave a tracking
 status or put in a custom list, are the **account apps**.

@@ -1368,7 +1368,8 @@ the second on (read 2026-12-16).
   `InitAppTagModal( <appid>, [<the app's tags>], [<the user's>], …)`, each tag with `tagid`, `name` and whether one can browse by it, the app's
   with `count` and, by the store's script, the user's with `is_reported`. Twenty pages a second apart took 31 seconds
   and none was throttled. Two age-gated apps gave their list without the age form's cookies. An app that doesn't
-  exist and a delisted one redirect (302) to the store's home page.
+  exist and a delisted one redirect (302) to the store's home page, so one sent anywhere else isn't called missing: a
+  login refuses the token, which ends the step, and any other address is reported without its name.
 - Writing hasn't been seen to work. The store's script sends `POST store.steampowered.com/tagdata/tagapp` with
   `appid`, `sessionid`, `tag` (the name) and `tagid` when known; `withdraw=1` takes back a tag or a report, and
   `reporttype=2` reports. Sent with the same cookies as a follow, for a tag the app shows, each of these answered 500

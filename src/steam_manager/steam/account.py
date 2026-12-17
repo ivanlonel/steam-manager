@@ -53,7 +53,9 @@ SIGNED_OUT: Final = "signed out: the token was refused"
 """Why a store page isn't the account's: every page after it would be refused alike."""
 
 _ELSEWHERE: Final = 302
-"""The status of an app without a store page of its own: Steam sends a delisted one's home."""
+"""The status of a page sent to another address, as a delisted app's is to the store's home."""
+_HOME: Final = re.compile(r"(?:https?://[^/]+)?/(?:\?.*)?")
+_LOGIN: Final = re.compile(r"https?://login\.|(?:https?://[^/]+)?/login\b")
 
 
 async def owned_games(transport: Transport, steamid: int, token: str, *, language: str) -> Answer:
@@ -369,6 +371,19 @@ def _is_the_accounts(response: httpx2.Response) -> str | None:
     return None
 
 
+def _missing(location: str) -> str:
+    """
+    Tell why the store sent an app's page elsewhere, without the address, which may hold a secret.
+
+    :param location: Where it sent it.
+    :return: That the app has none, when it is the store's home, as for an app delisted or unknown
+        (checked live 2026-12-17); that the token was refused, when it is a login; else neither.
+    """
+    if _LOGIN.match(location):
+        return SIGNED_OUT
+    return "no store page of its own" if _HOME.fullmatch(location) else "sent to another page"
+
+
 def _own_tags(page: str, appid: int) -> list[object] | None:
     """
     Read the user's own tags out of a store page, which hands them to its tagging script.
@@ -421,14 +436,15 @@ async def applied_tags(
         check=_is_the_accounts,
     )
     arrived = datetime.now(UTC)
-    gone = response.status_code == _ELSEWHERE
-    tags = None if gone else _own_tags(response.text, appid)
+    elsewhere = response.status_code == _ELSEWHERE
+    tags = None if elsewhere else _own_tags(response.text, appid)
     if tags is None:
+        location = response.headers.get("location", "")
         raise RequestFailedError(
             response.request.method,
             url,
             status=response.status_code,
-            reason="no store page of its own" if gone else "no tags on the page",
+            reason=_missing(location) if elsewhere else "no tags on the page",
             attempts=1,
         )
     return item_answer(

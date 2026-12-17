@@ -1618,7 +1618,8 @@ def test_an_unreadable_store_page_fails_its_app_alone(profile: OpenProfile) -> N
     """A delisted app's page is elsewhere: it is reported, and the next app's is read."""
 
     def delisted(request: httpx2.Request) -> httpx2.Response | None:
-        return httpx2.Response(302) if request.url.path == "/app/400/" else None
+        home = httpx2.Response(302, headers={"Location": "https://store.steampowered.com/"})
+        return home if request.url.path == "/app/400/" else None
 
     progress = Recorder()
     steam = FakeSteam(votes=VOTES, fail=delisted)
