@@ -203,7 +203,7 @@ The owner's order (2026-12-17):
 
 | Part | Stage                                                                                                            | Pull request |
 | ---: | ---------------------------------------------------------------------------------------------------------------- | ------------ |
-|    1 | `v_games` lists every account app and holds every fact of the account's lists, then four of milestone 4's minors |              |
+|    1 | `v_games` lists every account app and holds every fact of the account's lists, then four of milestone 4's minors | #105         |
 |    2 | Presets, and the commands that take one                                                                          |              |
 |    3 | Presets in the browser: grids, charts and rankings                                                               |              |
 |    4 | Built-in presets in place of `v_owned`, `v_ignored`, `v_followed` and `v_tracked`                                |              |
@@ -260,6 +260,16 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
+
+**Presets, part 1**
+
+- The grid's count through `LIMIT -1` also counts a plain table more slowly (52 ms became 116 on 4 million
+  rows); the spec says a report's rows. Use it for views alone, or say a grid's rows.
+- The chart's two counts still work out every column of `v_games`: share the grid's `_count` with them.
+- `_count` strips `SELECT *` from `select_text`'s query; building `SELECT 1 FROM` itself drops the dependency.
+- A refused category creation counts as refused outright when Steam sends no `x-eresult` at all, so the summary
+  no longer says the category may exist; only an EResult other than 1 should.
+- `_LISTED_COLUMNS` in `games.py` may name only `store.app`'s columns: another alias would cross join. Say so.
 
 **Milestone 4, part 4**
 
