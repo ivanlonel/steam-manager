@@ -13,6 +13,7 @@ lazy from collections.abc import Mapping
 from sqlalchemy import (
     REAL,
     Boolean,
+    Column,
     ColumnElement,
     Float,
     Integer,
@@ -76,13 +77,15 @@ def _declared(name: str, expression: SQLColumnExpression[Any]) -> SQLColumnExpre
     """
     Cast a column worked out to its storage type; leave a table's column as it is.
 
+    A cast column can't be looked up by its key, and a subquery's column keeps its table's type.
+
     :param name: The column's name, for the error.
     :param expression: What it holds.
     :return: The expression, cast when it isn't a table's column.
     :raise TypeError: When the expression's type is unknown, so no storage type fits.
     """
-    if not isinstance(expression, ColumnElement):
-        return expression  # a table's column, whose type SQLite declares already
+    if not isinstance(expression, ColumnElement) or isinstance(expression, Column):
+        return expression  # a table's or a subquery's column: SQLite declares its type already
     stored: TypeEngine[Any]
     match expression.type:
         case Boolean() | Flag():

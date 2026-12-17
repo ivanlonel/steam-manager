@@ -1,8 +1,11 @@
 """Tests for the games report, compared with the notebook's view."""
 
 import json
+import sqlite3
+from contextlib import closing
 from typing import TYPE_CHECKING, Final
 
+import pytest
 from sqlalchemy import insert, text, update
 
 from steam_manager.db.engine import open_database
@@ -356,6 +359,63 @@ def test_v_games_says_owned_and_ignored(tmp_path: Path) -> None:
     ]
 
 
+def test_games_lists_every_account_app(tmp_path: Path) -> None:
+    """An app of the account's lists shows without review totals, and even before any sync."""
+    sample: Sample = {
+        "app": [{"appid": 70}, {"appid": 620, "name": "Portal 2"}],
+        "app_review_total": [{"appid": 620, "positive": 9, "negative": 1, "counts_exact": 1}],
+        "owned_game": [{"appid": 70, "library_name": "Half-Life"}],
+        "custom_list": [{"name": "Later"}],
+        "custom_list_app": [{"custom_list": "Later", "appid": 999_999_001}],
+    }
+
+    rows = report_view(tmp_path, "v_games", sample).rows
+
+    assert [(row["appid"], row["name"], row["review_count"]) for row in rows] == [
+        (70, "Half-Life", None),  # the name its library gives, as the store's is blank
+        (620, "Portal 2", 0),
+        (999_999_001, None, None),
+    ]
+    assert [(row["owned"], row["custom_lists"]) for row in rows] == [
+        (1, None),
+        (0, None),
+        (0, '["Later"]'),
+    ]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        {"wishlist_item": [{"appid": 70, "position": 1}]},
+        {"followed_app": [{"appid": 70}]},
+        {"owned_game": [{"appid": 70}]},
+        {"ignored_app": [{"appid": 70}]},
+        {
+            "custom_list": [{"name": "Later"}],
+            "custom_list_app": [{"custom_list": "Later", "appid": 70}],
+        },
+    ],
+    ids=lambda rows: next(iter(rows)),
+)
+def test_games_lists_the_apps_of_each_account_list(tmp_path: Path, rows: Sample) -> None:
+    """Each of the account's lists brings its apps, once, whatever the store says of them."""
+    shown = report_view(tmp_path, "v_games", {"app": [{"appid": 70}, {"appid": 80}], **rows})
+
+    assert [row["appid"] for row in shown.rows] == [70]
+
+
+def test_games_finds_one_app_by_its_key(tmp_path: Path) -> None:
+    """An app's page reads one row: a cast appid would scan every list for it instead."""
+    report_view(tmp_path, "v_games", GAMES)
+    query = "EXPLAIN QUERY PLAN SELECT name FROM v_games WHERE appid = 620"
+
+    with closing(sqlite3.connect(tmp_path / "steam.sqlite")) as connection:
+        steps = [str(row[3]) for row in connection.execute(query)]
+
+    assert "SEARCH app_review_total USING INTEGER PRIMARY KEY (rowid=?)" in steps
+    assert [step for step in steps if step.startswith("SCAN") and step != "SCAN d"] == []
+
+
 def test_a_free_app_has_no_price(tmp_path: Path) -> None:
     """An app with no offer stays in the report, with a blank price rather than 0."""
     rows = {row["appid"]: row for row in report_view(tmp_path, "v_games", GAMES).rows}
@@ -480,7 +540,7 @@ def test_games_lists_languages_by_how_each_is_supported(tmp_path: Path) -> None:
         ],
     }
 
-    (row,) = report_view(tmp_path, "v_games", sample).rows
+    (row,) = (row for row in report_view(tmp_path, "v_games", sample).rows if row["appid"] == 620)
 
     assert [
         json.loads(str(row[column]))
@@ -495,7 +555,11 @@ def test_games_lists_genres_categories_and_descriptors(tmp_path: Path) -> None:
     (tmp_path / "games").mkdir()
     (tmp_path / "owned").mkdir()
 
-    (games,) = report_view(tmp_path / "games", "v_games", sample).rows
+    games = next(
+        row
+        for row in report_view(tmp_path / "games", "v_games", sample).rows
+        if row["appid"] == 620
+    )
     owned = next(
         row
         for row in report_view(tmp_path / "owned", "v_owned", sample).rows

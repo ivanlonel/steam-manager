@@ -1,10 +1,22 @@
-"""The games report: every app with review totals, with its scores, price and account flags."""
+"""The games report: every rated and every account app, with its scores, price and lists."""
 
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import Text, aggregate_order_by, and_, case, exists, func, inspect, join, select
+from sqlalchemy import (
+    Text,
+    aggregate_order_by,
+    and_,
+    case,
+    exists,
+    func,
+    inspect,
+    join,
+    select,
+    union,
+)
 from sqlalchemy.orm import aliased
 
+from steam_manager.db.account_apps import ACCOUNT_SELECTS
 from steam_manager.db.reports.scores import labelled, merged, score_label, scores
 from steam_manager.db.reports.store_columns import (
     content_descriptors,
@@ -131,18 +143,22 @@ def _languages(
 
 def games(home_country: str) -> Report:
     """
-    Build the games report: one row per app with review totals, ordered by appid.
+    Build the games report: one row per app with review totals or of the account's, by appid.
 
     The notebook's columns come first, then every column of each table holding one row per app,
     the short texts but not the BBCode ones, then its tags, the user's own among them, genres,
     store categories, content descriptors and languages. The price shows only for apps the home
     store described, in its currency, as the notebook showed only Brazilian prices. The library and
     ignored apps are known only to a sync signed in. The tracking status and custom lists are
-    the user's own data.
+    the user's own data. The account apps the store no longer describes are there too, under the
+    name the library gives them, and so is one the user organized that no sync has fetched.
 
     :param home_country: The profile's home country.
     :return: The query behind ``v_games``.
     """
+    # One flat UNION: through UNION ALL the grid's first page took 278 ms instead of none, and
+    # read from ``app`` the report would miss the apps no sync has fetched (measured 2026-12-17).
+    appid = union(select(AppReviewTotal.appid), *ACCOUNT_SELECTS).subquery("d").c.appid
     totals = aliased(AppReviewTotal, name="s")
     app = aliased(App, name="a")
     summary = aliased(AppReviewSummary, name="f")
@@ -156,11 +172,14 @@ def games(home_country: str) -> Report:
     library = aliased(OwnedGame, name="g")
     ignored = aliased(IgnoredApp, name="i")
     notebook: Columns = {
-        "appid": totals.appid,
-        "name": app.name,
+        "appid": appid,
+        "name": func.coalesce(app.name, library.library_name),
         "type": app.type,
         "is_listed": app.is_listed,
-        "review_count": func.coalesce(summary.review_count, 0),
+        "review_count": case(
+            (totals.appid.is_not(None), func.coalesce(summary.review_count, 0)),
+            else_=summary.review_count,
+        ),
         "percent_positive": case((summary.review_count > 0, summary.percent_positive)),
         "positive": totals.positive,
         "negative": totals.negative,
@@ -170,12 +189,12 @@ def games(home_country: str) -> Report:
         **itad_columns(),
         "steam_release_date": func.substr(app.steam_release_date, 1, 10, type_=Text),
         **outside_columns(),
-        "wishlist": exists().where(WishlistItem.appid == totals.appid),
-        "owned": exists().where(OwnedGame.appid == totals.appid),
-        "ignored": exists().where(IgnoredApp.appid == totals.appid),
-        "followed": exists().where(FollowedApp.appid == totals.appid),
+        "wishlist": exists().where(WishlistItem.appid == appid),
+        "owned": exists().where(OwnedGame.appid == appid),
+        "ignored": exists().where(IgnoredApp.appid == appid),
+        "followed": exists().where(FollowedApp.appid == appid),
         # Where the notebook had its status: the glossary's term, and when and in what lists.
-        **tracking_columns(totals.appid),
+        **tracking_columns(appid),
     }
     columns = merged(
         notebook,
@@ -195,33 +214,32 @@ def games(home_country: str) -> Report:
         _every_column(ItadApp, leave_out={*itad_columns(), "country"}),
         _every_column(library),
         _every_column(Playtime),
-        {"is_private": exists().where(PrivateApp.appid == totals.appid)},
+        {"is_private": exists().where(PrivateApp.appid == appid)},
         _every_column(AchievementProgress, prefix="achievements_"),
         _every_column(wished, prefix="wishlist_"),
         _every_column(ignored, prefix="ignored_"),
         {
-            "tags": _tags(totals.appid),
-            "applied_tags": _applied_tags(totals.appid),
+            "tags": _tags(appid),
+            "applied_tags": _applied_tags(appid),
             "genres": genres(app),
             "store_categories": store_categories(app),
             "content_descriptorids": content_descriptors(app),
-            "interface_languages": _languages(totals.appid, AppLanguage.supported),
-            "full_audio_languages": _languages(totals.appid, AppLanguage.full_audio),
-            "subtitle_languages": _languages(totals.appid, AppLanguage.subtitles),
+            "interface_languages": _languages(appid, AppLanguage.supported),
+            "full_audio_languages": _languages(appid, AppLanguage.full_audio),
+            "subtitle_languages": _languages(appid, AppLanguage.subtitles),
         },
     )
     return (
         select(*labelled(columns))
-        .select_from(totals)
-        .join(app, app.appid == totals.appid)
-        .outerjoin(AppText, AppText.appid == totals.appid)
-        .outerjoin(summary, and_(summary.appid == totals.appid, summary.scope == "filtered"))
-        .outerjoin(language, and_(language.appid == totals.appid, language.scope == "language"))
-        .outerjoin(
-            unfiltered, and_(unfiltered.appid == totals.appid, unfiltered.scope == "unfiltered")
-        )
-        .outerjoin(AppReviewHistogram, AppReviewHistogram.appid == totals.appid)
-        .outerjoin(best, and_(best.appid == totals.appid, best.is_best.is_(True)))
+        .select_from(appid.table)
+        .outerjoin(totals, totals.appid == appid)
+        .outerjoin(app, app.appid == appid)
+        .outerjoin(AppText, AppText.appid == appid)
+        .outerjoin(summary, and_(summary.appid == appid, summary.scope == "filtered"))
+        .outerjoin(language, and_(language.appid == appid, language.scope == "language"))
+        .outerjoin(unfiltered, and_(unfiltered.appid == appid, unfiltered.scope == "unfiltered"))
+        .outerjoin(AppReviewHistogram, AppReviewHistogram.appid == appid)
+        .outerjoin(best, and_(best.appid == appid, best.is_best.is_(True)))
         .outerjoin(offer, and_(offer.kind == best.kind, offer.id == best.id))
         .outerjoin(
             price,
@@ -232,13 +250,13 @@ def games(home_country: str) -> Report:
                 app.store_country == home_country,
             ),
         )
-        .outerjoin(AugmentedApp, AugmentedApp.appid == totals.appid)
-        .outerjoin(IgdbApp, IgdbApp.appid == totals.appid)
-        .outerjoin(ItadApp, and_(ItadApp.appid == totals.appid, ItadApp.country == home_country))
-        .outerjoin(library, library.appid == totals.appid)
-        .outerjoin(Playtime, Playtime.appid == totals.appid)
-        .outerjoin(AchievementProgress, AchievementProgress.appid == totals.appid)
-        .outerjoin(wished, wished.appid == totals.appid)
-        .outerjoin(ignored, ignored.appid == totals.appid)
-        .order_by(totals.appid)
+        .outerjoin(AugmentedApp, AugmentedApp.appid == appid)
+        .outerjoin(IgdbApp, IgdbApp.appid == appid)
+        .outerjoin(ItadApp, and_(ItadApp.appid == appid, ItadApp.country == home_country))
+        .outerjoin(library, library.appid == appid)
+        .outerjoin(Playtime, Playtime.appid == appid)
+        .outerjoin(AchievementProgress, AchievementProgress.appid == appid)
+        .outerjoin(wished, wished.appid == appid)
+        .outerjoin(ignored, ignored.appid == appid)
+        .order_by(appid)
     )
