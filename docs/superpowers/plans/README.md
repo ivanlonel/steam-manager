@@ -238,14 +238,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 - Check `docs/usage/tracking.md`'s Excel advice (*Data, From Text/CSV*, UTF-8): nobody has tried
   it in Excel, and the machine the owner works on has none.
 
-**Milestone 4**
-
-- Nobody here has seen Steam take a change of a tag yet. Before v0.4.0 is released with the tag
-  commands and the browser's, apply, withdraw, report and take back one tag on an app that shows it,
-  each with the owner's yes, as each is a public vote. Then correct `vote_tag`, the spec's *Applied
-  tags*, `docs/usage/steam-writes.md` and the changelog by what Steam answers, and see whether the
-  page shows a change at once and marks a report with `is_reported`.
-
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
