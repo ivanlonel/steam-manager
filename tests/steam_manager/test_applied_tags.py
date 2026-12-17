@@ -111,8 +111,8 @@ def test_tags_of_an_app_tell_what_the_user_said_of_each(engine: Engine) -> None:
 
     assert tags_of(engine, 620) == AppTags(
         read=True,
-        applied=["Portals  & cake", "rpg"],
-        reported=["RPG"],
+        applied=[FoundTag(90001, "Portals  & cake"), FoundTag(90002, "rpg")],
+        reported=[FoundTag(21, "RPG")],
         shown=["Puzzle", "Co-op"],
     )
     assert tags_of(engine, 400) == AppTags(read=False, applied=[], reported=[], shown=["Puzzle"])

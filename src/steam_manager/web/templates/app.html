@@ -19,9 +19,10 @@
         <input type="hidden" name="appids" value="{{ appid }}">
         {% if tag is none %}<input name="tag" list="{{ offers }}" aria-label="{{ named }}" required autocomplete="off" spellcheck="false">
         <button type="submit">{{ label }}</button>
-        {% else %}<input type="hidden" name="tag" value="{{ tag }}">
-        <strong>{{ tag }}</strong>
-        <button type="submit" aria-label="{{ named }} {{ tag }}">{{ label }}</button>
+        {% else %}<input type="hidden" name="tag" value="{{ tag.name }}">
+        <input type="hidden" name="tagid" value="{{ tag.tagid }}">
+        <strong>{{ tag.name }}</strong>
+        <button type="submit" aria-label="{{ named }} {{ tag.name }}">{{ label }}</button>
         {% endif %}
       </form>
 {%- endmacro %}

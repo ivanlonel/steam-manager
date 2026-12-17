@@ -1691,6 +1691,8 @@ def test_a_steam_write_asks_first_then_runs(
         "appids": [620],
         "out": [],
         "create": False,
+        "tag": "",
+        "tagid": None,
     }
     assert untouched == ([], [620])
     assert answer.status_code == 202
@@ -1754,6 +1756,8 @@ def test_a_steam_write_of_a_search_previews_what_it_would_send(
         "appids": [620],
         "out": [],
         "create": False,
+        "tag": "",
+        "tagid": None,
     }
     assert status == 202
     assert state["summary"][0] == "Ignored 1 app as owned elsewhere."
@@ -1986,18 +1990,31 @@ def sorting_fixture(signed_in: TestClient, steam: FakeSteam) -> TestClient:
 
 def carried_out(client: TestClient, asked: Mapping[str, object]) -> tuple[str, dict[str, Any]]:
     """
-    Send a Steam write as the pages do: for a preview, then again with the apps it names.
+    Send a Steam write as the pages do: for a preview, then again as it was previewed.
 
     :param client: The client.
     :param asked: The change.
     :return: The preview's question and the run's state once it ended.
     """
     preview = sent(client, "steam", asked).json()
-    named = {key: preview[key] for key in ("appids", "out", "create")}
-    again = {**asked, "grid": None, "where": "", **named, "apply": True}
-    answer = sent(client, "steam", again)
+    return preview["question"], gone_ahead(client, asked, preview)
+
+
+def gone_ahead(
+    client: TestClient, asked: Mapping[str, object], preview: Mapping[str, Any]
+) -> dict[str, Any]:
+    """
+    Send a previewed Steam write, as the pages do once the user agrees.
+
+    :param client: The client.
+    :param asked: The change.
+    :param preview: What the server answered to it.
+    :return: The run's state once it ended.
+    """
+    named = {key: preview[key] for key in ("appids", "out", "create", "tag", "tagid")}
+    answer = sent(client, "steam", {**asked, "grid": None, "where": "", **named, "apply": True})
     assert answer.status_code == 202, answer.text
-    return preview["question"], settled(client)
+    return settled(client)
 
 
 def members(steam: FakeSteam) -> dict[str, set[int]]:
@@ -2378,8 +2395,10 @@ def test_a_tag_is_changed_once_agreed_to(  # each case names all it expects
     assert steam.votes[620] == left
 
 
-def test_a_filter_of_the_applied_tags_cleans_one_up(tagging: TestClient, steam: FakeSteam) -> None:
-    """What the user tagged since the preview isn't touched: only the apps it named are sent."""
+def test_a_filter_of_the_applied_tags_cleans_one_up(
+    tagging: TestClient, steam: FakeSteam, profile: WebProfile
+) -> None:
+    """An app the filter keeps since the preview isn't touched: only those it named are sent."""
     asked = {
         "action": "tag remove",
         "tag": "Puzzle",
@@ -2389,11 +2408,53 @@ def test_a_filter_of_the_applied_tags_cleans_one_up(tagging: TestClient, steam: 
 
     preview = sent(tagging, "steam", asked).json()
     steam.votes[400] = {"Puzzle": "applied"}
-    _, state = carried_out(tagging, asked)
+    with profile.writer.begin() as connection:
+        connection.exec_driver_sql(
+            "INSERT INTO applied_tag VALUES (400, 1664, 'Puzzle', 'applied')"
+        )
+    state = gone_ahead(tagging, asked, preview)
 
     assert (preview["apps"], preview["appids"], preview["create"]) == (1, [620], False)
     assert state["code"] == 0
     assert steam.votes == {620: {"Co-op": "reported"}, 400: {"Puzzle": "applied"}}
+
+
+@pytest.mark.parametrize(
+    ("action", "left"),
+    [
+        ("tag add", {"puzzle": "reported", "Puzzle": "applied"}),
+        ("tag report", {"puzzle": "reported", "Puzzle": "reported"}),
+        ("tag unreport", {"puzzle": "reported"}),
+    ],
+)
+def test_a_run_goes_by_the_tag_its_preview_named(
+    tagging: TestClient, steam: FakeSteam, action: str, left: dict[str, str]
+) -> None:
+    """A namesake of the user's own, found while the run reads the pages, gets no vote."""
+    steam.tags["puzzle"] = 900_001
+    steam.votes[400] = {"puzzle": "reported"}
+
+    question, state = carried_out(tagging, {"action": action, "tag": "puzzle", "appids": [400]})
+
+    assert "the tag Puzzle" in question
+    assert (state["code"], steam.votes[400]) == (0, left)
+
+
+def test_a_tag_that_shares_its_name_is_withdrawn_from_the_apps_page(
+    tagging: TestClient, steam: FakeSteam, profile: WebProfile
+) -> None:
+    """In some languages two tags share a name: the button says which by its number."""
+    with profile.writer.begin() as connection:
+        connection.exec_driver_sql("UPDATE tag SET name = 'Puzzle' WHERE name = 'Action'")
+    page = tagging.get(f"/p/{STEAMID}/app/620").text
+    (withdrawing,) = (form for form in tag_section(page)[1] if form["action"] == "tag remove")
+
+    typed = sent(tagging, "steam", {"action": "tag remove", "tag": "Puzzle", "appids": [620]})
+    _, state = carried_out(tagging, {**withdrawing, "appids": [620]})
+
+    assert "2 tags are called Puzzle" in typed.json()["error"]
+    assert state["code"] == 0
+    assert steam.votes[620] == {"Co-op": "reported"}
 
 
 def test_a_tag_steam_doesnt_list_is_applied_once_agreed_to(
@@ -2488,9 +2549,9 @@ def test_app_page_shows_the_tags_the_user_applied_and_reported(tagging: TestClie
     assert tag_section(page) == (
         ["Tags you applied:", "Tags you reported:"],
         [
-            {"action": "tag remove", "tag": "Puzzle", "appids": "620"},
+            {"action": "tag remove", "tag": "Puzzle", "tagid": "1664", "appids": "620"},
             {"action": "tag add", "appids": "620"},
-            {"action": "tag unreport", "tag": "Co-op", "appids": "620"},
+            {"action": "tag unreport", "tag": "Co-op", "tagid": "1685", "appids": "620"},
             {"action": "tag report", "appids": "620"},
         ],
     )

@@ -1027,6 +1027,9 @@ the web interface joins their sections as it lands.
     user's own, and empties when the menu goes from a category's change to a tag's or back: a category's name left there
     would be a new tag. `POST /p/<steamid>/steam` then takes `tag`. The preview answers with `create` for a name nobody
     has, and says what that means; the page sends it back with `apply`, so no tag is made that the preview didn't name.
+    The preview also answers with the tag it means, `tag` and `tagid`, which come back the same way: a namesake of the
+    user's own, found while the run reads the pages, would otherwise get the vote (the review of part 4). The app page's
+    *Withdraw* and *Take back* send `tagid` at once, as two tags can share a name.
   - An app's page shows *Tags you applied*, each with *Withdraw*, and *Tags you reported*, each with *Take back*; a box to
     apply a tag; and a box to report one, which offers those the app shows and the user hasn't reported. Both lists say
     `not read yet` before the app's store page was read for them, with the boxes there all the same. A tag Steam sent

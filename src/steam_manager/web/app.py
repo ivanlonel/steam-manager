@@ -248,7 +248,9 @@ class _Writing(_Chosen):
     category: str = ""
     """The wishlist category to put them in or take them out of, as typed."""
     tag: str = ""
-    """The tag to apply to them, report on them or withdraw from them, as typed."""
+    """The tag to apply to them, report on them or withdraw from them, as typed or previewed."""
+    tagid: int | None = None
+    """Its id, from the preview or from a button that names it; ``None`` to find it by its name."""
     match: bool = False
     """Make the category hold exactly the apps a grid's filter keeps, instead of only adding."""
     out: list[int] = []
@@ -1357,7 +1359,14 @@ def _wanted(asked: _Writing, *, create: bool) -> Write:
     :param create: Whether the change may create a category or a tag.
     :return: The change.
     """
-    return Write(asked.action, asked.reason, asked.category, create=create, tag=asked.tag)
+    return Write(
+        asked.action,
+        asked.reason,
+        asked.category,
+        create=create,
+        tag=asked.tag,
+        tagid=asked.tagid,
+    )
 
 
 def _previewed(engine: Engine, asked: _Writing, appids: Sequence[int], none: str) -> Response:
@@ -1368,8 +1377,8 @@ def _previewed(engine: Engine, asked: _Writing, appids: Sequence[int], none: str
     :param asked: The change.
     :param appids: The apps chosen.
     :param none: What to say when there are none.
-    :return: The question, with the apps it would change and whether it creates a category or a
-        tag; or, when nothing would change, why.
+    :return: The question, with the apps it would change, whether it creates a category or a tag,
+        and which tag it means; or, when nothing would change, why.
     :raise UserDataError: When no sync has fetched the list, or the category or tag can't be told.
     """
     if not (appids or asked.match):
@@ -1385,7 +1394,8 @@ def _previewed(engine: Engine, asked: _Writing, appids: Sequence[int], none: str
     if not count:
         return JSONResponse({"apps": 0, "message": told if appids else none})
     # The page sends these back, not the filter, which could keep others by then, nor the apps in
-    # place already, which may have changed on Steam since the sync.
+    # place already, which may have changed on Steam since the sync. Nor the tag as typed: a
+    # namesake of the user's own, found while the run reads the pages, would get the vote.
     return JSONResponse(
         {
             "apps": count,
@@ -1393,6 +1403,8 @@ def _previewed(engine: Engine, asked: _Writing, appids: Sequence[int], none: str
             "appids": changing.get(asked.action, []),
             "out": changing.get(WriteAction.CATEGORY_REMOVE, []) if asked.match else [],
             "create": plans[0].write.create,
+            "tag": plans[0].write.tag,
+            "tagid": plans[0].write.tagid,
         }
     )
 
