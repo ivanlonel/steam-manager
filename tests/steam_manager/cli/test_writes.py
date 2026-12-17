@@ -630,3 +630,158 @@ def test_wishlist_categories_need_a_signed_in_sync(
         "error: no signed-in sync has fetched the wishlist's categories yet: "
         "run steam-manager sync wishlist"
     )
+
+
+def tagged(run: Run, capsys: pytest.CaptureFixture[str]) -> FakeSteam:
+    """
+    Sync Steam's tags and those of three apps, then forget what was asked and printed.
+
+    The user's own aren't read: only a sync of chosen apps or a change of their tags does.
+
+    :param run: Runs a command.
+    :param capsys: Captures what is printed.
+    :return: The fake Steam, with Puzzle applied to 400 and reported on 70.
+    """
+    steam = FakeSteam(
+        token=ACCESS,
+        wishlist=[620, 400, 70],
+        votes={400: {"Puzzle": "applied"}, 70: {"Puzzle": "reported"}},
+    )
+    assert run("sync", "wishlist", "lookups", "apps", steam=steam) == 0
+    steam.asked.clear()
+    capsys.readouterr()
+    return steam
+
+
+def test_tag_add_prints_the_preview_then_the_summary(
+    run: Run, folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A tag is everyone's to see, so the preview says so; what it has already isn't sent."""
+    steam = tagged(run, capsys)
+    monkeypatch.setattr("sys.stdin", Terminal("y\n"))
+
+    assert run("tag", "add", "puzzle", "620", "400", steam=steam) == 0
+
+    assert steam.votes[620] == {"Puzzle": "applied"}
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Apply the tag Puzzle to 2 apps:"
+    assert lines[1].startswith("  620 ")
+    assert "A tag is a public vote: Steam counts it in the tags everyone sees on the app." in lines
+    assert "Go ahead? [y/N] Applied the tag Puzzle to 1 app." in lines
+    assert "1 app was already tagged Puzzle by you." in lines
+    assert logged(folder) == [("tag add", 620, None, "done")]
+
+
+@pytest.mark.parametrize(
+    ("action", "appid", "votes"),
+    [
+        ("add", 620, {"Puzzle": "applied"}),
+        ("remove", 400, {}),
+        ("report", 620, {"Puzzle": "reported"}),
+        ("unreport", 70, {}),
+    ],
+)
+def test_each_tag_command_sends_its_own_change(  # each fixture is used
+    run: Run,
+    folder: Path,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    action: str,
+    appid: int,
+    votes: dict[str, str],
+) -> None:
+    """With ``--yes`` nothing is asked; a second run finds nothing to change and exits 0."""
+    steam = tagged(run, capsys)
+
+    assert run("tag", action, "Puzzle", str(appid), "--yes", steam=steam) == 0
+
+    assert steam.votes.get(appid, {}) == votes
+    assert logged(folder) == [(f"tag {action}", appid, None, "done")]
+    steam.asked.clear()
+    capsys.readouterr()
+
+    assert run("tag", action, "Puzzle", str(appid), steam=steam) == 0
+
+    assert capsys.readouterr().out.startswith("Nothing to change: at the last sync, 1 app was ")
+    assert not steam.asked
+
+
+@pytest.mark.parametrize(
+    "tokens",
+    [["add", "Puzzle", "620"], ["remove", "Puzzle", "400"], ["report", "Puzzle", "620"]],
+)
+def test_a_tag_change_is_asked_first(  # each fixture is used
+    run: Run,
+    folder: Path,
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tokens: list[str],
+) -> None:
+    """Without a terminal it needs ``--yes``, and a no sends nothing."""
+    steam = tagged(run, capsys)
+
+    assert run("tag", *tokens, steam=steam) == 1
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        f"error: tag {tokens[0]} changes the account on Steam; confirm with --yes"
+    )
+
+    monkeypatch.setattr("sys.stdin", Terminal("n\n"))
+    assert run("tag", *tokens, steam=steam) == 0
+    assert capsys.readouterr().out.endswith("Go ahead? [y/N] Nothing was sent.\n")
+    assert not steam.asked
+    assert logged(folder) == []
+
+
+def test_a_tag_steam_doesnt_list_is_applied_only_when_asked(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Applying a name mistyped could add it for everyone, so the option has to say so."""
+    steam = tagged(run, capsys)
+
+    assert run("tag", "add", "Puzle", "620", "--yes", steam=steam) == 1
+
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "error: Steam lists no tag called Puzle: add --create to apply it all the same"
+    )
+    assert not steam.asked
+    assert logged(folder) == []
+
+    assert run("tag", "add", "Puzle", "620", "--create", "--yes", steam=steam) == 0
+
+    assert steam.votes[620] == {"Puzle": "applied"}
+    said = "Steam lists no tag called Puzle: this may add it for everyone to see."
+    assert said in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize("action", ["remove", "report", "unreport"])
+def test_a_tag_nobody_knows_cant_be_taken_back_or_reported(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str], action: str
+) -> None:
+    """One line says why, before anything is asked of the user or of Steam."""
+    steam = tagged(run, capsys)
+
+    assert run("tag", action, "Puzle", "620", "--yes", steam=steam) == 1
+
+    output = capsys.readouterr()
+    assert (output.out, output.err.splitlines()[-1]) == (
+        "",
+        "error: Steam lists no tag called Puzle, and none read so far is yours",
+    )
+    assert not steam.asked
+    assert logged(folder) == []
+
+
+def test_tags_need_the_lookups_synced(
+    run: Run, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Before Steam's tags are known, no name can be told from a mistyped one."""
+    steam = FakeSteam(token=ACCESS)
+
+    assert run("tag", "add", "Puzzle", "620", "--yes", steam=steam) == 1
+
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "error: no sync has fetched Steam's tags yet: run steam-manager sync lookups"
+    )
+    assert not steam.asked
+    assert logged(folder) == []

@@ -1,7 +1,7 @@
 # Changing your lists on Steam
 
 Signed in ([Signing in](signin.md)), steam-manager changes three of the account's lists on Steam: its
-wishlist, the apps it follows and the apps it ignores. Each change is a **Steam write**.
+wishlist, the apps it follows and the apps it ignores. It also applies tags to apps. Each change is a **Steam write**.
 
 ```text
 steam-manager wishlist add 620 https://store.steampowered.com/app/440/Team_Fortress_2/
@@ -14,11 +14,14 @@ steam-manager unfollow 620
 steam-manager ignore 620                    # not interested
 steam-manager ignore 620 --owned-elsewhere  # played on another platform
 steam-manager unignore 620
+steam-manager tag add Puzzle 620 400
+steam-manager tag report Puzzle 440         # the tag is wrong there
 ```
 
 Name an app by its appid, or paste its store page's address. `wishlist rank` takes none: it puts the whole
 wishlist in a new order ([Ranking the wishlist](#ranking-the-wishlist)). The `wishlist category` commands sort it into
-Steam's wishlist categories ([Wishlist categories](#wishlist-categories)).
+Steam's wishlist categories ([Wishlist categories](#wishlist-categories)), and the `tag` commands apply tags and
+report them ([Tags](#tags)).
 
 ## The preview
 
@@ -39,7 +42,7 @@ without it, a command whose input isn't a terminal shows the preview, sends noth
 The preview shows your lists as the last sync left them. When you changed one on Steam since, run
 `steam-manager sync wishlist`, `followed` or `ignored` first: an app the database has in place already
 isn't sent when no other app would change. Before a list's first sync there is nothing to preview,
-so the command says which sync to run and exits 1.
+so the command says which sync to run and exits 1. Tags need `steam-manager sync lookups`, which brings their names.
 
 ## What a write does
 
@@ -60,6 +63,7 @@ An app Steam refuses doesn't stop the others. The summary names it, with why:
   second try found it made: the list fetched at the end shows which;
 - `off the wishlist, or in too many categories`, for a wishlist category, or `off the wishlist` alone for an app
   to come out of one;
+- `no tag in the answer` or `it took another tag`, for a tag: Steam's answer didn't confirm the one sent;
 - the HTTP error of a request that failed.
 
 When Steam stops answering, or refuses ten changes in a row, not counting apps it doesn't have or that were
@@ -174,6 +178,53 @@ out of, the summary counts them and the command exits 1.
 The opposite command undoes `add` and `remove`, and the write log says which apps a match moved. It keeps no rename and no
 change of notifications, which name no app: their preview shows what they replace.
 
+## Tags
+
+A **tag** is a word the store's users put on an app, such as *Puzzle*. An app's page shows the ones most of them
+applied. The `tag` commands add your vote:
+
+```text
+steam-manager tag add Puzzle 620 400
+steam-manager tag remove Puzzle 400
+steam-manager tag report Puzzle 440
+steam-manager tag unreport Puzzle 440
+```
+
+**Steam hasn't been seen to accept a tag from steam-manager yet.** The commands send what the store's own page sends, and
+go by its script to read the answer. If Steam refuses, the summary says so and nothing changes.
+
+`add` and `remove`
+: Apply a tag to apps, or withdraw one you applied.
+
+`report` and `unreport`
+: Tell Steam that a tag is wrong for apps, or take that back. An app that doesn't show the tag is left out, as the
+store offers a report only on the tags it shows.
+
+**Both are public votes**: Steam counts them in the tags everyone sees on the app, and the preview says so. You can
+have applied a tag to an app or reported it there, not both, so one replaces the other.
+
+A tag is found by its name, whatever the case and the spaces. A name Steam doesn't list is refused, as it may be
+mistyped. `tag add --create` applies it all the same, which may add it for everyone to see.
+
+Steam has no list of the apps you tagged: each app's store page says it, about a second and a half a page. A sync
+reads again only the pages of the apps known to have a tag of yours. So the preview counts the apps never read, and
+the run reads every app's page first, then sends only what changes, then reads the changed ones again:
+
+```text
+Apply the tag Puzzle to 2 apps:
+  620 Portal 2
+  400 Portal, which you reported it on
+1 of them was never read for your tags: the run reads each app's store page first, and sends only what changes.
+A tag is a public vote: Steam counts it in the tags everyone sees on the app.
+Go ahead? [y/N]
+```
+
+An app whose page can't be read isn't sent, and the others are. One without a store page of its own, such as one taken
+off the store, can't be tagged. If a page read at the end doesn't show the change, the summary counts it and the
+command exits 1.
+
+The report `v_applied_tags` lists the tags you applied and reported, for the apps read so far.
+
 ## The write log
 
 The profile keeps a **write log**: a row for each app sent, written before it is, so a run cut off
@@ -183,18 +234,19 @@ halfway keeps what each removal lost, and each app's old rank. `v_steam_writes` 
 steam-manager export v_steam_writes --output writes.csv
 ```
 
-| Column       | What it holds                                                                                                                                                                                                                                                                |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `writeid`    | The row's number, in the order sent                                                                                                                                                                                                                                          |
-| `written_at` | When it was sent, in UTC                                                                                                                                                                                                                                                     |
-| `action`     | Such as `wishlist remove`                                                                                                                                                                                                                                                    |
-| `appid`      | The app                                                                                                                                                                                                                                                                      |
-| `name`       | Its name, blank until a sync fetches it                                                                                                                                                                                                                                      |
-| `reason`     | Why it was to be ignored: `not interested` or `owned elsewhere`                                                                                                                                                                                                              |
-| `rank`       | The rank a ranking gave it                                                                                                                                                                                                                                                   |
-| `category`   | The wishlist category it was put in or taken out of                                                                                                                                                                                                                          |
-| `outcome`    | `done`, `failed:` and why, or `unanswered`                                                                                                                                                                                                                                   |
-| `before`     | What the change lost, as JSON: a wishlist item's rank (`rank`), Steam's own number for it (`priority`, which can skip some, and is `null` for an unranked app), date and categories, or why the app was ignored; blank when it lost nothing. For a ranking, `priority` alone |
+| Column       | What it holds                                                                                                                                                                                                                                                                                                                                |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `writeid`    | The row's number, in the order sent                                                                                                                                                                                                                                                                                                          |
+| `written_at` | When it was sent, in UTC                                                                                                                                                                                                                                                                                                                     |
+| `action`     | Such as `wishlist remove`                                                                                                                                                                                                                                                                                                                    |
+| `appid`      | The app                                                                                                                                                                                                                                                                                                                                      |
+| `name`       | Its name, blank until a sync fetches it                                                                                                                                                                                                                                                                                                      |
+| `reason`     | Why it was to be ignored: `not interested` or `owned elsewhere`                                                                                                                                                                                                                                                                              |
+| `rank`       | The rank a ranking gave it                                                                                                                                                                                                                                                                                                                   |
+| `category`   | The wishlist category it was put in or taken out of                                                                                                                                                                                                                                                                                          |
+| `tag`        | The tag applied to it, reported on it or withdrawn                                                                                                                                                                                                                                                                                           |
+| `outcome`    | `done`, `failed:` and why, or `unanswered`                                                                                                                                                                                                                                                                                                   |
+| `before`     | What the change lost, as JSON: a wishlist item's rank (`rank`), Steam's own number for it (`priority`, which can skip some, and is `null` for an unranked app), date and categories, or why the app was ignored; blank when it lost nothing. For a ranking, `priority` alone; for a tag that replaces a report or is replaced by one, `vote` |
 
 An `unanswered` app was sent when the run was cut off, by Ctrl-C say, before its answer was logged:
 Steam may have changed it or not, and the next sync shows which.
@@ -205,7 +257,8 @@ The log is your own data, as tracking statuses are: a sync or `rebuild` never ch
 ## Undoing a write
 
 The opposite command undoes a write: `follow` undoes `unfollow`, `unignore` undoes `ignore`, and `wishlist category remove`
-undoes `wishlist category add`. A
+undoes `wishlist category add`. `tag remove` undoes `tag add`, and `tag unreport` undoes `tag report`; when the log's
+`before` has a `vote`, apply or report the tag again to bring that back. A
 changed reason comes back by ignoring the app again for the one in `before`.
 
 `wishlist rank --undo` puts back the order from before the last ranking, after the same preview, and is
