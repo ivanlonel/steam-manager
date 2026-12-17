@@ -306,21 +306,61 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             return change(params["input_json"])
         if path == "/wishlist/action":
             return self._rank_wishlist(params["mp"][0], signed_in=f"%7C%7C{self.token};" in cookie)
-        if part not in {"followgame", "ignorerecommendation"}:
+        store = {
+            "followgame": self._follow,
+            "ignorerecommendation": self._ignore,
+            "tagapp": self._vote,
+        }
+        if part not in store:
             return None
         if not cookie.endswith(f"%7C%7C{self.token}; sessionid={params['sessionid']}"):
             return httpx2.Response(401, text="null")
-        appid = int(params["appid"])
-        if part == "ignorerecommendation":
-            self.ignored = {app: why for app, why in (self.ignored or {}).items() if app != appid}
-            if params["remove"] == "0":
-                self.ignored[appid] = int(params["ignore_reason"])
-            return httpx2.Response(200, json={"success": True})
+        return store[part](int(params["appid"]), params)
+
+    def _follow(self, appid: int, params: Mapping[str, Any]) -> httpx2.Response:
+        """
+        Follow an app or stop, refusing one already so.
+
+        :param appid: The app.
+        :param params: The request's form.
+        :return: The answer.
+        """
         apps, adding = list(self.followed or ()), "unfollow" not in params
         changes = (appid in apps) != adding
         if changes:
             self.followed = [*apps, appid] if adding else [app for app in apps if app != appid]
         return httpx2.Response(200 if changes else 500, json=changes)
+
+    def _ignore(self, appid: int, params: Mapping[str, Any]) -> httpx2.Response:
+        """
+        Ignore an app or stop.
+
+        :param appid: The app.
+        :param params: The request's form.
+        :return: The answer.
+        """
+        self.ignored = {app: why for app, why in (self.ignored or {}).items() if app != appid}
+        if params["remove"] == "0":
+            self.ignored[appid] = int(params["ignore_reason"])
+        return httpx2.Response(200, json={"success": True})
+
+    def _vote(self, appid: int, params: Mapping[str, Any]) -> httpx2.Response:
+        """
+        Apply a tag to an app, report it or withdraw either, as the store's script expects.
+
+        No write of a tag was seen to work, so this answer is the one the script reads.
+
+        :param appid: The app.
+        :param params: The request's form.
+        :return: The answer.
+        """
+        name = params["tag"]
+        tagid = self.tags.setdefault(name, 900_000 + len(self.tags))
+        votes = self.votes.setdefault(appid, {})
+        votes.pop(name, None)
+        if "withdraw" not in params:
+            votes[name] = "reported" if params.get("reporttype") == "2" else "applied"
+        return httpx2.Response(200, json={"tagid": tagid, "name": name})
 
     def _write_wishlist(self, appid: int, *, on: bool) -> httpx2.Response:
         """

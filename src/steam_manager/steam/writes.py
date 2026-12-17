@@ -1,4 +1,8 @@
-"""Change the signed-in account's lists on Steam: its wishlist, its follows and its ignores."""
+"""
+Change the signed-in account's lists on Steam, and the tags it applies to apps.
+
+Its lists are its wishlist, with the wishlist's categories, its follows and its ignores.
+"""
 
 import json
 import secrets
@@ -14,7 +18,7 @@ from steam_manager.steam.webapi import STORE, call, is_json
 from steam_manager.transport import endpoint_of
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     from steam_manager.transport import Transport
 
@@ -34,6 +38,7 @@ __all__ = [
     "rename_category",
     "reorder_wishlist",
     "sort_in_category",
+    "vote_tag",
 ]
 
 _NO_SUCH_APP: Final = "no such app"
@@ -310,6 +315,7 @@ async def _write_store(
     fields: Mapping[str, str],
     *,
     allow: Collection[int] = (),
+    check: Callable[[httpx2.Response], str | None] = is_json,
 ) -> httpx2.Response:
     """
     Send one of the store's writes; a page in place of its JSON is an outage, and retried.
@@ -320,15 +326,16 @@ async def _write_store(
     :param appid: The app.
     :param fields: The form's other fields.
     :param allow: Statuses besides 2xx that are answers about the app.
+    :param check: Tells an outage from such an answer.
     :return: Steam's answer.
     """
     return await transport.post(
-        f"{STORE}/{path}/",
+        f"{STORE}/{path}",
         interval=ACCOUNT_INTERVAL,
         data={"sessionid": login.sessionid, "appid": str(appid), **fields},
         headers=login.headers(),
         allow=allow,
-        check=is_json,
+        check=check,
     )
 
 
@@ -346,7 +353,7 @@ async def follow(transport: Transport, login: StoreLogin, appid: int, *, on: boo
     absent, unchanged = httpx2.codes.NOT_FOUND, httpx2.codes.INTERNAL_SERVER_ERROR
     response = await _write_store(
         transport,
-        "explore/followgame",
+        "explore/followgame/",
         login,
         appid,
         {} if on else {"unfollow": "1"},
@@ -371,7 +378,86 @@ async def ignore(
     """
     fields = {"remove": str(int(reason is None)), "ignore_reason": str(int(reason or 0))}
     response = await _write_store(
-        transport, "recommended/ignorerecommendation", login, appid, fields
+        transport, "recommended/ignorerecommendation/", login, appid, fields
     )
     if response.json() != {"success": True}:
         raise WriteRefusedError(response, f"app {appid}", "no reason given")
+
+
+def _eresult(response: httpx2.Response) -> str | None:
+    """
+    Read the number Steam refuses a tag with, all that the body of its 500 holds.
+
+    :param response: The answer.
+    :return: The number, or ``None`` when the body holds anything else.
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    number = str(body) if isinstance(body, (str, int)) else ""
+    return number if number.isdecimal() else None
+
+
+def _tag_answer(response: httpx2.Response) -> str | None:
+    """
+    Tell whether Steam answered about the tag: a 500 is a refusal only with Steam's number.
+
+    :param response: The answer.
+    :return: ``None`` when it did, else what is wrong with the answer.
+    """
+    if response.is_success:
+        return is_json(response)
+    return None if _eresult(response) else "no EResult"
+
+
+async def vote_tag(
+    transport: Transport,
+    login: StoreLogin,
+    appid: int,
+    tag: str,
+    *,
+    tagid: int | None,
+    vote: TagVote | None,
+) -> int:
+    """
+    Apply a tag to an app, report it as wrong for the app, or withdraw either.
+
+    Each sets what the account says of the tag there, so one sent again changes nothing more.
+    What Steam answers when it takes one was read in the store's script, and hasn't been seen.
+
+    :param transport: Sends the request.
+    :param login: What signs it in to the store.
+    :param appid: The app.
+    :param tag: The tag's name.
+    :param tagid: Its id, or ``None`` for a name Steam doesn't list.
+    :param vote: What to say of it, or ``None`` to withdraw what was said.
+    :return: The tag's id, as Steam answers with it.
+    :raise WriteRefusedError: When Steam refused it, or answered about another tag or none.
+    """
+    fields = {"tag": tag}
+    if tagid is not None:
+        fields["tagid"] = str(tagid)
+    if vote is None:
+        fields["withdraw"] = "1"
+    elif vote is TagVote.REPORTED:
+        fields["reporttype"] = "2"
+    response = await _write_store(
+        transport,
+        "tagdata/tagapp",
+        login,
+        appid,
+        fields,
+        allow=(httpx2.codes.INTERNAL_SERVER_ERROR,),
+        check=_tag_answer,
+    )
+    what = f"app {appid}"
+    if not response.is_success:
+        raise WriteRefusedError(response, what, f"EResult {_eresult(response)}")
+    try:
+        taken = int(response.json()["tagid"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise WriteRefusedError(response, what, "no tag in the answer") from error
+    if tagid not in {None, taken}:
+        raise WriteRefusedError(response, what, "it took another tag")
+    return taken

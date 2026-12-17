@@ -2,13 +2,16 @@
 Preview a change to the account's lists on Steam, then send it, and log each app it changes.
 
 An app goes in a request of its own, but a ranking, which is one order, goes whole in one, and a
-wishlist category takes up to 256 apps at a time.
+wishlist category takes up to 256 apps at a time. A tag is the exception among the lists: Steam has
+none of the apps it is on, so the run reads the store page of each app instead.
 
 The preview reads the lists as the last sync left them. The run fetches the list again first, so
 that it sends only what still changes and logs what the list really held, and again at the end,
 so that the database shows the result. Each app is logged before it is sent: a removal loses its
 rank and date for good, and a ranking every old rank, so a run cut off must leave them in the log.
 """
+
+# pylint: disable=too-many-lines  # the preview, the run and the report share each write's words
 
 import json
 import math
@@ -24,9 +27,11 @@ from sqlalchemy import bindparam, insert, select, update
 from sqlalchemy.exc import OperationalError
 
 from steam_manager.answers import Kind
+from steam_manager.applied_tags import find_tag
 from steam_manager.db.engine import is_busy
 from steam_manager.db.reports.wishlist import rank_order
 from steam_manager.db.schema.account import (
+    AppliedTag,
     FollowedApp,
     IgnoredApp,
     WishlistCategory,
@@ -34,6 +39,8 @@ from steam_manager.db.schema.account import (
     WishlistItemCategory,
 )
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.classification import AppTag
+from steam_manager.db.schema.progress import LoadedAnswer
 from steam_manager.db.user_tables import SteamWrite
 from steam_manager.organize.common import (
     BATCH,
@@ -50,6 +57,7 @@ from steam_manager.steam.writes import (
     CATEGORY_BATCH,
     IgnoreReason,
     StoreLogin,
+    TagVote,
     WriteRefusedError,
     add_to_wishlist,
     follow,
@@ -59,13 +67,22 @@ from steam_manager.steam.writes import (
     rename_category,
     reorder_wishlist,
     sort_in_category,
+    vote_tag,
 )
 from steam_manager.sync import Step, SyncReport, showing, sync
 from steam_manager.transport import FailureStreakError, FetchError, RequestFailedError
 from steam_manager.wishlist_categories import find_category
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
+    from collections.abc import (
+        Awaitable,
+        Callable,
+        Collection,
+        Generator,
+        Iterable,
+        Mapping,
+        Sequence,
+    )
     from datetime import datetime
 
     from sqlalchemy import Connection, Engine
@@ -90,6 +107,8 @@ _SHOWN: Final = 10
 """How many apps a preview or a report names."""
 _MINUTE: Final = 60
 """How many apps a run changes in a minute: more than these, and the preview says how long."""
+_PAGE_SECONDS: Final = 1.5
+"""How long an app's store page takes a run, its pause included (checked live 2026-12-16)."""
 _REFUSED: Final = 10
 """How many changes in a row fail before a run ends, as a rate limit or a lost login fails all."""
 _UNANSWERED: Final = "unanswered"
@@ -125,10 +144,30 @@ class WriteAction(StrEnum):
     """Ignore apps in the store, for a reason."""
     UNIGNORE = "unignore"
     """Stop ignoring them."""
+    TAG_ADD = "tag add"
+    """Apply a tag to apps."""
+    TAG_REMOVE = "tag remove"
+    """Withdraw a tag applied to them."""
+    TAG_REPORT = "tag report"
+    """Report a tag as wrong for them."""
+    TAG_UNREPORT = "tag unreport"
+    """Take the report back."""
 
 
 _SORTING: Final = frozenset({WriteAction.CATEGORY_ADD, WriteAction.CATEGORY_REMOVE})
 """The actions that change which apps a wishlist category holds."""
+_VOTES: Final[Mapping[WriteAction, TagVote | None]] = {
+    WriteAction.TAG_ADD: TagVote.APPLIED,
+    WriteAction.TAG_REMOVE: None,
+    WriteAction.TAG_REPORT: TagVote.REPORTED,
+    WriteAction.TAG_UNREPORT: None,
+}
+"""What each action on a tag leaves the user saying of it."""
+_TAKEN_BACK: Final = {
+    WriteAction.TAG_REMOVE: TagVote.APPLIED,
+    WriteAction.TAG_UNREPORT: TagVote.REPORTED,
+}
+"""What the two that leave nothing take back; they leave the other as it is."""
 _PASSED_OVER: Final = {
     WriteAction.CATEGORY_ADD: "off the wishlist, or in too many categories",
     WriteAction.CATEGORY_REMOVE: "off the wishlist",
@@ -205,13 +244,41 @@ _WORDS: Final = {
         "not ignored",
         "Stop ignoring",
     ),
+    WriteAction.TAG_ADD: _Words(
+        Step.APPLIED_TAGS,
+        "Apply the tag {tag} to {}",
+        "Applied the tag {tag} to {}",
+        "tagged {tag} by you",
+        "Apply a tag",
+    ),
+    WriteAction.TAG_REMOVE: _Words(
+        Step.APPLIED_TAGS,
+        "Withdraw the tag {tag} from {}",
+        "Withdrew the tag {tag} from {}",
+        "without the tag {tag} from you",
+        "Withdraw a tag",
+    ),
+    WriteAction.TAG_REPORT: _Words(
+        Step.APPLIED_TAGS,
+        "Report the tag {tag} as wrong on {}",
+        "Reported the tag {tag} as wrong on {}",
+        "reported as wrongly tagged {tag}",
+        "Report a tag as wrong",
+    ),
+    WriteAction.TAG_UNREPORT: _Words(
+        Step.APPLIED_TAGS,
+        "Take back the report of the tag {tag} on {}",
+        "Took back the report of the tag {tag} on {}",
+        "without a report of the tag {tag} from you",
+        "Take back the report of a tag",
+    ),
 }
 """How each action is told."""
 
 
 @dataclass(frozen=True, slots=True)
 class Write:
-    """What to change: an action, why for an ignore, and which wishlist category."""
+    """What to change: an action, why for an ignore, and which wishlist category or tag."""
 
     action: WriteAction
     """The action."""
@@ -220,7 +287,12 @@ class Write:
     category: str = ""
     """The name of the category that takes the apps, or loses them; no other action reads it."""
     create: bool = False
-    """Whether to create that category when the wishlist has none of its name, for good."""
+    """
+    Whether to create that category when the wishlist has none of its name, for good, or to apply
+    a tag Steam doesn't list.
+    """
+    tag: str = ""
+    """The name of the tag to apply, report or withdraw; no other action reads it."""
 
     @property
     def step(self) -> Step:
@@ -270,9 +342,11 @@ class Write:
 
         :param words: The words, ``{}`` standing for the apps.
         :param count: How many apps.
-        :return: The words with the apps, the reason and the category.
+        :return: The words with the apps, the reason, the category and the tag.
         """
-        return words.format(app_count(count), reason=self.reason.label, category=self.category)
+        return words.format(
+            app_count(count), reason=self.reason.label, category=self.category, tag=self.tag
+        )
 
     def already(self, count: int, *, was: bool = False) -> str:
         """
@@ -318,6 +392,10 @@ class Planned:
         match self.before:
             case {"reason": reason}:
                 return f"{self}, ignored as {reason}"
+            case {"vote": TagVote.APPLIED}:
+                return f"{self}, which you applied it to"
+            case {"vote": TagVote.REPORTED}:
+                return f"{self}, which you reported it on"
             case {
                 "rank": rank,
                 "priority": priority,
@@ -346,23 +424,36 @@ def _off_wishlist(appids: Sequence[int]) -> list[str]:
     return [f"{app_count(len(appids))} {isnt} on the wishlist, so no category can hold {them}."]
 
 
-def _unchanged(already: str, unchanged: Sequence[int], off_wishlist: Sequence[int]) -> list[str]:
+def _without_tag(appids: Sequence[int], tag: str) -> list[str]:
+    """
+    Say that a tag can't be reported on apps.
+
+    :param appids: The apps that don't show it.
+    :param tag: Its name.
+    :return: The sentence, or nothing when there are none.
+    """
+    if not appids:
+        return []
+    doesnt = "doesn't" if len(appids) == 1 else "don't"
+    return [f"{app_count(len(appids))} {doesnt} show the tag {tag}, so there is none to report."]
+
+
+def _unchanged(already: str, unchanged: Sequence[int], left_out: Sequence[str]) -> list[str]:
     """
     Say that nothing would change, and why.
 
     :param already: What the apps in place are.
     :param unchanged: The apps in place.
-    :param off_wishlist: The apps no category can hold.
-    :return: The sentence, and another for the apps off the wishlist beside some in place.
+    :param left_out: What is said of the apps the change can't be made to.
+    :return: The sentence, and another for the apps left out beside some in place.
     """
-    off = _off_wishlist(off_wishlist)
-    if off and not unchanged:
-        return [f"Nothing to change: {off[0]}"]
-    return [f"Nothing to change: {already}.", *off]
+    if left_out and not unchanged:
+        return [f"Nothing to change: {left_out[0]}", *left_out[1:]]
+    return [f"Nothing to change: {already}.", *left_out]
 
 
 @dataclass(frozen=True, slots=True)
-class WritePlan:
+class WritePlan:  # pylint: disable=too-many-instance-attributes  # a field per line it tells
     """What a write would change, as the database has the account's lists."""
 
     write: Write
@@ -377,18 +468,68 @@ class WritePlan:
     """The category, or ``None`` for one to create, and for any other change."""
     empties: bool = False
     """Whether a match's filter keeps no app the category can hold, which leaves it empty."""
+    tagid: int | None = None
+    """The tag, or ``None`` for one Steam doesn't list, and for any other change."""
+    unread: int = 0
+    """How many of the changing apps no sync has read for the user's tags."""
+    without_tag: list[int] = field(default_factory=list)
+    """The apps a tag can't be reported on, as they don't show it."""
+
+    def _left_out(self) -> list[str]:
+        """
+        Say which apps the change can't be made to.
+
+        :return: A sentence for those off the wishlist, and one for those without the tag.
+        """
+        return _off_wishlist(self.off_wishlist) + _without_tag(self.without_tag, self.write.tag)
+
+    def _tag_lines(self) -> list[str]:
+        """
+        Tell what is particular to a tag.
+
+        :return: The apps never read, a name Steam doesn't list, and that a tag is public.
+        """
+        lines: list[str] = []
+        if self.unread:
+            were = "was" if self.unread == 1 else "were"
+            lines.append(
+                f"{self.unread} of them {were} never read for your tags: the run reads each app's "
+                "store page first, and sends only what changes."
+            )
+        if self.write.create:
+            lines.append(
+                f"Steam lists no tag called {self.write.tag}: this may add it for everyone to see."
+            )
+        if self.write.action is WriteAction.TAG_ADD:
+            lines.append(
+                "A tag is a public vote: Steam counts it in the tags everyone sees on the app."
+            )
+        if self.write.action is WriteAction.TAG_REPORT:
+            lines.append(
+                "A report is a public vote: Steam counts it against the tag everyone sees on the "
+                "app."
+            )
+        # Each page is read, and once more after the change, which is a request too.
+        seconds = _PAGE_SECONDS * (3 * len(self.changing) + len(self.unchanged))
+        if seconds > _MINUTE:
+            lines.append(
+                f"It takes about {math.ceil(seconds / _MINUTE)} minutes, as each app's store page "
+                "is read before and after."
+            )
+        return lines
 
     def lines(self) -> list[str]:
         """
         Tell the preview, for the user to agree to.
 
         :return: The change, the first ten apps with what each loses, how many more, how many are
-            in place already, have no name there or are off the wishlist, what Steam forgets or
-            keeps for good, and how long a long run takes; or why nothing would change.
+            in place already, have no name there or can't be changed, what Steam forgets, keeps
+            for good or shows everyone, and how long a long run takes; or why nothing would
+            change.
         """
         already = self.write.already(len(self.unchanged), was=True)
         if not self.changing:
-            return _unchanged(f"at the last sync, {already}", self.unchanged, self.off_wishlist)
+            return _unchanged(f"at the last sync, {already}", self.unchanged, self._left_out())
         count = len(self.changing)
         lines = [f"{self.write.plan(count)}:"]
         lines += [f"  {planned.line()}" for planned in self.changing[:_SHOWN]]
@@ -399,7 +540,9 @@ class WritePlan:
         if unnamed := sum(planned.name is None for planned in self.changing):
             have = "has" if unnamed == 1 else "have"
             lines.append(f"{unnamed} of them {have} no name in the database.")
-        lines += _off_wishlist(self.off_wishlist)
+        lines += self._left_out()
+        if self.write.action in _VOTES:
+            return lines + self._tag_lines()
         if self.empties:
             lines.append(
                 "The filter keeps no app of the wishlist: this leaves "
@@ -431,8 +574,11 @@ class WriteReport:  # pylint: disable=too-many-instance-attributes  # a field pe
     unchanged: list[int]
     """The apps found in place already, which weren't sent."""
     unsent: int
-    """How many apps weren't sent, as a host failed first: all of them when the list couldn't be
-    fetched, since which would change isn't known."""
+    """
+    How many apps weren't sent, as a host failed first: all of them when the list couldn't be
+    fetched, since which would change isn't known, and each one whose store page couldn't be read
+    for the user's tags.
+    """
     fetches: SyncReport
     """What fetching the list, before and after, did and found."""
     done: list[int] = field(default_factory=list)
@@ -442,12 +588,16 @@ class WriteReport:  # pylint: disable=too-many-instance-attributes  # a field pe
     misplaced: int = 0
     """
     How many apps Steam shows otherwise, though it took the change: with another rank after a
-    ranking, or still in or out of a category.
+    ranking, or still in or out of a category, with a tag of the user's or without it.
     """
     off_wishlist: list[int] = field(default_factory=list)
     """The apps no category could take, as they aren't on the wishlist, which weren't sent."""
     categoryid: int | None = None
     """The category, once Steam has it; ``None`` for any other change."""
+    tagid: int | None = None
+    """The tag, once Steam has it; ``None`` for any other change."""
+    without_tag: list[int] = field(default_factory=list)
+    """The apps a tag couldn't be reported on, as they don't show it, which weren't sent."""
 
     @property
     def complete(self) -> bool:
@@ -458,17 +608,20 @@ class WriteReport:  # pylint: disable=too-many-instance-attributes  # a field pe
         """
         Tell what became of the apps.
 
-        :return: How many changed, were in place already, are off the wishlist, failed, naming
+        :return: How many changed, were in place already, couldn't be changed, failed, naming
             the first ten, weren't sent, and show otherwise on Steam, and whether it may have
             created a category all the same: a line for each that isn't none.
         """
+        left_out = _off_wishlist(self.off_wishlist) + _without_tag(
+            self.without_tag, self.write.tag
+        )
         if not (self.done or self.failed or self.unsent):
             already = self.write.already(len(self.unchanged))
-            return _unchanged(already, self.unchanged, self.off_wishlist)
+            return _unchanged(already, self.unchanged, left_out)
         lines = [f"{self.write.done(len(self.done))}."] if self.done else []
         if self.unchanged:
             lines.append(f"{self.write.already(len(self.unchanged), was=True)}.")
-        lines += _off_wishlist(self.off_wishlist)
+        lines += left_out
         if self.failed:
             more = len(self.failed) - _SHOWN
             named = ", ".join(self.failed[:_SHOWN]) + (f" and {more} more" if more > 0 else "")
@@ -477,12 +630,13 @@ class WriteReport:  # pylint: disable=too-many-instance-attributes  # a field pe
             lines.append(
                 f"{self.write.asked(self.unsent)} {'was' if self.unsent == 1 else 'were'}n't sent."
             )
-        if self.failed and self.write.create and self.categoryid is None:
+        sorting = self.write.action in _SORTING
+        if self.failed and sorting and self.write.create and self.categoryid is None:
             lines.append(
                 f"Steam may have created the category {self.write.category} all the same: trying "
                 "again uses it if so."
             )
-        if self.misplaced and self.write.action in _SORTING:
+        if self.misplaced and self.write.action is not WriteAction.WISHLIST_RANK:
             lines.append(
                 f"Steam doesn't show {app_count(self.misplaced)} {self.write.state}, though it "
                 "took the change: try again."
@@ -568,6 +722,101 @@ def _plan_sorting(
     )
 
 
+def _pages(engine: Engine) -> dict[int, str]:
+    """
+    Tell which apps were read for the user's tags, with any or with none.
+
+    :param engine: The profile database.
+    :return: When each one's store page was fetched, by appid.
+    """
+    loaded = select(LoadedAnswer.key, LoadedAnswer.fetched_at).where(
+        LoadedAnswer.kind == str(Kind.APPLIED_TAGS)
+    )
+    with engine.connect() as connection:
+        return {int(row.key): row.fetched_at for row in connection.execute(loaded)}
+
+
+def _votes(connection: Connection, tagid: int | None) -> dict[int, str]:
+    """
+    Read what the user said of a tag, on the apps read for it.
+
+    :param connection: The profile database.
+    :param tagid: The tag.
+    :return: By app, whether it is applied or reported.
+    """
+    said = select(AppliedTag.appid, AppliedTag.vote).where(AppliedTag.tagid == tagid)
+    return {row.appid: row.vote for row in connection.execute(said)}
+
+
+def _tag_named(engine: Engine, write: Write) -> tuple[str, int | None]:
+    """
+    Tell which tag a write names.
+
+    :param engine: The profile database.
+    :param write: The write.
+    :return: The tag's name as Steam writes it, and its id; ``None`` for one it doesn't list, which
+        the write may add.
+    :raise UserDataError: When no tag has the name and the write may not add it, as only applying
+        one may; when the name is blank; or when no sync has fetched Steam's tags.
+    """
+    name = clean_name(write.tag, "tag")
+    if (found := find_tag(engine, name)) is not None:
+        return found.name, found.tagid
+    message = f"Steam lists no tag called {name}"
+    if write.action is not WriteAction.TAG_ADD:
+        message = f"{message}, and none read so far is yours"
+        raise UserDataError(message)
+    if not write.create:
+        raise UserDataError(message, advice="add --create to apply it all the same")
+    return name, None
+
+
+def _plan_tagging(
+    engine: Engine, write: Write, wanted: Sequence[int], names: Mapping[int, str | None]
+) -> WritePlan:
+    """
+    Work out which apps a tag is to be applied to, reported on or withdrawn from.
+
+    An app no sync has read for the user's tags may hold any vote, so it counts as changing.
+
+    :param engine: The profile database.
+    :param write: The write.
+    :param wanted: The apps, each once.
+    :param names: The apps' names.
+    :return: The plan.
+    :raise UserDataError: As :func:`_tag_named` raises it.
+    """
+    name, tagid = _tag_named(engine, write)
+    read = _pages(engine)
+    with engine.connect() as connection:
+        votes = _votes(connection, tagid)
+        tagged = set(connection.scalars(select(AppTag.appid).where(AppTag.tagid == tagid)))
+    if (vote := _VOTES[write.action]) is None:
+        taken = _TAKEN_BACK[write.action]
+        in_place = {appid for appid in wanted if appid in read and votes.get(appid) != taken}
+    else:
+        in_place = {appid for appid in wanted if votes.get(appid) == vote}
+    without = set(wanted) - in_place - tagged if vote is TagVote.REPORTED else set()
+    changing = [
+        Planned(
+            appid,
+            names.get(appid),
+            # A withdrawal's name says what it loses, as an unfollow's does.
+            {"vote": votes[appid]} if vote is not None and appid in votes else None,
+        )
+        for appid in wanted
+        if appid not in in_place and appid not in without
+    ]
+    return WritePlan(
+        replace(write, tag=name, create=tagid is None),
+        changing,
+        [appid for appid in wanted if appid in in_place],
+        tagid=tagid,
+        unread=sum(each.appid not in read for each in changing),
+        without_tag=[appid for appid in wanted if appid in without],
+    )
+
+
 def plan_write(engine: Engine, write: Write, appids: Iterable[int]) -> WritePlan:
     """
     Work out what a write would change, as the database has the account's lists.
@@ -576,15 +825,18 @@ def plan_write(engine: Engine, write: Write, appids: Iterable[int]) -> WritePlan
     :param write: The write.
     :param appids: The apps, each counted once; for a ranking, the wishlist's whole new order.
     :return: The apps it changes, and those already in place.
-    :raise UserDataError: When no sync has fetched the list, or the wishlist hasn't the category.
+    :raise UserDataError: When no sync has fetched the list, or Steam's tags, the wishlist hasn't
+        the category, or Steam the tag.
     """
     wanted = list(dict.fromkeys(appids))
     names: dict[int, str | None] = {}
     with engine.connect() as connection:
-        held = _held(connection, write.step)
+        held = {} if write.action in _VOTES else _held(connection, write.step)
         for chunk in batched(wanted, BATCH, strict=False):
             named = select(App.appid, App.name).where(App.appid.in_(chunk))
             names |= {row.appid: row.name for row in connection.execute(named)}
+    if write.action in _VOTES:
+        return _plan_tagging(engine, write, wanted, names)
     if write.action in _SORTING:
         return _plan_sorting(engine, write, wanted, held, names)
     match write.action:
@@ -622,7 +874,7 @@ async def _send(
 
     :param transport: Sends the request.
     :param login: The account's login.
-    :param report: The report, with the change; it gains the id of a category created.
+    :param report: The report, with the change; it gains the id of a category or tag created.
     :param batch: The app, every app a ranking gives a new rank, or those a category takes.
     :return: The apps Steam passed over, though it took the request.
     """
@@ -650,6 +902,10 @@ async def _send(
                 remove=write.action is WriteAction.CATEGORY_REMOVE,
             )
             return passed_over
+        case action:
+            report.tagid = await vote_tag(
+                transport, login, appid, write.tag, tagid=report.tagid, vote=_VOTES[action]
+            )
     return frozenset()
 
 
@@ -673,6 +929,7 @@ def _log(engine: Engine, write: Write, batch: Sequence[Planned], at: datetime) -
             "before": None if each.before is None else json.dumps(each.before, ensure_ascii=False),
             "rank": each.rank,
             "category": write.category if write.action in _SORTING else None,
+            "tag": write.tag if write.action in _VOTES else None,
         }
         for each in batch
     ]
@@ -774,13 +1031,13 @@ async def _change_all(
     in_a_row = 0
     # ponytail: one request took 3,019 apps (checked 2026-12-16); split an order if Steam caps it.
     size = len(changing) if report.write.action is WriteAction.WISHLIST_RANK else 1
-    if report.write.action in _SORTING:
+    if sorting := report.write.action in _SORTING:
         size = CATEGORY_BATCH
     with showing(progress, str(report.write.action), len(changing)) as part:
         for batch in batched(changing, size, strict=False):
             why = await _change(transport, login, engine, batch, report, now=now)
             part.advance(len(batch))
-            if report.write.create and report.categoryid is None:
+            if report.write.create and sorting and report.categoryid is None:
                 return
             in_a_row = 0 if why is None or why in ABOUT_ONE_APP else in_a_row + 1
             if in_a_row == _REFUSED:
@@ -854,6 +1111,21 @@ def _unsorted(engine: Engine, report: WriteReport) -> int:
     return sum(appid in wishlisted and (appid in members) != adding for appid in report.done)
 
 
+def _unshown(engine: Engine, report: WriteReport, read: Collection[int]) -> int:
+    """
+    Count the apps whose tag Steam said it changed, and whose page doesn't show it.
+
+    :param engine: The profile database, with the pages as read after the write.
+    :param report: The report.
+    :param read: The apps whose page was read again; of the others nothing is known.
+    :return: How many.
+    """
+    with engine.connect() as connection:
+        votes = _votes(connection, report.tagid)
+    vote = _VOTES[report.write.action]
+    return sum(appid in read and votes.get(appid) != vote for appid in report.done)
+
+
 async def _fetch(
     profile: OpenProfile,
     transport: Transport,
@@ -862,9 +1134,10 @@ async def _fetch(
     *,
     now: Callable[[], datetime],
     progress: Progress,
+    apps: Collection[int] | None = None,
 ) -> SyncReport:
     """
-    Fetch one of the account's lists, whatever its age.
+    Fetch one of the account's lists, or the user's tags on some apps, whatever its age.
 
     :param profile: The open profile.
     :param transport: Sends the requests.
@@ -872,6 +1145,7 @@ async def _fetch(
     :param step: The step of a sync that fetches it.
     :param now: Tells the time, in UTC.
     :param progress: Shows the step.
+    :param apps: The apps whose store pages to read for the user's tags; a list names none.
     :return: What it did and found.
     """
     return await sync(
@@ -882,7 +1156,98 @@ async def _fetch(
         access_token=token,
         now=now,
         progress=progress,
+        apps=apps,
     )
+
+
+async def _read_pages(
+    profile: OpenProfile,
+    fetch: Callable[..., Awaitable[SyncReport]],
+    fetches: SyncReport,
+    appids: Collection[int],
+) -> set[int]:
+    """
+    Read apps' store pages for the user's tags, and tell which of them could be.
+
+    :param profile: The open profile.
+    :param fetch: Fetches the tags of the ``apps`` it is given.
+    :param fetches: The report, which gains what it did.
+    :param appids: The apps.
+    :return: Those whose page was read now: what an older sync read of the others may be gone.
+    """
+    before = _pages(profile.engine)
+    with _telling(fetches):
+        fetches.merge(await fetch(apps=appids))
+    after = _pages(profile.engine)
+    odd = {each.key for each in fetches.load.malformed if each.kind == Kind.APPLIED_TAGS}
+    return {
+        appid
+        for appid in appids
+        if after.get(appid) != before.get(appid) and str(appid) not in odd
+    }
+
+
+async def _apply_tag(
+    profile: OpenProfile,
+    transport: Transport,
+    token: str,
+    write: Write,
+    appids: Sequence[int],
+    *,
+    now: Callable[[], datetime],
+    progress: Progress,
+) -> WriteReport:
+    """
+    Change the user's tag on apps, each in a request of its own, between two looks at its page.
+
+    An app whose page can't be read isn't sent, and doesn't stop the others.
+
+    :param profile: The open profile.
+    :param transport: Sends the requests.
+    :param token: The account's access token.
+    :param write: The change.
+    :param appids: The apps to change.
+    :param now: Tells the time, in UTC.
+    :param progress: Shows the fetches, and the write as a part named after its action.
+    :return: What became of each app.
+    """
+    fetch = partial(_fetch, profile, transport, token, write.step, now=now, progress=progress)
+    fetches = SyncReport()
+    wanted = list(dict.fromkeys(appids))
+    read = await _read_pages(profile, fetch, fetches, wanted)
+    if not read or fetches.stopped:
+        return WriteReport(write, [], len(wanted), fetches)
+    try:
+        plan = plan_write(profile.engine, write, [appid for appid in wanted if appid in read])
+    except UserDataError as error:  # the user's own tag is gone from the apps since the preview
+        fetches.stopped.append(str(error))
+        return WriteReport(write, [], len(wanted), fetches)
+    report = WriteReport(
+        plan.write,
+        plan.unchanged,
+        len(wanted) - len(plan.unchanged) - len(plan.without_tag),
+        fetches,
+        tagid=plan.tagid,
+        without_tag=plan.without_tag,
+    )
+    if not plan.changing:
+        return report
+    with _telling(fetches):
+        await _change_all(
+            transport,
+            StoreLogin.new(profile.settings.steamid, token),
+            profile.engine,
+            plan.changing,
+            report,
+            now=now,
+            progress=progress,
+        )
+    sent = [each.appid for each in plan.changing[: len(report.done) + len(report.failed)]]
+    report.unsent -= len(sent)
+    if sent:
+        read = await _read_pages(profile, fetch, fetches, sent)
+        report.misplaced = _unshown(profile.engine, report, read)
+    return report
 
 
 async def apply_write(
@@ -913,6 +1278,10 @@ async def apply_write(
     :param progress: Shows the fetches, and the write as a part named after its action.
     :return: What became of each app.
     """
+    if write.action in _VOTES:
+        return await _apply_tag(
+            profile, transport, token, write, appids, now=now, progress=progress
+        )
     fetch = partial(_fetch, profile, transport, token, write.step, now=now, progress=progress)
     fetches = SyncReport()
     with _telling(fetches):

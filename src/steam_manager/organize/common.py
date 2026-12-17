@@ -39,6 +39,7 @@ __all__ = [
     "name_problem",
     "read_csv",
     "require_loaded",
+    "seen_name",
     "unknown_apps",
     "writing",
 ]
@@ -253,6 +254,16 @@ def clean_name(text: str, what: str) -> str:
     if (problem := name_problem(name, what)) is not None:
         raise UserDataError(problem)
     return name
+
+
+def seen_name(name: str) -> str:
+    """
+    Reduce a name Steam keeps to what tells it from another: not its case, nor its spaces.
+
+    :param name: The name of a tag or a wishlist category.
+    :return: It in one case, its accents composed, each run of spaces as one and none around it.
+    """
+    return " ".join(unicodedata.normalize("NFC", name).split()).casefold()
 
 
 def require_loaded(connection: Connection, kind: Kind, message: str, *, sync: str) -> None:

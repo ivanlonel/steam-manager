@@ -3,7 +3,6 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
-from unicodedata import normalize
 
 from sqlalchemy import select
 
@@ -14,6 +13,7 @@ from steam_manager.organize.common import (
     clean_name,
     name_problem,
     require_loaded,
+    seen_name,
 )
 from steam_manager.sync import Step
 
@@ -78,16 +78,6 @@ def categories(engine: Engine) -> list[Category]:
     return sorted(found, key=lambda each: ((each.name or "").casefold(), each.categoryid))
 
 
-def _seen(name: str) -> str:
-    """
-    Reduce a category's name to what tells it from another's: not its case, nor its spaces.
-
-    :param name: The name.
-    :return: It in one case, its accents composed, each run of spaces as one and none around it.
-    """
-    return " ".join(normalize("NFC", name).split()).casefold()
-
-
 def find_category(engine: Engine, name: str) -> Category | None:
     """
     Find a wishlist category by its name: the exact one, else one that looks the same.
@@ -102,7 +92,7 @@ def find_category(engine: Engine, name: str) -> Category | None:
     alike = [
         each
         for each in categories(engine)
-        if each.name is not None and _seen(each.name) == _seen(name)
+        if each.name is not None and seen_name(each.name) == seen_name(name)
     ]
     found = [each for each in alike if each.name == name] or alike
     if len(found) > 1:
@@ -187,7 +177,7 @@ def change_of(engine: Engine, name: str, *, to: str | bool) -> CategoryChange:
     if isinstance(to, str):
         to = clean_name(to, "wishlist category")
         for each in categories(engine):
-            if each != found and _seen(each.name or "") == _seen(to):
+            if each != found and seen_name(each.name or "") == seen_name(to):
                 message = f"the wishlist has a category called {each.name} already"
                 raise UserDataError(message)
     return CategoryChange(found, to)
