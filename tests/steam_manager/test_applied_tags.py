@@ -98,6 +98,15 @@ def test_known_tags_are_steams_and_the_users(engine: Engine) -> None:
     ]
 
 
+@pytest.mark.parametrize("name", ["", "  ", "Puz\x1bzle"])
+def test_a_tag_no_change_can_name_isnt_offered(engine: Engine, name: str) -> None:
+    """A blank name, or one with a control character, would be refused once chosen."""
+    with engine.begin() as connection:
+        connection.exec_driver_sql("INSERT INTO tag VALUES (6000, ?)", (name,))
+
+    assert name not in known_tags(engine)
+
+
 def test_tags_of_an_app_tell_what_the_user_said_of_each(engine: Engine) -> None:
     """The app's own come heaviest first, without those reported, which can't be again."""
     with engine.begin() as connection:

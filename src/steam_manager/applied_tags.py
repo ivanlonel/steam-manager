@@ -9,7 +9,12 @@ from steam_manager.db.schema.account import AppliedTag
 from steam_manager.db.schema.classification import AppTag
 from steam_manager.db.schema.lookups import Tag
 from steam_manager.db.schema.progress import LoadedAnswer
-from steam_manager.organize.common import UserDataError, require_loaded, seen_name
+from steam_manager.organize.common import (
+    UserDataError,
+    name_problem,
+    require_loaded,
+    seen_name,
+)
 from steam_manager.steam.writes import TagVote
 from steam_manager.sync import Step
 
@@ -92,14 +97,14 @@ def known_tags(engine: Engine) -> list[str]:
     List the tags a change can name: Steam's, and the user's own.
 
     :param engine: The profile database.
-    :return: Their names, each once, by name whatever the case.
+    :return: Their names, each once, by name whatever the case, without any a change would refuse.
     """
     with engine.connect() as connection:
         names = {
             name
             for column in (Tag.name, AppliedTag.name)
             for name in connection.scalars(select(column))
-            if name is not None
+            if name is not None and name.strip() and name_problem(name, "tag") is None
         }
     return sorted(names, key=lambda name: (name.casefold(), name))
 

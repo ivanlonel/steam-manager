@@ -548,8 +548,9 @@ def test_a_tags_preview_says_what_the_run_will_find_out(profile: OpenProfile) ->
         "At the last sync, 1 app was already tagged Puzzle by you.",
         "2 of them have no name in the database.",
         (
-            "2 of them were never read for your tags: the run reads each app's store page first, "
-            "and sends only what changes. Where it finds your report of it, this replaces it."
+            "2 of the apps to change were never read for your tags: the run reads each app's "
+            "store page first, and sends only what changes. Where it finds your report of it, "
+            "this replaces it."
         ),
         "On 1 of them this replaces your report of it.",
         "A tag is a public vote: Steam counts it in the tags everyone sees on the app.",
@@ -1140,6 +1141,37 @@ def test_a_failed_creation_ends_the_run(profile: OpenProfile) -> None:
         "Steam may have created the category Duo all the same: trying again uses it if so.",
     ]
     assert {outcome for *_, outcome in logged(profile)} == {"failed: HTTP 500"}
+
+
+@pytest.mark.parametrize(
+    ("eresult", "said"),
+    [
+        ("8", ["1 app to go in Duo failed: 620 Portal 2 (EResult 8)."]),
+        (
+            "1",
+            [
+                "1 app to go in Duo failed: 620 Portal 2 (no category in the answer).",
+                (
+                    "Steam may have created the category Duo all the same: trying again uses it "
+                    "if so."
+                ),
+            ],
+        ),
+    ],
+)
+def test_a_creation_steam_refuses_outright_made_no_category(
+    profile: OpenProfile, eresult: str, said: list[str]
+) -> None:
+    """A refusal doesn't send the user to look for one; a yes that names none still does."""
+    steam = sorted_wishlist()
+    answer = httpx2.Response(200, json={"response": {}}, headers={"x-eresult": eresult})
+    steam.fail = lambda request: answer if SORT in request.url.path else None
+    load(profile, steam)
+
+    write = Write(WriteAction.CATEGORY_ADD, category="Duo", create=True)
+    report = applied(profile, steam, write, [620])
+
+    assert report.lines() == said
 
 
 def test_an_app_steam_passes_over_fails_alone(profile: OpenProfile) -> None:
