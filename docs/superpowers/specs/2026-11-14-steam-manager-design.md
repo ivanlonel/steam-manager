@@ -1793,8 +1793,11 @@ The builder's calls:
   and the name, the three columns, then `v_followed`'s. Each is looked up by appid, so no report
   gains a row, and the account reports join the app they list by an outer join.
 - The write log (milestone 4, part 1; builder's call, 2026-12-15): `v_steam_writes` is `steam_write`,
-  newest first, with each app's `name` after `appid`, blank until a sync fetches the app, and `rank` after
-  `reason` (part 2).
+  newest first, with each app's `name` after `appid`, blank until a sync fetches the app, and `rank`,
+  `category` and `tag` after `reason` (parts 2, 3 and 4).
+- The applied tags (milestone 4, part 4; builder's calls, 2026-12-17): `v_applied_tags` has a row per app and
+  tag, `appid`, `name`, `tagid`, `tag` and `vote` (`applied` or `reported`), by the tag's name and then the
+  app's, so that a tag's apps stand together.
 - Each open compares every view with its report and rewrites only those that differ, after an
   upgrade or a change of home country. A current view is only read, so opening the database
   while a sync writes never waits for the sync's lock. Views of other names are left alone.
@@ -1832,7 +1835,8 @@ The owner's decisions of 2026-12-15 (milestone 3, part 6):
   or the software, not the app. Two sets of columns naming the same column fail the build, never
   one replacing the other (builder's calls: the order, the prefixes, the lookups).
 - `v_games` ends with the lists the owner chose, each blank when the app has none: `tags`, a JSON
-  array of the tags' names, the heaviest first (then by `tagid`); `genres`, `store_categories` and
+  array of the tags' names, the heaviest first (then by `tagid`); `applied_tags`, the same of the tags the user
+  applied, by name and without the reported ones (milestone 4, part 4); `genres`, `store_categories` and
   `content_descriptorids` as the other reports show them; and `interface_languages`,
   `full_audio_languages` and `subtitle_languages`, JSON arrays of the names of the languages the app
   supports that way, in Steam's order of languages. A tag or language without a name is left out.
