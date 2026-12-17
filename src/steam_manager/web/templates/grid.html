@@ -95,9 +95,12 @@
             <option data-action="{{ sort.action }}">{{ sort.label }}</option>
             {% endfor %}
             <option data-action="{{ sorts[0].action }}" data-match>Match a wishlist category to the filter</option>
+            {% for tagging in taggings %}
+            <option data-action="{{ tagging.action }}">{{ tagging.label }}</option>
+            {% endfor %}
           </select>
         </label>
-        <label>Name <input name="category" list="categories" required disabled autocomplete="off" spellcheck="false"></label>
+        <label>Name <input name="name" list="categories" required disabled autocomplete="off" spellcheck="false"></label>
         <button type="submit">Preview</button>
       </form>
     </details>
@@ -106,6 +109,7 @@
   <datalist id="statuses">{% for status in statuses %}<option value="{{ status }}"></option>{% endfor %}</datalist>
   <datalist id="lists">{% for list in lists %}<option value="{{ list }}"></option>{% endfor %}</datalist>
   <datalist id="categories">{% for category in categories if category.nameable %}<option value="{{ category.name }}"></option>{% endfor %}</datalist>
+  <datalist id="tags">{% for tag in tags %}<option value="{{ tag }}"></option>{% endfor %}</datalist>
   <p id="error" role="alert"></p>
   <p id="message" role="status"></p>
   <div id="grid"></div>

@@ -194,7 +194,8 @@ another program is writing this profile's files: try again once it ends
 ## Changing your lists on Steam
 
 Signed in, the browser adds apps to the wishlist or removes them, sorts them into its categories,
-follows or unfollows them, and ignores them or stops, as the commands do ([Changing your lists on Steam](steam-writes.md)):
+follows or unfollows them, ignores them or stops, and applies tags to them or reports them, as the commands do
+([Changing your lists on Steam](steam-writes.md)):
 
 - **Steam**, beside **Sync** on a grid whose rows name apps, changes the **Ticked rows**, or **Every
   row the filter keeps**. To prune the wishlist, filter `v_wishlist` down to what should go, then
@@ -205,10 +206,17 @@ follows or unfollows them, and ignores them or stops, as the commands do ([Chang
   makes it hold exactly the rows the filter keeps, so it never takes ticked rows: the filter's other
   pages, and the rest of the category, would go unseen. A name the wishlist doesn't have creates the
   category, and the preview says so first, as Steam can't delete one.
+- It changes [tags](steam-writes.md#tags) too: **Apply a tag**, **Withdraw a tag**, **Report a tag as wrong** and **Take back the
+  report of a tag**. **Name** then offers the tags Steam lists and yours. One that neither has is applied only once you
+  agree to the preview, which says that everyone may see it. For one of two tags that share a name, type the number the
+  message gives. To clean up a tag you applied, filter `v_applied_tags` down to
+  it and withdraw it from every row the filter keeps.
 - The **Steam** section of an app's page says whether the app is on the wishlist, followed or ignored,
   and why, as the last sync left them, with a button for each change that would do something. For an
   app on the wishlist it also shows its categories, each with **Take out**, and a box to put it in
-  another.
+  another. Then come the tags you applied to it, each with **Withdraw**, and those you reported, each with **Take back**,
+  with a box to apply a tag and one to report a tag the app shows. Both lists say `not read yet` until **Sync this
+  app**, or a change of the app's tags, reads its store page.
 - [Statuses and lists](#statuses-and-lists) renames the wishlist's categories and turns Steam's
   notifications about their apps on or off.
 

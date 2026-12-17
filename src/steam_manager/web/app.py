@@ -39,6 +39,7 @@ from steam_manager.actions.writes import (
     run_category_change,
     run_write,
 )
+from steam_manager.applied_tags import known_tags, tags_of
 from steam_manager.browse.app_page import STEAM_LISTS, app_images, app_sections, steam_lists
 from steam_manager.browse.grid import (
     DEFAULT_PAGE_SIZE,
@@ -135,6 +136,13 @@ _STATUS: Final = "tracking status"
 """What a status is called in its errors."""
 _LIST: Final = "custom list"
 """What a list is called in its errors."""
+_TAGGING: Final = (
+    WriteAction.TAG_ADD,
+    WriteAction.TAG_REMOVE,
+    WriteAction.TAG_REPORT,
+    WriteAction.TAG_UNREPORT,
+)
+"""The changes a grid's menu offers to a tag, which it names."""
 _LARGEST: Final = 2**63 - 1
 """The largest integer SQLite holds, and so the largest appid."""
 
@@ -239,12 +247,17 @@ class _Writing(_Chosen):
     """Why to ignore them, by Steam's number; no other change reads it."""
     category: str = ""
     """The wishlist category to put them in or take them out of, as typed."""
+    tag: str = ""
+    """The tag to apply to them, report on them or withdraw from them, as typed."""
     match: bool = False
     """Make the category hold exactly the apps a grid's filter keeps, instead of only adding."""
     out: list[int] = []
     """The apps a match takes out, as its preview named them."""
     create: bool = False
-    """Create the category when the wishlist has none of its name, as the preview said."""
+    """
+    Create the category when the wishlist has none of its name, or apply a tag Steam doesn't
+    list, as the preview said.
+    """
 
     @field_validator("action")
     @classmethod
@@ -537,6 +550,8 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "writes": [write for writes in STEAM_LISTS.values() for write in writes],
             "sorts": [Write(WriteAction.CATEGORY_ADD), Write(WriteAction.CATEGORY_REMOVE)],
             "categories": _known_categories(profile.reader) or [],
+            "taggings": [Write(action) for action in _TAGGING],
+            "tags": known_tags(profile.reader),
             "where": where,
             "order": order,
             "report_names": report_names,
@@ -636,6 +651,8 @@ def _showing_apps(
             "wishlisted": "wishlist_item" in records,
             "categories": known,
             "inside": [each for each in known or [] if appid in each.apps],
+            "app_tags": tags_of(profile.reader, appid),
+            "tags": known_tags(profile.reader),
         }
         # Back from the Sync page asks for it again: the run just changed what it shows.
         headers = {"Cache-Control": "no-store"}
@@ -1269,7 +1286,7 @@ def _writing_to_steam(
                 return _previewed(profile.reader, asked, appids, none)
         except (UserDataError, QueryError) as error:
             return refused(error)
-        write = Write(asked.action, asked.reason, asked.category, create=asked.create)
+        write = _wanted(asked, create=asked.create)
         taking = Write(WriteAction.CATEGORY_REMOVE, category=asked.category)
         sending = ((write, appids), (taking, _apps(asked.out)))
         writes = [(each, apps) for each, apps in sending if apps]
@@ -1332,6 +1349,17 @@ def _changing_categories(
         return change(steamid, asked.name, to=asked.on, apply=asked.apply)
 
 
+def _wanted(asked: _Writing, *, create: bool) -> Write:
+    """
+    Read the change a page asks for.
+
+    :param asked: What it sent.
+    :param create: Whether the change may create a category or a tag.
+    :return: The change.
+    """
+    return Write(asked.action, asked.reason, asked.category, create=create, tag=asked.tag)
+
+
 def _previewed(engine: Engine, asked: _Writing, appids: Sequence[int], none: str) -> Response:
     """
     Preview a change to the account's lists, for the page to ask about and send back.
@@ -1340,18 +1368,17 @@ def _previewed(engine: Engine, asked: _Writing, appids: Sequence[int], none: str
     :param asked: The change.
     :param appids: The apps chosen.
     :param none: What to say when there are none.
-    :return: The question, with the apps it would change and whether it creates a category; or,
-        when nothing would change, why.
-    :raise UserDataError: When no sync has fetched the list, or the category can't be told.
+    :return: The question, with the apps it would change and whether it creates a category or a
+        tag; or, when nothing would change, why.
+    :raise UserDataError: When no sync has fetched the list, or the category or tag can't be told.
     """
     if not (appids or asked.match):
         return JSONResponse({"apps": 0, "message": none})
     if asked.match:  # a filter that keeps no app empties the category, as the command's does
         plans = match_category(engine, asked.category, appids, create=True)
     else:
-        create = asked.action is WriteAction.CATEGORY_ADD
-        write = Write(asked.action, asked.reason, asked.category, create=create)
-        plans = [plan_write(engine, write, appids)]
+        create = asked.action in {WriteAction.CATEGORY_ADD, WriteAction.TAG_ADD}
+        plans = [plan_write(engine, _wanted(asked, create=create), appids)]
     told = "\n".join(line for plan in plans for line in plan.lines())
     changing = {plan.write.action: [each.appid for each in plan.changing] for plan in plans}
     count = sum(len(each) for each in changing.values())

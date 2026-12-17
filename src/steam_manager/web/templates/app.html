@@ -13,6 +13,18 @@
           {{ caller() }}<button type="submit"{% if named %} aria-label="{{ named }}"{% endif %} data-key="{{ key }}">{{ label }}</button>
         </form>
 {%- endmacro %}
+{% macro tagging(action, label, named, tag=none, offers=none) -%}
+<form data-post="/p/{{ settings.steamid }}/steam" data-go="/p/{{ settings.steamid }}/sync" data-arrays="appids">
+        <input type="hidden" name="action" value="{{ action }}">
+        <input type="hidden" name="appids" value="{{ appid }}">
+        {% if tag is none %}<input name="tag" list="{{ offers }}" aria-label="{{ named }}" required autocomplete="off" spellcheck="false">
+        <button type="submit">{{ label }}</button>
+        {% else %}<input type="hidden" name="tag" value="{{ tag }}">
+        <strong>{{ tag }}</strong>
+        <button type="submit" aria-label="{{ named }} {{ tag }}">{{ label }}</button>
+        {% endif %}
+      </form>
+{%- endmacro %}
 {% block title %}{{ name }} · steam-manager{% endblock %}
 {% block body %}
 <header>
@@ -92,6 +104,22 @@
       {% endif %}
     </div>
     {% endif %}
+    <div>
+      <span>Tags you applied:{% if not app_tags.read %} <strong>not read yet</strong>{% elif not app_tags.applied %} <strong>none</strong>{% endif %}</span>
+      {% for tag in app_tags.applied %}
+      {{ tagging("tag remove", "Withdraw", "Withdraw", tag=tag) }}
+      {% endfor %}
+      {{ tagging("tag add", "Apply", "Tag to apply", offers="tags") }}
+    </div>
+    <div>
+      <span>Tags you reported:{% if not app_tags.read %} <strong>not read yet</strong>{% elif not app_tags.reported %} <strong>none</strong>{% endif %}</span>
+      {% for tag in app_tags.reported %}
+      {{ tagging("tag unreport", "Take back", "Take back the report of", tag=tag) }}
+      {% endfor %}
+      {{ tagging("tag report", "Report as wrong", "Tag to report as wrong", offers="app-tags") }}
+    </div>
+    <datalist id="tags">{% for tag in tags %}<option value="{{ tag }}"></option>{% endfor %}</datalist>
+    <datalist id="app-tags">{% for tag in app_tags.shown %}<option value="{{ tag }}"></option>{% endfor %}</datalist>
   </section>
   {% if images.header %}<img class="header" src="{{ images.header }}" alt="{{ name }}">{% endif %}
   {% if images.screenshots %}
