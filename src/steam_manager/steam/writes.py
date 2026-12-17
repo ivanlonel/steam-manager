@@ -424,7 +424,7 @@ async def vote_tag(
     Apply a tag to an app, report it as wrong for the app, or withdraw either.
 
     Each sets what the account says of the tag there, so one sent again changes nothing more.
-    What Steam answers when it takes one was read in the store's script, and hasn't been seen.
+    Steam takes one for an app it doesn't have too: only the app's page tells what it did.
 
     :param transport: Sends the request.
     :param login: What signs it in to the store.
