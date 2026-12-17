@@ -32,7 +32,7 @@ from steam_manager.augmented_steam import (
     MAX_HOUR_WAIT,
     augmented_app,
 )
-from steam_manager.db.schema.account import FollowedApp, IgnoredApp, WishlistItem
+from steam_manager.db.schema.account import AppliedTag, FollowedApp, IgnoredApp, WishlistItem
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppGenre
 from steam_manager.db.schema.library import OwnedGame
@@ -53,7 +53,9 @@ from steam_manager.loader import LoadReport, load
 from steam_manager.loader.reviews import EXACT_UP_TO
 from steam_manager.steam.account import (
     ACHIEVEMENTS_BATCH,
+    SIGNED_OUT,
     achievement_progress,
+    applied_tags,
     game_notes,
     games_with_notes,
     last_played_times,
@@ -131,8 +133,9 @@ _WRITES: Final = {
     ),
     Kind.FOLLOWED_APPS: ("follow", "unfollow"),
     Kind.STORE_USERDATA: ("ignore", "unignore"),
+    Kind.APPLIED_TAGS: ("tag add", "tag remove", "tag report", "tag unreport"),
 }
-"""The Steam writes that change each list, as the write log names them."""
+"""The Steam writes that change each list, or an app's tags, as the write log names them."""
 
 _ACCOUNT: Final = union(
     select(WishlistItem.appid),
@@ -171,6 +174,11 @@ class Step(StrEnum):
     """
     The library, play times, private apps and the games with notes, then each owned app's
     achievement progress and each game's notes; only when signed in.
+    """
+    APPLIED_TAGS = "applied-tags"
+    """
+    The tags the user applied or reported, from the store page of each app known to have one, or
+    of each chosen app; only when signed in.
     """
     AUGMENTED = "augmented"
     """
@@ -368,6 +376,27 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _logged(written_at: str) -> datetime:
+    """
+    Read a time of the write log.
+
+    :param written_at: The time, as the log keeps it.
+    :return: It, in UTC and in whole seconds.
+    """
+    return datetime.fromisoformat(f"{written_at}+00:00")
+
+
+def _older(fetched: datetime, written: datetime) -> bool:
+    """
+    Tell whether an answer may have come before a write.
+
+    :param fetched: When it arrived.
+    :param written: When the write was sent, by the log.
+    :return: Whether it may have: the log counts in seconds, so one of the same second may.
+    """
+    return fetched.replace(microsecond=0) <= written
+
+
 def last_write(connection: Connection, kind: Kind) -> datetime | None:
     """
     Tell when one of the account's lists was last sent a change, as the write log has it.
@@ -378,7 +407,7 @@ def last_write(connection: Connection, kind: Kind) -> datetime | None:
     """
     query = select(func.max(SteamWrite.written_at)).where(SteamWrite.action.in_(_WRITES[kind]))
     written = connection.scalar(query)
-    return None if written is None else datetime.fromisoformat(f"{written}+00:00")
+    return None if written is None else _logged(written)
 
 
 def stale(
@@ -549,8 +578,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         if written is None:
             return []
         fetched = self._profile.archive.fetched_at(STEAM, kind, country="")[key]
-        # The log counts in seconds: a list fetched in the same one may have come first.
-        return [key] if fetched.replace(microsecond=0) <= written else []
+        return [key] if _older(fetched, written) else []
 
     def _flush(self) -> None:
         """Archive the answers waiting, in one transaction."""
@@ -798,6 +826,52 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         keys = self._stale(Kind.GAME_NOTES, games)
         requests = [partial(game_notes, self._transport, token, games[key]) for key in keys]
         await self._ask_each("notes", requests)
+
+    async def applied_tags(self, token: str) -> None:
+        """
+        Read the store page of each app known to have the user's tags, or of each chosen app.
+
+        Steam lists no account's tags, so an app no sync was asked about stays unknown. One a
+        Steam write changed since its page was read is read again, whatever its age: only a run
+        cut off before it read the page itself leaves one so.
+
+        :param token: The account's access token.
+        """
+        kind, settings = Kind.APPLIED_TAGS, self._profile.settings
+        logged = (
+            select(SteamWrite.appid, func.max(SteamWrite.written_at).label("last"))
+            .where(SteamWrite.action.in_(_WRITES[kind]))
+            .group_by(SteamWrite.appid)
+        )
+        with self._profile.engine.connect() as connection:
+            written = {row.appid: _logged(row.last) for row in connection.execute(logged)}
+        chosen = self._chosen
+        known = self._appids(select(AppliedTag.appid)) if chosen is None else chosen
+        fetched = self._profile.archive.fetched_at(STEAM, kind, country="")
+        due = set(map(int, self._stale(kind, map(str, known)))) | {
+            appid
+            for appid, at in written.items()
+            if (chosen is None or appid in chosen)
+            and (str(appid) not in fetched or _older(fetched[str(appid)], at))
+        }
+        with self._part("applied tags", len(due)) as part:
+            for appid in sorted(due):
+                try:
+                    answer = await applied_tags(
+                        self._transport,
+                        settings.steamid,
+                        token,
+                        appid,
+                        language=settings.language,
+                    )
+                except RequestFailedError as error:
+                    self._failed(error)
+                    if SIGNED_OUT in error.reason:
+                        part.fail()  # every page after it would be refused alike
+                        return
+                else:
+                    self._add([answer])
+                part.advance(1)
 
     async def catalog(self) -> None:
         """List each country whose listing is stale, the home country first."""
@@ -1276,9 +1350,9 @@ async def sync(  # noqa: PLR0913  # pylint: disable=too-many-locals  # one keywo
     :param profile: The open profile.
     :param transport: Sends the requests.
     :param steps: The steps to run; they run in :class:`Step`'s order, whatever order this is.
-        ``augmented`` runs only when the profile opted in, ``ignored`` and ``library`` only
-        with *access_token*, ``itad`` only with *itad* for a profile that turned it on, and
-        ``igdb`` only with *igdb*.
+        ``augmented`` runs only when the profile opted in, ``ignored``, ``library`` and
+        ``applied-tags`` only with *access_token*, ``itad`` only with *itad* for a profile that
+        turned it on, and ``igdb`` only with *igdb*.
     :param force: Whether to fetch fresh answers too.
     :param catalog_reviews: Whether to fetch exact review totals for every app with enough
         reviews, not only for the account apps.
@@ -1292,10 +1366,10 @@ async def sync(  # noqa: PLR0913  # pylint: disable=too-many-locals  # one keywo
     :param igdb: The profile's Twitch app, which adds the ``igdb`` step; ``None`` leaves it out.
     :param itad: The profile's IsThereAnyDeal key, which adds the ``itad`` step when the profile
         turned it on; ``None`` leaves it out.
-    :param apps: Chosen apps, which the per-app steps (``apps``, ``augmented``, ``itad``,
-        ``igdb`` and ``reviews``) ask about instead of the account apps: ``apps`` asks no app
-        they point at, ``igdb`` asks them though no catalog is listed, and ``reviews`` gets
-        exact totals for them alone. ``None`` asks about the account apps.
+    :param apps: Chosen apps, which the per-app steps (``applied-tags``, ``apps``,
+        ``augmented``, ``itad``, ``igdb`` and ``reviews``) ask about instead of the account
+        apps: ``apps`` asks no app they point at, ``igdb`` asks them though no catalog is listed,
+        and ``reviews`` gets exact totals for them alone. ``None`` asks about the account apps.
     :return: What the sync fetched, what failed, what its loads found, why it stopped, and how
         many apps wait for Augmented Steam.
     """
@@ -1315,6 +1389,7 @@ async def sync(  # noqa: PLR0913  # pylint: disable=too-many-locals  # one keywo
         else {
             Step.IGNORED: partial(run.ignored, access_token),
             Step.LIBRARY: partial(run.library, access_token),
+            Step.APPLIED_TAGS: partial(run.applied_tags, access_token),
         }
     )
     actions: dict[Step, Callable[[], Awaitable[None]]] = {

@@ -13,7 +13,7 @@ import threading
 from collections import Counter
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Final, NoReturn
+from typing import TYPE_CHECKING, Any, Final, NoReturn
 
 import httpx2
 import pytest
@@ -23,6 +23,7 @@ from steam_manager.answers import Answer, Kind
 from steam_manager.archive import Archive
 from steam_manager.augmented_steam import AUGMENTED_STEAM
 from steam_manager.db.schema.account import (
+    AppliedTag,
     IgnoredApp,
     WishlistCategory,
     WishlistItem,
@@ -1508,6 +1509,151 @@ def test_a_sync_fetches_the_categories_with_the_wishlist(
 
     assert "GetWishlistCategories" in steam.methods()
     assert appids_in(profile, WishlistItemCategory.categoryid) == {7}
+
+
+def votes_in(profile: OpenProfile) -> dict[int, dict[str | None, str]]:
+    """
+    Read the user's tags the database has.
+
+    :param profile: The profile.
+    :return: By app, each tag's name and whether it is applied or reported.
+    """
+    found: dict[int, dict[str | None, str]] = {}
+    with profile.engine.connect() as connection:
+        for row in connection.execute(select(AppliedTag.appid, AppliedTag.name, AppliedTag.vote)):
+            found.setdefault(row.appid, {})[row.name] = row.vote
+    return found
+
+
+VOTES: Final = {620: {"Puzzle": "applied", "Action": "reported"}}
+"""The tags a user applied and reported, on one app."""
+
+
+def test_chosen_apps_are_read_for_the_users_tags(profile: OpenProfile) -> None:
+    """Steam lists no account's tags, so a sync of chosen apps reads each one's store page."""
+    steam = FakeSteam(votes=VOTES)
+
+    report = run(profile, steam, steps=[Step.APPLIED_TAGS], apps=[620, 400], access_token=TOKEN)
+
+    assert (report.failed, report.stopped) == ([], [])
+    assert steam.pages_asked() == [400, 620]
+    assert votes_in(profile) == VOTES
+
+
+def test_no_store_page_is_read_without_a_known_tag(profile: OpenProfile) -> None:
+    """While no app is known to have a tag of the user's, an ordinary sync reads no page."""
+    steam = FakeSteam(wishlist=[620], votes=VOTES)
+
+    run(profile, steam, steps={Step.WISHLIST, Step.APPLIED_TAGS}, access_token=TOKEN)
+
+    assert steam.pages_asked() == []
+
+
+def test_without_a_sign_in_no_store_page_is_read(profile: OpenProfile) -> None:
+    """Signed out, a store page lists no tag of the user's, so none is asked."""
+    steam = FakeSteam(votes=VOTES)
+
+    run(profile, steam, steps=[Step.APPLIED_TAGS], apps=[620])
+
+    assert steam.pages_asked() == []
+
+
+@pytest.mark.parametrize(("days", "asked"), [(6, []), (8, [620])])
+def test_an_app_with_the_users_tags_is_read_again_after_a_week(
+    profile: OpenProfile, days: int, asked: list[int]
+) -> None:
+    """Only the apps known to have one are read again: 400, read without any, isn't."""
+    options: dict[str, Any] = {"steps": [Step.APPLIED_TAGS], "access_token": TOKEN}
+    run(profile, FakeSteam(votes=VOTES), apps=[620, 400], **options)
+    steam = FakeSteam(votes=VOTES)
+    later = datetime.now(UTC) + timedelta(days=days)
+
+    run(profile, steam, now=lambda: later, **options)
+
+    assert steam.pages_asked() == asked
+
+
+def log_write(profile: OpenProfile, action: str, appid: int, at: datetime) -> None:
+    """
+    Log a Steam write whose answer never came, as a run cut off leaves it.
+
+    :param profile: The profile.
+    :param action: What was asked.
+    :param appid: The app.
+    :param at: When it was sent.
+    """
+    row = {"written_at": f"{at:%Y-%m-%d %H:%M:%S}", "action": action, "appid": appid}
+    with profile.engine.begin() as connection:
+        connection.execute(insert(SteamWrite).values(**row, outcome="unanswered"))
+
+
+@pytest.mark.parametrize("action", ["tag add", "tag remove", "tag report", "tag unreport"])
+def test_an_app_a_tag_write_changed_since_is_read_again(profile: OpenProfile, action: str) -> None:
+    """A run cut off before it read the page again leaves that to the next sync, for its app."""
+    options: dict[str, Any] = {"steps": [Step.APPLIED_TAGS], "access_token": TOKEN}
+    run(profile, FakeSteam(), apps=[620, 400, 70], **options)
+    now = datetime.now(UTC)
+    log_write(profile, action, 620, now)
+    log_write(profile, action, 400, now - timedelta(days=1))
+    log_write(profile, "follow", 70, now)
+    steam = FakeSteam(votes=VOTES)
+
+    run(profile, steam, **options)
+
+    assert steam.pages_asked() == [620]
+    assert votes_in(profile) == VOTES
+
+
+def test_a_write_to_another_app_reads_no_page_for_chosen_apps(profile: OpenProfile) -> None:
+    """Chosen apps alone are read, even when a write changed another."""
+    log_write(profile, "tag add", 400, datetime.now(UTC))
+    steam = FakeSteam()
+
+    run(profile, steam, steps=[Step.APPLIED_TAGS], apps=[620], access_token=TOKEN)
+
+    assert steam.pages_asked() == [620]
+
+
+def test_an_unreadable_store_page_fails_its_app_alone(profile: OpenProfile) -> None:
+    """A delisted app's page is elsewhere: it is reported, and the next app's is read."""
+
+    def delisted(request: httpx2.Request) -> httpx2.Response | None:
+        return httpx2.Response(302) if request.url.path == "/app/400/" else None
+
+    progress = Recorder()
+    steam = FakeSteam(votes=VOTES, fail=delisted)
+
+    report = run(
+        profile,
+        steam,
+        steps=[Step.APPLIED_TAGS],
+        apps=[620, 400],
+        access_token=TOKEN,
+        progress=progress,
+    )
+
+    assert report.stopped == []
+    assert report.failed == [
+        (
+            "GET https://store.steampowered.com/app/400/ failed: no store page of its own "
+            "after 1 attempt"
+        )
+    ]
+    assert votes_in(profile) == VOTES
+    assert (progress.totals["applied tags"], progress.done["applied tags"]) == (2, 2)
+
+
+def test_a_refused_token_ends_the_applied_tags_step(profile: OpenProfile) -> None:
+    """Every page would come signed out alike: one app is asked, and the tags known stay."""
+    options: dict[str, Any] = {"steps": [Step.APPLIED_TAGS], "apps": [620, 400], "force": True}
+    run(profile, FakeSteam(votes=VOTES), access_token=TOKEN, **options)
+    steam = FakeSteam()
+
+    report = run(profile, steam, access_token=f"{TOKEN[:-1]}-refused", **options)
+
+    assert set(steam.pages_asked()) == {400}
+    assert (len(report.failed), report.stopped) == (1, [])
+    assert votes_in(profile) == VOTES
 
 
 def test_the_signed_in_parts_count_their_requests(profile: OpenProfile) -> None:

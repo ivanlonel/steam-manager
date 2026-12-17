@@ -4,6 +4,7 @@ from collections import Counter
 from typing import TYPE_CHECKING, Final
 
 from steam_manager.db.schema.account import (
+    AppliedTag,
     FollowedApp,
     IgnoredApp,
     WishlistCategory,
@@ -12,20 +13,21 @@ from steam_manager.db.schema.account import (
 )
 from steam_manager.loader.rows import iso
 from steam_manager.steam.models.account import StoreUserdataAnswer
-from steam_manager.steam.writes import IgnoreReason
+from steam_manager.steam.writes import IgnoreReason, TagVote
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
 
     from steam_manager.loader.rows import Findings, Rows
     from steam_manager.steam.models.account import (
+        AppliedTagsAnswer,
         FollowedAppsAnswer,
         WishlistAnswer,
         WishlistCategoriesAnswer,
         WishlistMembership,
     )
 
-__all__ = ["IGNORED_REASONS", "categories", "followed", "ignored", "wishlist"]
+__all__ = ["IGNORED_REASONS", "applied", "categories", "followed", "ignored", "wishlist"]
 
 IGNORED_REASONS: Final = {int(reason): reason.label for reason in IgnoreReason}
 """What an ignored app's reason means, as Augmented Steam documents it; others keep a number."""
@@ -81,6 +83,25 @@ def ignored(answer: StoreUserdataAnswer, rows: Rows, findings: Findings) -> None
     findings.rest(answer, "store_userdata", StoreUserdataAnswer.model_fields.keys())
     for appid, reason in dict(answer.rgIgnoredApps or {}).items():
         rows.add(IgnoredApp, appid=appid, reason=IGNORED_REASONS.get(reason, str(reason)))
+
+
+def applied(appid: int, answer: AppliedTagsAnswer, rows: Rows, findings: Findings) -> None:
+    """
+    Turn the user's own tags on an app into a row each, applied or reported.
+
+    :param appid: The app.
+    :param answer: The tags, as the app's store page lists them.
+    :param rows: Where the rows go.
+    :param findings: Where fields nothing stores are counted.
+    """
+    findings.rest(answer, "applied_tags", {"user_tags"})
+    for tag in answer.user_tags:
+        # browseable is the tag's, not the user's: skipped.
+        findings.rest(
+            tag, "applied_tags.user_tags[]", {"tagid", "name", "browseable", "is_reported"}
+        )
+        vote = TagVote.REPORTED if tag.is_reported else TagVote.APPLIED
+        rows.add(AppliedTag, appid=appid, tagid=tag.tagid, name=tag.name, vote=str(vote))
 
 
 def categories(

@@ -1,0 +1,16 @@
+{
+  "user_tags": [
+    {
+      "tagid": 1664,
+      "name": "Puzzle",
+      "browseable": true,
+      "is_reported": false
+    },
+    {
+      "tagid": 21,
+      "name": "Adventure",
+      "browseable": true,
+      "is_reported": true
+    }
+  ]
+}
