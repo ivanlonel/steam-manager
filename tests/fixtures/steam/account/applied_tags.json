@@ -3,14 +3,18 @@
     {
       "tagid": 1664,
       "name": "Puzzle",
-      "browseable": true,
-      "is_reported": false
+      "is_reported": null,
+      "report_type": null,
+      "weight": 1,
+      "browseable": true
     },
     {
       "tagid": 21,
       "name": "Adventure",
-      "browseable": true,
-      "is_reported": true
+      "is_reported": 1,
+      "report_type": 2,
+      "weight": -1,
+      "browseable": true
     }
   ]
 }

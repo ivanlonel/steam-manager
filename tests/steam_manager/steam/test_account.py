@@ -420,8 +420,8 @@ def test_a_userdata_page_that_isnt_json_is_a_failure() -> None:
 
 
 MINE: Final[list[Item]] = [
-    {"tagid": 1664, "name": "Puzzle", "browseable": True, "is_reported": False},
-    {"tagid": 99, "name": 'Odd "], [" name/', "browseable": False, "is_reported": True},
+    {"tagid": 1664, "name": "Puzzle", "browseable": True, "is_reported": None},
+    {"tagid": 99, "name": 'Odd "], [" name/', "browseable": False, "is_reported": 1},
 ]
 """The user's own tags as a store page lists them, one with what would end a list in its name."""
 
