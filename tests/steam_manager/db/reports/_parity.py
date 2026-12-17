@@ -58,7 +58,7 @@ def report_view(folder: Path, view: str, sample: Sample, *, home_country: str = 
     :param home_country: The profile's home country.
     :return: What it shows.
     """
-    with closing(_ours(folder, sample, home_country=home_country)) as connection:
+    with closing(report_database(folder, sample, home_country=home_country)) as connection:
         return _read(connection, view)
 
 
@@ -97,7 +97,7 @@ def _notebook(sample: Sample) -> sqlite3.Connection:
     return connection
 
 
-def _ours(folder: Path, sample: Sample, *, home_country: str) -> sqlite3.Connection:
+def report_database(folder: Path, sample: Sample, *, home_country: str) -> sqlite3.Connection:
     """
     Build the Steam tables, the user's and the reports' views in a file, holding *sample*.
 

@@ -30,10 +30,10 @@ from steam_manager.db.engine import BUSY
 from steam_manager.db.reports import reports
 from steam_manager.export import Format, export_rows
 from steam_manager.organize import custom_lists, statuses
+from steam_manager.presets import Ranking
 from steam_manager.profiles import (
     DATABASE_FILE,
     SETTINGS_FILE,
-    Ranking,
     open_profile,
     read_settings,
 )

@@ -27,10 +27,10 @@ from steam_manager.db.engine import BUSY
 from steam_manager.db.reports import reports
 from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
+from steam_manager.presets import Ranking
 from steam_manager.profiles import (
     DATABASE_FILE,
     SETTINGS_FILE,
-    Ranking,
     Settings,
     SettingsError,
     read_settings,

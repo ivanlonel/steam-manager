@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING, NoReturn
 import pytest
 
 from steam_manager.credentials import SignIn, remember
-from steam_manager.profiles import DATABASE_FILE, SETTINGS_FILE, Ranking, read_settings
+from steam_manager.presets import Ranking
+from steam_manager.profiles import DATABASE_FILE, SETTINGS_FILE, read_settings
 from tests.steam_manager._accounts import ACCESS, GABEN, add_profile
 from tests.steam_manager._database import first_opened
 from tests.steam_manager._steam import FakeCategory, FakeSteam
