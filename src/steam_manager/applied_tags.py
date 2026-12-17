@@ -1,4 +1,4 @@
-"""Find the tag a name means, among those Steam lists and those the user applied."""
+"""Find the tag a name means, and tell what the user said of an app's tags."""
 
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -6,14 +6,17 @@ from sqlalchemy import select
 
 from steam_manager.answers import Kind
 from steam_manager.db.schema.account import AppliedTag
+from steam_manager.db.schema.classification import AppTag
 from steam_manager.db.schema.lookups import Tag
+from steam_manager.db.schema.progress import LoadedAnswer
 from steam_manager.organize.common import UserDataError, require_loaded, seen_name
+from steam_manager.steam.writes import TagVote
 from steam_manager.sync import Step
 
 if TYPE_CHECKING:
     from sqlalchemy import Engine
 
-__all__ = ["FoundTag", "find_tag"]
+__all__ = ["AppTags", "FoundTag", "find_tag", "known_tags", "tags_of"]
 
 
 class FoundTag(NamedTuple):
@@ -23,6 +26,19 @@ class FoundTag(NamedTuple):
     """Its id."""
     name: str
     """Its name, as Steam writes it."""
+
+
+class AppTags(NamedTuple):
+    """An app's tags, as its page offers them, without any that has no name to ask for it by."""
+
+    read: bool
+    """Whether a sync or a write read the app's store page for the user's tags."""
+    applied: list[str]
+    """Those the user applied, by name."""
+    reported: list[str]
+    """Those the user reported as wrong, by name."""
+    shown: list[str]
+    """Those everyone sees on the app, the heaviest first, but for the reported."""
 
 
 def find_tag(engine: Engine, name: str) -> FoundTag | None:
@@ -69,3 +85,55 @@ def find_tag(engine: Engine, name: str) -> FoundTag | None:
         if found:
             return found[0]
     return None
+
+
+def known_tags(engine: Engine) -> list[str]:
+    """
+    List the tags a change can name: Steam's, and the user's own.
+
+    :param engine: The profile database.
+    :return: Their names, each once, by name whatever the case.
+    """
+    with engine.connect() as connection:
+        names = {
+            name
+            for column in (Tag.name, AppliedTag.name)
+            for name in connection.scalars(select(column))
+            if name is not None
+        }
+    return sorted(names, key=lambda name: (name.casefold(), name))
+
+
+def tags_of(engine: Engine, appid: int) -> AppTags:
+    """
+    Tell what the user said of an app's tags, as its store page was last read.
+
+    :param engine: The profile database.
+    :param appid: The app.
+    :return: The tags.
+    """
+    page = select(LoadedAnswer.key).where(
+        LoadedAnswer.kind == str(Kind.APPLIED_TAGS), LoadedAnswer.key == str(appid)
+    )
+    said = (
+        select(AppliedTag.tagid, AppliedTag.name, AppliedTag.vote)
+        .where(AppliedTag.appid == appid, AppliedTag.name.is_not(None))
+        .order_by(AppliedTag.name)
+    )
+    own = (
+        select(Tag.tagid, Tag.name)
+        .join(AppTag, AppTag.tagid == Tag.tagid)
+        .where(AppTag.appid == appid, Tag.name.is_not(None))
+        .order_by(AppTag.weight.desc(), Tag.name)
+    )
+    with engine.connect() as connection:
+        read = connection.scalar(page) is not None
+        votes = connection.execute(said).all()
+        tags = connection.execute(own).all()
+    reported = {row.tagid for row in votes if row.vote == TagVote.REPORTED}
+    return AppTags(
+        read,
+        [row.name for row in votes if row.tagid not in reported],
+        [row.name for row in votes if row.tagid in reported],
+        [row.name for row in tags if row.tagid not in reported],
+    )

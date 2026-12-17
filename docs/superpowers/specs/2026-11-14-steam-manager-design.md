@@ -1022,6 +1022,15 @@ the web interface joins their sections as it lands.
   - A page that comes signed out ends the run before any vote, as a store that stops does: the token would be refused
     again.
   - The preview tells the time of a run whose pages take over a minute, at 1.5 seconds a page or a vote.
+  - In the browser (builder's calls, 2026-12-17), the grid's *Steam* menu has four more changes: *Apply a tag*, *Withdraw a
+    tag*, *Report a tag as wrong* and *Take back the report of a tag*. Their *Name* box offers the tags Steam lists and the
+    user's own, and empties when the menu goes from a category's change to a tag's or back: a category's name left there
+    would be a new tag. `POST /p/<steamid>/steam` then takes `tag`. The preview answers with `create` for a name nobody
+    has, and says what that means; the page sends it back with `apply`, so no tag is made that the preview didn't name.
+  - An app's page shows *Tags you applied*, each with *Withdraw*, and *Tags you reported*, each with *Take back*; a box to
+    apply a tag; and a box to report one, which offers those the app shows and the user hasn't reported. Both lists say
+    `not read yet` before the app's store page was read for them, with the boxes there all the same. A tag Steam sent
+    without a name is left out, as no request could name it; the page's `applied_tag` section shows it.
 
 ### Later milestones
 

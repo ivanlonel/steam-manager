@@ -881,7 +881,7 @@ def test_grid_lists_the_statuses_and_lists(client: TestClient, profile: WebProfi
 
     found = re.findall(r'<datalist id="(\w+)">(.*?)</datalist>', page, re.DOTALL)
     options = {key: re.findall(r'<option value="([^"]*)">', body) for key, body in found}
-    assert options == {"statuses": STATUSES, "lists": ["Co-op"], "categories": []}
+    assert options == {"statuses": STATUSES, "lists": ["Co-op"], "categories": [], "tags": []}
 
 
 @pytest.mark.parametrize(
@@ -1225,7 +1225,7 @@ def test_app_page_organizes_its_app(client: TestClient, profile: WebProfile) -> 
     ]
     found = re.findall(r'<datalist id="(\w+)">(.*?)</datalist>', page, re.DOTALL)
     options = {key: re.findall(r'<option value="([^"]*)">', body) for key, body in found}
-    assert options == {"statuses": STATUSES, "lists": ["Co-op"]}
+    assert (options["statuses"], options["lists"]) == (STATUSES, ["Co-op"])
     assert '<script type="module" src="/static/forms.js"></script>' in page
 
     asked = {**forms[0], "target": "played", "appids": [620]}
@@ -1900,12 +1900,13 @@ def steam_section(page: str) -> tuple[list[str], list[str]]:
         assert (post, go) == (f"/p/{STEAMID}/steam", f"/p/{STEAMID}/sync")
         sent_fields = dict(re.findall(r'name="(\w+)" value="([^"]*)"', body))
         assert sent_fields["appids"] == "620"
-        if sent_fields["action"].startswith("category"):
-            continue  # category_section reads those
+        if sent_fields["action"].startswith(("category", "tag")):
+            continue  # category_section and tag_section read those
         label = STEAM_CHANGES[sent_fields["action"], sent_fields["reason"]]
         assert f">{label}</button>" in body
         labels.append(label)
-    return re.findall(r"<span>([^<]*<strong>[^<]*)</strong></span>", section[0]), labels
+    said = re.findall(r"<span>((?!Tags you)[^<]*<strong>[^<]*)</strong></span>", section[0])
+    return said, labels
 
 
 def test_app_page_shows_its_steam_state_and_changes(
@@ -2182,7 +2183,7 @@ def test_grid_offers_the_wishlists_categories(sorting: TestClient) -> None:
     assert re.findall(r'<datalist id="categories">(.*?)</datalist>', page) == [
         '<option value="Co-op"></option><option value="Later"></option>'
     ]
-    assert '<input name="category" list="categories"' in page
+    assert '<input name="name" list="categories"' in page
 
 
 def category_section(page: str) -> tuple[str, list[dict[str, str]]]:
@@ -2306,6 +2307,241 @@ def test_two_categories_of_one_name_are_told_apart_on_the_store(
     assert counted(page, "categories") == [("Later", "1 app"), ("Later", "0 apps")]
     assert answer.status_code == 400
     assert "2 wishlist categories are called Later" in answer.json()["error"]
+
+
+@pytest.fixture(name="tagging")
+def tagging_fixture(signed_in: TestClient, steam: FakeSteam) -> TestClient:
+    """
+    Serve a signed-in profile whose page for 620 was read: Puzzle is applied there, Co-op reported.
+
+    :param signed_in: A client of the server.
+    :param steam: The fake Steam.
+    :return: The client; what Steam was asked so far is forgotten.
+    """
+    steam.votes = {620: {"Puzzle": "applied", "Co-op": "reported"}}
+    sent(signed_in, "sync/run", {"steps": ["lookups"]})
+    assert settled(signed_in)["code"] == 0
+    sent(signed_in, "sync/apps", {"appids": [620]})
+    assert settled(signed_in)["code"] == 0
+    steam.asked.clear()
+    return signed_in
+
+
+@pytest.mark.parametrize(
+    ("action", "tag", "asks", "does", "left"),
+    [
+        (
+            "tag add",
+            "action",
+            "Apply the tag Action to 1 app:\n  620 Portal 2\nA tag is a public vote: ",
+            "Applied the tag Action to 1 app.",
+            {"Puzzle": "applied", "Co-op": "reported", "Action": "applied"},
+        ),
+        (
+            "tag remove",
+            "Puzzle",
+            "Withdraw the tag Puzzle from 1 app:\n  620 Portal 2\n\nGo ahead?",
+            "Withdrew the tag Puzzle from 1 app.",
+            {"Co-op": "reported"},
+        ),
+        (
+            "tag report",
+            "Puzzle",
+            "Report the tag Puzzle as wrong on 1 app:\n  620 Portal 2, which you applied it to\n",
+            "Reported the tag Puzzle as wrong on 1 app.",
+            {"Puzzle": "reported", "Co-op": "reported"},
+        ),
+        (
+            "tag unreport",
+            "Co-op",
+            "Take back the report of the tag Co-op on 1 app:\n  620 Portal 2\n\nGo ahead?",
+            "Took back the report of the tag Co-op on 1 app.",
+            {"Puzzle": "applied"},
+        ),
+    ],
+)
+def test_a_tag_is_changed_once_agreed_to(  # each case names all it expects
+    tagging: TestClient,
+    steam: FakeSteam,
+    *,
+    action: str,
+    tag: str,
+    asks: str,
+    does: str,
+    left: dict[str, str],
+) -> None:
+    """Each change is previewed, then sent for the apps the preview named."""
+    question, state = carried_out(tagging, {"action": action, "tag": tag, "appids": [620]})
+
+    assert question.startswith(asks)
+    assert (state["code"], state["summary"][0]) == (0, does)
+    assert steam.votes[620] == left
+
+
+def test_a_filter_of_the_applied_tags_cleans_one_up(tagging: TestClient, steam: FakeSteam) -> None:
+    """What the user tagged since the preview isn't touched: only the apps it named are sent."""
+    asked = {
+        "action": "tag remove",
+        "tag": "Puzzle",
+        "grid": "v_applied_tags",
+        "where": "tag = 'Puzzle'",
+    }
+
+    preview = sent(tagging, "steam", asked).json()
+    steam.votes[400] = {"Puzzle": "applied"}
+    _, state = carried_out(tagging, asked)
+
+    assert (preview["apps"], preview["appids"], preview["create"]) == (1, [620], False)
+    assert state["code"] == 0
+    assert steam.votes == {620: {"Co-op": "reported"}, 400: {"Puzzle": "applied"}}
+
+
+def test_a_tag_steam_doesnt_list_is_applied_once_agreed_to(
+    tagging: TestClient, steam: FakeSteam
+) -> None:
+    """The preview warns that everyone may see it; a write that didn't say so sends nothing."""
+    asked = {"action": "tag add", "tag": " Puzle ", "appids": [620]}
+
+    sent(tagging, "steam", {**asked, "apply": True})
+    refused, before = settled(tagging), dict(steam.votes[620])
+    question, state = carried_out(tagging, asked)
+
+    assert refused["code"] == 1
+    assert "Steam lists no tag called Puzle" in " ".join(refused["summary"])
+    assert "Puzle" not in before
+    assert "Steam lists no tag called Puzle: this may add it for everyone to see." in question
+    assert state["code"] == 0
+    assert steam.votes[620]["Puzle"] == "applied"
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"tag": " "}, "a tag needs a name"),
+        ({}, "a tag needs a name"),
+        ({"action": "tag remove", "tag": "Puzle"}, "Steam lists no tag called Puzle"),
+        ({"action": "tag report", "tag": "Puzle"}, "Steam lists no tag called Puzle"),
+        ({"action": "tag unreport", "tag": "Puzle"}, "Steam lists no tag called Puzle"),
+        ({"tag": "Puzzle", "match": True}, "only a wishlist category matches a filter"),
+    ],
+)
+def test_tagging_refuses_a_bad_request(
+    tagging: TestClient, steam: FakeSteam, body: dict[str, object], message: str
+) -> None:
+    """A name that is blank or unknown, and a match, send nothing."""
+    answer = sent(tagging, "steam", {"action": "tag add", "appids": [620], **body})
+
+    assert answer.status_code == 400
+    assert message in answer.json()["error"]
+    assert not steam.asked
+
+
+def test_tagging_before_the_lookups_says_what_is_missing(
+    signed_in: TestClient, steam: FakeSteam
+) -> None:
+    """No name can be told from a mistyped one before Steam's tags are known."""
+    answer = sent(signed_in, "steam", {"action": "tag add", "tag": "Puzzle", "appids": [620]})
+
+    assert answer.status_code == 400
+    assert "no sync has fetched Steam's tags yet" in answer.json()["error"]
+    assert not steam.asked
+
+
+def test_grid_offers_the_tags(tagging: TestClient) -> None:
+    """The Steam menu's four changes to tags take a name, the known ones offered."""
+    page = tagging.get(f"/p/{STEAMID}/grid/v_applied_tags").text
+
+    changes = re.findall(r'<option data-action="(tag \w+)">([^<]*)</option>', page)
+    assert changes == [
+        ("tag add", "Apply a tag"),
+        ("tag remove", "Withdraw a tag"),
+        ("tag report", "Report a tag as wrong"),
+        ("tag unreport", "Take back the report of a tag"),
+    ]
+    offered = re.findall(r'<datalist id="tags">(.*?)</datalist>', page)
+    assert len(offered) == 1
+    assert '<option value="Puzzle"></option>' in offered[0]
+
+
+def tag_section(page: str) -> tuple[list[str], list[dict[str, str]]]:
+    """
+    Read the user's tags in an app page's Steam section.
+
+    :param page: The page.
+    :return: What it says of those applied and those reported, and the fields each form sends by
+        itself.
+    """
+    section = re.search(r'<section class="organize" id="steam-app".*?</section>', page, re.DOTALL)
+    assert section is not None
+    said = re.findall(r"<span>(Tags you [^<]*)(?:<strong>([^<]*)</strong>)?</span>", section[0])
+    forms = re.findall(r'<form data-post="[^"]*/steam".*?</form>', section[0], re.DOTALL)
+    fields = [dict(re.findall(r'name="(\w+)" value="([^"]*)"', form)) for form in forms]
+    return ["".join(each) for each in said], [
+        each for each in fields if each["action"].startswith("tag")
+    ]
+
+
+def test_app_page_shows_the_tags_the_user_applied_and_reported(tagging: TestClient) -> None:
+    """Each has a button to take it back, and two boxes apply another and report one."""
+    page = tagging.get(f"/p/{STEAMID}/app/620").text
+
+    assert tag_section(page) == (
+        ["Tags you applied:", "Tags you reported:"],
+        [
+            {"action": "tag remove", "tag": "Puzzle", "appids": "620"},
+            {"action": "tag add", "appids": "620"},
+            {"action": "tag unreport", "tag": "Co-op", "appids": "620"},
+            {"action": "tag report", "appids": "620"},
+        ],
+    )
+    assert 'aria-label="Withdraw Puzzle"' in page
+    assert 'aria-label="Take back the report of Co-op"' in page
+    shown = re.findall(r'<datalist id="app-tags">(.*?)</datalist>', page)
+    assert len(shown) == 1
+    assert '<option value="Puzzle"></option>' in shown[0]
+    assert "Co-op" not in shown[0]  # reported already
+
+
+def test_app_page_of_an_app_never_read_for_tags(signed_in: TestClient) -> None:
+    """It doesn't say that there are none, and both boxes work all the same."""
+    page = signed_in.get(f"/p/{STEAMID}/app/620").text
+
+    assert tag_section(page) == (
+        ["Tags you applied: not read yet", "Tags you reported: not read yet"],
+        [{"action": "tag add", "appids": "620"}, {"action": "tag report", "appids": "620"}],
+    )
+
+
+def test_app_page_of_an_app_without_tags_of_the_users(
+    tagging: TestClient, steam: FakeSteam
+) -> None:
+    """Once its page was read, the app is said to have none."""
+    steam.votes.clear()
+    sent(tagging, "sync/apps", {"appids": [620]})
+    settled(tagging)
+
+    said, _ = tag_section(tagging.get(f"/p/{STEAMID}/app/620").text)
+
+    assert said == ["Tags you applied: none", "Tags you reported: none"]
+
+
+def test_pages_show_a_tags_name_as_text(tagging: TestClient, steam: FakeSteam) -> None:
+    """Markup and quotes in a name stay text, and the buttons send the name as it is."""
+    name = """<b>"Puz" & 'zle'</b>"""
+    steam.tags[name] = 900_001
+    steam.votes = {620: {name: "applied"}}
+    sent(tagging, "sync/apps", {"appids": [620]})
+    assert settled(tagging)["code"] == 0
+
+    app, grid = (
+        tagging.get(f"/p/{STEAMID}/{path}").text for path in ("app/620", "grid/v_applied_tags")
+    )
+    sends = [unescape(form["tag"]) for form in tag_section(app)[1] if "tag" in form]
+    _, state = carried_out(tagging, {"action": "tag remove", "tag": name, "appids": [620]})
+
+    assert not [page for page in (app, grid) if name in page or "<b>" in page]
+    assert sends == [name]
+    assert state["summary"][0] == f"Withdrew the tag {name} from 1 app."
 
 
 def category_forms(page: str) -> list[tuple[str, str, dict[str, str], str]]:

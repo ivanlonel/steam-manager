@@ -445,13 +445,24 @@ if (organizer) {
     event.preventDefault();
     busy(event.submitter, () => startRun(syncer, "sync", `${config.sync}/apps`));
   });
-  // Only a change to a wishlist category names one. An option holds no value but its label, which
-  // is its own: Firefox brings a choice back by its value, and two changes share an action.
-  const { action: change, category } = writer.elements;
+  // Only a change to a wishlist category or a tag names one. An option holds no value but its
+  // label, which is its own: Firefox brings a choice back by its value, and two changes share an
+  // action.
+  const change = writer.elements.action;
+  const naming = writer.elements.name;
   const followChange = () => {
-    category.disabled = !change.selectedOptions[0].dataset.action.startsWith("category ");
+    const [kind] = change.selectedOptions[0].dataset.action.split(" ");
+    naming.disabled = kind !== "category" && kind !== "tag";
+    naming.setAttribute("list", kind === "tag" ? "tags" : "categories");
   };
-  change.addEventListener("change", followChange);
+  change.addEventListener("change", () => {
+    const offered = naming.getAttribute("list");
+    followChange();
+    // A category's name left there would be a new tag, for everyone to see.
+    if (naming.getAttribute("list") !== offered) {
+      naming.value = "";
+    }
+  });
   followChange();
   // Back brings the menus as they were left, but only once this script has run.
   window.addEventListener("pageshow", () => {
@@ -470,7 +481,7 @@ if (organizer) {
     const asked = {
       action,
       reason: Number(reason ?? 0),
-      category: category.value,
+      [action.startsWith("tag ") ? "tag" : "category"]: naming.value,
       match: matching,
     };
     busy(event.submitter, () => startRun(writer, "change", config.steam, asked));
