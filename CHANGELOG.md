@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Reports: `v_games` lists each app's tags, the heaviest first, its genres, store categories, content descriptors, and the languages of its interface, full audio and subtitles; the header filter offers the tags' and languages' names.
 - Reports: `v_applied_tags` lists the tags you applied to each app, or reported on it, and `v_games` shows the applied ones in `applied_tags`, which its header filters.
 - Reports: `v_games` lists every app on one of the account's lists or organized by you, those the store no longer describes too, and shows what only the lists' own reports had: wishlist categories, discounts, publishers, developers, franchises, demos, playtests, Steam awards and more.
+- Command line: `export --preset` exports only the rows a preset of the grid keeps, in its order and columns; `wishlist rank --preset` ranks by a ranking saved under a name, and `wishlist category match --preset` takes the filter of a preset of `v_wishlist`. `v_games` brings four presets: *Owned*, *Ignored*, *Followed* and *Tracked*.
 - Web interface: the pager offers 500, 1000, 2500, 5000 and 10000 rows a page, and All, which shows every row the filter keeps on one page, up to 5 million values.
 
 ### Changed

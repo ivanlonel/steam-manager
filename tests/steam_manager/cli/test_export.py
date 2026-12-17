@@ -11,18 +11,26 @@ from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, override
 
+import pytest
+from sqlalchemy import text
 from xlsxwriter.exceptions import FileCreateError
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
-from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE
+from steam_manager.browse.grid import BUILT_IN
+from steam_manager.presets import GridPreset
+from steam_manager.profiles import (
+    ARCHIVE_FILE,
+    DATABASE_FILE,
+    open_profile,
+    read_settings,
+    save_settings,
+)
 from tests.steam_manager._accounts import NOW, add_profile
 from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:
     from collections.abc import Buffer
-
-    import pytest
 
     from tests.steam_manager.cli.conftest import Run
 
@@ -38,6 +46,100 @@ def archived(home: Path) -> Path:
     with Archive(folder / ARCHIVE_FILE) as archive:
         put(archive, Kind.STORE_ITEM, "620", "BR", recorded("store_item/620-BR.json"))
     return folder
+
+
+def listed(home: Path, **presets: GridPreset) -> Path:
+    r"""
+    Create a profile that owns Portal 2 and holds 999, which no sync fetched, in a list.
+
+    :param home: The data folder.
+    :param \*\*presets: The user's presets of ``v_games``, by name.
+    :return: The profile's folder.
+    """
+    folder = archived(home)
+    with open_profile(folder) as opened, opened.engine.begin() as connection:
+        connection.execute(text("INSERT INTO owned_game (appid) VALUES (620)"))
+        connection.execute(text("INSERT INTO custom_list VALUES ('Later')"))
+        connection.execute(text("INSERT INTO custom_list_app VALUES ('Later', 999)"))
+    chosen = frozendict({"v_games": frozendict(presets)})
+    save_settings(folder, read_settings(folder).model_copy(update={"grid_presets": chosen}))
+    return folder
+
+
+def test_export_takes_a_built_in_presets_filter_and_columns(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A built-in preset, named in any case, exports the rows it keeps in its columns."""
+    listed(home)
+
+    assert run("export", "v_games", "--preset", "owned") == 0
+
+    rows = list(csv.reader(io.StringIO(capsys.readouterr().out)))
+    assert rows[0] == list(BUILT_IN["v_games"]["Owned"].columns)
+    assert [row[0] for row in rows[1:]] == ["620"]
+
+
+def test_export_takes_a_users_preset_and_warns_of_a_column_gone(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A preset's order holds, and a column the report lacks is left out with a warning."""
+    mine = GridPreset(
+        where="appid > 0", order="appid DESC", columns=("appid", "x", "custom_lists")
+    )
+    listed(home, Mine=mine)
+
+    assert run("export", "v_games", "--preset", "Mine") == 0
+
+    output = capsys.readouterr()
+    assert list(csv.reader(io.StringIO(output.out))) == [
+        ["appid", "custom_lists"],
+        ["999", '["Later"]'],
+        ["620", ""],
+    ]
+    assert output.err.splitlines()[-1] == (
+        "warning: v_games has no column 'x', which the preset names"
+    )
+
+
+def test_export_refuses_a_preset_the_grid_lacks(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A name no preset has ends the command, naming the presets there are."""
+    listed(home, Mine=GridPreset())
+
+    assert run("export", "v_games", "--preset", "Long") == 1
+
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "error: v_games has no preset 'Long'; it has: Followed, Ignored, Owned, Tracked, Mine"
+    )
+
+
+@pytest.mark.parametrize(
+    ("where", "message"),
+    [
+        ("nope = 1", "error: no such column: nope"),
+        ("1); DELETE FROM custom_list_app; --", "error: the filter closes a parenthesis"),
+    ],
+)
+def test_a_preset_whose_filter_is_refused_keeps_the_file(  # pylint: disable=too-many-positional-arguments  # pytest passes them by name
+    run: Run,
+    home: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    where: str,
+    message: str,
+) -> None:
+    """A filter SQLite refuses, or one that would write, ends the export and keeps the file."""
+    folder = listed(home, Bad=GridPreset(where=where))
+    output = tmp_path / "games.csv"
+    output.write_text("an earlier export", encoding="utf-8")
+
+    assert run("export", "v_games", "--preset", "bad", "--output", str(output)) == 1
+
+    assert capsys.readouterr().err.splitlines()[-1].startswith(message)
+    assert output.read_text(encoding="utf-8") == "an earlier export"
+    with open_profile(folder) as opened, opened.engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM custom_list_app")) == 1
 
 
 def test_export_defaults_to_csv_on_stdout(

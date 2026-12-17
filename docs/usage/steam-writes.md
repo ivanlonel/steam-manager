@@ -109,6 +109,10 @@ themselves.
 : The ranks whose apps stay where they are, as ranges and single ranks separated by commas. The other
 apps fill the other ranks.
 
+`--preset`
+: A ranking saved under a name in the web interface, whatever the case: its order and its kept ranks, in place
+of `--by` and `--keep`, which it refuses beside it, as it does `--undo`.
+
 The profile keeps the last ranking you agreed to, in its [settings file](profiles.md#the-settings-file).
 So after a sync brought new apps and scores, `steam-manager wishlist rank` alone ranks again the same way,
 and an option given replaces only its own part: `--keep ""` keeps no rank. Windows PowerShell 5.1 drops an
@@ -144,7 +148,8 @@ counts it and leaves it out. Taken out, an app stays on the wishlist.
 `match`
 : Makes the category hold exactly the apps a filter keeps: it puts in those that are missing and takes out
 every other one. `--where` is an SQL condition over the columns of `v_wishlist`, as the web interface's WHERE
-box takes. The filter isn't kept, so give it again after the next sync to bring the category up to date.
+box takes, or `--preset` names a preset of the `v_wishlist` grid whose filter to take. Give the filter again,
+or the preset, after the next sync to bring the category up to date.
 One that keeps no app empties the category, and the preview says so.
 
 `rename`

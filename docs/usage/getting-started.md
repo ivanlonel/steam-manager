@@ -87,7 +87,8 @@ wishlist             -              1  2026-12-01 03:20 UTC      0
 ## Export a report
 
 A **report** is a ready-made table: `v_wishlist` and `v_followed` for your lists, `v_games` for
-every app with review totals, `v_app_scores` for each app's review scores. Export one as CSV:
+every app with review totals or on one of your lists, `v_app_scores` for each app's review scores. Export
+one as CSV:
 
 ```text
 steam-manager export v_wishlist --output wishlist.csv
@@ -97,6 +98,15 @@ The file's extension picks the format: `.csv`, `.tsv`, `.json`, `.jsonl`, and wi
 installed `.parquet` and `.xlsx`. Without `--output`, the export goes to the terminal as CSV, ready
 to pipe into another program. To save it, use `--output` rather than `>`: Windows PowerShell 5.1
 re-encodes what `>` writes, which garbles names outside ASCII.
+
+A **preset** exports only the rows a grid's filter keeps, in its order and its columns. `v_games` brings
+*Owned*, *Ignored*, *Followed* and *Tracked*, and the web interface saves your own:
+
+```text
+steam-manager export v_games --preset owned --output owned.csv
+```
+
+A column the preset names that the report no longer has is left out, and the export says so.
 
 ## Open the database
 
