@@ -204,6 +204,7 @@ default.extend-words.IIF = "IIF"  # SQLite's conditional function, which the not
 default.extend-words.unvailable = "unvailable"
 default.extend-words.rtime = "rtime"
 default.extend-words.packageid = "packageid"
+default.extend-words.browseable = "browseable"
 default.extend-words.Dota = "Dota"  # the game
 # Recorded answers hold store text in many languages, not this project's prose.
 files.extend-exclude = [ "tests/fixtures/" ]

@@ -88,6 +88,7 @@ def test_augmented_steam_is_off_by_default() -> None:
 
     assert settings.augmented_steam is False
     assert settings.max_age(Kind.AUGMENTED_APP) == timedelta(days=14)
+    assert settings.max_age(Kind.APPLIED_TAGS) == timedelta(days=7)
 
 
 def test_itad_is_off_by_default() -> None:

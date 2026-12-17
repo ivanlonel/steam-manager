@@ -8,6 +8,7 @@ import pytest
 
 from steam_manager.steam.models.account import (
     AchievementProgressItem,
+    AppliedTagsAnswer,
     FollowedAppsAnswer,
     GameNotesAnswer,
     GamesWithNotesAnswer,
@@ -57,6 +58,7 @@ def test_the_followed_apps_are_fully_declared() -> None:
         ("wishlist_categories", WishlistCategoriesAnswer),
         ("games_with_notes", GamesWithNotesAnswer),
         ("game_notes", GameNotesAnswer),
+        ("applied_tags", AppliedTagsAnswer),
     ],
 )
 def test_each_recorded_answer_validates_with_no_unknown_fields(

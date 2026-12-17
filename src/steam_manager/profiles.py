@@ -77,6 +77,8 @@ MAX_AGES: Final[Mapping[Kind, timedelta]] = MappingProxyType(
         Kind.GAMES_WITH_NOTES: timedelta(hours=1),
         Kind.ACHIEVEMENT_PROGRESS: timedelta(days=1),
         Kind.GAME_NOTES: timedelta(days=1),
+        # A page per app, whose tags change only as the user votes.
+        Kind.APPLIED_TAGS: timedelta(days=7),
         Kind.LISTING: timedelta(days=7),
         Kind.STORE_ITEM: timedelta(days=1),
         Kind.CURRENT_PLAYERS: timedelta(days=1),

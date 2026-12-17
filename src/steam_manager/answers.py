@@ -55,6 +55,8 @@ class Kind(StrEnum):
     """The games a signed-in account wrote notes about."""
     GAME_NOTES = "game_notes"
     """A signed-in account's notes about one game, Steam's or not."""
+    APPLIED_TAGS = "applied_tags"
+    """The tags a signed-in account applied to one app, or reported on it, from its store page."""
     IGDB_APP = "igdb_app"
     """One app's IGDB games, which its appid names, with their times to beat."""
     ITAD_APP = "itad_app"
