@@ -95,11 +95,10 @@ def applied(appid: int, answer: AppliedTagsAnswer, rows: Rows, findings: Finding
     :param findings: Where fields nothing stores are counted.
     """
     findings.rest(answer, "applied_tags", {"user_tags"})
+    # browseable is the tag's, not the user's, and the last two follow from the vote: skipped.
+    used = {"tagid", "name", "is_reported", "browseable", "report_type", "weight"}
     for tag in answer.user_tags:
-        # browseable is the tag's, not the user's: skipped.
-        findings.rest(
-            tag, "applied_tags.user_tags[]", {"tagid", "name", "browseable", "is_reported"}
-        )
+        findings.rest(tag, "applied_tags.user_tags[]", used)
         vote = TagVote.REPORTED if tag.is_reported else TagVote.APPLIED
         rows.add(AppliedTag, appid=appid, tagid=tag.tagid, name=tag.name, vote=str(vote))
 

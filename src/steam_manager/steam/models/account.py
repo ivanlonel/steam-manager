@@ -425,7 +425,11 @@ class AppliedTagItem(SteamModel):
     browseable: bool | None = None
     """Whether the store has a page of the apps with it: nothing of the user's, so not stored."""
     is_reported: bool | None = None
-    """Whether the user reported it as wrong for the app, rather than applied it."""
+    """Whether the user reported it as wrong for the app (1), rather than applied it (null)."""
+    report_type: int | None = None
+    """What kind of report, 2 in those seen, or null: no more than the vote, so not stored."""
+    weight: int | None = None
+    """1 for a tag applied, -1 for one reported: no more than the vote either, so not stored."""
 
 
 class AppliedTagsAnswer(SteamModel):

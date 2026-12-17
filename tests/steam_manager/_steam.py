@@ -282,8 +282,10 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
             {
                 "tagid": self.tags[name],
                 "name": name,
+                "is_reported": 1 if vote == "reported" else None,
+                "report_type": 2 if vote == "reported" else None,
+                "weight": -1 if vote == "reported" else 1,
                 "browseable": True,
-                "is_reported": vote == "reported",
             }
             for name, vote in self.votes.get(appid, {}).items()
         ]
