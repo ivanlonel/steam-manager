@@ -160,7 +160,7 @@ The owner's order (2026-12-15):
 |    1 | Add to and remove from the wishlist, follow and ignore: the minors, then the commands, then the browser | #91–#93      |
 |    2 | Rank the wishlist: the command line, then the browser                                                   | #94–#95      |
 |    3 | Sort the wishlist into Steam's wishlist categories: the minors, then the commands, then the browser     | #97–#99      |
-|    4 | The tags the user applies to apps                                                                       |              |
+|    4 | The tags the user applies to apps: the minors, the reading, then the commands, then the browser         | #101–#104    |
 
 The owner's decisions of 2026-12-14 and 2026-12-15, for the milestone: it ranks the wishlist, prunes in
 bulk what a filter finds (off the wishlist, unfollowed or ignored), sorts wishlist items into Steam's
@@ -238,11 +238,35 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 - Check `docs/usage/tracking.md`'s Excel advice (*Data, From Text/CSV*, UTF-8): nobody has tried
   it in Excel, and the machine the owner works on has none.
 
+**Milestone 4**
+
+- Nobody here has seen Steam take a change of a tag yet. Before v0.4.0 is released with the tag
+  commands and the browser's, apply, withdraw, report and take back one tag on an app that shows it,
+  each with the owner's yes, as each is a public vote. Then correct `vote_tag`, the spec's *Applied
+  tags*, `docs/usage/steam-writes.md` and the changelog by what Steam answers, and see whether the
+  page shows a change at once and marks a report with `is_reported`.
+
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-None: milestone 4, part 4 paid down those of part 3.
+**Milestone 4, part 4**
+
+- After Steam refuses outright to create a wishlist category, the summary still says that it may have
+  created it.
+- `"appids_failed": null` in Steam's answer to a category change ends the run with a `TypeError`.
+- QR code numbers start at 1 again with the server, so a tab left open across a restart can keep a
+  dead code. A tab showing one also keeps it once another tab begins a password sign-in.
+- The word that a sign-in was kept outlives the profile's removal, so a stale tab's Cancel after the
+  profile is added again says that it is signed in.
+- A store page whose tags no model reads counts as read in a preview, so `tag remove` can say that the
+  app is already without the tag.
+- `tag` doesn't read again an app read before when nothing seems to change there; the guide names the
+  browser's **Sync this app**.
+- In a tag's preview, "1 of them was never read" can follow the sentence on the apps left out, so
+  "them" is ambiguous.
+- A run on tags reads every app's page before its first vote, so a wide one that Steam refuses shows it
+  only after hours. Voting 100 apps at a time would show it within minutes.
 
 ## The owner's to-dos
 
