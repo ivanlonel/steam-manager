@@ -32,14 +32,15 @@ from steam_manager.augmented_steam import (
     MAX_HOUR_WAIT,
     augmented_app,
 )
-from steam_manager.db.schema.account import AppliedTag, FollowedApp, IgnoredApp, WishlistItem
+from steam_manager.db.account_apps import ACCOUNT_APPS
+from steam_manager.db.schema.account import AppliedTag, WishlistItem
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppGenre
 from steam_manager.db.schema.library import OwnedGame
 from steam_manager.db.schema.lookups import Genre
 from steam_manager.db.schema.relations import AppDlc, AppDlcDependency, AppRelated
 from steam_manager.db.schema.reviews import AppReviewSummary
-from steam_manager.db.user_tables import CustomListApp, SteamWrite, TrackedApp
+from steam_manager.db.user_tables import SteamWrite
 from steam_manager.igdb import (
     IGDB,
     IGDB_BATCH,
@@ -137,25 +138,16 @@ _WRITES: Final = {
 }
 """The Steam writes that change each list, or an app's tags, as the write log names them."""
 
-_ACCOUNT: Final = union(
-    select(WishlistItem.appid),
-    select(FollowedApp.appid),
-    select(OwnedGame.appid),
-    select(IgnoredApp.appid),
-    # The apps the user organized, which no sync may have fetched yet.
-    select(TrackedApp.appid),
-    select(CustomListApp.appid),
-)
 # The apps the account apps point at, one level deep: an included app comes with its short
 # record, and bundles are out. The parent game sits on the app's own row; a DLC's page names
 # the DLC it requires.
 _REFERENCES: Final[CompoundSelect[int]] = union(
     select(AppRelated.related_appid).where(
-        AppRelated.appid.in_(_ACCOUNT), AppRelated.kind != "included_app"
+        AppRelated.appid.in_(ACCOUNT_APPS), AppRelated.kind != "included_app"
     ),
-    select(AppDlc.dlc_appid).where(AppDlc.appid.in_(_ACCOUNT)),
-    select(AppDlcDependency.dependency_appid).where(AppDlcDependency.appid.in_(_ACCOUNT)),
-    select(App.parent_appid).where(App.appid.in_(_ACCOUNT), App.parent_appid.is_not(None)),
+    select(AppDlc.dlc_appid).where(AppDlc.appid.in_(ACCOUNT_APPS)),
+    select(AppDlcDependency.dependency_appid).where(AppDlcDependency.appid.in_(ACCOUNT_APPS)),
+    select(App.parent_appid).where(App.appid.in_(ACCOUNT_APPS), App.parent_appid.is_not(None)),
 )
 
 
@@ -940,7 +932,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         """
         if self._chosen is None:
             return self._appids(
-                _ACCOUNT if among is None else among.where(App.appid.in_(_ACCOUNT))
+                ACCOUNT_APPS if among is None else among.where(App.appid.in_(ACCOUNT_APPS))
             )
         return set(self._chosen) if among is None else self._appids(among) & self._chosen
 
@@ -1102,7 +1094,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             .order_by(AppReviewSummary.review_count.desc(), App.appid)
         )
         if not catalog and self._chosen is None:
-            query = query.where(App.appid.in_(_ACCOUNT))
+            query = query.where(App.appid.in_(ACCOUNT_APPS))
         with self._profile.engine.connect() as connection:
             # Keyed by the purchase type whose totals match the app's count: 1 if free, else 0.
             targets = {
