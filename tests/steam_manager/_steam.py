@@ -346,9 +346,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
 
     def _vote(self, appid: int, params: Mapping[str, Any]) -> httpx2.Response:
         """
-        Apply a tag to an app, report it or withdraw either, as the store's script expects.
-
-        No write of a tag was seen to work, so this answer is the one the script reads.
+        Apply a tag to an app, report it or withdraw either, answering as Steam did on 2026-12-17.
 
         :param appid: The app.
         :param params: The request's form.
@@ -358,9 +356,18 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         tagid = int(params.get("tagid") or self.tags.setdefault(name, 900_000 + len(self.tags)))
         votes = self.votes.setdefault(appid, {})
         votes.pop(name, None)
-        if "withdraw" not in params:
-            votes[name] = "reported" if params.get("reporttype") == "2" else "applied"
-        return httpx2.Response(200, json={"tagid": tagid, "name": name})
+        withdrawn, reported = "withdraw" in params, params.get("reporttype") == "2"
+        if not withdrawn:
+            votes[name] = "reported" if reported else "applied"
+        answer = {
+            "name": name,
+            "tagid": tagid,
+            "withdraw": withdrawn,
+            "is_reported": reported,
+            "browseable": True,
+            "weight": -1 if reported else 1,
+        }
+        return httpx2.Response(200, json=answer)
 
     def _write_wishlist(self, appid: int, *, on: bool) -> httpx2.Response:
         """

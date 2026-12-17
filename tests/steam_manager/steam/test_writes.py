@@ -403,7 +403,7 @@ REFUSALS: Final[dict[str, tuple[str, Callable[[], httpx2.Response], str]]] = {
         lambda: httpx2.Response(200, json=[]),
         "no reason given",
     ),
-    # Recorded live on 2026-12-16: the only answer a tag write has had.
+    # Recorded live on 2026-12-16, before Steam took any.
     "apply, denied": ("apply", lambda: httpx2.Response(500, json="15"), "EResult 15"),
     "withdraw, denied": ("withdraw", lambda: httpx2.Response(500, json=15), "EResult 15"),
     "report, no tag": ("report", lambda: httpx2.Response(200, json={}), "no tag in the answer"),

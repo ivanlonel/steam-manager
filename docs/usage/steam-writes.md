@@ -190,9 +190,6 @@ steam-manager tag report Puzzle 440
 steam-manager tag unreport Puzzle 440
 ```
 
-**Steam hasn't been seen to accept a tag from steam-manager yet.** The commands send what the store's own page sends, and
-go by its script to read the answer. If Steam refuses, the summary says so and nothing changes.
-
 `add` and `remove`
 : Apply a tag to apps, or withdraw one you applied.
 
