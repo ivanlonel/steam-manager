@@ -36,13 +36,15 @@ export async function sendJSON(method, url, body) {
 
 // Send a change the server may ask about first, and once the user agrees, send it again: for the
 // apps the answer names, when it does, since a filter could keep others by then. A match of a
-// wishlist category names those to take out too, and a new category is created only as it said.
-// False when the user doesn't agree.
+// wishlist category names those to take out too, a new category or tag is created only as it said,
+// and a tag goes by the number it gave. False when the user doesn't agree.
 export async function sendAsking(url, asked) {
   const answer = await sendJSON("POST", url, asked);
   if (!answer?.question) return answer;
   if (!window.confirm(answer.question)) return false;
-  const { appids, out, create } = answer;
-  const same = appids ? { ...asked, appids, out, create, grid: null, where: "" } : asked;
+  const { appids, out, create, tag, tagid } = answer;
+  const same = appids
+    ? { ...asked, appids, out, create, tag, tagid, grid: null, where: "" }
+    : asked;
   return sendJSON("POST", url, { ...same, apply: true });
 }

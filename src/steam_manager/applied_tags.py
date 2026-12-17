@@ -29,16 +29,16 @@ class FoundTag(NamedTuple):
 
 
 class AppTags(NamedTuple):
-    """An app's tags, as its page offers them, without any that has no name to ask for it by."""
+    """An app's tags, as its page offers them, without any that has no name to show."""
 
     read: bool
     """Whether a sync or a write read the app's store page for the user's tags."""
-    applied: list[str]
+    applied: list[FoundTag]
     """Those the user applied, by name."""
-    reported: list[str]
+    reported: list[FoundTag]
     """Those the user reported as wrong, by name."""
     shown: list[str]
-    """Those everyone sees on the app, the heaviest first, but for the reported."""
+    """The names of those everyone sees on the app, the heaviest first, but for the reported."""
 
 
 def find_tag(engine: Engine, name: str) -> FoundTag | None:
@@ -130,10 +130,8 @@ def tags_of(engine: Engine, appid: int) -> AppTags:
         read = connection.scalar(page) is not None
         votes = connection.execute(said).all()
         tags = connection.execute(own).all()
-    reported = {row.tagid for row in votes if row.vote == TagVote.REPORTED}
-    return AppTags(
-        read,
-        [row.name for row in votes if row.tagid not in reported],
-        [row.name for row in votes if row.tagid in reported],
-        [row.name for row in tags if row.tagid not in reported],
+    applied, reported = (
+        [FoundTag(row.tagid, row.name) for row in votes if row.vote == vote] for vote in TagVote
     )
+    wrong = {tag.tagid for tag in reported}
+    return AppTags(read, applied, reported, [row.name for row in tags if row.tagid not in wrong])
