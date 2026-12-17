@@ -214,7 +214,7 @@ the run reads every app's page first, then sends only what changes, then reads t
 Apply the tag Puzzle to 2 apps:
   620 Portal 2
   400 Portal, which you reported it on
-1 of them was never read for your tags: the run reads each app's store page first, and sends only what changes. Where it finds your report of it, this replaces it.
+1 of the apps to change was never read for your tags: the run reads each app's store page first, and sends only what changes. Where it finds your report of it, this replaces it.
 On 1 of them this replaces your report of it.
 A tag is a public vote: Steam counts it in the tags everyone sees on the app.
 Go ahead? [y/N]

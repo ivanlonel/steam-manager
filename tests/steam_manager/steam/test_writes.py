@@ -146,7 +146,7 @@ def test_a_wishlist_write_posts_the_appid_with_the_token(name: str, method: str)
     assert json.loads(form(request)["input_json"]) == {"appid": APPID}
 
 
-def sorted_answer(**apps: list[int]) -> httpx2.Response:
+def sorted_answer(**apps: list[int] | None) -> httpx2.Response:
     r"""
     Answer as Steam does to apps put in a category, recorded live on 2026-12-16.
 
@@ -207,10 +207,11 @@ def test_a_category_write_posts_its_input_with_the_token(
         ({"appids_updated": [APPID, 400]}, set()),
         ({"appids_updated": [400], "appids_failed": [APPID]}, {APPID}),
         ({}, set()),  # a repeat: the apps were so already
+        ({"appids_updated": [APPID, 400], "appids_failed": None}, set()),
     ],
 )
 def test_sorting_tells_the_category_and_the_apps_steam_passed_over(
-    lists: dict[str, list[int]], failed: set[int]
+    lists: dict[str, list[int] | None], failed: set[int]
 ) -> None:
     """The answer gives the id of a category just created, and the apps it didn't take."""
 

@@ -509,8 +509,8 @@ class WritePlan:  # pylint: disable=too-many-instance-attributes  # a field per 
             were = "was" if self.unread == 1 else "were"
             finding = f" Where it finds {replaced}, this replaces it." if replaced else ""
             lines.append(
-                f"{self.unread} of them {were} never read for your tags: the run reads each app's "
-                f"store page first, and sends only what changes.{finding}"
+                f"{self.unread} of the apps to change {were} never read for your tags: the run "
+                f"reads each app's store page first, and sends only what changes.{finding}"
             )
         if replacing := sum(each.before is not None for each in self.changing):
             lines.append(f"On {replacing} of them this replaces {replaced}.")
@@ -618,6 +618,8 @@ class WriteReport:  # pylint: disable=too-many-instance-attributes  # a field pe
     """The apps a tag couldn't be reported on, as they don't show it, which weren't sent."""
     replaced: int = 0
     """On how many apps a vote on a tag replaced the user's other one."""
+    refused: bool = False
+    """Whether Steam refused the last failed request outright, so that it changed nothing."""
 
     @property
     def complete(self) -> bool:
@@ -653,8 +655,8 @@ class WriteReport:  # pylint: disable=too-many-instance-attributes  # a field pe
             lines.append(
                 f"{self.write.asked(self.unsent)} {'was' if self.unsent == 1 else 'were'}n't sent."
             )
-        sorting = self.write.action in _SORTING
-        if self.failed and sorting and self.write.create and self.categoryid is None:
+        creating = self.write.action in _SORTING and self.write.create
+        if self.failed and creating and self.categoryid is None and not self.refused:
             lines.append(
                 f"Steam may have created the category {self.write.category} all the same: trying "
                 "again uses it if so."
@@ -1036,6 +1038,7 @@ async def _change(
         stopped, why = error, cause.reason if isinstance(cause, RequestFailedError) else str(error)
     except (WriteRefusedError, RequestFailedError) as error:
         why = error.reason
+        report.refused = isinstance(error, WriteRefusedError) and error.outright
     whys = [
         _PASSED_OVER[report.write.action] if each.appid in passed_over else why for each in batch
     ]

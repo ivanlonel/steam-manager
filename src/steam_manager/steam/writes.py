@@ -131,6 +131,8 @@ class WriteRefusedError(Exception):
         super().__init__(f"{endpoint_of(response.url)} refused {what}: {reason}")
         self.reason: str = reason
         """Why, as far as the answer tells."""
+        self.outright: bool = response.headers.get("x-eresult") != "1"
+        """Whether Steam said no, rather than yes without telling what it did."""
 
 
 async def _write_wishlist(
@@ -243,7 +245,7 @@ async def sort_in_category(
         categoryid = int(answer["category"]["categoryid"])
     except (KeyError, TypeError, ValueError) as error:
         raise WriteRefusedError(response, what, "no category in the answer") from error
-    return Sorted(categoryid, frozenset(answer.get("appids_failed", ())))
+    return Sorted(categoryid, frozenset(answer.get("appids_failed") or ()))
 
 
 async def rename_category(transport: Transport, token: str, categoryid: int, name: str) -> None:
