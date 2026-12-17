@@ -197,14 +197,17 @@ go by its script to read the answer. If Steam refuses, the summary says so and n
 : Apply a tag to apps, or withdraw one you applied.
 
 `report` and `unreport`
-: Tell Steam that a tag is wrong for apps, or take that back. An app that doesn't show the tag is left out, as the
-store offers a report only on the tags it shows.
+: Tell Steam that a tag is wrong for apps, or take that back. An app known not to show the tag is left out, as the
+store offers a report only on the tags it shows. Most apps you don't have, follow or wish for have no tags in the
+database: they are sent all the same, and the preview counts them.
 
 **Both are public votes**: Steam counts them in the tags everyone sees on the app, and the preview says so. You can
-have applied a tag to an app or reported it there, not both, so one replaces the other.
+have applied a tag to an app or reported it there, not both, so one replaces the other: the preview and the summary
+count those replaced.
 
 A tag is found by its name, whatever the case and the spaces. A name Steam doesn't list is refused, as it may be
-mistyped. `tag add --create` applies it all the same, which may add it for everyone to see.
+mistyped. `tag add --create` applies it all the same, which may add it for everyone to see. In some languages two of
+Steam's tags share a name: the command then gives their numbers, and takes one in place of the name.
 
 Steam has no list of the apps you tagged: each app's store page says it, about a second and a half a page. A sync
 reads again only the pages of the apps known to have a tag of yours. So the preview counts the apps never read, and
@@ -214,7 +217,8 @@ the run reads every app's page first, then sends only what changes, then reads t
 Apply the tag Puzzle to 2 apps:
   620 Portal 2
   400 Portal, which you reported it on
-1 of them was never read for your tags: the run reads each app's store page first, and sends only what changes.
+1 of them was never read for your tags: the run reads each app's store page first, and sends only what changes. Where it finds your report of it, this replaces it.
+On 1 of them this replaces your report of it.
 A tag is a public vote: Steam counts it in the tags everyone sees on the app.
 Go ahead? [y/N]
 ```
@@ -222,6 +226,10 @@ Go ahead? [y/N]
 An app whose page can't be read isn't sent, and the others are. One without a store page of its own, such as one taken
 off the store, can't be tagged. If a page read at the end doesn't show the change, the summary counts it and the
 command exits 1.
+
+A tag you applied or withdrew on the store's own page shows here only once the app's page is read again. So a command
+can say that there is nothing to change when there is: sync the app from its page in the browser first
+([An app's page](web.md#an-app-s-page)).
 
 The report `v_applied_tags` lists the tags you applied and reported, for the apps read so far.
 

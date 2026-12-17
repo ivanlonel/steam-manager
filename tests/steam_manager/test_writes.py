@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Final
 
 import httpx2
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import event, insert, select
 
+from steam_manager.db.schema.classification import AppTag
 from steam_manager.db.user_tables import SteamWrite
 from steam_manager.organize.common import UserDataError
 from steam_manager.profiles import DATABASE_FILE, open_profile
@@ -449,6 +450,18 @@ VOTED: Final = {400: {"Puzzle": "applied"}, 70: {"Puzzle": "reported"}}
 """The user's own tags on two apps: one applied to Portal, and reported on Half-Life (70)."""
 
 
+def show_tag(profile: OpenProfile, appid: int, tagid: int) -> None:
+    """
+    Have an app show a tag, as its full entry would bring it.
+
+    :param profile: The profile.
+    :param appid: The app.
+    :param tagid: The tag.
+    """
+    with profile.engine.begin() as connection:
+        connection.execute(insert(AppTag), [{"appid": appid, "tagid": tagid, "weight": 1}])
+
+
 def load_tags(profile: OpenProfile, steam: FakeSteam, *appids: int) -> None:
     r"""
     Load Steam's tags, and the user's own on some apps, then forget what it asked.
@@ -482,7 +495,7 @@ def votes_sent(steam: FakeSteam) -> list[dict[str, object]]:
     [
         (APPLY, {620: None, 70: {"vote": "reported"}, 999: None}, [400], []),
         (WITHDRAW, {400: None, 999: None}, [620, 70], []),
-        (REPORT, {620: None}, [70], [400, 999]),
+        (REPORT, {620: None, 999: None}, [70], [400]),
         (UNREPORT, {70: None, 999: None}, [620, 400], []),
     ],
 )
@@ -495,13 +508,14 @@ def test_plan_of_a_tag_goes_by_what_the_user_said_of_it(
 ) -> None:
     """A tag is applied, reported or neither; an app never read (999) may be any of them."""
     load_tags(profile, FakeSteam(votes=VOTED), 620, 400, 70)
+    show_tag(profile, 400, 19)  # Action, so it is known not to show Puzzle
 
     plan = plan_write(profile.engine, write, [620, 400, 70, 999, 620])
 
     assert {each.appid: each.before for each in plan.changing} == changing
     assert (plan.unchanged, plan.without_tag) == (unchanged, without_tag)
-    assert plan.unread == (999 in changing)
-    assert plan.tagid == PUZZLE
+    assert (plan.unread, plan.untold) == (1, int(write is REPORT))
+    assert plan.write.tagid == PUZZLE
 
 
 def test_a_report_replaces_a_tag_applied(profile: OpenProfile) -> None:
@@ -514,6 +528,7 @@ def test_a_report_replaces_a_tag_applied(profile: OpenProfile) -> None:
     assert plan.lines() == [
         "Report the tag Puzzle as wrong on 1 app:",
         "  620 Portal 2, which you applied it to",
+        "On 1 of them this replaces the tag you applied.",
         "A report is a public vote: Steam counts it against the tag everyone sees on the app.",
     ]
 
@@ -534,10 +549,32 @@ def test_a_tags_preview_says_what_the_run_will_find_out(profile: OpenProfile) ->
         "2 of them have no name in the database.",
         (
             "2 of them were never read for your tags: the run reads each app's store page first, "
-            "and sends only what changes."
+            "and sends only what changes. Where it finds your report of it, this replaces it."
         ),
+        "On 1 of them this replaces your report of it.",
         "A tag is a public vote: Steam counts it in the tags everyone sees on the app.",
     ]
+
+
+def test_a_report_tells_the_apps_whose_tags_arent_known(profile: OpenProfile) -> None:
+    """An app never fetched in full may show the tag: it isn't said to lack it."""
+    load_tags(profile, FakeSteam(), 620, 999)
+
+    lines = plan_write(profile.engine, REPORT, [620, 999]).lines()
+
+    assert "Report the tag Puzzle as wrong on 2 apps:" in lines
+    assert "The database has no tags for 1 of them: Steam may refuse the report there." in lines
+
+
+def test_a_vote_replaced_is_told_beyond_the_apps_named(profile: OpenProfile) -> None:
+    """Ten apps are named, so the count tells the report that the twelfth would lose."""
+    steam = FakeSteam(votes={appid: {"Puzzle": "reported"} for appid in (12, 13)})
+    load_tags(profile, steam, *range(1, 14))
+
+    lines = plan_write(profile.engine, APPLY, range(1, 14)).lines()
+
+    assert "which you reported it on" not in " ".join(lines)
+    assert "On 2 of them this replaces your report of it." in lines
 
 
 def test_a_tag_run_takes_three_requests_an_app() -> None:
@@ -588,7 +625,22 @@ def test_a_tag_goes_by_the_name_steam_gives_it(profile: OpenProfile) -> None:
         profile.engine, Write(WriteAction.TAG_ADD, tag=" puzzle ", create=True), [620]
     )
 
-    assert (plan.write.tag, plan.write.create, plan.tagid) == ("Puzzle", False, PUZZLE)
+    assert (plan.write.tag, plan.write.create, plan.write.tagid) == ("Puzzle", False, PUZZLE)
+
+
+def test_one_of_two_tags_with_a_name_goes_by_its_number(profile: OpenProfile) -> None:
+    """In some languages two tags share a name: the run sends the one that was meant."""
+    steam = FakeSteam()
+    load_tags(profile, steam)
+    with profile.engine.begin() as connection:
+        connection.exec_driver_sql("UPDATE tag SET name = 'Puzzle' WHERE tagid = 19")
+
+    plan = plan_write(profile.engine, Write(WriteAction.TAG_ADD, tag="19"), [620])
+    report = applied(profile, steam, plan.write, [620])
+
+    assert plan.lines()[0] == "Apply the tag Puzzle to 1 app:"
+    assert votes_sent(steam) == [{"appid": "620", "tag": "Puzzle", "tagid": "19"}]
+    assert report.done == [620]
 
 
 def test_only_a_tag_write_told_to_takes_a_new_name(profile: OpenProfile) -> None:
@@ -609,7 +661,7 @@ def test_only_a_tag_write_told_to_takes_a_new_name(profile: OpenProfile) -> None
         profile.engine, Write(WriteAction.TAG_ADD, tag=" Puzle ", create=True), [620]
     )
 
-    assert (plan.write.tag, plan.write.create, plan.tagid) == ("Puzle", True, None)
+    assert (plan.write.tag, plan.write.create, plan.write.tagid) == ("Puzle", True, None)
     assert plan.lines()[-2:] == [
         "Steam lists no tag called Puzle: this may add it for everyone to see.",
         "A tag is a public vote: Steam counts it in the tags everyone sees on the app.",
@@ -619,13 +671,13 @@ def test_only_a_tag_write_told_to_takes_a_new_name(profile: OpenProfile) -> None
 def test_a_tag_is_planned_for_every_catalog_app(profile: OpenProfile) -> None:
     """A wide filter doesn't hold up the page."""
     load_tags(profile, FakeSteam(votes=VOTED), 400)
+    show_tag(profile, 400, 19)
     began = time.monotonic()
 
     plan = plan_write(profile.engine, REPORT, range(1, 100_001))
 
     took = time.monotonic() - began
-    assert [each.appid for each in plan.changing] == [620]
-    assert len(plan.without_tag) == 99_999
+    assert (len(plan.changing), plan.untold, plan.without_tag) == (99_999, 99_998, [400])
     assert took < 10  # over 20 s when each app is looked for in a list
 
 
@@ -642,6 +694,7 @@ def test_a_tag_goes_only_where_the_page_lacks_it(profile: OpenProfile) -> None:
     assert (report.done, report.unchanged, report.complete) == ([620], [400], True)
     assert report.lines() == [
         "Applied the tag Puzzle to 1 app.",
+        "On 1 app this replaced your report of it.",
         "1 app was already tagged Puzzle by you.",
     ]
     with profile.engine.connect() as connection:
@@ -724,6 +777,19 @@ def test_a_store_that_stops_between_pages_is_sent_nothing(profile: OpenProfile) 
 
     assert (votes_sent(steam), logged(profile)) == ([], [])
     assert (report.unsent, len(report.fetches.stopped)) == (2, 1)
+
+
+def test_a_sign_out_between_pages_sends_nothing(profile: OpenProfile) -> None:
+    """The token that a page refused would be refused by every change too."""
+    steam = FakeSteam()
+    load_tags(profile, steam)
+    page = httpx2.Response(200, html="<script>g_AccountID = 0;</script>")
+    steam.fail = lambda request: page if request.url.path == "/app/620/" else None
+
+    report = applied(profile, steam, APPLY, [400, 620])
+
+    assert (votes_sent(steam), logged(profile)) == ([], [])
+    assert (report.unsent, report.complete) == (2, False)
 
 
 def test_a_tag_the_page_doesnt_show_is_told(profile: OpenProfile) -> None:
@@ -853,8 +919,9 @@ def test_a_report_leaves_out_the_apps_without_the_tag(profile: OpenProfile) -> N
     """The run says so, and sends the others."""
     steam = FakeSteam()
     load_tags(profile, steam)
+    show_tag(profile, 400, 19)
 
-    report = applied(profile, steam, REPORT, [620, 999])
+    report = applied(profile, steam, REPORT, [620, 400])
 
     assert [fields["appid"] for fields in votes_sent(steam)] == ["620"]
     assert report.lines() == [
