@@ -122,3 +122,5 @@ class SteamWrite(UserBase):
     """The rank a ranking gave the app, or ``None`` for any other action."""
     category: Mapped[str | None]
     """The wishlist category the app was put in or taken out of, or ``None``."""
+    tag: Mapped[str | None]
+    """The tag applied to the app, reported on it or withdrawn from it, or ``None``."""

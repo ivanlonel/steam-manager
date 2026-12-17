@@ -150,6 +150,29 @@ def test_upgrade_adds_the_logs_category(engine: Engine) -> None:
     assert (kept.appid, kept.rank, kept.category) == (620, 4, None)
 
 
+def test_upgrade_adds_the_logs_tag(engine: Engine) -> None:
+    """A log part 3 wrote gains the tag, and keeps its rows."""
+    config = Config()
+    config.set_main_option("script_location", MIGRATIONS)
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0004")
+        connection.execute(
+            text(
+                "INSERT INTO steam_write (written_at, action, appid, outcome, category) "
+                "VALUES ('2026-12-17 20:11:00', 'category add', 620, 'done', 'Co-op')"
+            )
+        )
+        connection.commit()
+
+    assert upgrade_user_tables(engine) is True
+
+    with engine.connect() as connection:
+        kept = connection.execute(select(SteamWrite)).one()
+    assert (kept.appid, kept.category, kept.tag) == (620, "Co-op", None)
+
+
 def test_upgrade_adds_the_logs_rank(engine: Engine) -> None:
     """A log part 1 wrote gains the rank, and keeps its rows, though a view names no table."""
     config = Config()
