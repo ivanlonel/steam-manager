@@ -225,7 +225,7 @@ def open_preset[P](presets: Mapping[str, P], name: str, report: str) -> tuple[st
     :param name: Its name, in any case.
     :param report: The table or report.
     :return: Its name as kept, and the preset.
-    :raise HTTPException: 404, naming the presets there are, when none has that name.
+    :raise fastapi.HTTPException: 404, naming the presets there are, when none has that name.
     """
     try:
         return find_preset(presets, name, report=report)
@@ -244,7 +244,7 @@ def open_fields(
     :param address: The address's query; ``preset`` names the preset to open.
     :param keys: The fields, each named as the address and the preset name it.
     :return: The fields, and the preset.
-    :raise HTTPException: 404, naming the presets there are, when the preset isn't one.
+    :raise fastapi.HTTPException: 404, naming the presets there are, when the preset isn't one.
     """
     if (asked := address.get("preset")) is None:
         return Opened(None, {key: address.get(key, "") for key in keys}, changed=False)
@@ -367,7 +367,7 @@ def grid_state(  # the page's address, and what it reads it against
     :param order: The address's order, or ``None``.
     :param asked: The address's columns, or ``None`` for the preset's, else the user's choice.
     :return: The state.
-    :raise HTTPException: 404, naming the presets there are, when the preset isn't one.
+    :raise fastapi.HTTPException: 404, naming the presets there are, when the preset isn't one.
     """
     if preset is None:
         shown = shown_columns(name, columns, asked or settings.columns.get(name))
