@@ -1097,10 +1097,13 @@ Each starts with its own interview with the owner before any of its code.
 1. Steam writes: reorder the wishlist, add and remove wishlist items, edit **wishlist
    categories**, follow and ignore, and the tags the user applies. Each previews and changes nothing
    until confirmed ([Steam writes](#steam-writes-milestone-4)). [Presets](#presets) follow, before the next milestone.
+   Syncing the tracking statuses and custom lists with other services, such as IGDB lists or Notion
+   databases (the owner, 2026-12-17), comes after them, still before milestone 5 (the owner,
+   2026-12-18).
 1. Client protocol: licenses, PICS app and package info, PICS change feed, **library
    collections** (read-only).
-1. Extras: change feed, bundle advisor, local Steam client data, syncing the tracking statuses and custom lists with
-   other services, such as IGDB lists or Notion databases (the owner, 2026-12-17), MCP server, scheduled sync and notifications, family-sharing library.
+1. Extras: change feed, bundle advisor, local Steam client data, MCP server, scheduled sync and
+   notifications, family-sharing library.
 
 ## Milestone 1 in detail
 

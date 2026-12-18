@@ -5,8 +5,10 @@ on 2026-12-01, which set its parts below; it is done, and v0.2.0 is its release.
 web interface, began with its interview with the owner on 2026-12-12, which set its parts below;
 it is done, and v0.3.0 is its release. Milestone 4, Steam writes, began with its interview with
 the owner on 2026-12-14, which set its parts below; it is done. Presets followed, ahead of
-milestone 5; they are done, and v0.4.0 is the release of both. Milestone 5 begins with its own
-interview with the owner.
+milestone 5; they are done, and v0.4.0 is the release of both. Next, still ahead of milestone 5,
+comes syncing the tracking statuses and custom lists with other services, such as IGDB lists or
+Notion databases (the owner, 2026-12-18); it begins with its own interview with the owner, as
+milestone 5 does.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -213,7 +215,7 @@ The owner's order (2026-12-17):
 The owner's decisions of 2026-12-17: a grid's preset holds its filter, its sort and its columns, opens from a menu on the
 grid, and changes only on *Save*; grids, charts and rankings are saved separately; `export`, `wishlist rank` and `wishlist category match` take a preset; built-in presets can't be changed, only saved under another name; and v0.4.0 waits for
 presets and for the fewer reports. The owner also expects to sync the tracking statuses and custom lists with other services
-later, such as IGDB lists or Notion databases, which milestone 6 now names. Its plan is
+later, such as IGDB lists or Notion databases, which now come next, ahead of milestone 5 (the spec's *Later milestones*). Its plan is
 `2026-12-17-presets-and-fewer-views.md`.
 
 ## How a stage runs
