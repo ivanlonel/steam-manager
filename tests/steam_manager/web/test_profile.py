@@ -27,7 +27,7 @@ from steam_manager.db.engine import BUSY
 from steam_manager.db.reports import reports
 from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
-from steam_manager.presets import Ranking
+from steam_manager.presets import ChartPreset, GridPreset, Ranking
 from steam_manager.profiles import (
     DATABASE_FILE,
     SETTINGS_FILE,
@@ -121,11 +121,15 @@ def test_profile_page_says_a_qr_sign_in_ends_the_old_one(client: TestClient) -> 
 def test_settings_save_normalizes_and_keeps_the_rest(
     client: TestClient, profile: WebProfile
 ) -> None:
-    """The settings are saved as profile add writes them; the columns and the ranking stay."""
+    """The settings are saved as profile add writes them; the columns, ranking and presets stay."""
     columns: frozendict[str, tuple[str, ...]] = frozendict({"v_games": ("appid", "name")})
     ranking = Ranking(by="wilson_score DESC", keep="1-20")
+    grids = frozendict({"v_games": frozendict({"Mine": GridPreset(where="owned")})})
+    charts = frozendict({"v_games": frozendict({"Bars": ChartPreset(kind="bar")})})
+    rankings = frozendict({"v_wishlist": frozendict({"Best": ranking})})
+    presets = {"grid_presets": grids, "chart_presets": charts, "ranking_presets": rankings}
     before = read_settings(profile.folder)
-    kept = {"columns": columns, "ranking": ranking, "augmented_steam": True}
+    kept = {"columns": columns, "ranking": ranking, "augmented_steam": True, **presets}
     save_settings(profile.folder, before.model_copy(update=kept))
     fields = {
         "home_country": " gb ",
@@ -146,6 +150,9 @@ def test_settings_save_normalizes_and_keeps_the_rest(
         max_ages=frozendict({Kind.STORE_ITEM: timedelta(hours=12)}),
         columns=columns,
         ranking=ranking,
+        grid_presets=grids,
+        chart_presets=charts,
+        ranking_presets=rankings,
     )
     assert 'name="home_country" value="GB"' in client.get(f"/p/{STEAMID}/profile").text
 

@@ -17,7 +17,7 @@ from typing import IO, TYPE_CHECKING, Any, Final
 from sqlalchemy import select, table, text
 from sqlalchemy.exc import DBAPIError
 
-lazy from steam_manager.browse.grid import guarded, query_error, select_text
+lazy from steam_manager.browse.grid import guarded, names_alone, query_error, select_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -403,7 +403,8 @@ def export(  # the table, its format and output, the preset, and how Excel takes
         kept = select_text(name, columns=columns, where=preset.where, order=preset.order)
         declared = [types[column] for column in columns]
         try:
-            with guarded(connection, seconds=None):
+            # A quoted name no column has, as a header filter writes, would be text in each row.
+            with guarded(connection, seconds=None), names_alone(connection):
                 return export_rows(
                     connection, kept, fmt, output, declared=declared, excel_rows=excel_rows
                 )

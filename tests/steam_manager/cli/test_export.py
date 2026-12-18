@@ -115,10 +115,13 @@ def test_export_refuses_a_preset_the_grid_lacks(
 
 
 @pytest.mark.parametrize(
-    ("where", "message"),
+    ("bad", "message"),
     [
-        ("nope = 1", "error: no such column: nope"),
-        ("1); DELETE FROM custom_list_app; --", "error: the filter closes a parenthesis"),
+        (GridPreset(where="nope = 1"), "error: no such column: nope"),
+        (GridPreset(where='"playtime_forevr" > 0'), 'error: no such column: "playtime_forevr"'),
+        (GridPreset(order='"nope" DESC'), 'error: no such column: "nope"'),
+        (GridPreset(where="1); DELETE FROM custom_list_app; --"), "error: the filter closes"),
+        (GridPreset(where="load_extension('x') IS NULL"), "error: not authorized"),
     ],
 )
 def test_a_preset_whose_filter_is_refused_keeps_the_file(  # pylint: disable=too-many-positional-arguments  # pytest passes them by name
@@ -126,11 +129,11 @@ def test_a_preset_whose_filter_is_refused_keeps_the_file(  # pylint: disable=too
     home: Path,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    where: str,
+    bad: GridPreset,
     message: str,
 ) -> None:
-    """A filter SQLite refuses, or one that would write, ends the export and keeps the file."""
-    folder = listed(home, Bad=GridPreset(where=where))
+    """A filter or order SQLite refuses, names a column gone, or would write, keeps the file."""
+    folder = listed(home, Bad=bad)
     output = tmp_path / "games.csv"
     output.write_text("an earlier export", encoding="utf-8")
 
