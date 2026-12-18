@@ -8,6 +8,14 @@ const menu = document.getElementById("presetting");
 const summary = document.querySelector("#presets summary");
 const error = document.getElementById("error");
 
+// Back can show a page from the browser's memory, its menu from before a preset was saved,
+// renamed or deleted since, and its rows from before a run: ask for it again.
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) {
+    window.location.reload();
+  }
+});
+
 // Say that the page no longer shows the open preset as it was saved.
 export function markChanged() {
   if (menu.dataset.opened && !summary.textContent.endsWith(" (changed)")) {

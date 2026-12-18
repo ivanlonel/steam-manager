@@ -16,14 +16,15 @@
   </ul>
   <form id="presetting" data-kind="{{ menu.kind }}" data-report="{{ menu.report }}" data-opened="{{ menu.opened or '' }}"
         data-save="{{ menu.routes.save }}" data-rename="{{ menu.routes.rename }}" data-delete="{{ menu.routes.delete }}">
-    {% if menu.yours_open %}
-    {% if menu.savable %}<button type="submit" value="save" formnovalidate>Save</button>{% endif %}
-    <button type="submit" value="delete" formnovalidate>Delete</button>
-    {% endif %}
+    {# Save as comes first: Enter in the Name box submits by the first button. #}
     {% if menu.savable or menu.yours_open %}
     <label>Name <input name="name" required autocomplete="off" spellcheck="false"></label>
     {% endif %}
     {% if menu.savable %}<button type="submit" value="save-as">Save as</button>{% endif %}
-    {% if menu.yours_open %}<button type="submit" value="rename">Rename</button>{% endif %}
+    {% if menu.yours_open %}
+    <button type="submit" value="rename">Rename</button>
+    {% if menu.savable %}<button type="submit" value="save" formnovalidate>Save</button>{% endif %}
+    <button type="submit" value="delete" formnovalidate>Delete</button>
+    {% endif %}
   </form>
 </details>
