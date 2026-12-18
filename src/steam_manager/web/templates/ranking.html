@@ -21,7 +21,7 @@
     {% if before %} · <a href="{{ base }}/ranking?undo=1">Put back the order from before {{ before }} UTC</a>{% endif %}
   </p>
   <p id="error" role="alert"></p>
-  <p id="message" role="status"></p>
+  <p id="message" role="status">{{ notice }}</p>
   {% if refusal %}<p class="refusal">{{ refusal }}</p>{% endif %}
   {% if to_sync %}<p><a href="{{ base }}/sync">Sync the wishlist</a> first.</p>{% endif %}
   {% if plan %}

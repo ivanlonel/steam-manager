@@ -76,7 +76,7 @@ from steam_manager.steam.writes import IgnoreReason
 from steam_manager.sync import Step
 from steam_manager.web.charts import chart_routes
 from steam_manager.web.common import WebProfile, refused, served_profile
-from steam_manager.web.presets import grid_state, open_preset, preset_menu, preset_routes
+from steam_manager.web.presets import asked_preset, grid_state, preset_menu, preset_routes
 from steam_manager.web.profile import profile_routes
 from steam_manager.web.signin import signin_routes
 from steam_manager.web.syncs import ChangingError, Runs
@@ -596,7 +596,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "asked_columns": state.carried,
             "notice": state.notice,
         }
-        return templates.TemplateResponse(request, "grid.html", context)
+        return templates.TemplateResponse(request, "grid.html", context, status_code=state.status)
 
     @app.get("/p/{steamid}/rows/{name}")
     def rows(
@@ -1469,10 +1469,9 @@ def _ranking(
     ) -> Response:
         profile = served_profile(served, steamid)
         settings = read_settings(profile.folder)
-        base, opened = settings.ranking, None
-        if preset is not None:
-            kept = settings.ranking_presets.get(_WISHLIST) or frozendict()
-            opened, base = open_preset(kept, preset, _WISHLIST)
+        kept = settings.ranking_presets.get(_WISHLIST) or frozendict()
+        opened, chosen, notice = asked_preset(kept, preset, _WISHLIST)
+        base = settings.ranking if chosen is None else chosen
         ranking = asked_ranking(base, order, keep)
         plan: RankPlan | None = None
         refusal, to_sync = "", False
@@ -1502,13 +1501,14 @@ def _ranking(
                 changed=opened is not None and ranking != base,
                 savable=plan is not None and not undo,
             ),
+            "notice": notice,
         }
         # Back from the Sync page asks for it again: the run just changed what it shows.
         return templates.TemplateResponse(
             request,
             "ranking.html",
             page,
-            status_code=400 if refusal else 200,
+            status_code=404 if notice else 400 if refusal else 200,
             headers={"Cache-Control": "no-store"},
         )
 

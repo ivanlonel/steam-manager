@@ -1075,7 +1075,8 @@ The builder's calls (2026-12-17):
 - *Save* keeps the open preset's name; *Save as* asks before it replaces one of that name; *Rename* refuses a name another
   preset has; a built-in preset refuses each. The Chart and Ranking pages offer *Save as* once a chart is drawn or a ranking
   previewed.
-- A preset gone answers 404 with the names there are. A column the preset shows that the grid lacks is left out and named, as
+- A preset gone answers 404 with the names there are, and a page whose address names it opens from the rest of the address with
+  no preset open. *Rename* keeps the page's address, and its changes, under the new name. A column the preset shows that the grid lacks is left out and named, as
   is a double-quoted name its SQL uses that no column has.
 - Back to a page with a preset menu that the browser kept in memory reloads it, so that the menu is never older than the
   presets. A report left without presets leaves the file.

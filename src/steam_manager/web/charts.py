@@ -240,6 +240,7 @@ def chart_routes(
             "columns": list(kinds),
             "numbers": [column for column, kind in kinds.items() if kind is ColumnKind.NUMBER],
             "refusal": refusal,
+            "notice": opened.notice,
             **words,
             "config": {
                 **figures,
@@ -247,5 +248,5 @@ def chart_routes(
                 "fields": params,
             },
         }
-        status = 400 if refusal else 200
+        status = 404 if opened.notice else 400 if refusal else 200
         return templates.TemplateResponse(request, "chart.html", context, status_code=status)

@@ -63,7 +63,7 @@
     <a href="{{ grid }}">Grid</a>
     {% include "presets.html" %}
   </div>
-  <p id="error" role="alert"></p>
+  <p id="error" role="alert">{{ notice }}</p>
   {% if refusal %}<p class="refusal">{{ refusal }}</p>{% endif %}
   {% if chart %}
   <figure>

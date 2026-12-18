@@ -44,9 +44,9 @@ if TYPE_CHECKING:
 __all__ = [
     "GridState",
     "Opened",
+    "asked_preset",
     "grid_state",
     "open_fields",
-    "open_preset",
     "preset_menu",
     "preset_routes",
 ]
@@ -109,9 +109,11 @@ class GridState(NamedTuple):
     changed: bool
     """Whether the address asks for something other than the open preset."""
     notice: str
-    """What the preset names that the grid no longer has; empty for nothing."""
+    """What the preset names that the grid lacks, or why it isn't open; empty for nothing."""
     carried: Sequence[str]
     """The address's columns, which Apply carries on with a preset open; none without one."""
+    status: int = 200
+    """The page's HTTP status: 404 when the preset the address names is gone."""
 
 
 class Opened(NamedTuple):
@@ -123,6 +125,8 @@ class Opened(NamedTuple):
     """Each field, the address's, else the preset's."""
     changed: bool
     """Whether the address asks for something other than the open preset."""
+    notice: str = ""
+    """Why the preset the address names isn't open, or empty."""
 
 
 def _lines(text: str) -> str:
@@ -217,11 +221,11 @@ def _preset(kind: PresetKind, sent: Mapping[str, object]) -> _Preset:
     return preset.model_copy(update=update)
 
 
-def open_preset[P](presets: Mapping[str, P], name: str, report: str) -> tuple[str, P]:
+def _open_preset[P](presets: Mapping[str, P], name: str, report: str) -> tuple[str, P]:
     """
-    Find a preset a page opens, or one of the user's that a change names.
+    Find one of the user's presets that a change names.
 
-    :param presets: The presets of the page's kind and report.
+    :param presets: The presets of the change's kind and report.
     :param name: Its name, in any case.
     :param report: The table or report.
     :return: Its name as kept, and the preset.
@@ -231,6 +235,27 @@ def open_preset[P](presets: Mapping[str, P], name: str, report: str) -> tuple[st
         return find_preset(presets, name, report=report)
     except UserDataError as error:
         raise HTTPException(404, str(error)) from error
+
+
+def asked_preset[P](
+    presets: Mapping[str, P], name: str | None, report: str
+) -> tuple[str | None, P | None, str]:
+    """
+    Find the preset a page's address names.
+
+    :param presets: The presets of the page's kind and report.
+    :param name: Its name, in any case, or ``None`` when the address names none.
+    :param report: The table or report.
+    :return: Its name as kept, and the preset; for one the address doesn't name, or that is gone,
+        ``None`` for both, and why.
+    """
+    if name is None:
+        return None, None, ""
+    try:
+        found, preset = find_preset(presets, name, report=report)
+    except UserDataError as error:  # gone meanwhile, as in another tab
+        return None, None, str(error)
+    return found, preset, ""
 
 
 def open_fields(
@@ -243,12 +268,13 @@ def open_fields(
     :param report: The table or report.
     :param address: The address's query; ``preset`` names the preset to open.
     :param keys: The fields, each named as the address and the preset name it.
-    :return: The fields, and the preset.
-    :raise fastapi.HTTPException: 404, naming the presets there are, when the preset isn't one.
+    :return: The fields, and the preset; with a preset that is gone, the address's fields alone,
+        and why.
     """
-    if (asked := address.get("preset")) is None:
-        return Opened(None, {key: address.get(key, "") for key in keys}, changed=False)
-    name, preset = open_preset(presets, asked, report)
+    name, preset, notice = asked_preset(presets, address.get("preset"), report)
+    if preset is None:
+        fields = {key: address.get(key, "") for key in keys}
+        return Opened(None, fields, changed=False, notice=notice)
     saved = preset.model_dump()
     fields = {key: address.get(key, saved[key]) for key in keys}
     return Opened(name, fields, any(_lines(fields[key]) != _lines(saved[key]) for key in keys))
@@ -366,15 +392,21 @@ def grid_state(  # the page's address, and what it reads it against
     :param where: The address's filter, or ``None``.
     :param order: The address's order, or ``None``.
     :param asked: The address's columns, or ``None`` for the preset's, else the user's choice.
-    :return: The state.
-    :raise fastapi.HTTPException: 404, naming the presets there are, when the preset isn't one.
+    :return: The state; with a preset that is gone, what the rest of the address asks for, and why.
     """
-    if preset is None:
+    found, chosen, gone = asked_preset(grid_presets(settings, name), preset, name)
+    if chosen is None:
         shown = shown_columns(name, columns, asked or settings.columns.get(name))
         return GridState(
-            where or "", order or "", shown, None, changed=False, notice="", carried=()
+            where or "",
+            order or "",
+            shown,
+            None,
+            changed=False,
+            notice=gone,
+            carried=(),
+            status=404 if gone else 200,
         )
-    found, chosen = open_preset(grid_presets(settings, name), preset, name)
     state = (
         _lines(chosen.where if where is None else where),
         _lines(chosen.order if order is None else order),
@@ -459,7 +491,7 @@ def preset_routes(
             seen = seen_name(name)
             taken = next((each for each in kept if seen_name(each) == seen), None)
             if asked.replace:
-                name = open_preset(kept, name, asked.report)[0]
+                name = _open_preset(kept, name, asked.report)[0]
             elif taken is not None and not asked.apply:
                 return JSONResponse({"question": f"Replace the preset {taken}?"})
             kept = {each: value for each, value in kept.items() if seen_name(each) != seen}
@@ -478,7 +510,7 @@ def preset_routes(
             profile = served_profile(served, steamid, asked.report)
             settings = read_settings(profile.folder)
             kept = _kept(settings, asked.kind).get(asked.report, {})
-            old = open_preset(kept, asked.name, asked.report)[0]
+            old = _open_preset(kept, asked.name, asked.report)[0]
             seen = seen_name(new)
             taken = next((each for each in kept if seen_name(each) == seen and each != old), None)
             if taken is not None:
@@ -495,7 +527,7 @@ def preset_routes(
             profile = served_profile(served, steamid, asked.report)
             settings = read_settings(profile.folder)
             kept = _kept(settings, asked.kind).get(asked.report, {})
-            old = open_preset(kept, asked.name, asked.report)[0]
+            old = _open_preset(kept, asked.name, asked.report)[0]
             left = {each: value for each, value in kept.items() if each != old}
             _store(profile.folder, settings, asked.kind, asked.report, left)
         return JSONResponse({"go": _address(steamid, asked.kind, asked.report)})
