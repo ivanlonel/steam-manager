@@ -1,6 +1,7 @@
 // A page's preset menu. Save puts what the page shows in the open preset; Save as asks before
 // it replaces another; Rename and Delete change the open one. Each then opens the address the
-// server answers in place of this page, so that Back never shows the menu from before the change.
+// server answers in place of this page, so that Back never shows the menu from before the change;
+// Rename keeps this page's address, changes and all, under the new name.
 // The page tells what it shows and, when a box holds something not applied yet, why not to save.
 import { sendAsking, sendJSON } from "./request.js";
 
@@ -21,6 +22,13 @@ export function markChanged() {
   if (menu.dataset.opened && !summary.textContent.endsWith(" (changed)")) {
     summary.textContent += " (changed)";
   }
+}
+
+// This page's address under the name the server answers.
+function renamed(go) {
+  const here = new URLSearchParams(window.location.search);
+  here.set("preset", new URL(go, window.location.href).searchParams.get("preset"));
+  return `${window.location.pathname}?${here}`;
 }
 
 // current() is the preset the page shows; pending() says why it can't be saved yet, or null.
@@ -50,7 +58,7 @@ export function presetMenu({ current, pending }) {
       const answer =
         action === "save-as" ? await sendAsking(url, body) : await sendJSON("POST", url, body);
       if (answer) {
-        window.location.replace(answer.go);
+        window.location.replace(action === "rename" ? renamed(answer.go) : answer.go);
         return;
       }
     } catch (failure) {

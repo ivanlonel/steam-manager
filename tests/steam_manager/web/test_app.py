@@ -2953,6 +2953,18 @@ def test_a_ranking_preset_opens_previewed(ranking: TestClient, profile: WebProfi
     assert read_settings(profile.folder).ranking == last
 
 
+def test_a_ranking_whose_preset_is_gone_previews_the_rest_of_its_address(
+    ranking: TestClient,
+) -> None:
+    """A ranking preset gone answers 404, previews the order its address gives, and says so."""
+    answer = ranking.get(f"/p/{STEAMID}/ranking", params={"preset": "Gone", "order": "appid"})
+
+    assert answer.status_code == 404
+    assert ranks_shown(answer.text) == [("1", "3", "70"), ("2", "2", "400"), ("3", "1", "620")]
+    assert "v_wishlist has no preset &#39;Gone&#39;" in answer.text
+    assert "<summary>Preset</summary>" in answer.text
+
+
 def test_a_ranking_sent_from_a_preset_is_the_last(
     ranking: TestClient, profile: WebProfile
 ) -> None:

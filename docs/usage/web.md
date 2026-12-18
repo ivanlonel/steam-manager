@@ -186,15 +186,18 @@ A preset opened fills the boxes and the columns. **Apply**, a header filter, a h
 showing, hiding or moving a column keep it open and mark it `(changed)`; nothing is saved until
 **Save**, which puts what the page shows in the open preset. Type a name and **Save as** to save
 the page under it, which asks before it replaces a preset of that name, whatever its case and
-spaces. **Rename** and **Delete** change the open preset. The presets that come with steam-manager
+spaces. **Rename** gives the open preset the name typed, keeping what the page shows, changes
+and all, and **Delete** deletes it, which leaves the page without a preset. The presets that come with steam-manager
 can't be changed, renamed or deleted, only saved under another name. **Save** says
 `apply the filter first` while a box holds something not applied yet.
 
-A preset renamed or deleted meanwhile, such as in another tab, is said to be gone when its link,
-**Save**, **Rename** or **Delete** is used, with the names of those there are. A column the preset
+A preset renamed or deleted meanwhile, such as in another tab, is said to be gone, with the names
+of those there are. **Save**, **Rename** and **Delete** then change nothing, and a page whose
+address names it opens from the rest of the address with no preset open, as **Apply** does. A column the preset
 shows that the grid no longer has is left out, and the page says which; so is a column that its
 WHERE or ORDER BY names in double quotes, which SQLite would otherwise read as text. Back to a page
-asks the server for it again, so that its menu is never older than the presets.
+that the browser kept in memory asks the server for it again, so that its menu isn't older than
+the presets.
 
 The Chart page and the Ranking page have the same menu, and **Save as** there once a chart is
 drawn or a ranking previewed. A field the address gives wins over the preset's. Without a preset,

@@ -245,6 +245,16 @@ def test_a_chart_preset_draws_what_was_saved(client: TestClient) -> None:
     assert '<input type="hidden" name="preset" value="Bars">' in page
 
 
+def test_a_chart_whose_preset_is_gone_draws_the_rest_of_its_address(client: TestClient) -> None:
+    """A chart preset gone answers 404, draws what the rest of its address asks, and says so."""
+    answer = client.get(CHART, params={"preset": "Gone", "kind": "bar", "x": "name"})
+
+    assert answer.status_code == 404
+    assert 'aria-label="Bar chart: count of rows by name"' in answer.text
+    assert "v_games has no preset &#39;Gone&#39;" in answer.text
+    assert "<summary>Preset</summary>" in answer.text
+
+
 def test_a_field_in_the_address_wins_over_the_chart_preset(
     client: TestClient, profile: WebProfile
 ) -> None:

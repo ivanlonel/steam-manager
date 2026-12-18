@@ -277,7 +277,7 @@ def test_a_refused_change_keeps_the_file(  # pylint: disable=too-many-arguments,
 def test_a_preset_gone_is_named(
     client: TestClient, profile: WebProfile, route: str, body: Mapping[str, object]
 ) -> None:
-    """A preset deleted meanwhile, as in another tab, answers 404 and changes nothing."""
+    """A preset gone, as one deleted in another tab, answers 404; its page opens from the rest."""
     post(client, "save", name="Short", preset=SHORT)
     before = settings_text(profile)
 
@@ -286,11 +286,14 @@ def test_a_preset_gone_is_named(
     assert answer.status_code == 404
     assert answer.json() == {"detail": "v_games has no preset 'Gone'; it has: Short"}
     assert settings_text(profile) == before
-    opened = client.get(GRID, params={"preset": "Gone"})
-    assert (opened.status_code, opened.json()["detail"]) == (
-        404,
-        "v_games has no preset 'Gone'; it has: Followed, Ignored, Owned, Tracked, Short",
+    opened = client.get(GRID, params={"preset": "Gone", "where": "appid > 5"})
+    config = grid_config(opened.text)
+    assert (opened.status_code, config["preset"], config["where"]) == (404, None, "appid > 5")
+    assert (
+        "v_games has no preset &#39;Gone&#39;; it has: Followed, Ignored, Owned, Tracked, Short"
+        in opened.text
     )
+    assert 'name="preset"' not in opened.text
 
 
 def test_a_filter_of_several_lines_is_the_same_whatever_ends_them(
