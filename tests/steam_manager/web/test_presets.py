@@ -395,3 +395,22 @@ def test_enter_in_the_name_box_saves_as(client: TestClient) -> None:
     menu = page[page.index('<form id="presetting"') :]
     buttons = re.findall(r'<button type="submit" value="([\w-]+)"', menu[: menu.index("</form>")])
     assert buttons == ["save-as", "rename", "save", "delete"]
+
+
+def test_a_hand_edited_filter_the_grid_refuses_opens_the_page(
+    client: TestClient, profile: WebProfile
+) -> None:
+    """A preset whose filter the grid refuses, as only a hand-edited file holds, opens its page."""
+    settings = read_settings(profile.folder)
+    bad = GridPreset(where="appid > 0; DELETE FROM app")
+    save_settings(
+        profile.folder,
+        settings.model_copy(
+            update={"grid_presets": frozendict({"v_games": frozendict({"Bad": bad})})}
+        ),
+    )
+
+    answer = client.get(GRID, params={"preset": "Bad"})
+
+    assert answer.status_code == 200
+    assert grid_config(answer.text)["where"] == bad.where
