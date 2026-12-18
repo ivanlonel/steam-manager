@@ -765,8 +765,8 @@ The owner's decisions for part 5, charts (2026-12-14):
 - Chart any grid: every report and table has a Chart page that draws the rows its WHERE box
   keeps, as the user picks the kind, the column to chart and what to measure. No fixed dashboard.
 - Kinds: a bar chart, a histogram, a line over dates and a scatter chart.
-- Keeping: a chart lives in its address and nowhere else; saved charts wait for milestone 6's saved
-  filters and rankings.
+- Keeping: a chart lives in its address and nowhere else; saved charts waited for saved filters and
+  rankings, which [Presets](#presets) brought.
 - Part 5 pays down part 4's deferred minors, as milestone 2's part 5 did for its parts 3 and 4.
 
 The builder's calls for part 5 (2026-12-14):
