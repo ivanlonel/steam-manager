@@ -1,5 +1,6 @@
 """Tests for the presets the browser saves, opens, renames and deletes."""
 
+import re
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Final
@@ -383,3 +384,14 @@ def test_each_kind_keeps_its_own_presets(client: TestClient, profile: WebProfile
     assert settings.grid_presets == {}
     assert settings.chart_presets == {"v_wishlist": {"Same": ChartPreset(kind="bar")}}
     assert settings.ranking_presets == {"v_wishlist": {"Same": Ranking(by="appid")}}
+
+
+def test_enter_in_the_name_box_saves_as(client: TestClient) -> None:
+    """Save as is the menu's first button, the one Enter in the Name box submits, before Save."""
+    post(client, "save", name="Short", preset=SHORT)
+
+    page = client.get(GRID, params={"preset": "Short"}).text
+
+    menu = page[page.index('<form id="presetting"') :]
+    buttons = re.findall(r'<button type="submit" value="([\w-]+)"', menu[: menu.index("</form>")])
+    assert buttons == ["save-as", "rename", "save", "delete"]
