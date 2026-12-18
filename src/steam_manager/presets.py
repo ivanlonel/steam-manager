@@ -1,5 +1,6 @@
 """Presets: a grid's filter, sort and columns, a chart, or a ranking, kept under a name."""
 
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict
@@ -9,7 +10,14 @@ from steam_manager.organize.common import UserDataError, seen_name
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-__all__ = ["ChartPreset", "GridPreset", "Ranking", "find_preset"]
+__all__ = ["ChartPreset", "GridPreset", "PresetKind", "Ranking", "find_preset"]
+
+
+class PresetKind(StrEnum):
+    """What a preset keeps, which is also where a profile's settings keep it."""
+
+    GRID = "grid"
+    """A grid's filter, sort and columns, in ``grid_presets``."""
 
 
 class GridPreset(BaseModel):

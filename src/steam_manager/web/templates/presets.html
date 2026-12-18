@@ -1,0 +1,27 @@
+{# The preset menu of a page: open a preset, or save, rename or delete one. #}
+<details id="presets">
+  <summary>Preset{% if menu.opened is not none %}: {{ menu.opened }}{% if menu.changed %} (changed){% endif %}{% endif %}</summary>
+  <ul>
+    <li><a href="{{ menu.none }}">No preset</a></li>
+    {% if menu.built_in %}
+    <li>Built in:
+      {% for name, address in menu.built_in %}<a href="{{ address }}"{% if name == menu.opened %} aria-current="true"{% endif %}>{{ name }}</a> {% endfor %}
+    </li>
+    {% endif %}
+    {% if menu.yours %}
+    <li>Yours:
+      {% for name, address in menu.yours %}<a href="{{ address }}"{% if name == menu.opened %} aria-current="true"{% endif %}>{{ name }}</a> {% endfor %}
+    </li>
+    {% endif %}
+  </ul>
+  <form id="presetting" data-kind="{{ menu.kind }}" data-report="{{ menu.report }}" data-opened="{{ menu.opened or '' }}"
+        data-save="{{ menu.routes.save }}" data-rename="{{ menu.routes.rename }}" data-delete="{{ menu.routes.delete }}">
+    {% if menu.yours_open %}
+    <button type="submit" value="save" formnovalidate>Save</button>
+    <button type="submit" value="delete" formnovalidate>Delete</button>
+    {% endif %}
+    <label>Name <input name="name" required autocomplete="off" spellcheck="false"></label>
+    <button type="submit" value="save-as">Save as</button>
+    {% if menu.yours_open %}<button type="submit" value="rename">Rename</button>{% endif %}
+  </form>
+</details>
