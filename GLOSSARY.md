@@ -30,6 +30,16 @@ The permission a profile keeps, in the system's credential store, to read what o
 account sees, and to change the account's lists.
 _Avoid_: Login, session, token (for the sign-in itself)
 
+**Notion token**:
+The token of the integration a user creates in their Notion workspace, which a profile keeps in the
+system's credential store to reach its cloud copies there.
+_Avoid_: API key, sign-in
+
+**Service account**:
+The Google account a user creates for steam-manager in a Google Cloud project of their own, whose key
+a profile keeps in the system's credential store to reach its cloud copies in Google Sheets.
+_Avoid_: Google sign-in, OAuth, robot
+
 **Twitch app**:
 The application a user registers with Twitch, whose client ID and secret a profile keeps in the
 system's credential store to ask IGDB.
@@ -52,6 +62,15 @@ _Avoid_: Reload, regenerate, reindex
 A named table of results over the database, such as the games or the wishlist, which the
 application computes and also writes into the database as a view.
 _Avoid_: View (for the report itself), tab
+
+**Cloud copy**:
+A Notion database or a sheet of a Google spreadsheet holding the apps a preset of `v_games` picks,
+with their tracking statuses and custom lists, which the user exports to and imports from.
+_Avoid_: Mirror, remote, backup, sync (that is the sources')
+
+**Export record**:
+What a profile's last export sent to a cloud copy, which an import compares the cloud with.
+_Avoid_: Snapshot, base, sync state
 
 **Preset**:
 A named filter, sort and columns of a grid, a named chart, or a named ranking, which a profile keeps or

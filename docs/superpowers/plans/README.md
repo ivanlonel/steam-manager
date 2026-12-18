@@ -5,10 +5,10 @@ on 2026-12-01, which set its parts below; it is done, and v0.2.0 is its release.
 web interface, began with its interview with the owner on 2026-12-12, which set its parts below;
 it is done, and v0.3.0 is its release. Milestone 4, Steam writes, began with its interview with
 the owner on 2026-12-14, which set its parts below; it is done. Presets followed, ahead of
-milestone 5; they are done, and v0.4.0 is the release of both. Next, still ahead of milestone 5,
-comes syncing the tracking statuses and custom lists with other services, such as IGDB lists or
-Notion databases (the owner, 2026-12-18); it begins with its own interview with the owner, as
-milestone 5 does.
+milestone 5; they are done, and v0.4.0 is the release of both. Cloud copies of the tracking
+statuses and custom lists come next, still ahead of milestone 5 (the owner, 2026-12-18); their
+interview with the owner on 2026-12-18 set their parts below. Milestone 5 begins with its own
+interview with the owner.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -217,6 +217,33 @@ grid, and changes only on *Save*; grids, charts and rankings are saved separatel
 presets and for the fewer reports. The owner also expects to sync the tracking statuses and custom lists with other services
 later, such as IGDB lists or Notion databases, which now come next, ahead of milestone 5 (the spec's *Later milestones*). Its plan is
 `2026-12-17-presets-and-fewer-views.md`.
+
+## Cloud copies
+
+The owner's order (2026-12-18):
+
+| Part | Stage                                                                         | Pull request |
+| ---: | ----------------------------------------------------------------------------- | ------------ |
+|    1 | The live spike on Notion and Google Sheets, then the deferred minors          |              |
+|    2 | The engine, the export record and the `cloud` commands, with Notion's adapter |              |
+|    3 | Google Sheets' adapter, with its service account                              |              |
+|    4 | Cloud copies in the browser                                                   |              |
+
+The owner's decisions of 2026-12-18, which the spec's *Cloud copies* gives in full: a cloud copy is
+a Notion database or a sheet of a Google spreadsheet, each behind an adapter so that Airtable or
+Microsoft 365 could follow; IGDB's lists, the game-tracking sites and the ultimate-notion library are
+out. Each copy is driven by a preset of `v_games`, and a profile can keep several. What the sources
+give only goes out; only tracking statuses and custom list membership come back. Nothing is automatic
+and nothing is a step of `sync`: the user exports, after a preview of what it adds, changes, removes
+and overwrites, and imports, after a preview too. An import applies only what changed in the cloud
+since the last export, whose record the profile keeps, or replaces steam-manager's statuses and lists
+for the copy's apps when there is no record. A row added in the cloud brings its app in with its status
+and lists, one with neither being skipped; a row deleted there clears nothing. Cloud copies are
+databases and sheets steam-manager creates, never ones another tool made. Columns the user adds in the cloud are left alone, and a managed one
+renamed or retyped stops the run. Google Sheets is reached with a service account, and its lists are
+text joined by a comma and a space, so that a user can lay a dropdown with chips over them. Part 1 pays down
+milestone 4, part 4's deferred minors, now two stages old, and those of presets in the code the stage
+touches.
 
 ## How a stage runs
 

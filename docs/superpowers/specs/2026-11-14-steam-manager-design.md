@@ -1083,6 +1083,121 @@ The builder's calls (2026-12-17):
 - Back to a page with a preset menu that the browser kept in memory reloads it, so that the menu is never older than the
   presets. A report left without presets leaves the file.
 
+### Cloud copies
+
+They come after presets and before milestone 5 (the owner, 2026-12-18). They keep the user's
+tracking statuses and custom lists in the cloud: a backup off the computer, a way to see and edit
+them from a phone or another computer, and a way to share them with friends.
+
+The owner's decisions (the interview of 2026-12-18):
+
+- A **cloud copy** is a Notion database or a sheet of a Google spreadsheet. Notion and Google Sheets
+  come first; each sits behind an adapter, so that another platform, such as Airtable or
+  Microsoft 365, is one more adapter.
+- IGDB's lists are out: its API answers about games only, and signs in a Twitch app, not a person.
+  Backloggd, GG, steamlist.org and Keep Track of My Games are out too: none has an API, and reaching
+  them would mean scraping, which Backloggd's and Keep Track of My Games' terms forbid. The
+  ultimate-notion library is not used.
+- Each cloud copy is driven by a preset of `v_games`: its filter picks the apps, and its columns
+  the data shown beside the statuses and lists. A profile can keep several, such as a whole one for
+  its owner and one of the wishlist for friends.
+- What the sources give (Steam, Augmented Steam, IGDB, IsThereAnyDeal) only goes out, and reaches
+  the database only from the sources. Only tracking statuses and custom list membership come back,
+  and only from platforms that let the user edit them, as Notion and Google Sheets both do.
+- Nothing is automatic: a cloud copy changes only when the user exports to it, and steam-manager
+  only when the user imports from it. Neither is a step of `sync`. The edits on the two sides can't
+  be dated against each other (steam-manager keeps only the day a status changed and no time for a
+  list, and Sheets keeps no time per row), so nothing syncs both ways.
+- An export reads the cloud copy first and shows a preview: the rows it adds, changes and removes;
+  each status or list in the cloud it would overwrite, an edit there that no import brought in; and
+  each row it would remove that names no app steam-manager knows, such as one added in the cloud and
+  not imported yet. It then asks, and `--yes` skips the question. It keeps an **export record** of
+  what it sent.
+- An import with an export record applies only what changed in the cloud since that export. Without
+  one, as on another computer or before the first export, the cloud's statuses and lists replace
+  steam-manager's for the apps it holds. Either way it shows a preview first and asks. An app the
+  copy doesn't hold keeps its status and lists, so a row deleted in the cloud clears nothing, and
+  the next export puts it back.
+- A row added in the cloud brings its app in with its status and lists, as `tracking set` accepts an
+  app no sync has fetched, and the next sync fetches it. A row added with neither has nothing to
+  bring in: the import's preview names it and skips it, and the user gives it a status or a list.
+- A cloud copy is a database or a sheet steam-manager creates. It never takes over one another tool
+  made, such as notion-videogames' databases.
+- Columns the user adds in the cloud are never read and never overwritten. A managed column renamed
+  or retyped stops the run, which names the differences: steam-manager wouldn't know where to write.
+  A column added to the preset appears in the cloud at the next export, and one removed from it is
+  removed there too (Notion keeps it in *Deleted properties*).
+- Google Sheets is reached with a **service account**: the user creates it in a Google Cloud project
+  of their own, gives steam-manager its key file, which the system's credential store keeps, and
+  shares each spreadsheet with its email address.
+- In Sheets, an app's custom lists are text, their names joined by a comma and a space, the form a
+  dropdown with multiple selections writes. steam-manager never sets the validation of that column, so a user who
+  wants chips sets the dropdown once, from the range of list names, and it stays.
+
+The builder's calls (2026-12-18):
+
+- The commands: `cloud add`, `cloud list`, `cloud remove`, `cloud export` and `cloud import`, a copy
+  named by its name. `notion keep` and `notion forget` keep and forget the **Notion token**, read
+  unseen, and `google keep <key file>` and `google forget` the service account's key, as `itad keep`
+  keeps its key; each is checked by its service first, and `google keep` prints the account's email
+  address for the sharing. Cloud copies live in `settings.json`, by name, as presets do: the
+  platform, the target and the preset.
+- The target: in Notion, a page shared with the integration, under which the first export creates
+  the database, titled with the copy's name; in Sheets, a spreadsheet shared with the service
+  account, in which the first export adds a sheet named after the copy. The id of what it created
+  goes in the settings, and later exports reuse it. On another computer, `cloud add` takes the
+  database or sheet a copy already has, which steam-manager created, and checks its managed
+  columns.
+- Every copy holds `appid`, `name`, `tracking_status`, `tracking_status_changed`, `custom_lists`
+  and a link to the store page, beside the preset's columns. Columns keep the report's names, so
+  that a name means one thing in the grid, an export and the cloud. `appid` is the key. A row added
+  in the cloud names its app by its appid or its store page's URL, in either column, as `tracking`
+  names one; a row naming none, or two that disagree, is named in the preview and skipped.
+- Every status, in order, unused ones included, and every custom list, empty ones included, go to
+  the cloud too, so that an import into a new profile restores them: in Notion as the options of the
+  status and list columns, in Sheets on a second sheet, `<copy> lists`, which the status column's
+  dropdown takes its choices from (`ONE_OF_RANGE`, warning rather than refusing a new name). Notion
+  refuses an option holding a comma, and in Sheets a comma would split a list, so an export refuses
+  a status or list whose name holds one, naming it.
+- An import creates a status or list the cloud names that steam-manager lacks, a status going last,
+  as `tracking import` creates one, and the preview says so. It never renames, reorders or deletes
+  one: a name renamed in the cloud comes in as a new one the apps move to, the old one staying,
+  empty. A status or list deleted in steam-manager since the export, which the export record names,
+  isn't brought back; an app the cloud put in it is named in the preview and skipped. An app whose
+  status changed on both sides since the export keeps steam-manager's, and the preview names it. A
+  change an import makes is dated the day of the import.
+- Notion's column types follow the report column's type: numbers, dates, check boxes, links; a JSON
+  array of names, such as `custom_lists`, the tags or the languages, is a multi-select, cut to
+  Notion's 100 values in a row, the cut counted in the summary; the status is a select. A row's cover
+  is the app's header image. A copy of more than 10,000 apps is refused in Notion, which a query
+  can't read past. Sheets is written with plain values (`RAW`, so that a name starting with `=` stays
+  text), JSON arrays of names joined by a comma and a space, and the column names in row 1.
+- The export record is user tables: by copy and appid, the status and the lists sent, and when; and
+  by copy, every status and list it sent. Renaming a copy keeps it, and removing one drops it.
+- Windows keeps at most 2,560 bytes in an entry of its credential store, and keyring doesn't split a
+  longer secret, so the service account's key, about 2.3 KB, is kept in several entries of the
+  profile.
+- One engine works out the rows, reads the cloud copy through its adapter, compares, previews and
+  applies; an adapter only prepares the columns and the statuses and lists, reads rows and writes
+  batches of them. Both adapters send through the transport, so its pacing, `Retry-After` and
+  endpoint-only errors cover them; the service account's token request is signed with
+  `cryptography`, already in `uv.lock`. Neither platform is a source: what the cloud answers is
+  never archived, and what no model reads is ignored, as the user's own columns are. An ADR records
+  why.
+- Exports and imports are runs, as Steam writes are: progress, Stop in the browser, Ctrl-C. The
+  browser exports and imports with the same previews, and its Profile page adds and removes cloud
+  copies and keeps and forgets the token and the key.
+- A live spike comes first, with a Notion integration and a Google service account the owner creates,
+  and a page and a spreadsheet for the tests. It checks creating a database and its options by name,
+  the order of select options, what removing an option does to the rows holding it, and a cover
+  from a URL; then the service account's token, writing a sheet in batches, `ONE_OF_RANGE` dropdowns,
+  writing a value a strict dropdown would refuse, keeping the key in Windows' credential store, and
+  that text joined by a comma and a space shows as chips once the user's dropdown allows multiple
+  selections.
+
+Left to the builder: how the engine batches and paces writes, how the summaries word each count,
+and the type of each report column not named above.
+
 ### Later milestones
 
 Each starts with its own interview with the owner before any of its code.
@@ -1097,9 +1212,8 @@ Each starts with its own interview with the owner before any of its code.
 1. Steam writes: reorder the wishlist, add and remove wishlist items, edit **wishlist
    categories**, follow and ignore, and the tags the user applies. Each previews and changes nothing
    until confirmed ([Steam writes](#steam-writes-milestone-4)). [Presets](#presets) follow, before the next milestone.
-   Syncing the tracking statuses and custom lists with other services, such as IGDB lists or Notion
-   databases (the owner, 2026-12-17), comes after them, still before milestone 5 (the owner,
-   2026-12-18).
+   [Cloud copies](#cloud-copies) of the tracking statuses and custom lists come after them, still
+   before milestone 5 (the owner, 2026-12-17 and 2026-12-18).
 1. Client protocol: licenses, PICS app and package info, PICS change feed, **library
    collections** (read-only).
 1. Extras: change feed, bundle advisor, local Steam client data, MCP server, scheduled sync and
