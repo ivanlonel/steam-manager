@@ -4,8 +4,9 @@ Milestone 1 is done; v0.1.0 is its release. Milestone 2 began with its interview
 on 2026-12-01, which set its parts below; it is done, and v0.2.0 is its release. Milestone 3, the
 web interface, began with its interview with the owner on 2026-12-12, which set its parts below;
 it is done, and v0.3.0 is its release. Milestone 4, Steam writes, began with its interview with
-the owner on 2026-12-14, which set its parts below; it is done. Presets come next, ahead of
-milestone 5, and v0.4.0 is the release of both.
+the owner on 2026-12-14, which set its parts below; it is done. Presets followed, ahead of
+milestone 5; they are done, and v0.4.0 is the release of both. Milestone 5 begins with its own
+interview with the owner.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -206,7 +207,7 @@ The owner's order (2026-12-17):
 |    1 | `v_games` lists every account app and holds every fact of the account's lists, then four of milestone 4's minors | #105         |
 |    2 | Presets, and the commands that take one                                                                          | #106         |
 |    3 | Presets in the browser: grids, charts and rankings                                                               | #107         |
-|    4 | Built-in presets in place of `v_owned`, `v_ignored`, `v_followed` and `v_tracked`                                |              |
+|    4 | Built-in presets in place of `v_owned`, `v_ignored`, `v_followed` and `v_tracked`                                | #108         |
 |    5 | The v0.4.0 release                                                                                               |              |
 
 The owner's decisions of 2026-12-17: a grid's preset holds its filter, its sort and its columns, opens from a menu on the
@@ -260,6 +261,17 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
+
+**Presets, part 4**
+
+- `create_views`'s `DROP VIEW` lacks `IF EXISTS`, so two processes opening the same old database at once can end one with
+  `no such view`, read as another program holding it; the next open works.
+- `reports.md` says `v_wishlist` shows the describing store in `store_country`; `v_games` has it too.
+- The spec's history of the reports (milestone 2's notes) describes the retired four in the present tense; a note pointing to
+  *Presets* would keep a reader off them.
+- `_TAIL`'s docstring in `browse/grid.py` still speaks of "the account reports".
+- `create_views`'s comment gives half the reason: a dropped view also leaves a user's view that reads it broken, which
+  CONTRIBUTING's `legacy_alter_table` rule covers.
 
 **Presets, part 3**
 

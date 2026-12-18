@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
 ### Added
 
 - Command line: `wishlist add` and `wishlist remove`, `follow` and `unfollow`, and `ignore` and `unignore` change the signed-in account's lists on Steam. Each shows what it would change and what that loses, asks, sends an app a second, and fetches the list again.
