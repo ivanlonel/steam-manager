@@ -28,7 +28,10 @@ from steam_manager.browse.chart import (
 from steam_manager.browse.grid import ColumnKind, grid_columns
 from steam_manager.browse.sql import QueryError
 from steam_manager.db.reports import reports
+from steam_manager.presets import PresetKind
+from steam_manager.profiles import read_settings
 from steam_manager.web.common import served_profile
+from steam_manager.web.presets import open_fields, preset_menu
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -53,6 +56,8 @@ _MEASURE_NAMES: Final = {
     Measure.AVERAGE: "Average of Y",
 }
 """What the form calls each measure."""
+_FIELDS: Final = ("where", "order", "kind", "x", "y", "measure", "bins", "by")
+"""The fields of a chart, as its address and its preset name them."""
 
 
 def _measured(ask: ChartAsk) -> str:
@@ -193,9 +198,12 @@ def chart_routes(
         request: Request, steamid: int, name: str
     ) -> Response:
         profile = served_profile(served, steamid, name)
+        settings = read_settings(profile.folder)
         # Read as text: a value the form doesn't offer is refused on the page, not with a 422.
-        params = request.query_params
-        where, order = params.get("where", ""), params.get("order", "")
+        presets = settings.chart_presets.get(name) or frozendict()
+        opened = open_fields(presets, name, request.query_params, _FIELDS)
+        params = opened.fields
+        where, order = params["where"], params["order"]
         report = reports(home_country=profile.settings.home_country).get(name)
         columns = grid_columns(profile.reader, name, report=report)
         kinds = {column.name: column.kind for column in columns}
@@ -212,9 +220,16 @@ def chart_routes(
         context = {
             "settings": profile.settings,
             "name": name,
-            "chosen": {
-                key: params.get(key, "") for key in ("kind", "x", "y", "measure", "bins", "by")
-            },
+            "chosen": params,
+            "menu": preset_menu(
+                steamid,
+                settings,
+                PresetKind.CHART,
+                name,
+                opened=opened.preset,
+                changed=opened.changed,
+                savable=words["chart"] is not None,
+            ),
             "where": where,
             "order": order,
             "grid": f"{grid}?{urlencode({'where': where, 'order': order})}",
@@ -226,7 +241,11 @@ def chart_routes(
             "numbers": [column for column, kind in kinds.items() if kind is ColumnKind.NUMBER],
             "refusal": refusal,
             **words,
-            "config": {**figures, "app": f"/p/{steamid}/app" if "appid" in kinds else None},
+            "config": {
+                **figures,
+                "app": f"/p/{steamid}/app" if "appid" in kinds else None,
+                "fields": params,
+            },
         }
         status = 400 if refusal else 200
         return templates.TemplateResponse(request, "chart.html", context, status_code=status)

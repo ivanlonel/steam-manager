@@ -1,4 +1,6 @@
-// Draws the Chart page's figures with Chart.js, and shows the form's fields the kind uses.
+// Draws the Chart page's figures with Chart.js, and shows the form's fields the kind uses. Its
+// preset menu saves the chart drawn, the fields as the address asked for it.
+import { presetMenu } from "./presets.js";
 
 const config = JSON.parse(document.getElementById("chart-config").textContent);
 const kind = document.getElementById("kind");
@@ -22,6 +24,16 @@ function showFields() {
 kind.addEventListener("change", showFields);
 measure.addEventListener("change", showFields);
 showFields();
+
+// A field changed since the page came isn't drawn yet.
+let edited = false;
+document.getElementById("query").addEventListener("input", () => {
+  edited = true;
+});
+presetMenu({
+  current: () => config.fields,
+  pending: () => (edited ? "apply the chart first" : null),
+});
 
 // One series: one hue, no legend; text in the page's colour, grid lines like its borders.
 function draw(canvas) {

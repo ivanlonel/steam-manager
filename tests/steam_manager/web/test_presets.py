@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 
-from steam_manager.presets import GridPreset
+from steam_manager.presets import ChartPreset, GridPreset, Ranking
 from steam_manager.profiles import SETTINGS_FILE, read_settings, save_settings
 from steam_manager.web import presets as web_presets
 from tests.steam_manager.web.conftest import STEAMID, sent
@@ -229,6 +229,21 @@ def test_a_table_the_user_made_has_presets(client: TestClient, profile: WebProfi
             "the order holds",
         ),
         ("save", {"name": "Mine", "preset": {"by": "name"}}, "body.preset.by: Extra inputs"),
+        (
+            "save",
+            {"kind": "ranking", "report": "v_wishlist", "name": "Mine", "preset": {"where": ""}},
+            "body.preset.by: Field required; body.preset.where: Extra inputs",
+        ),
+        (
+            "save",
+            {"kind": "ranking", "report": "v_wishlist", "name": "Mine", "preset": {"by": "a; b"}},
+            "the order holds",
+        ),
+        (
+            "save",
+            {"kind": "chart", "name": "Mine", "preset": {"kind": "bar", "where": "1)"}},
+            "the filter closes",
+        ),
     ],
 )
 def test_a_refused_change_keeps_the_file(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # pytest passes them by name
@@ -348,3 +363,23 @@ def test_two_saves_at_once_keep_both(
         each.join()
 
     assert sorted(saved(profile)) == ["One", "Two"]
+
+
+def test_each_kind_keeps_its_own_presets(client: TestClient, profile: WebProfile) -> None:
+    """A grid's, a chart's and a ranking preset of one name are three: one changed, two stay."""
+    wishlist = {"report": "v_wishlist", "name": "Same"}
+    for kind, preset in (
+        ("grid", SHORT),
+        ("chart", {"kind": "bar"}),
+        ("ranking", {"by": "appid"}),
+    ):
+        assert post(client, "save", kind=kind, preset=preset, **wishlist).status_code == 200
+
+    post(client, "save", preset={"where": "appid > 1"}, replace=True, **wishlist)
+    post(client, "rename", new="Other", **wishlist)
+    post(client, "delete", report="v_wishlist", name="Other")
+
+    settings = read_settings(profile.folder)
+    assert settings.grid_presets == {}
+    assert settings.chart_presets == {"v_wishlist": {"Same": ChartPreset(kind="bar")}}
+    assert settings.ranking_presets == {"v_wishlist": {"Same": Ranking(by="appid")}}

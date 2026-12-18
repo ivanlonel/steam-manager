@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from tests.steam_manager.web.conftest import STEAMID
+from steam_manager.profiles import SETTINGS_FILE
+from tests.steam_manager.web.conftest import STEAMID, sent
 
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
@@ -224,3 +225,48 @@ def test_a_scatter_point_names_its_app(client: TestClient) -> None:
     assert config["app"] == f"/p/{STEAMID}/app"
     assert 'aria-label="Scatter chart: review_count by price"' in page
     assert f'<td><a href="/p/{STEAMID}/app/620">Portal 2</a></td>' in page
+
+
+BARS: Final = {"kind": "chart", "report": "v_games", "name": "Bars"}
+"""A chart preset of the games report, without what it draws."""
+
+
+def test_a_chart_preset_draws_what_was_saved(client: TestClient) -> None:
+    """A chart saved opens drawn as it was, its preset named and not changed."""
+    preset = {"kind": "bar", "x": "name", "where": "appid > 0"}
+
+    answer = sent(client, "presets/save", {**BARS, "preset": preset})
+
+    assert answer.json() == {"go": f"{CHART}?preset=Bars"}
+    page = client.get(CHART, params={"preset": "bars"}).text
+    assert 'aria-label="Bar chart: count of rows by name"' in page
+    assert ">appid &gt; 0</textarea>" in page
+    assert "Preset: Bars</summary>" in page
+    assert '<input type="hidden" name="preset" value="Bars">' in page
+
+
+def test_a_field_in_the_address_wins_over_the_chart_preset(
+    client: TestClient, profile: WebProfile
+) -> None:
+    """A field the form sends wins over the preset's, which is then changed; the file stays."""
+    sent(client, "presets/save", {**BARS, "preset": {"kind": "bar", "x": "name"}})
+    before = (profile.folder / SETTINGS_FILE).read_bytes()
+
+    page = client.get(CHART, params={"preset": "Bars", "kind": "histogram", "x": "appid"}).text
+
+    assert 'aria-label="Histogram: count of rows by appid"' in page
+    assert "Preset: Bars (changed)</summary>" in page
+    assert (profile.folder / SETTINGS_FILE).read_bytes() == before
+
+
+def test_a_chart_is_saved_only_once_drawn(client: TestClient) -> None:
+    """The menu offers Save as once a chart is drawn; its presets open from it before then."""
+    sent(client, "presets/save", {**BARS, "preset": {"kind": "bar", "x": "name"}})
+
+    empty = client.get(CHART).text
+    drawn = client.get(CHART, params={"kind": "bar", "x": "name"}).text
+
+    assert 'value="save-as"' not in empty
+    assert f'href="{CHART}?preset=Bars"' in empty
+    assert 'value="save-as"' in drawn
+    assert '<p id="error" role="alert"></p>' in drawn

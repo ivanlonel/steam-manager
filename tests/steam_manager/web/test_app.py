@@ -36,6 +36,7 @@ from steam_manager.profiles import (
     SETTINGS_FILE,
     open_profile,
     read_settings,
+    save_settings,
 )
 from steam_manager.sync import Step
 from steam_manager.web import app as web_app
@@ -2927,6 +2928,47 @@ def test_ranking_page_shows_every_new_rank_then_sends_them(
     assert "Nothing to change: at the last sync, the wishlist was in this order" in again.text
     assert ranking_form(again.text) is None
     assert again.headers["cache-control"] == "no-store"
+
+
+def test_a_ranking_preset_opens_previewed(ranking: TestClient, profile: WebProfile) -> None:
+    """A saved ranking opens previewed; without one, the page opens with the last one sent."""
+    last = Ranking(by="name DESC")
+    save_settings(
+        profile.folder, read_settings(profile.folder).model_copy(update={"ranking": last})
+    )
+    preset = {"by": "appid", "keep": "2"}
+    asked = {"kind": "ranking", "report": "v_wishlist", "name": "By id", "preset": preset}
+
+    answer = sent(ranking, "presets/save", asked)
+
+    assert answer.json() == {"go": f"/p/{STEAMID}/ranking?preset=By+id"}
+    page = ranking.get(f"/p/{STEAMID}/ranking", params={"preset": "by id"}).text
+    assert ranks_shown(page) == [("1", "3", "70"), ("2", "2", "400"), ("3", "1", "620")]
+    assert "Preset: By id</summary>" in page
+    edited = ranking.get(f"/p/{STEAMID}/ranking", params={"preset": "By id", "keep": ""}).text
+    assert "Preset: By id (changed)</summary>" in edited
+    plain = ranking.get(f"/p/{STEAMID}/ranking").text
+    assert 'name="order" value="name DESC"' in plain
+    assert "<summary>Preset</summary>" in plain
+    assert read_settings(profile.folder).ranking == last
+
+
+def test_a_ranking_sent_from_a_preset_is_the_last(
+    ranking: TestClient, profile: WebProfile
+) -> None:
+    """Sent to Steam, a preset's ranking becomes the last one sent; the preset stays."""
+    kept = Ranking(by="appid", keep="2")
+    asked = {"kind": "ranking", "report": "v_wishlist", "name": "By id", "preset": dict(kept)}
+    sent(ranking, "presets/save", asked)
+
+    form = ranking_form(ranking.get(f"/p/{STEAMID}/ranking", params={"preset": "By id"}).text)
+    assert form is not None
+    sent(ranking, "ranking", form)
+    assert settled(ranking)["code"] == 0
+
+    settings = read_settings(profile.folder)
+    assert settings.ranking == kept
+    assert settings.ranking_presets == {"v_wishlist": {"By id": kept}}
 
 
 def test_a_ranking_sent_is_the_one_shown(ranking: TestClient, steam: FakeSteam) -> None:

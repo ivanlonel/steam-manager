@@ -68,7 +68,7 @@ from steam_manager.export import (
 )
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.organize.common import UserDataError, app_count, clean_name, unknown_apps
-from steam_manager.presets import Ranking
+from steam_manager.presets import PresetKind, Ranking
 from steam_manager.profiles import SettingsError, read_settings, save_settings
 from steam_manager.ranking import last_ranking, order_before, plan_ranking
 from steam_manager.steam.store import API_LANGUAGES
@@ -76,7 +76,7 @@ from steam_manager.steam.writes import IgnoreReason
 from steam_manager.sync import Step
 from steam_manager.web.charts import chart_routes
 from steam_manager.web.common import WebProfile, refused, served_profile
-from steam_manager.web.presets import grid_state, preset_menu, preset_routes
+from steam_manager.web.presets import grid_state, open_preset, preset_menu, preset_routes
 from steam_manager.web.profile import profile_routes
 from steam_manager.web.signin import signin_routes
 from steam_manager.web.syncs import ChangingError, Runs
@@ -127,6 +127,8 @@ _SAFE: Final = frozenset({"GET", "HEAD"})
 """The methods that change nothing, which any page may send."""
 _FIRST_PAGE: Final = "v_games"
 """The grid a profile opens on."""
+_WISHLIST: Final = "v_wishlist"
+"""The report whose apps a ranking orders, which keeps the ranking presets."""
 DOWNLOAD_SECONDS: Final = 300.0
 """How long a download's query may run: longer than a page's, as it writes every row."""
 _SPOOLED_BYTES: Final = 16 * 1024 * 1024
@@ -584,7 +586,12 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             else None,
             "config": config,
             "menu": preset_menu(
-                steamid, settings, name, opened=state.preset, changed=state.changed
+                steamid,
+                settings,
+                PresetKind.GRID,
+                name,
+                opened=state.preset,
+                changed=state.changed,
             ),
             "asked_columns": state.carried,
             "notice": state.notice,
@@ -1451,16 +1458,22 @@ def _ranking(
     """
 
     @app.get("/p/{steamid}/ranking")
-    def ranking_page(
+    def ranking_page(  # pylint: disable=too-many-locals  # the page's query, then what it shows
         request: Request,
         steamid: int,
         *,
         order: str | None = None,
         keep: str | None = None,
         undo: bool = False,
+        preset: str | None = None,
     ) -> Response:
         profile = served_profile(served, steamid)
-        ranking = asked_ranking(read_settings(profile.folder).ranking, order, keep)
+        settings = read_settings(profile.folder)
+        base, opened = settings.ranking, None
+        if preset is not None:
+            kept = settings.ranking_presets.get(_WISHLIST) or frozendict()
+            opened, base = open_preset(kept, preset, _WISHLIST)
+        ranking = asked_ranking(base, order, keep)
         plan: RankPlan | None = None
         refusal, to_sync = "", False
         try:
@@ -1480,6 +1493,15 @@ def _ranking(
             "plan": plan,
             "refusal": refusal,
             "to_sync": to_sync,
+            "menu": preset_menu(
+                steamid,
+                settings,
+                PresetKind.RANKING,
+                _WISHLIST,
+                opened=opened,
+                changed=opened is not None and ranking != base,
+                savable=plan is not None and not undo,
+            ),
         }
         # Back from the Sync page asks for it again: the run just changed what it shows.
         return templates.TemplateResponse(
