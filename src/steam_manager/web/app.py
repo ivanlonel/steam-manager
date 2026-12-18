@@ -54,7 +54,6 @@ from steam_manager.browse.grid import (
     query_error,
     read_page,
     select_text,
-    shown_columns,
 )
 from steam_manager.browse.sql import QueryError, and_condition, order_to_front
 from steam_manager.db.engine import BUSY, is_busy
@@ -77,6 +76,7 @@ from steam_manager.steam.writes import IgnoreReason
 from steam_manager.sync import Step
 from steam_manager.web.charts import chart_routes
 from steam_manager.web.common import WebProfile, refused, served_profile
+from steam_manager.web.presets import grid_state, preset_menu, preset_routes
 from steam_manager.web.profile import profile_routes
 from steam_manager.web.signin import signin_routes
 from steam_manager.web.syncs import ChangingError, Runs
@@ -463,6 +463,7 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     _filtering(app, served)
     _downloading(app, served)
     _choosing(app, served, saving)
+    preset_routes(app, served=served, saving=saving)
     _organizing(app, served, context.today)
     _setting(app, served, templates, context.today)
     _syncing(app, served, templates, context, runs)
@@ -511,18 +512,31 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
         steamid: int,
         name: str,
         *,
-        where: str = "",
-        order: str = "",
+        where: str | None = None,
+        order: str | None = None,
         size: int = DEFAULT_PAGE_SIZE,
+        columns: Annotated[list[str] | None, Query()] = None,
+        preset: str | None = None,
     ) -> Response:
         profile = served_profile(served, steamid, name)
         names = exportable(profile.reader)
         built = reports(home_country=profile.settings.home_country)
-        columns = grid_columns(profile.reader, name, report=built.get(name))
-        shown = shown_columns(name, columns, read_settings(profile.folder).columns.get(name))
+        every = grid_columns(profile.reader, name, report=built.get(name))
+        settings = read_settings(profile.folder)
+        state = grid_state(
+            profile.reader,
+            settings,
+            name,
+            every,
+            preset=preset,
+            where=where,
+            order=order,
+            asked=columns,
+        )
+        where, order, shown = state.where, state.order, state.shown
         showing = set(shown)
-        hidden = [column for column in columns if column.name not in showing]
-        kinds = {column.name: column.kind for column in columns}
+        hidden = [column for column in every if column.name not in showing]
+        kinds = {column.name: column.kind for column in every}
         # Whole, even holding "?" or "/": a table the user made may be named anything.
         quoted = quote(name, safe="")
         config = {
@@ -539,6 +553,7 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "steam": f"/p/{steamid}/steam" if "appid" in kinds else None,
             "where": where,
             "order": order,
+            "preset": state.preset,
             "size": size if size in (*PAGE_SIZES, EVERY_ROW) else DEFAULT_PAGE_SIZE,
             "page_sizes": PAGE_SIZES,
             "columns": [
@@ -568,6 +583,11 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             if name == "v_wishlist"
             else None,
             "config": config,
+            "menu": preset_menu(
+                steamid, settings, name, opened=state.preset, changed=state.changed
+            ),
+            "asked_columns": state.carried,
+            "notice": state.notice,
         }
         return templates.TemplateResponse(request, "grid.html", context)
 

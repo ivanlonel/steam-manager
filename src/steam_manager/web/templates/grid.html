@@ -29,11 +29,14 @@
     <label for="order">ORDER BY</label>
     <input id="order" name="order" value="{{ order }}" spellcheck="false">
     <input type="hidden" id="size" name="size" value="{{ config.size }}">
+    {% if menu.opened is not none %}<input type="hidden" name="preset" value="{{ menu.opened }}">{% endif %}
+    {% for column in asked_columns %}<input type="hidden" name="columns" value="{{ column }}">{% endfor %}
     <button type="submit">Apply</button>
   </form>
   <div class="menus">
     <a href="{{ chart }}">Chart</a>
     {% if ranking %}<a href="{{ ranking }}">Rank</a>{% endif %}
+    {% include "presets.html" %}
     <details id="chooser">
       <summary>Columns</summary>
       <ol id="columns"></ol>
@@ -111,7 +114,7 @@
   <datalist id="categories">{% for category in categories if category.nameable %}<option value="{{ category.name }}"></option>{% endfor %}</datalist>
   <datalist id="tags">{% for tag in tags %}<option value="{{ tag }}"></option>{% endfor %}</datalist>
   <p id="error" role="alert"></p>
-  <p id="message" role="status"></p>
+  <p id="message" role="status">{{ notice }}</p>
   <div id="grid"></div>
 </main>
 <script type="application/json" id="grid-config">{{ config|tojson }}</script>

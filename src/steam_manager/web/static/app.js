@@ -2,9 +2,11 @@
 // the ORDER BY are the boxes' SQL. A header click asks the server to move its column to the front
 // of the ORDER BY, and a header filter asks it for its SQL, joined to the filter's by AND; either
 // then applies the boxes. The Columns list shows, hides and orders the columns, kept in the
-// profile. Organize gives the ticked rows' apps, or those of every row the filter keeps, a
-// tracking status or a custom list; Sync asks every source about them again, and Steam changes
-// them on the account's lists there, both on the Sync page.
+// profile, or with a preset open, in the address until the preset is saved. Organize gives the
+// ticked rows' apps, or those of every row the filter keeps, a tracking status or a custom list;
+// Sync asks every source about them again, and Steam changes them on the account's lists there,
+// both on the Sync page.
+import { markChanged, presetMenu } from "./presets.js";
 import { getJSON, reason, sendAsking, sendJSON } from "./request.js";
 
 const config = JSON.parse(document.getElementById("grid-config").textContent);
@@ -272,11 +274,33 @@ for (const button of document.querySelectorAll("#download button")) {
   });
 }
 
+// With a preset open, the columns go in the address and with the next Apply, and the preset is
+// changed until it is saved.
+function columnsInAddress(columns) {
+  for (const box of form.querySelectorAll('input[name="columns"]')) box.remove();
+  const address = new URL(window.location.href);
+  address.searchParams.delete("columns");
+  for (const column of columns) {
+    const box = document.createElement("input");
+    box.type = "hidden";
+    box.name = "columns";
+    box.value = column;
+    form.append(box);
+    address.searchParams.append("columns", column);
+  }
+  window.history.replaceState(null, "", address);
+  markChanged();
+}
+
 // Keep the columns shown, in their order, in the profile; the next load shows them. Each choice
 // is saved after the one before, so the last one made is the one kept.
 function keepColumns() {
   const columns = shownFields();
   fields = columns;
+  if (config.preset !== null) {
+    columnsInAddress(columns);
+    return;
+  }
   saving = saving.then(async () => {
     try {
       await sendJSON("PUT", config.keep, { columns });
@@ -348,6 +372,13 @@ function listColumns() {
 }
 
 table.on("tableBuilt", listColumns);
+presetMenu({
+  current: () => ({ where: config.where, order: config.order, columns: shownFields() }),
+  pending: () =>
+    whereBox.value !== whereBox.defaultValue || orderBox.value !== orderBox.defaultValue
+      ? "apply the filter first"
+      : null,
+});
 table.on("columnMoved", () => {
   listColumns();
   keepColumns();
