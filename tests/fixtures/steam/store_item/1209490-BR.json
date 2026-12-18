@@ -1,0 +1,25 @@
+{
+  "item_type": 0,
+  "id": 1209490,
+  "success": 1,
+  "visible": true,
+  "name": "Exit the Gungeon",
+  "store_url_path": "app/1209490/Exit_the_Gungeon",
+  "store_url_slug": "Exit_the_Gungeon",
+  "appid": 1209490,
+  "type": 0,
+  "basic_info": {
+    "featured_creator_home_apps": [
+      {
+        "appid": 2339840,
+        "creator_clan_account_id": 6638525
+      },
+      {
+        "appid": 311690,
+        "creator_clan_account_id": 6638525
+      }
+    ],
+    "featured_creator_home_sort": 2,
+    "featured_creator_home_first_app_reason": 1
+  }
+}

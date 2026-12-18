@@ -476,7 +476,11 @@ def _basic_info(
     for position, creator_id in enumerate(basic.featured_creator_home_clan_account_ids):
         found.rows.add(AppFeaturedCreator, appid=appid, position=position, creator_id=creator_id)
     for featured in basic.featured_creator_home_apps:
-        findings.rest(featured, join(at, "featured_creator_home_apps[]"), {"appid"})
+        findings.rest(
+            featured,
+            join(at, "featured_creator_home_apps[]"),
+            {"appid", "creator_clan_account_id"},
+        )
     texts = read_columns(
         basic,
         at,
@@ -489,8 +493,9 @@ def _basic_info(
             "featured_creator_home_clan_account_ids",
             "first_franchise_clan_account_id",
             # Hints for Steam's own page: which apps the featured creators' homes show beside
-            # this one, and why the first. Not stored.
+            # this one, in what order, and why the first. Not stored.
             "featured_creator_home_apps",
+            "featured_creator_home_sort",
             "featured_creator_home_first_app_reason",
         ),
     )
