@@ -325,7 +325,11 @@ def _dlc(
             {"appid", "packageid", "highlight_reason", "content_descriptorids"},
         )
         if offer.appid in offers:  # the first is kept; a repeat that differs is reported
-            findings.same("dlc_for_purchase.dlc[] repeats", offer, offers[offer.appid])
+            kept = offers[offer.appid]
+            repeat = offer
+            if offer.highlight_reason is None:  # a highlighted DLC listed again among the rest
+                repeat = offer.model_copy(update={"highlight_reason": kept.highlight_reason})
+            findings.same("dlc_for_purchase.dlc[] repeats", repeat, kept)
             continue
         offers[offer.appid] = offer
         rows.add(

@@ -114,6 +114,26 @@ def test_a_dlc_or_dependency_repeated_in_an_answer_is_reported() -> None:
     )
 
 
+def test_a_highlighted_dlc_listed_again_without_its_highlight_is_no_mismatch() -> None:
+    """A DLC listed highlighted and again among the others keeps its highlight, unreported."""
+    dlc = DlcForPurchase.model_validate(
+        {
+            "dlc": [
+                {"appid": 20, "packageid": 21, "highlight_reason": 4},
+                {"appid": 20, "packageid": 21},
+            ]
+        }
+    )
+    rows, findings = Rows(), Findings()
+
+    extra_details(
+        10, ExtraDetails(dlc_for_purchase=dlc), "extra_details", rows, findings, nested=()
+    )
+
+    assert [row["highlight_reason"] for row in rows.tables["app_dlc"]] == [4]
+    assert findings.mismatches["dlc_for_purchase.dlc[] repeats"] == 0
+
+
 def test_a_dlc_count_past_steams_list_is_kept() -> None:
     """Steam lists 200 DLC at most, so an app's count of them is stored, not derived."""
     dlc = DlcForPurchase.model_validate(

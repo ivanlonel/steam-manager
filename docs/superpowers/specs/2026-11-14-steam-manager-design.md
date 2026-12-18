@@ -1532,7 +1532,9 @@ The builder's calls, where the owner set no value:
       `app.dlc_formatted_total_price`, and its count to `app.dlc_count`, since Steam lists 200
       DLC at most. Each DLC's content descriptors are checked against its short record, when
       the answer holds one. A DLC listed twice keeps its first row, and a repeat that differs
-      from it is a mismatch, `dlc_for_purchase.dlc[] repeats` (2026-12-06);
+      from it is a mismatch, `dlc_for_purchase.dlc[] repeats` (2026-12-06). A repeat without
+      the first's `highlight_reason` is a highlighted DLC listed again among the others, and
+      doesn't differ (2026-12-18);
     - `reviews.counts_all_purchases` goes to `app.counts_all_purchases`;
     - the store categories' `show_in_search` goes to `store_category.show_in_search`;
   - seen on 2026-11-28:
