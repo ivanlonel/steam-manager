@@ -63,11 +63,11 @@ since an app with a tracking status or in a custom list is one of the **account 
 
 ## Editing many apps in a spreadsheet
 
-`v_tracked` lists every app with a status or in a list, with its name and store data
-([Reports](reports.md)). Export it, edit it in a spreadsheet, and import it back:
+The *Tracked* preset of `v_games` keeps every app with a status or in a list, with its name and
+store data ([Reports](reports.md)). Export it, edit it in a spreadsheet, and import it back:
 
 ```text
-steam-manager export v_tracked --output tracked.csv
+steam-manager export v_games --preset Tracked --output tracked.csv
 steam-manager tracking import tracked.csv
 steam-manager lists import tracked.csv
 ```

@@ -145,12 +145,6 @@ DEFAULT_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "v_wishlist": _with_tail(
             ("appid", "priority", "name", "wishlist_categories", "date_added")
         ),
-        "v_owned": _with_tail(("appid", "name", "playtime_forever", "rtime_last_played")),
-        "v_followed": _with_tail(("appid", "name")),
-        "v_ignored": _with_tail(("appid", "name", "ignored_reason")),
-        "v_tracked": _with_tail(
-            ("appid", "name", "tracking_status", "tracking_status_changed", "custom_lists")
-        ),
         "v_steam_writes": (
             "written_at",
             "action",

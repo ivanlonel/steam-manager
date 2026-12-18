@@ -205,7 +205,7 @@ The owner's order (2026-12-17):
 | ---: | ---------------------------------------------------------------------------------------------------------------- | ------------ |
 |    1 | `v_games` lists every account app and holds every fact of the account's lists, then four of milestone 4's minors | #105         |
 |    2 | Presets, and the commands that take one                                                                          | #106         |
-|    3 | Presets in the browser: grids, charts and rankings                                                               |              |
+|    3 | Presets in the browser: grids, charts and rankings                                                               | #107         |
 |    4 | Built-in presets in place of `v_owned`, `v_ignored`, `v_followed` and `v_tracked`                                |              |
 |    5 | The v0.4.0 release                                                                                               |              |
 
@@ -260,6 +260,18 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
+
+**Presets, part 3**
+
+- A hand-edited ranking preset with spaces (`by: "appid "`) opens as changed; saving strips `by` but not `keep`.
+- A chart preset missing a field the form always sends, such as `measure`, opens as changed after an Apply that changed
+  nothing; only a hand-made one lacks it.
+- The grid and Chart pages send no `Cache-Control: no-store`, so Back that misses the browser's page memory can show a menu
+  from its HTTP cache; the guide promises the reload only from memory.
+- A ranking preset saved under a report other than `v_wishlist` is accepted, and no page shows it.
+- `?columns=` without a preset wins over the profile's choice, so a column change there seems lost on reload.
+- Tests: the chart's CR LF comparison, and *Save as* hidden on a refused or undone ranking. `test_presets` imports
+  `grid_config` from `test_app` rather than `conftest`.
 
 **Presets, part 2**
 

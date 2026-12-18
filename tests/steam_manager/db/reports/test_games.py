@@ -716,27 +716,3 @@ def test_games_lists_languages_by_how_each_is_supported(tmp_path: Path) -> None:
         json.loads(str(row[column]))
         for column in ("interface_languages", "full_audio_languages", "subtitle_languages")
     ] == [["English", "French"], ["English"], ["English", "German", "French"]]
-
-
-def test_games_lists_genres_categories_and_descriptors(tmp_path: Path) -> None:
-    """Genres, store categories and content descriptors show as the library report shows them."""
-    sample: Sample = {**FULL_GAME, "owned_game": [{"appid": 620}]}
-    columns = ("genres", "store_categories", "content_descriptorids")
-    (tmp_path / "games").mkdir()
-    (tmp_path / "owned").mkdir()
-
-    games = next(
-        row
-        for row in report_view(tmp_path / "games", "v_games", sample).rows
-        if row["appid"] == 620
-    )
-    owned = next(
-        row
-        for row in report_view(tmp_path / "owned", "v_owned", sample).rows
-        if row["appid"] == 620
-    )
-
-    assert {column: games[column] for column in columns} == {
-        column: owned[column] for column in columns
-    }
-    assert None not in {games[column] for column in columns}

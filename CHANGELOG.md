@@ -35,6 +35,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Web interface: a grid counts its rows without working out the columns the filter doesn't read, which makes `v_games` open faster.
 - Reports: in `v_games`, a game owned and never played shows 0 minutes instead of blanks, and an app without a name in the store takes the one your library gives it.
 
+### Removed
+
+- **Breaking:** the reports `v_owned`, `v_ignored`, `v_followed` and `v_tracked`, whose views opening a profile drops. `v_games` holds every fact they had, and its presets keep the same apps: *Owned* for `v_owned`, *Ignored* for `v_ignored`, *Followed* for `v_followed` and *Tracked* for `v_tracked`, in the web interface's **Preset** menu or with `export v_games --preset Tracked`. A view of your own that reads one of them needs `v_games` instead. There, the age rating's interactive elements, which the four called `interactive_elements`, are `rating_interactive_elements`, and `interactive_elements` is what they called `survey_interactive_elements`.
+
 ### Fixed
 
 - Web interface: **Organize** and **Sync**, for every row the filter keeps, say `apply the filter first` while the WHERE box holds a filter not applied. They worked on the rows of the last one applied.

@@ -113,7 +113,7 @@ class _Tracking:
         Replace every app's tracking status with a CSV file's, after saying what changes.
 
         The file needs the columns ``appid`` and ``tracking_status``, as an export of
-        ``v_tracked`` or ``tracked_app`` has them; other columns are ignored. An app the file
+        ``v_games`` or ``tracked_app`` has them; other columns are ignored. An app the file
         leaves out loses its status, and a status it names that doesn't exist is created.
 
         :param file: The CSV file, UTF-8, separated by commas, semicolons or tabs.

@@ -79,8 +79,7 @@ report doesn't show:
 appid IN (SELECT appid FROM app_dlc)
 ```
 
-A column whose name holds a dot or a space goes in double quotes, as `v_wishlist`'s and
-`v_owned`'s VR columns do:
+A column whose name holds a dot or a space goes in double quotes, as `v_wishlist`'s VR columns do:
 
 ```sql
 "vr_support.vrhmd" = 1

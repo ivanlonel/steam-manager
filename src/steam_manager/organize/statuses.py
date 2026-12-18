@@ -326,8 +326,8 @@ def read_import(path: Path) -> dict[int, str]:
     """
     Read the tracking statuses a CSV file gives, by its ``appid`` and ``tracking_status`` columns.
 
-    An export of ``v_tracked`` or ``tracked_app`` reads as it is: other columns are ignored,
-    and a row without a status gives its app none.
+    An export of ``tracked_app``, or of ``v_games`` by its *Tracked* preset, reads as it is: other
+    columns are ignored, and a row without a status gives its app none.
 
     :param path: The file.
     :return: Each app's status, in the file's order.

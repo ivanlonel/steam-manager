@@ -1,4 +1,4 @@
-"""Tests for the store columns the wishlist and followed reports share."""
+"""Tests for the store columns the reports show, through the wishlist's."""
 
 from typing import TYPE_CHECKING, Final
 
@@ -25,8 +25,8 @@ if TYPE_CHECKING:
 
     from tests.steam_manager.db.reports._parity import Sample
 
-STORE_REPORTS: Final = ("v_wishlist", "v_followed")
-"""The reports that show the store columns."""
+STORE_REPORTS: Final = ("v_wishlist",)
+"""The reports that show the store columns as the notebook did."""
 
 PRICE_COLUMNS: Final = (
     "final_price_in_cents",
@@ -37,16 +37,10 @@ PRICE_COLUMNS: Final = (
 )
 """Columns that hold a price or come from one."""
 
-BOTH_TRACKED: Final = [
-    {"appid": appid, "tracking_status": "playing", "tracking_status_changed": "2026-12-08"}
-    for appid in (70, 620)
-]
-"""Both of the full game sample's apps given a tracking status, so ``v_tracked`` lists them."""
-
 
 def test_store_categories_lists_internal_names(tmp_path: Path) -> None:
     """An app's store categories are one JSON list of their internal names, in id order."""
-    rows = report_view(tmp_path, "v_followed", FULL_GAME).rows
+    rows = report_view(tmp_path, "v_games", FULL_GAME).rows
 
     assert [row["store_categories"] for row in rows] == [
         None,
@@ -72,7 +66,7 @@ def _on_every_list(sample: Sample) -> Sample:
     }
 
 
-@pytest.mark.parametrize("view", ["v_wishlist", "v_owned", "v_followed", "v_ignored"])
+@pytest.mark.parametrize("view", STORE_REPORTS)
 def test_the_lists_show_the_tracking_status_and_lists_last(tmp_path: Path, view: str) -> None:
     """An app's tracking status, its date and its custom lists end each list; others are blank."""
     shown = report_view(tmp_path, view, _on_every_list(TRACKED))
@@ -86,7 +80,7 @@ def test_the_lists_show_the_tracking_status_and_lists_last(tmp_path: Path, view:
     ]
 
 
-@pytest.mark.parametrize("view", ["v_wishlist", "v_owned", "v_followed", "v_ignored"])
+@pytest.mark.parametrize("view", STORE_REPORTS)
 def test_the_lists_show_augmented_steams_figures(tmp_path: Path, view: str) -> None:
     """An app Augmented Steam was asked about shows its figures, and any other blanks."""
     shown = report_view(tmp_path, view, _on_every_list(AUGMENTED)).rows
@@ -97,14 +91,10 @@ def test_the_lists_show_augmented_steams_figures(tmp_path: Path, view: str) -> N
     ]
 
 
-@pytest.mark.parametrize("view", ["v_wishlist", "v_owned", "v_followed", "v_ignored", "v_tracked"])
+@pytest.mark.parametrize("view", STORE_REPORTS)
 def test_the_lists_show_igdbs_figures(tmp_path: Path, view: str) -> None:
     """An app IGDB knows shows its game and times, and any other blanks."""
-    tracked = [
-        {"appid": appid, "tracking_status": "playing", "tracking_status_changed": "2026-12-08"}
-        for appid in (70, 620)
-    ]
-    shown = report_view(tmp_path, view, _on_every_list({**IGDB, "tracked_app": tracked})).rows
+    shown = report_view(tmp_path, view, _on_every_list(IGDB)).rows
 
     assert [(row["appid"], *(row[column] for column in IGDB_COLUMNS)) for row in shown] == [
         (70, *[None] * 6),
@@ -112,10 +102,10 @@ def test_the_lists_show_igdbs_figures(tmp_path: Path, view: str) -> None:
     ]
 
 
-@pytest.mark.parametrize("view", ["v_wishlist", "v_owned", "v_followed", "v_ignored", "v_tracked"])
+@pytest.mark.parametrize("view", STORE_REPORTS)
 def test_the_lists_show_itads_prices(tmp_path: Path, view: str) -> None:
     """An app IsThereAnyDeal knows shows its prices after Steam's, and any other blanks."""
-    shown = report_view(tmp_path, view, _on_every_list({**ITAD, "tracked_app": BOTH_TRACKED}))
+    shown = report_view(tmp_path, view, _on_every_list(ITAD))
 
     after = shown.columns.index("combined_discount_pct") + 1
     assert shown.columns[after : after + len(ITAD_COLUMNS)] == list(ITAD_COLUMNS)
@@ -125,13 +115,10 @@ def test_the_lists_show_itads_prices(tmp_path: Path, view: str) -> None:
     ]
 
 
-@pytest.mark.parametrize("view", ["v_wishlist", "v_owned", "v_followed", "v_ignored", "v_tracked"])
+@pytest.mark.parametrize("view", STORE_REPORTS)
 def test_prices_from_another_country_dont_show(tmp_path: Path, view: str) -> None:
     """Prices asked for a former home country show blanks until a sync asks the new one."""
-    abroad: Sample = {
-        "itad_app": [{**ITAD["itad_app"][0], "country": "US"}],
-        "tracked_app": BOTH_TRACKED,
-    }
+    abroad: Sample = {"itad_app": [{**ITAD["itad_app"][0], "country": "US"}]}
 
     rows = report_view(tmp_path, view, _on_every_list(abroad)).rows
 
@@ -157,6 +144,6 @@ def test_a_genre_steam_never_names_is_left_out(tmp_path: Path) -> None:
         "app_genre": [*FALLBACK_ONLY["app_genre"], {"appid": 10, "genreid": 34, "position": 1}],
     }
 
-    (row,) = report_view(tmp_path, "v_followed", sample).rows
+    (row,) = report_view(tmp_path, "v_wishlist", sample).rows
 
     assert row["genres"] == "Action"

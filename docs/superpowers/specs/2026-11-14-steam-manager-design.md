@@ -1067,6 +1067,8 @@ The builder's calls (2026-12-17):
   never played shows 0 minutes, so that `playtime_forever = 0` finds it, and an app the account doesn't own shows blanks.
 - An app without a name in the store takes the one the account's library gives it.
 - `--preset` is refused beside an option that says the same thing: `--by`, `--keep`, `--undo` or `--where`.
+- Opening a database an older release wrote drops the four reports' views by name. A view of the user's that reads one
+  stops working until it reads `v_games`, which the CHANGELOG says.
 - `export --preset` runs the preset as the grid does, allowed only to read, but without the grid's time limit, as an export
   of every row has none. A column the preset names that the report no longer has is left out, with a warning on standard
   error; SQLite would otherwise write the column's name in every row.
@@ -1278,8 +1280,8 @@ The builder's calls:
     tables yet; while a load holds the lock, they wait SQLite's 5 s, then end with the
     "another program is writing" line.
   - An import reads a CSV file by its header: `appid` and `tracking_status`, or `appid` and
-    `custom_list`, or `custom_lists` as `v_tracked` writes it; other columns are ignored, so
-    one export of `v_tracked` imports both. UTF-8, with a byte order mark or without; commas,
+    `custom_list`, or `custom_lists` as `v_games` writes it; other columns are ignored, so
+    one export of `v_games` by its *Tracked* preset imports both. UTF-8, with a byte order mark or without; commas,
     semicolons or tabs, as its first line has them. Every bad row is named by its line, ten and
     then how many more, and nothing changes. It dates what it adds or changes today and reads
     no date. A list the file leaves out is kept, empty.
