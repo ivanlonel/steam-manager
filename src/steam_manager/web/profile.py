@@ -104,8 +104,8 @@ def form_settings(fields: Mapping[str, str], base: Settings) -> Settings:
 
     :param fields: The form's fields: ``home_country``, ``fallback_countries``, ``language``,
         ``augmented_steam``, ``itad`` and a ``max_age:<kind>`` per kind.
-    :param base: The settings saved, whose SteamID, chosen columns and ranking the form leaves
-        alone.
+    :param base: The settings saved, whose other fields, such as the SteamID, the chosen columns,
+        the ranking and the presets, the form leaves alone.
     :return: The settings.
     :raise SettingsError: When a setting isn't valid; it names each one, and why.
     """
@@ -114,7 +114,7 @@ def form_settings(fields: Mapping[str, str], base: Settings) -> Settings:
         # Validated whole: model_copy would skip the checks.
         return Settings.model_validate(
             {
-                "steamid": base.steamid,
+                **dict(base),
                 "home_country": fields.get("home_country", ""),
                 "fallback_countries": fallbacks,
                 "language": fields.get("language", "").strip(),
@@ -125,8 +125,6 @@ def form_settings(fields: Mapping[str, str], base: Settings) -> Settings:
                 },
                 "augmented_steam": "augmented_steam" in fields,
                 "itad": "itad" in fields,
-                "columns": base.columns,
-                "ranking": base.ranking,
             }
         )
     except ValidationError as error:

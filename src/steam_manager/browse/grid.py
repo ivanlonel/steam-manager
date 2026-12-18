@@ -55,6 +55,7 @@ __all__ = [
     "grid_presets",
     "guarded",
     "list_values",
+    "names_alone",
     "open_reader",
     "query_error",
     "read_page",
@@ -595,7 +596,7 @@ def read_page(  # the page's name, filter, order, place, size, columns and time 
 
 
 @contextmanager
-def _names_alone(connection: Connection) -> Generator[None]:
+def names_alone(connection: Connection) -> Generator[None]:
     """
     Have SQLite refuse a double-quoted name that no column has.
 
@@ -646,7 +647,7 @@ def filtered_appids(
     query = f'SELECT DISTINCT "appid" FROM (\n{rows}\n)'  # noqa: S608  # checked, run read-only
     with engine.connect() as connection, guarded(connection, seconds=seconds):
         try:
-            with _names_alone(connection) if strict else nullcontext():
+            with names_alone(connection) if strict else nullcontext():
                 found = connection.exec_driver_sql(query).scalars().all()
         except DBAPIError as error:
             raise query_error(error, seconds) from error
@@ -773,7 +774,7 @@ def sorted_appids(
     query = select_text(name, columns=("appid",), where="", order=f"{order}\n, {quote_name(ties)}")
     with engine.connect() as connection, guarded(connection, seconds=seconds):
         try:
-            with _names_alone(connection):
+            with names_alone(connection):
                 return list(connection.exec_driver_sql(query).scalars())
         except DBAPIError as error:
             raise query_error(error, seconds) from error
