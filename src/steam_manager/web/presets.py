@@ -10,7 +10,7 @@ from urllib.parse import quote, urlencode
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy.exc import DBAPIError
 
 from steam_manager.browse.grid import (
@@ -25,7 +25,7 @@ from steam_manager.browse.grid import (
 )
 from steam_manager.browse.sql import QueryError, check_fragment
 from steam_manager.organize.common import UserDataError, clean_name, seen_name
-from steam_manager.presets import GridPreset, PresetKind, find_preset
+from steam_manager.presets import ChartPreset, GridPreset, PresetKind, Ranking, find_preset
 from steam_manager.profiles import read_settings, save_settings
 from steam_manager.web.common import refused, served_profile
 
@@ -41,10 +41,27 @@ if TYPE_CHECKING:
     from steam_manager.profiles import Settings
     from steam_manager.web.common import WebProfile
 
-__all__ = ["GridState", "grid_state", "preset_menu", "preset_routes"]
+__all__ = [
+    "GridState",
+    "Opened",
+    "grid_state",
+    "open_fields",
+    "open_preset",
+    "preset_menu",
+    "preset_routes",
+]
+
+type _Preset = GridPreset | ChartPreset | Ranking
+"""A preset of any kind."""
 
 _STAYS: Final = "{} comes with steam-manager, so it stays as it is"
 """Why a built-in preset isn't renamed or deleted."""
+_MODELS: Final[Mapping[PresetKind, type[GridPreset | ChartPreset | Ranking]]] = {
+    PresetKind.GRID: GridPreset,
+    PresetKind.CHART: ChartPreset,
+    PresetKind.RANKING: Ranking,
+}
+"""What each kind keeps."""
 
 
 class _Change(BaseModel):
@@ -63,8 +80,8 @@ class _Change(BaseModel):
 class _Saving(_Change):
     """A preset to save."""
 
-    preset: GridPreset
-    """What it keeps."""
+    preset: dict[str, object]
+    """What it keeps, read by its kind."""
     replace: bool = False
     """Whether it is the open preset, which must still exist: *Save*, rather than *Save as*."""
     apply: bool = False
@@ -97,6 +114,17 @@ class GridState(NamedTuple):
     """The address's columns, which Apply carries on with a preset open; none without one."""
 
 
+class Opened(NamedTuple):
+    """A page's fields, from its address and the preset it opens."""
+
+    preset: str | None
+    """The open preset's name, or ``None``."""
+    fields: dict[str, str]
+    """Each field, the address's, else the preset's."""
+    changed: bool
+    """Whether the address asks for something other than the open preset."""
+
+
 def _lines(text: str) -> str:
     """
     Read SQL as a text box sends it: lines end in LF, whatever ended them there.
@@ -107,80 +135,164 @@ def _lines(text: str) -> str:
     return text.replace("\r\n", "\n").strip()
 
 
-def _address(steamid: int, report: str, name: str | None = None) -> str:
+def _address(steamid: int, kind: PresetKind, report: str, name: str | None = None) -> str:
     """
-    Write the address of a grid, with a preset open or none.
+    Write the address of the page a preset opens on, with it open or none.
 
     :param steamid: The profile's SteamID64.
+    :param kind: What the preset keeps: a grid's, a chart's, or the wishlist's ranking.
     :param report: The table or report.
     :param name: The preset, or ``None``.
     :return: The address, the report and the preset encoded whole.
     """
-    grid = f"/p/{steamid}/grid/{quote(report, safe='')}"
-    return grid if name is None else f"{grid}?{urlencode({'preset': name})}"
+    pages = {PresetKind.GRID: "grid/", PresetKind.CHART: "chart/", PresetKind.RANKING: ""}
+    on = (
+        f"/p/{steamid}/{pages[kind]}{quote(report, safe='')}"
+        if pages[kind]
+        else f"/p/{steamid}/ranking"
+    )
+    return on if name is None else f"{on}?{urlencode({'preset': name})}"
 
 
-def _built_in(report: str, name: str) -> str | None:
+def _built_in(kind: PresetKind, report: str, name: str) -> str | None:
     """
     Find the built-in preset a name is, in any case and spacing.
 
+    :param kind: What the preset keeps; only a grid's come built in.
     :param report: The table or report.
     :param name: The name.
     :return: The built-in preset's name, or ``None``.
     """
     seen = seen_name(name)
-    return next((found for found in BUILT_IN.get(report, {}) if seen_name(found) == seen), None)
+    built = BUILT_IN.get(report, {}) if kind is PresetKind.GRID else {}
+    return next((found for found in built if seen_name(found) == seen), None)
 
 
-def _new_name(report: str, text: str) -> str:
+def _new_name(kind: PresetKind, report: str, text: str) -> str:
     """
     Read a name a preset is to take.
 
+    :param kind: What the preset keeps.
     :param report: The table or report.
     :param text: The name typed.
     :return: It without the spaces around it.
     :raise UserDataError: When it is empty, holds a control character, or is a built-in's.
     """
     name = clean_name(text, "preset")
-    if (built := _built_in(report, name)) is not None:
+    if (built := _built_in(kind, report, name)) is not None:
         message = f"{built} comes with steam-manager: save it under another name"
         raise UserDataError(message)
     return name
 
 
-def _found(presets: Mapping[str, GridPreset], name: str, report: str) -> str:
+def _preset(kind: PresetKind, sent: Mapping[str, object]) -> _Preset:
     """
-    Find one of the user's presets that must still exist.
+    Read a preset as a page sends it, its SQL checked and its lines ending in LF.
 
-    :param presets: The user's presets of the grid.
+    :param kind: What it keeps.
+    :param sent: Its fields.
+    :return: The preset.
+    :raise UserDataError: When a field is missing or unknown, naming each, but not what was sent.
+    :raise steam_manager.browse.sql.QueryError: When its SQL isn't one balanced fragment.
+    """
+    try:
+        preset = _MODELS[kind].model_validate(sent)
+    except ValidationError as error:
+        failures = error.errors(include_url=False, include_context=False, include_input=False)
+        problems = "; ".join(
+            f"body.preset.{'.'.join(map(str, failure['loc']))}: {failure['msg']}"
+            for failure in failures
+        )
+        raise UserDataError(problems) from error
+    if isinstance(preset, Ranking):
+        return preset.model_copy(
+            update={"by": _lines(check_fragment(preset.by, what="the order"))}
+        )
+    update: dict[str, object] = {
+        "where": _lines(check_fragment(preset.where, what="the filter")),
+        "order": _lines(check_fragment(preset.order, what="the order")),
+    }
+    if isinstance(preset, GridPreset):
+        update["columns"] = tuple(dict.fromkeys(preset.columns))
+    return preset.model_copy(update=update)
+
+
+def open_preset[P](presets: Mapping[str, P], name: str, report: str) -> tuple[str, P]:
+    """
+    Find a preset a page opens, or one of the user's that a change names.
+
+    :param presets: The presets of the page's kind and report.
     :param name: Its name, in any case.
     :param report: The table or report.
-    :return: Its name as kept.
+    :return: Its name as kept, and the preset.
     :raise HTTPException: 404, naming the presets there are, when none has that name.
     """
     try:
-        return find_preset(presets, name, report=report)[0]
+        return find_preset(presets, name, report=report)
     except UserDataError as error:
         raise HTTPException(404, str(error)) from error
 
 
+def open_fields(
+    presets: Mapping[str, BaseModel], report: str, address: Mapping[str, str], keys: Sequence[str]
+) -> Opened:
+    """
+    Read a page's fields from its address, those it leaves out from the preset it opens.
+
+    :param presets: The presets of the page's kind and report.
+    :param report: The table or report.
+    :param address: The address's query; ``preset`` names the preset to open.
+    :param keys: The fields, each named as the address and the preset name it.
+    :return: The fields, and the preset.
+    :raise HTTPException: 404, naming the presets there are, when the preset isn't one.
+    """
+    if (asked := address.get("preset")) is None:
+        return Opened(None, {key: address.get(key, "") for key in keys}, changed=False)
+    name, preset = open_preset(presets, asked, report)
+    saved = preset.model_dump()
+    fields = {key: address.get(key, saved[key]) for key in keys}
+    return Opened(name, fields, any(_lines(fields[key]) != _lines(saved[key]) for key in keys))
+
+
+def _kept(settings: Settings, kind: PresetKind) -> Mapping[str, Mapping[str, _Preset]]:
+    """
+    Read the user's presets of one kind.
+
+    :param settings: The profile's settings.
+    :param kind: What they keep.
+    :return: Them, by report, then by name.
+    """
+    match kind:
+        case PresetKind.GRID:
+            return settings.grid_presets
+        case PresetKind.CHART:
+            return settings.chart_presets
+        case PresetKind.RANKING:
+            return settings.ranking_presets
+
+
 def _store(
-    folder: Path, settings: Settings, report: str, presets: Mapping[str, GridPreset]
+    folder: Path,
+    settings: Settings,
+    kind: PresetKind,
+    report: str,
+    presets: Mapping[str, _Preset],
 ) -> None:
     """
-    Write a grid's presets into the settings, leaving the grid out when it has none.
+    Write a report's presets of one kind into the settings, leaving it out when it has none.
 
     :param folder: The profile's folder.
     :param settings: The settings, read under the lock.
+    :param kind: What they keep.
     :param report: The table or report.
     :param presets: Its presets, by name.
     """
-    every = dict(settings.grid_presets)
+    every = dict(_kept(settings, kind))
     if presets:
         every[report] = frozendict(presets)
     else:
         every.pop(report, None)
-    save_settings(folder, settings.model_copy(update={"grid_presets": frozendict(every)}))
+    save_settings(folder, settings.model_copy(update={f"{kind}_presets": frozendict(every)}))
 
 
 def _gone(engine: Engine, name: str, preset: GridPreset) -> str:
@@ -262,10 +374,7 @@ def grid_state(  # the page's address, and what it reads it against
         return GridState(
             where or "", order or "", shown, None, changed=False, notice="", carried=()
         )
-    try:
-        found, chosen = find_preset(grid_presets(settings, name), preset, report=name)
-    except UserDataError as error:
-        raise HTTPException(404, str(error)) from error
+    found, chosen = open_preset(grid_presets(settings, name), preset, name)
     state = (
         _lines(chosen.where if where is None else where),
         _lines(chosen.order if order is None else order),
@@ -280,30 +389,42 @@ def grid_state(  # the page's address, and what it reads it against
     return GridState(*state, found, changed=state != saved, notice=notice, carried=asked or ())
 
 
-def preset_menu(
-    steamid: int, settings: Settings, report: str, *, opened: str | None, changed: bool
+def preset_menu(  # the page, and what it shows
+    steamid: int,
+    settings: Settings,
+    kind: PresetKind,
+    report: str,
+    *,
+    opened: str | None,
+    changed: bool,
+    savable: bool = True,
 ) -> dict[str, object]:
     """
-    Gather what a grid's preset menu offers.
+    Gather what a page's preset menu offers.
 
     :param steamid: The profile's SteamID64.
     :param settings: The profile's settings.
+    :param kind: What the page's presets keep.
     :param report: The table or report.
     :param opened: The open preset's name, or ``None``.
     :param changed: Whether the page shows something other than it.
+    :param savable: Whether the page shows something to save: a chart drawn, a ranking previewed.
     :return: The template's ``menu``.
     """
-    built = BUILT_IN.get(report, {})
-    yours = [each for each in grid_presets(settings, report) if each not in built]
+    built = BUILT_IN.get(report, {}) if kind is PresetKind.GRID else {}
+    yours = sorted(_kept(settings, kind).get(report, {}), key=str.casefold)
     return {
-        "kind": PresetKind.GRID,
+        "kind": kind,
         "report": report,
         "opened": opened,
         "changed": changed,
+        "savable": savable,
         "yours_open": opened is not None and opened not in built,
-        "none": _address(steamid, report),
-        "built_in": [(each, _address(steamid, report, each)) for each in built],
-        "yours": [(each, _address(steamid, report, each)) for each in yours],
+        "none": _address(steamid, kind, report),
+        "built_in": [(each, _address(steamid, kind, report, each)) for each in built],
+        "yours": [
+            (each, _address(steamid, kind, report, each)) for each in yours if each not in built
+        ],
         "routes": {
             route: f"/p/{steamid}/presets/{route}" for route in ("save", "rename", "delete")
         },
@@ -326,59 +447,55 @@ def preset_routes(
     @app.post("/p/{steamid}/presets/save")
     def save(steamid: int, asked: _Saving) -> Response:
         try:
-            name = _new_name(asked.report, asked.name)
-            preset = GridPreset(
-                where=_lines(check_fragment(asked.preset.where, what="the filter")),
-                order=_lines(check_fragment(asked.preset.order, what="the order")),
-                columns=tuple(dict.fromkeys(asked.preset.columns)),
-            )
+            name = _new_name(asked.kind, asked.report, asked.name)
+            preset = _preset(asked.kind, asked.preset)
         except (UserDataError, QueryError) as error:
             return refused(error)
         with saving:
             # Found under the lock a removal takes it out under, as a settings save finds it.
             profile = served_profile(served, steamid, asked.report)
             settings = read_settings(profile.folder)
-            kept = dict(settings.grid_presets.get(asked.report, {}))
+            kept = dict(_kept(settings, asked.kind).get(asked.report, {}))
             seen = seen_name(name)
             taken = next((each for each in kept if seen_name(each) == seen), None)
             if asked.replace:
-                name = _found(kept, name, asked.report)
+                name = open_preset(kept, name, asked.report)[0]
             elif taken is not None and not asked.apply:
                 return JSONResponse({"question": f"Replace the preset {taken}?"})
             kept = {each: value for each, value in kept.items() if seen_name(each) != seen}
-            _store(profile.folder, settings, asked.report, {**kept, name: preset})
-        return JSONResponse({"go": _address(steamid, asked.report, name)})
+            _store(profile.folder, settings, asked.kind, asked.report, {**kept, name: preset})
+        return JSONResponse({"go": _address(steamid, asked.kind, asked.report, name)})
 
     @app.post("/p/{steamid}/presets/rename")
     def rename(steamid: int, asked: _Renaming) -> Response:
-        if (built := _built_in(asked.report, asked.name)) is not None:
+        if (built := _built_in(asked.kind, asked.report, asked.name)) is not None:
             return refused(UserDataError(_STAYS.format(built)))
         try:
-            new = _new_name(asked.report, asked.new)
+            new = _new_name(asked.kind, asked.report, asked.new)
         except UserDataError as error:
             return refused(error)
         with saving:
             profile = served_profile(served, steamid, asked.report)
             settings = read_settings(profile.folder)
-            kept: Mapping[str, GridPreset] = settings.grid_presets.get(asked.report, {})
-            old = _found(kept, asked.name, asked.report)
+            kept = _kept(settings, asked.kind).get(asked.report, {})
+            old = open_preset(kept, asked.name, asked.report)[0]
             seen = seen_name(new)
             taken = next((each for each in kept if seen_name(each) == seen and each != old), None)
             if taken is not None:
                 return refused(UserDataError(f"{asked.report} has a preset {taken!r} already"))
             renamed = {(new if each == old else each): value for each, value in kept.items()}
-            _store(profile.folder, settings, asked.report, renamed)
-        return JSONResponse({"go": _address(steamid, asked.report, new)})
+            _store(profile.folder, settings, asked.kind, asked.report, renamed)
+        return JSONResponse({"go": _address(steamid, asked.kind, asked.report, new)})
 
     @app.post("/p/{steamid}/presets/delete")
     def delete(steamid: int, asked: _Change) -> Response:
-        if (built := _built_in(asked.report, asked.name)) is not None:
+        if (built := _built_in(asked.kind, asked.report, asked.name)) is not None:
             return refused(UserDataError(_STAYS.format(built)))
         with saving:
             profile = served_profile(served, steamid, asked.report)
             settings = read_settings(profile.folder)
-            kept: Mapping[str, GridPreset] = settings.grid_presets.get(asked.report, {})
-            old = _found(kept, asked.name, asked.report)
+            kept = _kept(settings, asked.kind).get(asked.report, {})
+            old = open_preset(kept, asked.name, asked.report)[0]
             left = {each: value for each, value in kept.items() if each != old}
-            _store(profile.folder, settings, asked.report, left)
-        return JSONResponse({"go": _address(steamid, asked.report)})
+            _store(profile.folder, settings, asked.kind, asked.report, left)
+        return JSONResponse({"go": _address(steamid, asked.kind, asked.report)})

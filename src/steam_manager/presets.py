@@ -18,6 +18,10 @@ class PresetKind(StrEnum):
 
     GRID = "grid"
     """A grid's filter, sort and columns, in ``grid_presets``."""
+    CHART = "chart"
+    """A chart, in ``chart_presets``."""
+    RANKING = "ranking"
+    """A ranking of the wishlist, in ``ranking_presets`` under ``v_wishlist``."""
 
 
 class GridPreset(BaseModel):

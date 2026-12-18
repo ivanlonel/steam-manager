@@ -56,9 +56,14 @@
         {% endfor %}
       </select>
     </div>
+    {% if menu.opened is not none %}<input type="hidden" name="preset" value="{{ menu.opened }}">{% endif %}
     <button type="submit">Apply</button>
   </form>
-  <p><a href="{{ grid }}">Grid</a></p>
+  <div class="menus">
+    <a href="{{ grid }}">Grid</a>
+    {% include "presets.html" %}
+  </div>
+  <p id="error" role="alert"></p>
   {% if refusal %}<p class="refusal">{{ refusal }}</p>{% endif %}
   {% if chart %}
   <figure>
