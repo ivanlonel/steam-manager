@@ -1588,6 +1588,10 @@ The builder's calls, where the owner set no value:
       own page, which apps the featured creators' home pages show beside this one and why the
       first: declared and not stored, named in the loader so a sync stops reporting them; a
       field Steam adds inside a featured app is still reported.
+  - seen on 2026-12-18, more hints of the same kind, declared and not stored as those are:
+    - `basic_info.featured_creator_home_sort`, Steam's code for how the featured apps are
+      ordered (1 or 2 on every one seen);
+    - each featured app's `creator_clan_account_id`, the creator page that features it.
 
 ### Transport
 

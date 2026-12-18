@@ -97,6 +97,8 @@ class FeaturedApp(SteamModel):
 
     appid: int | None = None
     """The app."""
+    creator_clan_account_id: int | None = None
+    """The creator page that features it (seen first on 2026-12-18)."""
 
 
 class BasicInfo(SteamModel):
@@ -120,6 +122,11 @@ class BasicInfo(SteamModel):
     """
     The apps the featured creators' home pages show beside it (seen first on 2026-12-09). Not
     stored: a hint for Steam's own page.
+    """
+    featured_creator_home_sort: int | None = None
+    """
+    Steam's code for how those apps are ordered (seen first on 2026-12-18). Not stored: a hint
+    for Steam's own page.
     """
     featured_creator_home_first_app_reason: int | None = None
     """

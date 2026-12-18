@@ -56,6 +56,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Web interface: a bar chart of a number column labels each bar with every digit, so two close values no longer share a label.
 - Web interface: error messages are readable in dark mode.
 - Web interface: a table you added to the database, with a text column named as a report's list, such as `tags`, filters that column as text instead of failing.
+- Sync: two hints Steam began sending on 2026-12-18 for its own store page, `basic_info.featured_creator_home_sort` and each featured app's `creator_clan_account_id`, are read and not stored, so a sync no longer reports them as unknown fields.
 
 ## [0.3.0] - 2026-12-14
 
