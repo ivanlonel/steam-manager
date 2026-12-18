@@ -128,7 +128,8 @@ those with none. To keep those too, write `"tracking_status" IS NOT 'played'` in
 
 **Columns**, above the grid, lists every column. A tick shows a column and no tick hides it, and
 **Up** and **Down** move it; dragging a header moves it too. Each change is kept in the profile's
-`settings.json`, under `columns`, and the grid opens with it next time. Hiding every column
+`settings.json`, under `columns`, and the grid opens with it next time; with a preset open, the
+change stays in the page's address instead, until **Save** ([Presets](#presets)). Hiding every column
 returns the grid to its default columns. A page holds only the shown columns, so showing one
 reads the page again, which clears the ticks and says so.
 
@@ -162,6 +163,46 @@ The page's address holds the whole chart: bookmark it, or send it to yourself, a
 chart again from the database as it is then. **Grid** goes back to the grid with the same boxes.
 A chart runs under the same guard and 10-second limit as a page, and its refusals show under the
 form, such as `name isn't a number column: a histogram needs one`.
+
+## Presets
+
+A preset keeps what a page shows under a name, to open it again: a grid's WHERE, ORDER BY and
+columns, a whole chart, or a ranking of the wishlist. Grids, charts and rankings keep theirs apart,
+so a grid's preset and a chart's of the same name are two. The profile keeps them in
+`settings.json` ([The settings file](profiles.md#the-settings-file)).
+
+**Preset**, beside **Chart** above a grid, lists them: **No preset**, the presets that come with
+steam-manager, then yours. A link opens one; its address ends in `?preset=` and the name, and a
+bookmark of it opens the preset as it is then. `v_games` brings four:
+
+| Preset   | The apps it keeps                                   |
+| -------- | --------------------------------------------------- |
+| Owned    | The games the account owns, with their play times   |
+| Ignored  | The apps the account ignores, and why               |
+| Followed | The apps the account follows                        |
+| Tracked  | The apps with a tracking status or on a custom list |
+
+A preset opened fills the boxes and the columns. **Apply**, a header filter, a header click, and
+showing, hiding or moving a column keep it open and mark it `(changed)`; nothing is saved until
+**Save**, which puts what the page shows in the open preset. Type a name and **Save as** to save
+the page under it, which asks before it replaces a preset of that name, whatever its case and
+spaces. **Rename** and **Delete** change the open preset. The presets that come with steam-manager
+can't be changed, renamed or deleted, only saved under another name. **Save** says
+`apply the filter first` while a box holds something not applied yet.
+
+A preset renamed or deleted meanwhile, such as in another tab, is said to be gone when its link,
+**Save**, **Rename** or **Delete** is used, with the names of those there are. A column the preset
+shows that the grid no longer has is left out, and the page says which; so is a column that its
+WHERE or ORDER BY names in double quotes, which SQLite would otherwise read as text. Back to a page
+asks the server for it again, so that its menu is never older than the presets.
+
+The Chart page and the Ranking page have the same menu, and **Save as** there once a chart is
+drawn or a ranking previewed. A field the address gives wins over the preset's. Without a preset,
+the Ranking page opens with the last ranking you sent, as before, and **Send to Steam** makes the
+one sent the last, whichever preset it came from.
+
+`export`, `wishlist rank` and `wishlist category match` take a preset by its name with `--preset`
+([Steam writes](steam-writes.md)); saving, renaming and deleting one happen here.
 
 ## Organizing apps
 

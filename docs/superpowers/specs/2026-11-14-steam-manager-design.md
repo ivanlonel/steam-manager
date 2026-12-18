@@ -1070,6 +1070,15 @@ The builder's calls (2026-12-17):
 - `export --preset` runs the preset as the grid does, allowed only to read, but without the grid's time limit, as an export
   of every row has none. A column the preset names that the report no longer has is left out, with a warning on standard
   error; SQLite would otherwise write the column's name in every row.
+- In the browser, a preset opens from a link, `?preset=<name>`, and a field the address gives wins over the preset's, which
+  the menu then marks `(changed)`. With a preset open, a change of the grid's columns goes in the address, not in the profile.
+- *Save* keeps the open preset's name; *Save as* asks before it replaces one of that name; *Rename* refuses a name another
+  preset has; a built-in preset refuses each. The Chart and Ranking pages offer *Save as* once a chart is drawn or a ranking
+  previewed.
+- A preset gone answers 404 with the names there are. A column the preset shows that the grid lacks is left out and named, as
+  is a double-quoted name its SQL uses that no column has.
+- Back to a page with a preset menu that the browser kept in memory reloads it, so that the menu is never older than the
+  presets. A report left without presets leaves the file.
 
 ### Later milestones
 
