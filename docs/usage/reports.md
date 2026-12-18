@@ -14,24 +14,9 @@ Signed in, `wishlist_categories` lists the wishlist categories each app is in.
 `v_wishlist_category_size`
 : Each wishlist category's name and how many apps it holds. Signed in.
 
-`v_owned`
-: Every app in the library, family-shared ones included, with the same store data, its play times
-in minutes, when it was last played, and whether it is private. Signed in.
-
 `v_achievement_status`
 : Each owned app's name and achievements: how many are unlocked, the share, and whether all are.
 Signed in.
-
-`v_ignored`
-: Every app the account ignores in the store, why (`not interested` or `owned elsewhere`), and the
-same store data. Signed in.
-
-`v_followed`
-: Every app the account follows, with the same store data.
-
-`v_tracked`
-: Every app you gave a tracking status or put in a custom list, with the same store data. An app
-no sync has fetched yet is there too, its store data blank until one does.
 
 `v_applied_tags`
 : Every tag you applied to an app in the store, or reported as wrong there, a row per app and tag.
@@ -50,7 +35,12 @@ heaviest first, the ones you applied, its genres, store categories and content d
 interface, full audio and subtitles, its wishlist categories, its best offer's discounts, its publishers,
 developers, franchises and manufacturers, its demos and playtests, what its age rating warns of, its Steam
 awards, and more. A game you own and never played shows 0 minutes, and an app you don't own a blank, so
-`owned AND playtime_forever = 0` finds the unplayed ones.
+`owned AND playtime_forever = 0` finds the unplayed ones. Four presets of it keep one list each:
+*Owned*, the library, family-shared games included; *Ignored*, the apps the account ignores in the
+store, and why; *Followed*, the apps it follows; and *Tracked*, the apps you gave a tracking status
+or put in a custom list, those no sync has fetched yet included. Open one from the web
+interface's **Preset** menu ([Presets](web.md#presets)), or export it with
+`export v_games --preset Owned`.
 
 `v_app_scores`
 : Every app's review summary, totals and scores.
@@ -63,7 +53,7 @@ outcome and what it lost ([Changing your lists on Steam](steam-writes.md#the-wri
 
 The reports show the home country's prices only, in its currency. `price` in `v_games` is the
 price before any discount. An app the home store doesn't sell shows no price, and in
-the lists' reports the store that described it, in `store_country`: prices from the fallback stores are in the database
+`v_wishlist` the store that described it, in `store_country`: prices from the fallback stores are in the database
 (`offer_price`), never in a report.
 
 ### Scores
@@ -84,8 +74,8 @@ the exact totals for the account apps, and `sync reviews --catalog-reviews` for 
 
 With Augmented Steam turned on ([Profiles](profiles.md#augmented-steam)), the `augmented_app`
 table holds each account app's HowLongToBeat times in minutes, its player peaks, its Metacritic
-users' and OpenCritic's scores, and its Widescreen Gaming Forum grades. `v_games`, `v_wishlist`,
-`v_owned`, `v_followed`, `v_ignored` and `v_tracked` show the times, peaks and scores:
+users' and OpenCritic's scores, and its Widescreen Gaming Forum grades. `v_games` and `v_wishlist`
+show the times, peaks and scores:
 
 | Column                  | What it holds                                          |
 | ----------------------- | ------------------------------------------------------ |
@@ -104,8 +94,8 @@ peaks, as its server sends them, and blanks for the rest. The grades and each si
 ### IGDB's time to beat
 
 With a Twitch app kept ([IGDB's time to beat](igdb.md)), the `igdb_app` table holds, for each
-app IGDB knows, the IGDB game its appid names and how long IGDB's users took to beat it. `v_games`, `v_wishlist`, `v_owned`, `v_followed`, `v_ignored`
-and `v_tracked` show it right after HowLongToBeat's times:
+app IGDB knows, the IGDB game its appid names and how long IGDB's users took to beat it. `v_games`
+and `v_wishlist` show it right after HowLongToBeat's times:
 
 | Column                    | What it holds                                                    |
 | ------------------------- | ---------------------------------------------------------------- |
@@ -124,8 +114,7 @@ times, and a time nobody submitted is blank: many games IGDB knows have no times
 
 The `itad_app` table holds, for each account app IsThereAnyDeal knows, its prices at the shops
 IsThereAnyDeal follows, in the home country's currency ([IsThereAnyDeal's prices](itad.md) says
-how a sync asks for them). `v_games`, `v_wishlist`, `v_owned`,
-`v_followed`, `v_ignored` and `v_tracked` show them right after Steam's prices:
+how a sync asks for them). `v_games` and `v_wishlist` show them right after Steam's prices:
 
 | Column                         | What it holds                                                         |
 | ------------------------------ | --------------------------------------------------------------------- |
@@ -155,8 +144,7 @@ home country changes, the prices show blank until a sync asks them for the new c
 
 ### Tracking statuses and custom lists
 
-`v_games`, `v_wishlist`, `v_owned`, `v_followed`, `v_ignored` and `v_tracked` show how you
-organized each app:
+`v_games` and `v_wishlist` show how you organized each app:
 
 | Column                    | What it holds                                                                  |
 | ------------------------- | ------------------------------------------------------------------------------ |
@@ -164,8 +152,8 @@ organized each app:
 | `tracking_status_changed` | The day you last changed it, as `YYYY-MM-DD`, on your own clock                |
 | `custom_lists`            | The custom lists it is in: a JSON array of their names, sorted, capitals first |
 
-An app you didn't organize shows blanks. The columns come last, except in `v_games`, where they
-follow `followed`, and in `v_tracked`, where they follow `name`. The tables behind them,
+An app you didn't organize shows blanks. The columns come last in `v_wishlist`, and follow
+`followed` in `v_games`. The tables behind them,
 `tracking_status`, `tracked_app`, `custom_list` and `custom_list_app`, hold your own data:
 nothing a sync fetches can rebuild them. [Tracking statuses and custom lists](tracking.md) says
 how to set them.

@@ -32,15 +32,13 @@ if TYPE_CHECKING:
     from steam_manager.db.reports.scores import Columns, Report
 
 __all__ = [
-    "history_and_players",
     "rank_order",
-    "scored_store_columns",
     "wishlist",
     "wishlist_category_size",
 ]
 
 
-def scored_store_columns(store: Store, home_country: str) -> Columns:
+def _scored_store_columns(store: Store, home_country: str) -> Columns:
     """
     Build the columns the notebook's wishlist and library tabs show after the app's name.
 
@@ -63,7 +61,7 @@ def scored_store_columns(store: Store, home_country: str) -> Columns:
     }
 
 
-def history_and_players(store: Store) -> Columns:
+def _history_and_players(store: Store) -> Columns:
     """
     Build the columns the notebook's wishlist and library tabs end with.
 
@@ -119,8 +117,8 @@ def wishlist(home_country: str) -> Report:
         "name": named.name,
         # The notebook made a column per category; one list holds any account's.
         "wishlist_categories": wishlist_categories(item.appid),
-        **scored_store_columns(store, home_country),
-        **history_and_players(store),
+        **_scored_store_columns(store, home_country),
+        **_history_and_players(store),
     }
     return store.report(columns, item, item.appid, home_country).order_by(*order)
 

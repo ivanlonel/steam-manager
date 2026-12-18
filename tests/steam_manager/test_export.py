@@ -142,8 +142,8 @@ def test_parquet_reads_back(engine: Engine) -> None:
     ("name", "column", "declared"),
     [
         ("v_games", "hltb_story_minutes", pyarrow.int64()),
-        ("v_owned", "bayes_avg", pyarrow.float64()),  # empty without a sign-in
-        ("v_owned", "name", pyarrow.string()),
+        ("v_achievement_status", "percentage", pyarrow.float64()),  # empty without a sign-in
+        ("v_achievement_status", "name", pyarrow.string()),
     ],
 )
 def test_parquet_types_a_column_no_row_fills(

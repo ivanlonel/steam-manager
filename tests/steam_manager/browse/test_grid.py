@@ -47,7 +47,7 @@ from steam_manager.presets import GridPreset
 from steam_manager.profiles import Settings
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from tests.steam_manager._database import first_opened
-from tests.steam_manager.db.reports._parity import report_database
+from tests.steam_manager.db.reports._parity import notebook_view, report_database
 from tests.steam_manager.db.reports._samples import OWNED as OWNED_APPS
 from tests.steam_manager.db.reports._samples import TRACKED
 
@@ -412,9 +412,9 @@ def test_grid_columns_of_the_reports(tmp_path: Path) -> None:
         column.name: column.kind
         for column in grid_columns(reader, "v_games", report=built["v_games"])
     }
-    owned = {
+    wishlist = {
         column.name: column.kind
-        for column in grid_columns(reader, "v_owned", report=built["v_owned"])
+        for column in grid_columns(reader, "v_wishlist", report=built["v_wishlist"])
     }
     app = {column.name: column.kind for column in grid_columns(reader, "app", report=None)}
     reader.dispose()
@@ -423,8 +423,8 @@ def test_grid_columns_of_the_reports(tmp_path: Path) -> None:
     assert games["price"] is ColumnKind.NUMBER
     assert games["name"] is ColumnKind.TEXT
     assert games["custom_lists"] is ColumnKind.LIST
-    assert owned["genres"] is ColumnKind.LIST
-    assert owned["store_categories"] is ColumnKind.LIST
+    assert wishlist["genres"] is ColumnKind.LIST
+    assert wishlist["store_categories"] is ColumnKind.LIST
     assert app["is_free"] is ColumnKind.FLAG
     assert list(games) == [
         column.name for column in reports(home_country="BR")["v_games"].selected_columns
@@ -784,49 +784,55 @@ def test_sorted_appids_refuses_unknown_names(listed: Engine) -> None:
         sorted_appids(listed, "nope", order="appid", ties="place")
 
 
-LISTS: Final[Sample] = {
+ACCOUNT: Final[Sample] = {
     **OWNED_APPS,  # 70 and 620
     "followed_app": [{"appid": 620}],
     "ignored_app": [{"appid": 70, "reason": "owned elsewhere"}],
-    **TRACKED,  # 620
-    "custom_list_app": [*TRACKED["custom_list_app"], {"custom_list": "Co-op", "appid": 999}],
     "playtime": [*OWNED_APPS["playtime"], {"appid": 625, "playtime_forever": 12}],  # not owned
 }
-"""Apps on each of the account's lists, and 999 in a custom list alone, which no sync fetched."""
+"""Apps on each of the account's lists that Steam keeps."""
+
+LISTS: Final[Sample] = {
+    **ACCOUNT,
+    **TRACKED,  # 620
+    "custom_list_app": [*TRACKED["custom_list_app"], {"custom_list": "Co-op", "appid": 999}],
+}
+"""Those, Portal 2 tracked, and 999 in a custom list alone, which no sync fetched."""
+
+NOTEBOOK_LISTS: Final = {"Owned": "v_owned", "Ignored": "v_ignored", "Followed": "v_followed"}
+"""The built-in presets that stand for one of the notebook's views, and that view."""
 
 
-def test_built_in_presets_keep_what_their_reports_listed(tmp_path: Path) -> None:
-    """Each built-in preset of v_games keeps the apps of the report it stands for, in its order."""
-    views = {
-        "Owned": "v_owned",
-        "Ignored": "v_ignored",
-        "Followed": "v_followed",
-        "Tracked": "v_tracked",
-    }
+def test_built_in_presets_keep_what_their_lists_hold(tmp_path: Path) -> None:
+    """Each built-in preset keeps the apps of the notebook's view, or of the user's tables."""
     with closing(report_database(tmp_path, LISTS, home_country="BR")) as connection:
         games = {
             name
             for (name,) in connection.execute("SELECT name FROM pragma_table_xinfo('v_games')")
         }
-        found = {}
-        for name, view in views.items():
-            preset = BUILT_IN["v_games"][name]
-            kept = select_text(
-                "v_games", columns=["appid"], where=preset.where, order=preset.order
-            )
-            listed = f"SELECT appid FROM {view}"  # noqa: S608  # the test's own names
-            found[name] = (
-                connection.execute(kept).fetchall(),
-                connection.execute(listed).fetchall(),
-            )
-            assert set(preset.columns) <= games, name
-
-    assert found == {
-        "Owned": ([(70,), (620,)],) * 2,
-        "Ignored": ([(70,)],) * 2,
-        "Followed": ([(620,)],) * 2,
-        "Tracked": ([(620,), (999,)],) * 2,
+        found = {
+            name: connection.execute(
+                select_text("v_games", columns=["appid"], where=preset.where, order=preset.order)
+            ).fetchall()
+            for name, preset in BUILT_IN["v_games"].items()
+        }
+        tracked = connection.execute(
+            "SELECT appid FROM tracked_app UNION SELECT appid FROM custom_list_app ORDER BY appid"
+        ).fetchall()
+    listed = {
+        name: {row["appid"] for row in notebook_view(view, ACCOUNT).rows}
+        for name, view in NOTEBOOK_LISTS.items()
     }
+
+    kept = {name: {appid for (appid,) in rows} for name, rows in found.items()}
+    assert kept == {**listed, "Tracked": {appid for (appid,) in tracked}}
+    assert found == {
+        "Followed": [(620,)],
+        "Ignored": [(70,)],
+        "Owned": [(70,), (620,)],
+        "Tracked": [(620,), (999,)],
+    }
+    assert all(set(preset.columns) <= games for preset in BUILT_IN["v_games"].values())
     assert set(BUILT_IN) == {"v_games"}
 
 

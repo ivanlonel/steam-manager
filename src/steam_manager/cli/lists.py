@@ -173,7 +173,7 @@ class _Lists:
 
         The file needs ``appid``, and ``custom_list`` (a row per list an app is in, as an
         export of ``custom_list_app`` has it) or ``custom_lists`` (a JSON array of names, as
-        an export of ``v_tracked`` has it); other columns are ignored. A list the file leaves
+        an export of ``v_games`` has it); other columns are ignored. A list the file leaves
         out is kept, empty, and one it names that doesn't exist is created.
 
         :param file: The CSV file, UTF-8, separated by commas, semicolons or tabs.

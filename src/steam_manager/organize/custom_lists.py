@@ -239,7 +239,7 @@ def members(engine: Engine, name: str) -> list[tuple[int, str | None]]:
 
 def _names_in(cell: str) -> list[str] | None:
     """
-    Read the lists a ``custom_lists`` cell names, as ``v_tracked`` writes them.
+    Read the lists a ``custom_lists`` cell names, as ``v_games`` writes them.
 
     :param cell: A JSON array of names.
     :return: The names, without surrounding spaces and empty ones, or ``None`` when the cell
@@ -261,7 +261,7 @@ def _row_names(cell: str, line: int, problems: MutableSequence[str], *, arrays: 
     :param cell: The row's list cell, without the spaces around it.
     :param line: The line the row starts on.
     :param problems: Where a bad row's ``line <n>: <why>`` goes.
-    :param arrays: Whether the cell is a JSON array of names, as ``v_tracked`` has it.
+    :param arrays: Whether the cell is a JSON array of names, as ``v_games`` has it.
     :return: The names, or none when the row names no list or is bad.
     """
     if not cell:
@@ -281,7 +281,7 @@ def read_import(path: Path) -> dict[str, frozenset[int]]:
 
     The file has an ``appid`` column, and either ``custom_list``, a row per membership, as an
     export of ``custom_list_app`` has it, or ``custom_lists``, a JSON array of names per app, as
-    an export of ``v_tracked`` has it. Other columns are ignored, and a row naming no list is
+    an export of ``v_games`` has it. Other columns are ignored, and a row naming no list is
     skipped.
 
     :param path: The file.
@@ -297,7 +297,7 @@ def read_import(path: Path) -> dict[str, frozenset[int]]:
         if needed not in table.header:
             message = (
                 f"{path} has no column {needed}; it needs appid and custom_list,"
-                " or custom_lists as v_tracked has it"
+                " or custom_lists as v_games has it"
             )
             raise ImportFileError(message)
     found: dict[str, set[int]] = {}

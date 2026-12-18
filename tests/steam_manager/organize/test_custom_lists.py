@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final
 import pytest
 from sqlalchemy import insert
 
+from steam_manager.browse.grid import BUILT_IN
 from steam_manager.db.reports import create_views
 from steam_manager.db.schema.apps import App
 from steam_manager.export import Format, export
@@ -274,17 +275,21 @@ def test_replacing_lists_with_what_they_hold_changes_nothing(engine: Engine) -> 
 
 
 def test_a_tracked_export_imports_both(engine: Engine, tmp_path: Path) -> None:
-    """One export of v_tracked gives the statuses and, through custom_lists, the memberships."""
+    """The Tracked preset's export gives the statuses and the memberships, which change nothing."""
     create_views(engine, home_country="BR")
     statuses.give(engine, "playing", [620], date(2026, 12, 8))
     custom_lists.create(engine, "Co-op")
-    custom_lists.add(engine, "Co-op", [620, 440])
+    custom_lists.add(engine, "Co-op", [620, 440, 999_999_001])  # the last, no sync fetched
     path = tmp_path / "tracked.csv"
     with path.open("wb") as stream:
-        export(engine, "v_tracked", Format.CSV, stream)
+        export(engine, "v_games", Format.CSV, stream, preset=BUILT_IN["v_games"]["Tracked"])
 
-    assert statuses.read_import(path) == {620: "playing"}
-    assert custom_lists.read_import(path) == {"Co-op": frozenset({440, 620})}
+    tracked = statuses.read_import(path)
+    wanted = custom_lists.read_import(path)
+    assert tracked == {620: "playing"}
+    assert wanted == {"Co-op": frozenset({440, 620, 999_999_001})}
+    assert statuses.changes(engine, tracked) == Changes()
+    assert custom_lists.changes(engine, wanted) == Changes()
 
 
 def test_lists_of_reads_an_apps_lists(engine: Engine) -> None:

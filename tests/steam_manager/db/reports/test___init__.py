@@ -50,6 +50,25 @@ def test_views_are_replaced_and_others_kept(tmp_path: Path) -> None:
     assert "v_mine" in views
 
 
+def test_the_retired_reports_views_go_and_the_users_stay(tmp_path: Path) -> None:
+    """The views of v_owned, v_ignored, v_followed and v_tracked go; the user's own view stays."""
+    engine = open_database(tmp_path / "steam.sqlite")
+    SteamBase.metadata.create_all(engine)
+    upgrade_user_tables(engine)
+    create_views(engine, home_country="BR")
+    with engine.begin() as connection:
+        for name in ("v_owned", "v_ignored", "v_followed", "v_tracked", "v_mine"):
+            connection.exec_driver_sql(f"CREATE VIEW IF NOT EXISTS {name} AS SELECT 1 AS appid")
+
+    create_views(engine, home_country="BR")
+
+    with engine.connect() as connection:
+        views = set(inspect(connection).get_view_names())
+    engine.dispose()
+    assert not views & {"v_owned", "v_ignored", "v_followed", "v_tracked"}
+    assert views == {*reports(home_country="BR"), "v_mine"}
+
+
 def _declared(path: Path, view: str) -> dict[str, str]:
     """
     Read the type SQLite declares for each column of a view.

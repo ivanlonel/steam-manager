@@ -53,7 +53,6 @@ __all__ = [
     "json_rows",
     "outside_columns",
     "rating_descriptors",
-    "related_ids",
     "store_categories",
     "store_columns",
     "tracking_columns",
@@ -353,7 +352,7 @@ def active_discounts(store: Store, home_country: str) -> ColumnElement[Any]:
     )
 
 
-def related_ids(app: type[App], kind: str) -> ColumnElement[Any]:
+def _related_ids(app: type[App], kind: str) -> ColumnElement[Any]:
     """
     List the apps of one kind an app points at, as JSON.
 
@@ -652,7 +651,7 @@ def store_columns(store: Store, home_country: str) -> dict[str, SQLColumnExpress
         "vr_support.vrhmd_only": a.vr_vrhmd_only,
         "demos": _demos(a, "demo"),
         "parent_appid": a.parent_appid,
-        "dlc_parent_appids": related_ids(a, "dlc_parent"),
+        "dlc_parent_appids": _related_ids(a, "dlc_parent"),
         "standalone_demos": _demos(a, "standalone_demo"),
         "playtests": _playtests(a),
         "related_f2p.appid": _related_field(a, "related_f2p", AppRelated.related_appid),
