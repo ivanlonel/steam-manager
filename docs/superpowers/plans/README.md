@@ -204,7 +204,7 @@ The owner's order (2026-12-17):
 | Part | Stage                                                                                                            | Pull request |
 | ---: | ---------------------------------------------------------------------------------------------------------------- | ------------ |
 |    1 | `v_games` lists every account app and holds every fact of the account's lists, then four of milestone 4's minors | #105         |
-|    2 | Presets, and the commands that take one                                                                          |              |
+|    2 | Presets, and the commands that take one                                                                          | #106         |
 |    3 | Presets in the browser: grids, charts and rankings                                                               |              |
 |    4 | Built-in presets in place of `v_owned`, `v_ignored`, `v_followed` and `v_tracked`                                |              |
 |    5 | The v0.4.0 release                                                                                               |              |
@@ -260,6 +260,18 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
+
+**Presets, part 2**
+
+- A hand-edited settings file can hold presets whose names differ only in case, or a user preset `owned` beside the
+  built-in *Owned*: one of each pair is listed but never reached. Refuse such a file, or read them by `seen_name`.
+- `export nope --preset x` says `nope has no preset` rather than naming the unknown table: check the name first.
+- No test exports a preset to Parquet.
+- A hand-edited preset's columns: a repeat gives CSV the column twice and JSON or Parquet once, a column in other capitals
+  is dropped, and with every column gone the export holds them all after the warnings.
+- `wishlist rank --preset`'s refusal says `v_wishlist has no preset` and lists the rankings alone: say "no ranking".
+- The spec's `match` line reads `--preset` as a form of its own; `_preset`, `_to_stdout` and `category_match` each miss a
+  `:raise:` line.
 
 **Presets, part 1**
 

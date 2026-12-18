@@ -70,7 +70,7 @@ why. The web interface adds and removes profiles too
 ## The settings file
 
 `profile add` writes `settings.json`. Afterwards only a ranking of the wishlist changes it, by `wishlist rank` or the web interface's Ranking
-page, to keep the ranking sent: edit the rest on the profile's page in the web interface ([A profile's page](web.md#a-profiles-page)), or with any text editor,
+page, to keep the ranking sent, and the presets saved in the web interface: edit the rest on the profile's page in the web interface ([A profile's page](web.md#a-profiles-page)), or with any text editor,
 and the next command reads it. A typical file:
 
 ```json
@@ -129,6 +129,12 @@ brings.
 `ranking`
 : How the wishlist was last ranked, as `{"by": "wilson_score DESC", "keep": "1-20"}`: `wishlist rank`
 and the Ranking page start from it ([Ranking the wishlist](steam-writes.md#ranking-the-wishlist)). Absent before the first.
+
+`grid_presets`, `chart_presets` and `ranking_presets`
+: The presets saved in the web interface ([Presets](web.md#presets)), by table or report and then by
+name: a grid's as `{"where": "owned", "order": "name", "columns": ["appid", "name"]}`, a chart's with
+the fields of its address, and a ranking's, under `v_wishlist`, as `ranking` has it. Each is absent
+while it holds none, and the presets that come with steam-manager aren't in the file.
 
 ## Maximum ages
 
