@@ -19,6 +19,7 @@ from steam_manager.cli import (
     igdb,
     itad,
     lists,
+    notion,
     profile,
     signin,
     sync,
@@ -48,6 +49,7 @@ __all__ = [
     "lists",
     "main",
     "make_app",
+    "notion",
     "output",
     "profile",
     "signin",
@@ -72,8 +74,8 @@ def make_app(
     :param environ: The environment, such as :data:`os.environ`.
     :param connect: Opens the transport to Steam.
     :param now: Tells the time, in UTC.
-    :param credentials: Opens the system's credential store, where sign-ins, Twitch apps and
-        IsThereAnyDeal keys are kept.
+    :param credentials: Opens the system's credential store, where sign-ins, Twitch apps,
+        IsThereAnyDeal keys and Notion tokens are kept.
     :param read_secret: Asks the user for a secret after a prompt, without showing it.
     :return: The app; calling it runs the command its tokens name.
     """
@@ -86,7 +88,8 @@ def make_app(
         default_parameter=Parameter(negative_bool=(), negative_iterable=()),
     )
     app.command(profile.commands(context))
-    for module in (database, signin, sync, tracking, lists, export, igdb, itad, web, writes):
+    modules = (database, signin, sync, tracking, lists, export, igdb, itad, notion, web, writes)
+    for module in modules:
         module.register(app, context)
     return app
 

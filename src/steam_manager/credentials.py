@@ -1,4 +1,4 @@
-"""Keep a profile's sign-in in the system's credential store, and nowhere else."""
+"""Keep a profile's sign-in and keys in the system's credential store, and nowhere else."""
 
 import json
 from contextlib import nullcontext
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 __all__ = [
     "IGDB_SERVICE",
     "ITAD_SERVICE",
+    "NOTION_SERVICE",
     "SERVICE",
     "CredentialStoreError",
     "Credentials",
@@ -34,13 +35,16 @@ __all__ = [
     "check_token",
     "forget",
     "forget_itad_key",
+    "forget_notion_token",
     "forget_twitch_app",
     "keep",
     "recall",
     "recall_itad_key",
+    "recall_notion_token",
     "recall_twitch_app",
     "remember",
     "remember_itad_key",
+    "remember_notion_token",
     "remember_twitch_app",
 ]
 
@@ -50,8 +54,11 @@ IGDB_SERVICE: Final = "steam-manager-igdb"
 """The service every Twitch app belongs to; its user name is the profile's SteamID64."""
 ITAD_SERVICE: Final = "steam-manager-itad"
 """The service every IsThereAnyDeal key belongs to; its user name is the profile's SteamID64."""
+NOTION_SERVICE: Final = "steam-manager-notion"
+"""The service every Notion token belongs to; its user name is the profile's SteamID64."""
 _TWITCH_APP: Final = "a Twitch app"
 _ITAD_KEY: Final = "an IsThereAnyDeal key"
+_NOTION: Final = "a Notion token"
 
 
 class Credentials(Protocol):
@@ -167,6 +174,22 @@ def _using[T](attempt: Callable[[], T], keeps: str = "a sign-in") -> T:
     raise CredentialStoreError(message) from None
 
 
+def _forget(store: Credentials, service: str, steamid: int, keeps: str) -> bool:
+    """
+    Delete a profile's entry of one service.
+
+    :param store: The credential store.
+    :param service: The service.
+    :param steamid: The profile's SteamID64.
+    :param keeps: What the entry is, named when there is no store.
+    :return: Whether there was one, damaged or not.
+    """
+    if _using(lambda: store.get_password(service, str(steamid)), keeps) is None:
+        return False
+    _using(lambda: store.delete_password(service, str(steamid)), keeps)
+    return True
+
+
 def remember(store: Credentials, steamid: int, sign_in: SignIn) -> None:
     """
     Keep a profile's sign-in, replacing any it had.
@@ -212,10 +235,7 @@ def forget(store: Credentials, steamid: int) -> bool:
     :return: Whether it had one, damaged or not.
     :raise CredentialStoreError: When the store is missing or failed.
     """
-    if _using(lambda: store.get_password(SERVICE, str(steamid))) is None:
-        return False
-    _using(lambda: store.delete_password(SERVICE, str(steamid)))
-    return True
+    return _forget(store, SERVICE, steamid, "a sign-in")
 
 
 def remember_twitch_app(store: Credentials, steamid: int, app: TwitchApp) -> None:
@@ -266,10 +286,7 @@ def forget_twitch_app(store: Credentials, steamid: int) -> bool:
     :return: Whether it had one, damaged or not.
     :raise CredentialStoreError: When the store is missing or failed.
     """
-    if _using(lambda: store.get_password(IGDB_SERVICE, str(steamid)), _TWITCH_APP) is None:
-        return False
-    _using(lambda: store.delete_password(IGDB_SERVICE, str(steamid)), _TWITCH_APP)
-    return True
+    return _forget(store, IGDB_SERVICE, steamid, _TWITCH_APP)
 
 
 def remember_itad_key(store: Credentials, steamid: int, key: ItadKey) -> None:
@@ -311,10 +328,45 @@ def forget_itad_key(store: Credentials, steamid: int) -> bool:
     :return: Whether it had one, damaged or not.
     :raise CredentialStoreError: When the store is missing or failed.
     """
-    if _using(lambda: store.get_password(ITAD_SERVICE, str(steamid)), _ITAD_KEY) is None:
-        return False
-    _using(lambda: store.delete_password(ITAD_SERVICE, str(steamid)), _ITAD_KEY)
-    return True
+    return _forget(store, ITAD_SERVICE, steamid, _ITAD_KEY)
+
+
+def remember_notion_token(store: Credentials, steamid: int, token: str) -> None:
+    """
+    Keep a profile's Notion token, replacing any it had.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :param token: The token.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    _using(lambda: store.set_password(NOTION_SERVICE, str(steamid), token), _NOTION)
+
+
+def recall_notion_token(store: Credentials, steamid: int) -> str | None:
+    """
+    Read a profile's Notion token.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: The token, or ``None`` when the profile keeps none, or a blank one, as a hand edit
+        can leave it.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    entry = _using(lambda: store.get_password(NOTION_SERVICE, str(steamid)), _NOTION)
+    return (entry or "").strip() or None
+
+
+def forget_notion_token(store: Credentials, steamid: int) -> bool:
+    """
+    Forget a profile's Notion token, which Notion accepts until its owner revokes it there.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: Whether it had one, blank or not.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    return _forget(store, NOTION_SERVICE, steamid, _NOTION)
 
 
 async def keep(
