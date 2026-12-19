@@ -928,10 +928,14 @@ def test_ten_refusals_across_batches_stop_a_tag_run(
 def test_a_new_tag_keeps_its_id_across_batches(
     profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A tag the first batch created is voted by the id Steam gave it, never created again."""
+    """A tag the first batch created goes by Steam's id, though no page read since names it."""
     monkeypatch.setattr(writes, "TAG_BATCH", 1)
     steam = FakeSteam()
     load_tags(profile, steam)
+    odd = httpx2.Response(200, html=store_page(400, [{"name": "Portals"}]))
+    steam.fail = lambda request: (
+        odd if request.url.path == "/app/400/" and votes_sent(steam) else None
+    )
 
     report = applied(
         profile, steam, Write(WriteAction.TAG_ADD, tag="Portals", create=True), [400, 620]
@@ -940,7 +944,39 @@ def test_a_new_tag_keeps_its_id_across_batches(
     first, second = votes_sent(steam)
     assert "tagid" not in first
     assert second["tagid"] == str(steam.tags["Portals"])
-    assert (report.done, report.misplaced, report.complete) == ([400, 620], 0, True)
+    assert report.done == [400, 620]
+
+
+def test_a_tag_runs_counts_add_up_across_batches(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The summary counts what every batch found in place, replaced, or saw unchanged after it."""
+    monkeypatch.setattr(writes, "TAG_BATCH", 1)
+    reported = {"Puzzle": "reported"}
+    steam = FakeSteam(votes={400: {"Puzzle": "applied"}, 70: dict(reported), 620: dict(reported)})
+    load_tags(profile, steam)
+    taken = {"name": "Puzzle", "tagid": PUZZLE, "withdraw": False, "is_reported": False}
+    # Steam says it took 70's vote, and its page goes on showing the report.
+    steam.fail = failing("tagapp", 70, lambda: httpx2.Response(200, json=taken))
+
+    report = applied(profile, steam, APPLY, [400, 70, 620])
+
+    assert (report.done, report.unchanged) == ([70, 620], [400])
+    assert (report.replaced, report.misplaced, report.complete) == (2, 1, False)
+
+
+def test_a_report_counts_the_apps_without_the_tag_of_every_batch(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An app of an earlier batch that doesn't show the tag is still told at the end."""
+    monkeypatch.setattr(writes, "TAG_BATCH", 1)
+    steam = FakeSteam()
+    load_tags(profile, steam)
+    show_tag(profile, 400, 19)
+
+    report = applied(profile, steam, REPORT, [400, 620])
+
+    assert (report.done, report.without_tag) == ([620], [400])
 
 
 def test_a_new_tag_takes_the_id_steam_gives_it(profile: OpenProfile) -> None:
