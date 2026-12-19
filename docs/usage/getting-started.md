@@ -107,7 +107,8 @@ A **preset** exports only the rows a grid's filter keeps, in its order and its c
 steam-manager export v_games --preset owned --output owned.csv
 ```
 
-A column the preset names that the report no longer has is left out, and the export says so.
+A column the preset names is matched whatever its case, and exported once. One the report no longer has is left out,
+and the export says so; a preset none of whose columns remain is refused.
 
 ## Open the database
 

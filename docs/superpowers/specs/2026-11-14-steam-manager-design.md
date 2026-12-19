@@ -1072,8 +1072,9 @@ The builder's calls (2026-12-17):
 - Opening a database an older release wrote drops the four reports' views by name. A view of the user's that reads one
   stops working until it reads `v_games`, which the CHANGELOG says.
 - `export --preset` runs the preset as the grid does, allowed only to read, but without the grid's time limit, as an export
-  of every row has none. A column the preset names that the report no longer has is left out, with a warning on standard
-  error; SQLite would otherwise write the column's name in every row.
+  of every row has none. A column the preset names is matched in any case and exported once, as the report spells it. One
+  the report no longer has is left out, with a warning on standard error; SQLite would otherwise write the column's name in
+  every row. A preset none of whose columns remain is refused, naming them, rather than exporting every column.
 - In the browser, a preset opens from a link, `?preset=<name>`, and a field the address gives wins over the preset's, which
   the menu then marks `(changed)`. With a preset open, a change of the grid's columns goes in the address, not in the profile.
 - *Save* keeps the open preset's name; *Save as* asks before it replaces one of that name; *Rename* refuses a name another

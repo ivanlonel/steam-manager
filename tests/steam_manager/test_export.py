@@ -16,6 +16,7 @@ from steam_manager.archive import Archive
 from steam_manager.export import (
     Format,
     MissingExtraError,
+    NoColumnsError,
     TooManyRowsError,
     UnknownNameError,
     check_extra,
@@ -24,6 +25,7 @@ from steam_manager.export import (
     export_rows,
     exportable,
 )
+from steam_manager.presets import GridPreset
 from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from tests.steam_manager.loader._archive import put, recorded
@@ -170,6 +172,54 @@ def test_xlsx_reads_back(engine: Engine) -> None:
         sheet = workbook.read("xl/worksheets/sheet1.xml")
 
     assert sheet.count(b"<row ") == count(engine, "app_tag") + 1
+
+
+def test_a_presets_columns_go_once_each_in_the_tables_spelling(engine: Engine) -> None:
+    """A column a preset names in another case, or twice, goes once, as the table spells it."""
+    preset = GridPreset(columns=("name", "APPID", "name"))
+    as_csv, as_json = io.BytesIO(), io.BytesIO()
+
+    export(engine, "app", Format.CSV, as_csv, preset=preset)
+    export(engine, "app", Format.JSON, as_json, preset=preset)
+
+    assert next(csv.reader(io.StringIO(as_csv.getvalue().decode("utf-8")))) == ["name", "appid"]
+    assert list(json.loads(as_json.getvalue())[0]) == ["name", "appid"]
+
+
+def test_a_preset_whose_columns_are_all_gone_is_refused(engine: Engine) -> None:
+    """A preset none of whose columns the table has exports nothing, naming them."""
+    output = io.BytesIO()
+
+    with pytest.raises(NoColumnsError) as caught:
+        export(engine, "app", Format.CSV, output, preset=GridPreset(columns=("nope", "gone")))
+
+    assert str(caught.value) == "app has none of the columns the preset names: nope, gone"
+    assert output.getvalue() == b""
+
+
+def test_export_runs_a_preset_to_parquet(engine: Engine) -> None:
+    """A preset's rows and columns go to Parquet, typed as the table declares when none is kept."""
+    kept, none = io.BytesIO(), io.BytesIO()
+    columns = ("appid", "name")
+
+    export(
+        engine,
+        "app",
+        Format.PARQUET,
+        kept,
+        preset=GridPreset(where="appid = 620", columns=columns),
+    )
+    export(
+        engine, "app", Format.PARQUET, none, preset=GridPreset(where="appid = 0", columns=columns)
+    )
+
+    read = pyarrow.parquet.read_table(io.BytesIO(kept.getvalue()))
+    assert read.to_pylist() == [{"appid": 620, "name": "Portal 2"}]
+    empty = pyarrow.parquet.read_table(io.BytesIO(none.getvalue()))
+    assert (empty.column_names, empty.schema.types) == (
+        ["appid", "name"],
+        [pyarrow.int64(), pyarrow.string()],
+    )
 
 
 def test_an_unknown_name_is_refused(engine: Engine) -> None:

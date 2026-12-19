@@ -17,11 +17,14 @@ from steam_manager.cli.common import fail, shown_opening
 from steam_manager.export import (
     Format,
     MissingExtraError,
+    NoColumnsError,
     TooManyRowsError,
     UnknownNameError,
     check_extra,
     declared_types,
     export,
+    exportable,
+    preset_columns,
 )
 from steam_manager.loader import LoadReport
 from steam_manager.organize.common import UserDataError
@@ -104,18 +107,20 @@ def _preset(opened: OpenProfile, name: str, asked: str | None) -> GridPreset | N
     :param name: The table or report.
     :param asked: The preset's name, or ``None`` for none.
     :return: The preset, or ``None``.
+    :raise UnknownNameError: When the name is neither a table nor a report, checked first.
+    :raise UserDataError: When the table's grid has no preset of that name.
+    :raise NoColumnsError: When the table has none of the columns the preset names.
     """
     if asked is None:
         return None
+    names = exportable(opened.engine)
+    if name not in names:
+        raise UnknownNameError(name, names)
     _, preset = find_preset(grid_presets(opened.settings, name), asked, report=name)
     with opened.engine.connect() as connection:
-        columns = declared_types(connection, name)
-    for column in preset.columns:
-        if columns and column not in columns:
-            print(
-                f"warning: {name} has no column {column!r}, which the preset names",
-                file=sys.stderr,
-            )
+        types = declared_types(connection, name)
+    for column in preset_columns(types, preset, name=name)[1]:
+        print(f"warning: {name} has no column {column!r}, which the preset names", file=sys.stderr)
     return preset
 
 
@@ -129,6 +134,9 @@ def _to_stdout(engine: Engine, name: str, fmt: Format, preset: GridPreset | None
     :param preset: The preset that filters, orders and picks the columns, or ``None``.
     :return: The exit code: 1 when standard output didn't take it all.
     :raise UnknownNameError: When the name is neither a table nor a report.
+    :raise MissingExtraError: When the format needs an extra that isn't installed.
+    :raise QueryError: When the preset's filter or order is refused.
+    :raise NoColumnsError: When the table has none of the columns the preset names.
     """
     try:
         export(engine, name, fmt, sys.stdout.buffer, preset=preset)
@@ -205,6 +213,7 @@ def register(app: App, context: Context) -> None:
                 UnknownNameError,
                 TooManyRowsError,
                 MissingExtraError,
+                NoColumnsError,
                 UserDataError,
                 QueryError,
             ) as error:

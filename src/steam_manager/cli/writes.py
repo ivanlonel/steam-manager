@@ -306,7 +306,12 @@ class _Writes:
         :param yes: Send without asking.
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code: 1 when nothing could be sent, or an app failed.
-        :raise UserDataError: When the filter is given both ways, or neither.
+        :raise UserDataError: When the filter is given both ways, or neither; when the grid has no
+            preset of that name; or when the wishlist has no such category and none is to be
+            created.
+        :raise steam_manager.profiles.SettingsError: When the profile's settings can't be read for
+            its presets.
+        :raise steam_manager.browse.sql.QueryError: When the filter is refused.
         """
         if (where is None) == (preset is None):
             message = "give the filter with either --where or --preset"
