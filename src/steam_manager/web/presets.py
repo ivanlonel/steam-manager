@@ -187,11 +187,15 @@ def _new_name(kind: PresetKind, report: str, text: str) -> str:
     :param report: The table or report.
     :param text: The name typed.
     :return: It without the spaces around it.
-    :raise UserDataError: When it is empty, holds a control character, or is a built-in's.
+    :raise UserDataError: When it is empty, holds a control character, or is a built-in's, or the
+        preset is a ranking of anything but the wishlist.
     """
     name = clean_name(text, "preset")
     if (built := _built_in(kind, report, name)) is not None:
         message = f"{built} comes with steam-manager: save it under another name"
+        raise UserDataError(message)
+    if kind is PresetKind.RANKING and report != "v_wishlist":
+        message = f"a ranking orders the wishlist: {report} keeps none"
         raise UserDataError(message)
     return name
 

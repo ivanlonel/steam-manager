@@ -10,8 +10,7 @@ import pytest
 from steam_manager.presets import ChartPreset, GridPreset, Ranking
 from steam_manager.profiles import SETTINGS_FILE, read_settings, save_settings
 from steam_manager.web import presets as web_presets
-from tests.steam_manager.web.conftest import STEAMID, sent
-from tests.steam_manager.web.test_app import grid_config
+from tests.steam_manager.web.conftest import STEAMID, grid_config, sent
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -379,6 +378,21 @@ def test_two_saves_at_once_keep_both(
         each.join()
 
     assert sorted(saved(profile)) == ["One", "Two"]
+
+
+def test_a_ranking_preset_is_kept_for_the_wishlist_alone(
+    client: TestClient, profile: WebProfile
+) -> None:
+    """Only the wishlist is ranked: a ranking preset of another report, no page would show."""
+    before = settings_text(profile)
+
+    answer = post(client, "save", kind="ranking", name="By id", preset={"by": "appid"})
+
+    assert (answer.status_code, answer.json()) == (
+        400,
+        {"error": "a ranking orders the wishlist: v_games keeps none"},
+    )
+    assert settings_text(profile) == before
 
 
 def test_each_kind_keeps_its_own_presets(client: TestClient, profile: WebProfile) -> None:

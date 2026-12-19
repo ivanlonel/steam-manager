@@ -4,7 +4,6 @@
 
 import asyncio
 import io
-import json
 import re
 import sqlite3
 import sys
@@ -53,6 +52,7 @@ from tests.steam_manager.web.conftest import (
     STEAMID,
     TODAY,
     gated_context,
+    grid_config,
     sent,
     serving,
     settled,
@@ -73,22 +73,6 @@ if TYPE_CHECKING:
 
 STATUSES: Final = ["backlog", "playing", "played", "dropped", "on-hold"]
 """The tracking statuses a profile starts with, in order."""
-_CONFIG: Final = re.compile(
-    r'<script type="application/json" id="grid-config">(.*?)</script>', re.DOTALL
-)
-
-
-def grid_config(page: str) -> dict[str, object]:
-    """
-    Read the configuration a grid page passes to its script.
-
-    :param page: The page's HTML.
-    :return: The configuration.
-    """
-    found = _CONFIG.search(page)
-    assert found is not None
-    config: dict[str, object] = json.loads(found.group(1))
-    return config
 
 
 def test_index_redirects_to_the_only_profile(client: TestClient) -> None:
@@ -3014,6 +2998,8 @@ def test_ranking_page_undoes_the_last_ranking(
 
     assert ranks_shown(page) == [("1", "3", "620"), ("2", "2", "400"), ("3", "1", "70")]
     assert form == {"appids": [620, 400, 70]}
+    assert 'value="save-as"' not in page
+    assert 'value="save-as"' in ranking.get(f"{address}?order=appid").text
     sent(ranking, "ranking", form)
     settled(ranking)
     assert steam.wishlist == {620: 1, 400: 2, 70: 3}
@@ -3108,6 +3094,7 @@ def test_ranking_page_says_what_it_cant_work_out(
     assert why in answer.text
     assert ranking_form(answer.text) is None
     assert ranks_shown(answer.text) == []
+    assert 'value="save-as"' not in answer.text
 
 
 def test_ranking_page_without_a_ranking_asks_for_one(ranking: TestClient) -> None:
