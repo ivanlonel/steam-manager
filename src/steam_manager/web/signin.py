@@ -47,7 +47,7 @@ from steam_manager.transport import FetchError, RequestFailedError
 from steam_manager.web.common import changing_profile, hurried, refused, served_profile
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import Callable, Generator, Mapping
 
     from fastapi import FastAPI
 
@@ -78,11 +78,14 @@ class _Pending:
 
     def waiting(self) -> JSONResponse:
         """
-        Tell a page that the sign-in waits, and which QR code it waits with.
+        Tell a page that the sign-in waits, and with which QR code, or that it is by password.
 
-        :return: ``waiting`` and the code's number, so every tab draws one that Steam renewed.
+        :return: ``waiting`` and the code's number, so every tab draws one that Steam renewed;
+            or ``waiting`` and ``password``, so a tab still showing a code hides it.
         """
-        answer = {"state": "waiting"}
+        answer: dict[str, object] = {"state": "waiting"}
+        if isinstance(self.challenge, PasswordChallenge):
+            return JSONResponse(answer | {"password": True})
         return JSONResponse(answer if self.qr is None else answer | {"qr": self.qr})
 
 
@@ -153,7 +156,10 @@ class _SignIns:
         self._context = replace(context, connect=hurried(context.connect))
         self._runs = runs
         self._pending: dict[int, _Pending | _Beginning | _Kept] = {}
-        self._codes = count(1)  # no number twice, so a tab never takes a new code for its own
+        # No number twice, so a tab never takes a new code for its own, nor one a server gave
+        # before a restart. ponytail: one number per Steam answer, so a later start in milliseconds
+        # is above the last number given, unless the clock goes back; a random start avoids that.
+        self._codes = count(int(self._context.now().timestamp() * 1000))
         # Cancel takes no hold: a poll's renewal or end must not undo it.
         self._lock = threading.Lock()
 
@@ -438,6 +444,14 @@ class _SignIns:
                 self._pending[steamid] = then
             return True
 
+    def forget(self, steamid: int) -> None:
+        """
+        Forget a removed profile's sign-in, waiting or kept: a tab left open hears nothing of it.
+
+        :param steamid: The profile's SteamID64.
+        """
+        self._set(steamid, None)
+
     def token(self, steamid: int, body: _Token) -> Response:
         """
         Keep a pasted token in place of the profile's sign-in.
@@ -500,7 +514,7 @@ class _SignIns:
 
 def signin_routes(
     app: FastAPI, *, served: Mapping[int, WebProfile], context: Context, runs: Runs
-) -> None:
+) -> Callable[[int], None]:
     """
     Add the routes the Profile page signs its profile in and out through.
 
@@ -512,6 +526,7 @@ def signin_routes(
     :param served: The profiles, by SteamID64.
     :param context: What the server runs with: the credential store, the connection, the time.
     :param runs: The syncs: while a profile's runs, nothing signs it in or out.
+    :return: What forgets a removed profile's sign-in, waiting or kept.
     """
     sign_ins = _SignIns(served, context, runs)
     app.post("/p/{steamid}/signin/qr")(sign_ins.qr)
@@ -522,3 +537,4 @@ def signin_routes(
     app.post("/p/{steamid}/signin/token")(sign_ins.token)
     app.post("/p/{steamid}/signin/cancel")(sign_ins.cancel)
     app.post("/p/{steamid}/signout")(sign_ins.signout)
+    return sign_ins.forget

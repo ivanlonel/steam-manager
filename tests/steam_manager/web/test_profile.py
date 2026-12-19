@@ -781,6 +781,26 @@ def test_a_readded_profile_shows_no_run_of_the_removed_one(
     assert state["state"] == "idle"
 
 
+def test_a_removed_profile_forgets_its_sign_in(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> None:
+    """A tab left open on an account removed and added again isn't told its sign-in was kept."""
+    with serving(profile, tmp_path, store, FakeSteam(fail=Auth(account=STEAMID))) as client:
+        sent(client, "signin/qr")
+        polls = [sent(client, "signin/poll").json()["state"] for _ in range(2)]
+        assert removed(client)[0] == 200
+        assert added(client, f"https://steamcommunity.com/profiles/{STEAMID}/")[0] == 200
+        cancelled = sent(client, "signin/cancel")
+        polled = sent(client, "signin/poll")
+
+    assert polls == ["waiting", "signed-in"]
+    assert cancelled.status_code == 204
+    assert (polled.status_code, polled.json()) == (
+        409,
+        {"error": f"no sign-in is going on for {STEAMID}"},
+    )
+
+
 @pytest.mark.parametrize(
     "error",
     [

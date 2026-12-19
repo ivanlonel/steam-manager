@@ -156,7 +156,12 @@ def idle(engine: Engine) -> int:
 
 @contextmanager
 def serving(
-    profile: WebProfile, home: Path, store: Credentials, steam: FakeSteam | None = None
+    profile: WebProfile,
+    home: Path,
+    store: Credentials,
+    steam: FakeSteam | None = None,
+    *,
+    now: datetime = NOON,
 ) -> Generator[TestClient]:
     """
     Serve a profile against a fake Steam, Twitch and IsThereAnyDeal, and a credential store.
@@ -165,9 +170,10 @@ def serving(
     :param home: The data folder.
     :param store: The credential store.
     :param steam: What the services answer; all is well when ``None``.
+    :param now: The time the server runs at.
     :yield: A client of the server, at its own address; the server is closed afterwards.
     """
-    context = replace(fake_context(home, steam or FakeSteam(), store), now=lambda: NOON)
+    context = replace(fake_context(home, steam or FakeSteam(), store), now=lambda: now)
     app = make_web_app([profile], context)
     try:
         with TestClient(app, base_url=LOCAL) as client:

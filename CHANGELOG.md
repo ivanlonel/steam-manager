@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Web interface: a Profile page left open while `web` restarts no longer keeps a dead QR code: each server numbers its codes from the moment it starts. A page still showing a code hides it, and says why, once another tab begins a sign-in by password.
+- Web interface: a Profile page left open on an account removed and added again no longer says that the removed profile's sign-in was kept.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added

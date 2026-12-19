@@ -7,6 +7,7 @@ import { sendJSON } from "./request.js";
 
 const MESSAGE = "steam-manager:message"; // where forms.js finds what to say after a reload
 const CANCELLED = "Another tab cancelled the sign-in."; // this one's Cancel ignores the answer
+const PASSWORD_ELSEWHERE = "Another tab began a sign-in by password."; // the code shown is dead
 const base = document.getElementById("signin").dataset.base;
 const error = document.getElementById("error");
 const message = document.getElementById("message");
@@ -76,6 +77,11 @@ function poll() {
       if (polled !== current) return;
       // Renewed by this poll or another tab's, or begun again there.
       if (!scan.hidden && answer.qr && answer.qr !== shown) showCode(answer.qr);
+      // Replaced by a password sign-in begun in another tab, which this one keeps polling for.
+      if (!scan.hidden && answer.password) {
+        scan.hidden = true;
+        message.textContent = PASSWORD_ELSEWHERE;
+      }
       poll();
     } catch (failure) {
       if (polled === current) failed(failure);
