@@ -249,4 +249,8 @@ def chart_routes(
             },
         }
         status = 404 if opened.notice else 400 if refusal else 200
-        return templates.TemplateResponse(request, "chart.html", context, status_code=status)
+        # Back asks for it again: its menu and its rows may have changed since.
+        headers = {"Cache-Control": "no-store"}
+        return templates.TemplateResponse(
+            request, "chart.html", context, status_code=status, headers=headers
+        )

@@ -292,8 +292,9 @@ function columnsInAddress(columns) {
   markChanged();
 }
 
-// Keep the columns shown, in their order, in the profile; the next load shows them. Each choice
-// is saved after the one before, so the last one made is the one kept.
+// Keep the columns shown, in their order, in the profile; the next load shows them, so any the
+// address asks for go from it. Each choice is saved after the one before, so the last one made
+// is the one kept.
 function keepColumns() {
   const columns = shownFields();
   fields = columns;
@@ -304,6 +305,9 @@ function keepColumns() {
   saving = saving.then(async () => {
     try {
       await sendJSON("PUT", config.keep, { columns });
+      const address = new URL(window.location.href);
+      address.searchParams.delete("columns");
+      window.history.replaceState(null, "", address);
     } catch (failure) {
       showError(`the columns weren't kept: ${failure.message}`);
     }

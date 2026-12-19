@@ -602,7 +602,11 @@ def _browsing(app: FastAPI, served: Mapping[int, WebProfile], templates: Jinja2T
             "asked_columns": state.carried,
             "notice": state.notice,
         }
-        return templates.TemplateResponse(request, "grid.html", context, status_code=state.status)
+        # Back asks for it again: its menu and its rows may have changed since.
+        headers = {"Cache-Control": "no-store"}
+        return templates.TemplateResponse(
+            request, "grid.html", context, status_code=state.status, headers=headers
+        )
 
     @app.get("/p/{steamid}/rows/{name}")
     def rows(

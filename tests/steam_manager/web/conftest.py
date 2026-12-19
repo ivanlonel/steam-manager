@@ -1,6 +1,8 @@
 """What the web interface's tests share: a profile with Portal 2, and a server showing it."""
 
 import asyncio
+import json
+import re
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
@@ -40,6 +42,23 @@ TODAY: Final = date(2026, 12, 13)
 """The day the server dates changes on."""
 NOON: Final = datetime(2026, 12, 13, 12, tzinfo=UTC)
 """The time the server runs at, on :data:`TODAY` in any time zone but the farthest."""
+_CONFIG: Final = re.compile(
+    r'<script type="application/json" id="grid-config">(.*?)</script>', re.DOTALL
+)
+"""Where a grid page passes its configuration to its script."""
+
+
+def grid_config(page: str) -> dict[str, object]:
+    """
+    Read the configuration a grid page passes to its script.
+
+    :param page: The page's HTML.
+    :return: The configuration.
+    """
+    found = _CONFIG.search(page)
+    assert found is not None
+    config: dict[str, object] = json.loads(found.group(1))
+    return config
 
 
 def web_profile(home: Path, steamid: int = STEAMID, *, name: str | None = None) -> WebProfile:

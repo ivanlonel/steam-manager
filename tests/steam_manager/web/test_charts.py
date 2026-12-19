@@ -245,6 +245,28 @@ def test_a_chart_preset_draws_what_was_saved(client: TestClient) -> None:
     assert '<input type="hidden" name="preset" value="Bars">' in page
 
 
+def test_a_chart_filter_is_the_same_whatever_ends_its_lines(
+    client: TestClient,
+) -> None:
+    """A filter the form sends with CR LF isn't a change of the preset, saved with LF."""
+    preset = {"kind": "bar", "x": "type", "where": "appid > 0\nAND appid < 1000"}
+    asked = {"kind": "chart", "report": "v_games", "name": "Types", "preset": preset}
+    sent(client, "presets/save", asked)
+
+    where = "appid > 0\r\nAND appid < 1000"
+    page = client.get(CHART, params={"preset": "Types", "where": where}).text
+
+    assert "Preset: Types</summary>" in page
+
+
+@pytest.mark.parametrize("page", ["grid/v_games", "chart/v_games"])
+def test_the_grid_and_chart_pages_are_not_stored(client: TestClient, page: str) -> None:
+    """Back asks for the page again: a preset renamed or deleted since would be in its menu."""
+    answer = client.get(f"/p/{STEAMID}/{page}")
+
+    assert answer.headers["cache-control"] == "no-store"
+
+
 def test_a_chart_whose_preset_is_gone_draws_the_rest_of_its_address(client: TestClient) -> None:
     """A chart preset gone answers 404, draws what the rest of its address asks, and says so."""
     answer = client.get(CHART, params={"preset": "Gone", "kind": "bar", "x": "name"})
