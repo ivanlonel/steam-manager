@@ -332,6 +332,24 @@ def _store(
     save_settings(folder, settings.model_copy(update={f"{kind}_presets": frozendict(every)}))
 
 
+def _followed(settings: Settings, old: str, new: str) -> Settings:
+    """
+    Give the cloud copies a renamed preset picks its new name.
+
+    :param settings: The settings, read under the lock.
+    :param old: The preset's name.
+    :param new: Its new one.
+    :return: The settings, to save with the renamed preset.
+    """
+    copies = {
+        name: copy.model_copy(update={"preset": new})
+        if seen_name(copy.preset) == seen_name(old)
+        else copy
+        for name, copy in settings.cloud_copies.items()
+    }
+    return settings.model_copy(update={"cloud_copies": frozendict(copies)})
+
+
 def _gone(engine: Engine, name: str, preset: GridPreset) -> str:
     """
     Tell whether a preset's filter or order names a column the grid no longer has.
@@ -527,6 +545,8 @@ def preset_routes(
             if taken is not None:
                 return refused(UserDataError(f"{asked.report} has a preset {taken!r} already"))
             renamed = {(new if each == old else each): value for each, value in kept.items()}
+            if (asked.kind, asked.report) == (PresetKind.GRID, "v_games"):
+                settings = _followed(settings, old, new)
             _store(profile.folder, settings, asked.kind, asked.report, renamed)
         return JSONResponse({"go": _address(steamid, asked.kind, asked.report, new)})
 

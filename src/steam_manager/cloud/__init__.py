@@ -5,7 +5,7 @@ A copy isn't a source: what a platform answers is never archived, and only the u
 the tracking statuses and the custom lists, comes back from it.
 """
 
-from steam_manager.cloud import model, notion
+from steam_manager.cloud import model, notion, record
 
 # The submodules are listed so the docs give each a page.
-__all__ = ["model", "notion"]
+__all__ = ["model", "notion", "record"]

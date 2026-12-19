@@ -7,8 +7,9 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 
+from steam_manager.cloud.model import CloudCopy, Platform
 from steam_manager.presets import ChartPreset, GridPreset, Ranking
-from steam_manager.profiles import SETTINGS_FILE, read_settings, save_settings
+from steam_manager.profiles import SETTINGS_FILE, keep_copy, read_settings, save_settings
 from steam_manager.web import presets as web_presets
 from tests.steam_manager.web.conftest import STEAMID, grid_config, sent
 
@@ -189,6 +190,31 @@ def test_delete_takes_the_preset_and_its_grid_away(
     assert post(client, "delete", name="short").json() == {"go": GRID}
 
     assert settings_text(profile) == before
+
+
+def test_renaming_a_preset_renames_it_in_the_cloud_copies(
+    client: TestClient, profile: WebProfile
+) -> None:
+    """A copy follows its preset of the games' new name, and no other grid's or another's."""
+    target = "0f" * 16
+    for name, preset in {"Games": "short ", "Other": "Tracked"}.items():
+        keep_copy(
+            profile.folder, name, CloudCopy(platform=Platform.NOTION, target=target, preset=preset)
+        )
+    for report in ("v_games", "v_wishlist"):
+        post(client, "save", report=report, name="Short", preset=SHORT)
+
+    post(client, "rename", report="v_wishlist", name="Short", new="Wished")
+    kept = read_settings(profile.folder).cloud_copies
+    assert [copy.preset for copy in kept.values()] == ["short ", "Tracked"]
+
+    post(client, "rename", name="Short", new="Brief")
+    kept = read_settings(profile.folder).cloud_copies
+    assert [copy.preset for copy in kept.values()] == ["Brief", "Tracked"]
+
+    post(client, "delete", name="Brief")
+    kept = read_settings(profile.folder).cloud_copies
+    assert [copy.preset for copy in kept.values()] == ["Brief", "Tracked"]
 
 
 def test_a_table_the_user_made_has_presets(client: TestClient, profile: WebProfile) -> None:

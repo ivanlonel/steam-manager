@@ -15,6 +15,9 @@ def test_user_tables_reference_no_steam_table() -> None:
         "custom_list",
         "custom_list_app",
         "steam_write",
+        "cloud_export",
+        "cloud_export_app",
+        "cloud_export_name",
     }
     assert set(tables).isdisjoint(SteamBase.metadata.tables)
     assert targets <= set(tables)

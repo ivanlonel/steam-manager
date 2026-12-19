@@ -15,6 +15,7 @@ from sqlalchemy import insert, select
 from steam_manager import profiles
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
+from steam_manager.cloud.model import CloudCopy, Platform
 from steam_manager.db.engine import open_database
 from steam_manager.db.schema.apps import App
 from steam_manager.db.steam_schema import ensure_steam_schema
@@ -29,6 +30,7 @@ from steam_manager.profiles import (
     SettingsError,
     create_profile,
     default_home,
+    keep_copy,
     list_profiles,
     open_profile,
     read_settings,
@@ -340,6 +342,49 @@ def test_settings_take_one_preset_name_under_two_grids(tmp_path: Path) -> None:
 
     assert set(settings.grid_presets) == {"v_games", "v_wishlist"}
     assert set(settings.chart_presets["v_wishlist"]) == {"Owned"}
+
+
+TRACKED: Final = CloudCopy(platform=Platform.NOTION, target="0f" * 16, preset="Tracked")
+"""A cloud copy not exported yet."""
+
+
+def test_keep_copy_adds_replaces_and_removes(tmp_path: Path) -> None:
+    """A copy is kept beside what the settings hold by then, and the last one leaves nothing."""
+    folder = create_profile(tmp_path, Settings(steamid=STEAMID, home_country="BR"))
+    before = (folder / SETTINGS_FILE).read_text(encoding="utf-8")
+    made = TRACKED.model_copy(update={"table": "1e" * 16, "columns": ("name", "appid")})
+
+    keep_copy(folder, "Games", TRACKED)
+    keep_copy(folder, "Other", TRACKED)
+    keep_copy(folder, "Games", made)
+
+    assert read_settings(folder).cloud_copies == {"Games": made, "Other": TRACKED}
+    assert json.loads((folder / SETTINGS_FILE).read_bytes())["cloud_copies"]["Games"] == {
+        "platform": "notion",
+        "target": "0f" * 16,
+        "preset": "Tracked",
+        "table": "1e" * 16,
+        "columns": ["name", "appid"],
+    }
+
+    keep_copy(folder, "Games", None)
+    keep_copy(folder, "Other", None)
+
+    assert (folder / SETTINGS_FILE).read_text(encoding="utf-8") == before
+
+
+def test_settings_refuse_copy_names_apart_only_in_case(tmp_path: Path) -> None:
+    """Two cloud copies whose names differ only in case or spacing are refused, by name."""
+    copy = TRACKED.model_dump()
+    folder = hand_written(tmp_path, cloud_copies={"Games": copy, "games ": copy})
+
+    with pytest.raises(SettingsError) as caught:
+        read_settings(folder)
+
+    assert str(caught.value) == (
+        f"{folder / SETTINGS_FILE}: cloud_copies: Value error, "
+        "'Games' and 'games ' differ only in case or spacing"
+    )
 
 
 def test_save_settings_is_atomic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

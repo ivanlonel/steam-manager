@@ -27,6 +27,7 @@ from sqlalchemy import select
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.browse.grid import BUILT_IN
+from steam_manager.cloud.model import CloudCopy
 from steam_manager.db.engine import open_database
 from steam_manager.db.reports import create_views
 from steam_manager.db.schema.progress import LoadedArchive
@@ -57,6 +58,7 @@ __all__ = [
     "SettingsError",
     "create_profile",
     "default_home",
+    "keep_copy",
     "list_profiles",
     "open_profile",
     "read_settings",
@@ -206,6 +208,10 @@ class Settings(BaseModel):
         default_factory=frozendict, exclude_if=lambda presets: not presets
     )
     """The user's rankings, under ``v_wishlist``, by their name."""
+    cloud_copies: frozendict[str, CloudCopy] = Field(
+        default_factory=frozendict, exclude_if=lambda copies: not copies
+    )
+    """The cloud copies the user exports to and imports from, by the name they gave each."""
 
     @field_validator("home_country")
     @classmethod
@@ -260,6 +266,23 @@ class Settings(BaseModel):
                     message = f"{grid}: {other!r} and {name!r} differ only in case or spacing"
                     raise ValueError(message)
         return presets
+
+    @field_validator("cloud_copies")
+    @classmethod
+    def _copies_apart(cls, copies: frozendict[str, CloudCopy]) -> frozendict[str, CloudCopy]:
+        """
+        Refuse two cloud copies that one name finds.
+
+        :param copies: The copies, by name.
+        :return: Them, as they are.
+        :raise ValueError: When two names differ only in case or spacing.
+        """
+        seen: dict[str, str] = {}
+        for name in copies:
+            if (other := seen.setdefault(seen_name(name), name)) != name:
+                message = f"{other!r} and {name!r} differ only in case or spacing"
+                raise ValueError(message)
+        return copies
 
     @property
     def countries(self) -> tuple[str, ...]:
@@ -361,6 +384,26 @@ def save_settings(folder: Path, settings: Settings) -> None:
     except OSError as error:
         message = f"can't save {path}: {error.strerror or error}"
         raise SettingsError(message) from error
+
+
+def keep_copy(folder: Path, name: str, copy: CloudCopy | None) -> None:
+    """
+    Keep a cloud copy in a profile's settings, or take it out.
+
+    The settings are read again first: an export runs for minutes, while the user may change them.
+
+    :param folder: The profile's folder.
+    :param name: The copy's name, as the settings spell it.
+    :param copy: The copy, replacing any of that name, or ``None`` to take it out.
+    :raise SettingsError: When the settings can't be read or saved.
+    """
+    settings = read_settings(folder)
+    copies = dict(settings.cloud_copies)
+    if copy is None:
+        copies.pop(name, None)
+    else:
+        copies[name] = copy
+    save_settings(folder, settings.model_copy(update={"cloud_copies": frozendict(copies)}))
 
 
 class SettingsError(ValueError):
