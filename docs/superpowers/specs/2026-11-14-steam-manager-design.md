@@ -700,11 +700,16 @@ The builder's calls for part 4 (2026-12-14):
   or the email, or at once when Steam takes approvals alone or nothing. A poll answers
   `{"state": "waiting"}`, with the `qr` of the code that waits now (Steam renewed one about
   every 21 seconds, and hadn't ended it after 8 minutes, 2026-12-14): each tab draws it again when the number
-  isn't the one it shows, whichever tab's poll renewed it (milestone 4, part 4),
+  isn't the one it shows, whichever tab's poll renewed it (milestone 4, part 4); the numbers start
+  at the server's start in milliseconds, so a server started later never gives one an earlier
+  server gave, and a tab left open across a restart never keeps a dead code (cloud copies, part 1);
+  `{"state": "waiting", "password": true}` while a password sign-in waits, which another tab may
+  have begun: a tab still showing a QR code hides it, says so and polls on (cloud copies, part 1),
   `{"state": "signed-in", "message"}` once the account that approved proves the profile's and
   the sign-in is kept, or `{"state": "cancelled"}` when a cancel dropped it meanwhile, as a
   beginning does when the cancel came before Steam answered it: a password's then ends no sign-in
-  (milestone 4, part 3). Each of these
+  (milestone 4, part 3). Removing the profile forgets its sign-in, waiting or kept, so a tab left
+  open on it hears of none (cloud copies, part 1). Each of these
   requests to Steam is retried once, not five times, since somebody waits and the profile is held
   until it ends. A poll Steam doesn't answer then, or answers with a 5xx, is `waiting`, as the page
   asks again, and a code that didn't reach Steam can be sent again (the review of #91). A token answers `{"message"}`, and a sign-out `Signed out.` or
@@ -1021,8 +1026,8 @@ the web interface joins their sections as it lands.
     refusals in a row end the run, counted across the hundreds.
   - Ten apps are named, so the preview also counts the votes a change replaces, says that one found on an app never read is
     replaced too, and the summary counts those replaced (the review of part 4).
-  - A page that comes signed out ends the run before any vote, as a store that stops does: the token would be refused
-    again.
+  - A page that comes signed out ends the run before any more votes, as a store that stops does: the token would be
+    refused again.
   - The preview tells the time of a run whose pages take over a minute, at 1.5 seconds a page or a vote.
   - In the browser (builder's calls, 2026-12-17), the grid's *Steam* menu has four more changes: *Apply a tag*, *Withdraw a
     tag*, *Report a tag as wrong* and *Take back the report of a tag*. Their *Name* box offers the tags Steam lists and the

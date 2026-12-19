@@ -1268,6 +1268,7 @@ async def _apply_tag(
     :param now: Tells the time, in UTC.
     :param progress: Shows the fetches, and the write as a part named after its action.
     :return: What became of each app.
+    :raise sqlalchemy.exc.OperationalError: When the database fails for anything but a lock.
     """
     fetch = partial(_fetch, profile, transport, token, write.step, now=now, progress=progress)
     change = partial(
@@ -1310,6 +1311,7 @@ async def _tag_batch(
     :param report: The run's report, which gains what became of them.
     :param in_a_row: How many changes Steam refused in a row before them.
     :return: How many changes it refused in a row after them; ``None`` when the run is to end.
+    :raise sqlalchemy.exc.OperationalError: When the database fails for anything but a lock.
     """
     fetches = report.fetches
     read = await _read_pages(profile, fetch, fetches, apps)
