@@ -38,6 +38,9 @@ USER_TABLES: Final = {
     "custom_list": 1,
     "custom_list_app": 1,
     "steam_write": 0,
+    "cloud_export": 1,
+    "cloud_export_app": 1,
+    "cloud_export_name": 1,
 }
 """Every table holding the user's own data, and 1 for each stored in its key, WITHOUT ROWID."""
 
