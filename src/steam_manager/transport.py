@@ -240,7 +240,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         headers: Mapping[str, str] | None = None,
         allow: Collection[int] = (),
         check: Callable[[httpx2.Response], str | None] | None = None,
-        retry: bool = True,
+        retry: bool | Collection[int] = True,
     ) -> httpx2.Response:
         """
         Send a POST request with a form or a text body and return its answer, retried as a GET is.
@@ -248,12 +248,13 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         Nearly every POST the application sends reads, sets a state, as the changes to the
         account's lists do, or does what repeating it would do again, such as a sign-in poll or an
         IGDB query, so a retry is safe; a retried Twitch token request only mints another token.
-        Three are exceptions. A renewal whose lost answer held a new refresh token: Steam can
+        Four are exceptions. A renewal whose lost answer held a new refresh token: Steam can
         refuse the old one the retry sends, but giving up would lose the sign-in too.
         ``BeginAuthSessionViaCredentials``, whose retry after a lost answer sends the encrypted
         password again and begins a second sign-in, the one that goes on; the first, whose answer
         was lost, is never approved and lapses. And the request that creates a wishlist category,
-        which asked again could create another that nothing deletes: it alone is sent once.
+        which asked again could create another that nothing deletes: it alone is sent once. A row
+        or a database added to Notion is sent again only for the statuses that say it wasn't.
 
         :param url: The URL, without its query string.
         :param interval: The seconds to leave after the previous request to the same host ended.
@@ -263,7 +264,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         :param headers: Headers for this request alone.
         :param allow: Statuses besides 2xx that are answers rather than failures.
         :param check: Tells why an answer about to be returned is a failure, or ``None``.
-        :param retry: Whether to send it again when it fails.
+        :param retry: Whether to send it again when it fails, or the statuses alone that are.
         :return: The answer.
         :raise ValueError: When given both a form and a text body: a bug.
         :raise RequestFailedError: When the answer has another status, or none came.
@@ -281,6 +282,34 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
             request, allow=allow, check=check, interval=interval, retry=retry
         )
 
+    async def patch(
+        self,
+        url: str,
+        *,
+        interval: float,
+        content: str,
+        headers: Mapping[str, str] | None = None,
+        allow: Collection[int] = (),
+    ) -> httpx2.Response:
+        """
+        Send a PATCH request with a text body and return its answer, retried as a GET is.
+
+        Each one the application sends sets a state, so a retry is safe.
+
+        :param url: The URL, without its query string.
+        :param interval: The seconds to leave after the previous request to the same host ended.
+        :param content: The body, sent in UTF-8.
+        :param headers: Headers for this request alone.
+        :param allow: Statuses besides 2xx that are answers rather than failures.
+        :return: The answer.
+        :raise RequestFailedError: When the answer has another status, or none came.
+        :raise FailureStreakError: Instead, when the host has now failed ten requests in a row,
+            or asked for a long pause, or did before: nothing more is sent to it. Also when
+            three requests in a row, to any hosts, got no answer: nothing more is sent at all.
+        """
+        request = self._client.build_request("PATCH", url, content=content, headers=headers)
+        return await self._request(request, allow=allow, check=None, interval=interval)
+
     async def _request(  # pylint: disable=too-many-locals  # its options, then what a failure counts
         self,
         request: httpx2.Request,
@@ -289,7 +318,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         allow: Collection[int],
         check: Callable[[httpx2.Response], str | None] | None,
         waits_out: bool = False,
-        retry: bool = True,
+        retry: bool | Collection[int] = True,
     ) -> httpx2.Response:
         """
         Send *request* once its host is free, paced and retried, counting its host's failures.
@@ -301,7 +330,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
             after all, such as a 200 without the items asked for, or ``None``. A rejected answer
             is retried and counted like a server error. It must not raise.
         :param waits_out: Whether the caller waits out a server that asks for a long pause.
-        :param retry: Whether to send it again when it fails.
+        :param retry: Whether to send it again when it fails, or the statuses alone that are.
         :return: The answer.
         :raise ThrottledError: When the server asks for a long pause and the caller waits it out.
         :raise RequestFailedError: When the answer has another status, or none came.
@@ -327,7 +356,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
                     interval=interval,
                     allow=allow,
                     check=check,
-                    retries=self.retries if retry else 0,
+                    retry=retry,
                 )
             except RequestFailedError as failure:
                 self._unanswered = [*self._unanswered, host] if failure.status is None else []
@@ -365,7 +394,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         interval: float,
         allow: Collection[int],
         check: Callable[[httpx2.Response], str | None] | None,
-        retries: int,
+        retry: bool | Collection[int],
     ) -> httpx2.Response:
         """
         Send *request*, paced and retried, while the caller holds the host's lock.
@@ -376,7 +405,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         :param interval: The seconds to leave after the previous request to *host* ended.
         :param allow: Statuses besides 2xx that are answers rather than failures.
         :param check: Tells why an answer about to be returned is a failure, or ``None``.
-        :param retries: How many times to send it again when it fails.
+        :param retry: Whether to send it again when it fails, or the statuses alone that are.
         :return: The answer.
         :raise RequestFailedError: When the answer has another status, or none came.
         :raise FailureStreakError: When every host stopped while it waited or was in flight.
@@ -419,7 +448,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
                     attempts=attempt,
                     refused_wait=wait,
                 )
-            if wait is None or attempt > retries:
+            if wait is None or attempt > self.retries or not _sent_again(status, retry=retry):
                 raise RequestFailedError(
                     request.method, endpoint, status=status, reason=reason, attempts=attempt
                 )
@@ -430,7 +459,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
                 reason,
                 wait,
                 attempt,
-                retries,
+                self.retries,
             )
             await self._sleep(wait)
 
@@ -506,6 +535,17 @@ def retry_wait(response: httpx2.Response, attempt: int) -> float | None:
     sent = None if date is None else _http_date(date)
     asked = None if header is None else retry_after_seconds(header, sent=sent)
     return backoff_seconds(attempt) if asked is None else asked
+
+
+def _sent_again(status: int | None, *, retry: bool | Collection[int]) -> bool:
+    """
+    Tell whether the caller lets a request that failed be sent again.
+
+    :param status: The answer's status, or ``None`` when none came.
+    :param retry: Whether it does, or the statuses alone it does for.
+    :return: Whether it does.
+    """
+    return retry if isinstance(retry, bool) else status in retry
 
 
 def make_client() -> httpx2.AsyncClient:
