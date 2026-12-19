@@ -387,7 +387,7 @@ REFUSALS: Final[dict[str, tuple[str, Callable[[], httpx2.Response], str]]] = {
     "remove, already off it": ("remove", lambda: wishlist_answer("42"), "already off it"),
     "add, no such app": ("add", lambda: wishlist_answer("8"), "no such app"),
     "add, too many": ("add", lambda: wishlist_answer("84"), "EResult 84"),
-    "add, no header": ("add", lambda: httpx2.Response(200, json={"response": {}}), "EResult None"),
+    "add, no header": ("add", lambda: httpx2.Response(200, json={"response": {}}), "no EResult"),
     "follow, already followed": (
         "follow",
         lambda: httpx2.Response(500, json=False),

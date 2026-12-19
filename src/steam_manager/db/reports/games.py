@@ -65,6 +65,7 @@ __all__ = ["games"]
 _SHOWN_APP_COLUMNS: Final = ("name", "type", "is_listed", "steam_release_date")
 """The columns of ``app`` the notebook's columns show already."""
 
+# Only columns of store.app: one of another alias would join every row of its table to each app.
 _LISTED_COLUMNS: Final = {
     "publishers": "publishers",
     "developers": "developers",

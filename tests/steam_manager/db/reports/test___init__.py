@@ -69,6 +69,29 @@ def test_the_retired_reports_views_go_and_the_users_stay(tmp_path: Path) -> None
     assert views == {*reports(home_country="BR"), "v_mine"}
 
 
+def test_a_retired_view_another_process_dropped_is_no_error(tmp_path: Path) -> None:
+    """Two processes that open an old database at once both end: the second finds no view left."""
+    path = tmp_path / "steam.sqlite"
+    engine = open_database(path)
+    SteamBase.metadata.create_all(engine)
+    upgrade_user_tables(engine)
+    with engine.begin() as connection:
+        connection.exec_driver_sql("CREATE VIEW v_owned AS SELECT 1 AS appid")
+
+    def other(_connection: object, _cursor: object, statement: str, *_: object) -> None:
+        if statement == "BEGIN IMMEDIATE":
+            with closing(sqlite3.connect(path)) as process:
+                process.execute("DROP VIEW v_owned")
+
+    event.listen(engine, "before_cursor_execute", other)
+    create_views(engine, home_country="BR")
+    event.remove(engine, "before_cursor_execute", other)
+
+    views = _views(engine)
+    engine.dispose()
+    assert set(views) == set(reports(home_country="BR"))
+
+
 def _declared(path: Path, view: str) -> dict[str, str]:
     """
     Read the type SQLite declares for each column of a view.

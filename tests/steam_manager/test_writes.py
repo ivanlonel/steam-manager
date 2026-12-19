@@ -1259,11 +1259,21 @@ def test_a_failed_creation_ends_the_run(profile: OpenProfile) -> None:
 
 
 @pytest.mark.parametrize(
-    ("eresult", "said"),
+    ("headers", "said"),
     [
-        ("8", ["1 app to go in Duo failed: 620 Portal 2 (EResult 8)."]),
+        ({"x-eresult": "8"}, ["1 app to go in Duo failed: 620 Portal 2 (EResult 8)."]),
         (
-            "1",
+            {},
+            [
+                "1 app to go in Duo failed: 620 Portal 2 (no EResult).",
+                (
+                    "Steam may have created the category Duo all the same: trying again uses it "
+                    "if so."
+                ),
+            ],
+        ),
+        (
+            {"x-eresult": "1"},
             [
                 "1 app to go in Duo failed: 620 Portal 2 (no category in the answer).",
                 (
@@ -1275,11 +1285,11 @@ def test_a_failed_creation_ends_the_run(profile: OpenProfile) -> None:
     ],
 )
 def test_a_creation_steam_refuses_outright_made_no_category(
-    profile: OpenProfile, eresult: str, said: list[str]
+    profile: OpenProfile, headers: dict[str, str], said: list[str]
 ) -> None:
-    """A refusal doesn't send the user to look for one; a yes that names none still does."""
+    """A refusal doesn't send the user to look for one; a yes or no word that names none does."""
     steam = sorted_wishlist()
-    answer = httpx2.Response(200, json={"response": {}}, headers={"x-eresult": eresult})
+    answer = httpx2.Response(200, json={"response": {}}, headers=headers)
     steam.fail = lambda request: answer if SORT in request.url.path else None
     load(profile, steam)
 

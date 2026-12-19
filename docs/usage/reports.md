@@ -53,7 +53,7 @@ outcome and what it lost ([Changing your lists on Steam](steam-writes.md#the-wri
 
 The reports show the home country's prices only, in its currency. `price` in `v_games` is the
 price before any discount. An app the home store doesn't sell shows no price, and in
-`v_wishlist` the store that described it, in `store_country`: prices from the fallback stores are in the database
+`v_games` and `v_wishlist` the store that described it, in `store_country`: prices from the fallback stores are in the database
 (`offer_price`), never in a report.
 
 ### Scores
