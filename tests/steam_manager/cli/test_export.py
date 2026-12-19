@@ -114,6 +114,32 @@ def test_export_refuses_a_preset_the_grid_lacks(
     )
 
 
+def test_export_names_an_unknown_table_before_its_preset(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A table that doesn't exist is what the error names, not the preset it has none of."""
+    archived(home)
+
+    assert run("export", "nope", "--preset", "x") == 1
+
+    assert capsys.readouterr().err.splitlines()[-1].startswith("error: no table or report 'nope'")
+
+
+def test_export_refuses_a_preset_whose_columns_are_all_gone(
+    run: Run, home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A preset none of whose columns the report has ends the command and writes no file."""
+    listed(home, Gone=GridPreset(columns=("nope",)))
+    output = tmp_path / "games.csv"
+
+    assert run("export", "v_games", "--preset", "gone", "--output", str(output)) == 1
+
+    assert capsys.readouterr().err.splitlines()[-1:] == [
+        "error: v_games has none of the columns the preset names: nope"
+    ]
+    assert not output.exists()
+
+
 @pytest.mark.parametrize(
     ("bad", "message"),
     [

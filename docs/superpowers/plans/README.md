@@ -324,12 +324,7 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Presets, part 2**
 
-- `export nope --preset x` says `nope has no preset` rather than naming the unknown table: check the name first.
-- No test exports a preset to Parquet.
-- A hand-edited preset's columns: a repeat gives CSV the column twice and JSON or Parquet once, a column in other capitals
-  is dropped, and with every column gone the export holds them all after the warnings.
 - `wishlist rank --preset`'s refusal says `v_wishlist has no preset` and lists the rankings alone: say "no ranking".
-- `_preset`, `_to_stdout` and `category_match` each miss a `:raise:` line.
 
 **Presets, part 1**
 

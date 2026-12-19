@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `export --preset` takes a column the preset names in any case, as the report spells it, and each column once. A preset none of whose columns the report still has is refused, rather than exporting every column. `export` with an unknown table and a preset names the table, not the preset.
 - A settings file edited by hand that holds two presets of one grid whose names differ only in case or spacing, or a grid preset named as one steam-manager brings, is refused with both names: one of each pair could be listed but never opened.
 - The tag commands, and the browser's tag runs, go a hundred apps at a time: they read those apps' pages, send their votes and read the pages again before the next hundred, so a run Steam refuses ends within minutes instead of after hours of reading pages.
 

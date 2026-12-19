@@ -20,7 +20,7 @@ from sqlalchemy.exc import DBAPIError
 lazy from steam_manager.browse.grid import guarded, names_alone, query_error, select_text
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from sqlalchemy import Connection, Engine
 
@@ -30,6 +30,7 @@ __all__ = [
     "EXCEL_ROWS",
     "Format",
     "MissingExtraError",
+    "NoColumnsError",
     "TooManyRowsError",
     "UnknownNameError",
     "check_extra",
@@ -37,6 +38,7 @@ __all__ = [
     "export",
     "export_rows",
     "exportable",
+    "preset_columns",
 ]
 
 EXCEL_ROWS: Final = 1_048_575
@@ -80,6 +82,19 @@ class UnknownNameError(ValueError):
         :param names: The names that can be exported.
         """
         super().__init__(f"no table or report {name!r}; they are: {', '.join(names)}")
+
+
+class NoColumnsError(ValueError):
+    """A preset names columns, and the table or report has none of them."""
+
+    def __init__(self, name: str, missing: Iterable[str]) -> None:
+        """
+        Name the columns the preset names.
+
+        :param name: The table or report.
+        :param missing: The columns the preset names.
+        """
+        super().__init__(f"{name} has none of the columns the preset names: {', '.join(missing)}")
 
 
 class MissingExtraError(RuntimeError):
@@ -356,6 +371,33 @@ def export_rows(  # the query, its format and output, and how Parquet and Excel 
     return writer(list(result.keys()), result, output)
 
 
+def preset_columns(
+    types: Mapping[str, str], preset: GridPreset, *, name: str
+) -> tuple[list[str], list[str]]:
+    """
+    Match the columns a preset names to a table's, whatever their case, each once.
+
+    :param types: The table's columns, by name, as :func:`declared_types` gives them.
+    :param preset: The preset.
+    :param name: The table or report, which the error names.
+    :return: The columns to export, in the preset's order and as the table spells them, or every
+        one when the preset names none; and the names the table lacks, each once.
+    :raise NoColumnsError: When the preset names columns and the table has none of them.
+    """
+    # SQLite takes a column's name in any case, so the grid's ``APPID`` is ``appid``.
+    spelled = {column.lower(): column for column in types}
+    found = [spelled.get(column.lower()) for column in preset.columns]
+    columns = list(dict.fromkeys(match for match in found if match is not None))
+    missing = list(
+        dict.fromkeys(
+            asked for asked, match in zip(preset.columns, found, strict=True) if match is None
+        )
+    )
+    if preset.columns and not columns:
+        raise NoColumnsError(name, missing)
+    return columns or list(types), missing
+
+
 def export(  # the table, its format and output, the preset, and how Excel takes it
     engine: Engine,
     name: str,
@@ -373,7 +415,7 @@ def export(  # the table, its format and output, the preset, and how Excel takes
     :param fmt: The format.
     :param output: Where it goes, opened for binary writing; it stays open.
     :param preset: The filter, order and columns, run as the grid runs them, allowed only to
-        read; a column the table lacks is left out, and none named exports every one.
+        read; its columns as :func:`preset_columns` matches them.
     :param excel_rows: The rows an Excel sheet holds below its header.
     :return: The rows written.
     :raise UnknownNameError: When the name is neither a table nor a report; nothing runs.
@@ -382,6 +424,7 @@ def export(  # the table, its format and output, the preset, and how Excel takes
     :raise MissingExtraError: When the format needs an extra that isn't installed.
     :raise steam_manager.browse.sql.QueryError: When the preset's filter or order is refused, by
         the grid's checks or by SQLite; the message says why.
+    :raise NoColumnsError: When the table has none of the columns the preset names.
     """
     check_extra(fmt)
     names = exportable(engine)
@@ -399,7 +442,7 @@ def export(  # the table, its format and output, the preset, and how Excel takes
                 declared=list(types.values()),
                 excel_rows=excel_rows,
             )
-        columns = [column for column in preset.columns if column in types] or list(types)
+        columns, _ = preset_columns(types, preset, name=name)
         kept = select_text(name, columns=columns, where=preset.where, order=preset.order)
         declared = [types[column] for column in columns]
         try:
