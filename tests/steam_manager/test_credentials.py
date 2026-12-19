@@ -14,6 +14,7 @@ from keyring.backends.fail import Keyring as NoStore
 from steam_manager.credentials import (
     IGDB_SERVICE,
     ITAD_SERVICE,
+    NOTION_SERVICE,
     SERVICE,
     CredentialStoreError,
     DamagedItadKeyError,
@@ -24,12 +25,15 @@ from steam_manager.credentials import (
     access_token,
     forget,
     forget_itad_key,
+    forget_notion_token,
     forget_twitch_app,
     recall,
     recall_itad_key,
+    recall_notion_token,
     recall_twitch_app,
     remember,
     remember_itad_key,
+    remember_notion_token,
     remember_twitch_app,
 )
 from steam_manager.igdb import TwitchApp
@@ -613,3 +617,40 @@ def test_a_failing_store_never_quotes_the_itad_key() -> None:
             attempt()
         assert str(caught.value) == "the system's credential store failed (KeyringError)"
         assert TOKEN not in "".join(traceback.format_exception(caught.value))
+
+
+def test_a_notion_token_is_kept_per_profile() -> None:
+    """One entry per profile, under Notion's own service name, apart from the other keys."""
+    store = MemoryStore()
+    remember_itad_key(store, STEAMID, ITAD_KEY)
+
+    remember_notion_token(store, STEAMID, "secret-notion")
+
+    assert NOTION_SERVICE == "steam-manager-notion"
+    assert store.entries[NOTION_SERVICE, str(STEAMID)] == "secret-notion"
+    assert recall_notion_token(store, STEAMID) == "secret-notion"
+    assert recall_notion_token(store, STEAMID + 1) is None
+    assert forget_notion_token(store, STEAMID) is True
+    assert forget_notion_token(store, STEAMID) is False
+    assert recall_notion_token(store, STEAMID) is None
+    assert recall_itad_key(store, STEAMID) == ITAD_KEY
+
+
+def test_a_blank_notion_token_is_none() -> None:
+    """A blank entry, as a hand edit can leave it, is no token, and forgetting clears it."""
+    store = MemoryStore()
+    store.entries[NOTION_SERVICE, str(STEAMID)] = " "
+
+    assert recall_notion_token(store, STEAMID) is None
+    assert forget_notion_token(store, STEAMID) is True
+
+
+def test_no_credential_store_cant_keep_a_notion_token() -> None:
+    """A system without a store says it can't keep a token, whatever was asked of it."""
+    for attempt in (
+        lambda: remember_notion_token(NO_STORE, STEAMID, "secret-notion"),
+        lambda: recall_notion_token(NO_STORE, STEAMID),
+        lambda: forget_notion_token(NO_STORE, STEAMID),
+    ):
+        with pytest.raises(NoCredentialStoreError, match=r"so it can't keep a Notion token$"):
+            attempt()

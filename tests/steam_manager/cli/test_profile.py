@@ -13,6 +13,7 @@ from steam_manager.actions.context import ProfileChoiceError
 from steam_manager.credentials import (
     IGDB_SERVICE,
     ITAD_SERVICE,
+    NOTION_SERVICE,
     SERVICE,
     SignIn,
     forget_itad_key,
@@ -21,6 +22,7 @@ from steam_manager.credentials import (
     recall_twitch_app,
     remember,
     remember_itad_key,
+    remember_notion_token,
     remember_twitch_app,
 )
 from steam_manager.igdb import TwitchApp
@@ -301,7 +303,7 @@ def test_profile_show_says_whether_signed_in(
 def test_profile_show_says_whether_igdb_is_on(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """IGDB is on while a Twitch app is kept; IsThereAnyDeal follows, and the sign-in is last."""
+    """IGDB is on while a Twitch app is kept; two keys' lines follow, and the sign-in is last."""
     add_profile(home)
 
     run("profile", "show")
@@ -315,7 +317,7 @@ def test_profile_show_says_whether_igdb_is_on(
         "IGDB: on",
         "IGDB: unknown, the system's credential store failed (KeyringLocked)",
     ]
-    assert [lines[index + 2] for index, line in enumerate(lines) if line.startswith("IGDB")] == [
+    assert [lines[index + 3] for index, line in enumerate(lines) if line.startswith("IGDB")] == [
         "Signed in: no"
     ] * 3
     assert not [line for line in lines if "secret-" in line]
@@ -346,6 +348,28 @@ def test_profile_show_says_whether_it_asks_itad(
         "IsThereAnyDeal: unknown, the system's credential store failed (KeyringLocked)",
     ]
     assert [lines[index - 1] for index in shown] == ["IGDB: off"] * 5
+    assert not [line for line in lines if "secret-" in line]
+
+
+def test_profile_show_says_whether_a_notion_token_is_kept(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The line tells whether a token is kept, right after IsThereAnyDeal's, never the token."""
+    add_profile(home)
+
+    run("profile", "show")
+    remember_notion_token(store, GABEN, "secret-notion")
+    run("profile", "show")
+    run("profile", "show", credentials=LockedServiceStore(NOTION_SERVICE))
+
+    lines = capsys.readouterr().out.splitlines()
+    shown = [index for index, line in enumerate(lines) if line.startswith("Notion")]
+    assert [lines[index] for index in shown] == [
+        "Notion: no token is kept",
+        "Notion: a token is kept",
+        "Notion: unknown, the system's credential store failed (KeyringLocked)",
+    ]
+    assert [lines[index - 1] for index in shown] == ["IsThereAnyDeal: off"] * 3
     assert not [line for line in lines if "secret-" in line]
 
 
@@ -473,7 +497,7 @@ def test_profile_remove_keeps_a_profile_whose_store_failed(
     )
 
 
-@pytest.mark.parametrize("locked", [IGDB_SERVICE, ITAD_SERVICE])
+@pytest.mark.parametrize("locked", [IGDB_SERVICE, ITAD_SERVICE, NOTION_SERVICE])
 def test_profile_remove_keeps_the_profile_when_forgetting_fails_after_the_signout(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str], locked: str
 ) -> None:

@@ -1,14 +1,18 @@
-"""Keep a profile's Twitch app and IsThereAnyDeal key, each checked by its service first."""
+"""Keep a profile's Twitch app, IsThereAnyDeal key and Notion token, each checked first."""
 
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
+from steam_manager.cloud.model import CloudError
+from steam_manager.cloud.notion import Notion
 from steam_manager.credentials import (
     DamagedItadKeyError,
     DamagedTwitchAppError,
     recall_itad_key,
+    recall_notion_token,
     recall_twitch_app,
     remember_itad_key,
+    remember_notion_token,
     remember_twitch_app,
 )
 from steam_manager.igdb import TwitchApp, TwitchRefusedError, app_token, revoke_token
@@ -24,20 +28,22 @@ __all__ = [
     "check_client_id",
     "itad_key_store",
     "keep_itad_key",
+    "keep_notion_token",
     "keep_twitch_app",
+    "notion_token_store",
     "twitch_app_store",
 ]
 
 
 class KeyRefusedError(Exception):
-    """A Twitch app or an IsThereAnyDeal key wasn't kept: it says why, never what it was."""
+    """A Twitch app, a key or a token wasn't kept: it says why, never what it was."""
 
 
 def _printable(text: str, named: str) -> None:
     """
     Refuse text an HTTP header can't carry: httpx2 sends headers as ASCII.
 
-    :param text: The client ID or the key.
+    :param text: The client ID, the key or the token.
     :param named: What it is, for the message.
     :raise KeyRefusedError: When it holds a character that isn't printable ASCII.
     """
@@ -156,3 +162,46 @@ async def keep_itad_key(context: Context, steamid: int, key: str) -> None:
         message = f"IsThereAnyDeal didn't answer ({error}): nothing was kept"
         raise KeyRefusedError(message) from error
     remember_itad_key(store, steamid, checked)
+
+
+def notion_token_store(context: Context, steamid: int) -> Credentials:
+    """
+    Open the credential store, failing unless it can keep the profile's Notion token.
+
+    :param context: What the action runs with.
+    :param steamid: The profile's SteamID64.
+    :return: The store.
+    :raise CredentialStoreError: When there is no store, or it can't be read.
+    """
+    store = context.credentials()
+    recall_notion_token(store, steamid)
+    return store
+
+
+async def keep_notion_token(context: Context, steamid: int, token: str) -> str:
+    """
+    Keep the token a profile reaches its cloud copies in Notion with, once Notion accepts it.
+
+    :param context: What the action runs with.
+    :param steamid: The profile's SteamID64.
+    :param token: The token.
+    :return: The name of the workspace it reaches, or nothing when Notion doesn't name it.
+    :raise KeyRefusedError: When it is refused, here or by Notion, or Notion doesn't answer.
+    :raise CredentialStoreError: When the store can't keep it.
+    """
+    store = notion_token_store(context, steamid)
+    if not (token := token.strip()):
+        message = "no token was given"
+        raise KeyRefusedError(message)
+    _printable(token, "token")
+    try:
+        async with context.connect() as transport:
+            workspace = await Notion(transport, token).owner()
+    except CloudError as error:
+        message = f"{error}: nothing was kept"
+        raise KeyRefusedError(message) from error
+    except FetchError as error:
+        message = f"Notion didn't answer ({error}): nothing was kept"
+        raise KeyRefusedError(message) from error
+    remember_notion_token(store, steamid, token)
+    return workspace

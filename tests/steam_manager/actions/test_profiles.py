@@ -19,9 +19,11 @@ from steam_manager.credentials import (
     SignIn,
     recall,
     recall_itad_key,
+    recall_notion_token,
     recall_twitch_app,
     remember,
     remember_itad_key,
+    remember_notion_token,
     remember_twitch_app,
 )
 from steam_manager.igdb import TwitchApp
@@ -70,15 +72,17 @@ def test_add_profile_twice_says_it_exists(home: Path, store: MemoryStore) -> Non
 
 
 def test_remove_profile_signs_out_forgets_and_deletes(home: Path, store: MemoryStore) -> None:
-    """Removing signs the profile out at Steam, forgets both keys, then deletes its folder."""
+    """Removing signs the profile out at Steam, forgets its keys, then deletes its folder."""
     folder = profile_for_gaben(home)
     auth = Auth()
     remember(store, GABEN, SignIn(auth.refresh, renewable=True))
     remember_twitch_app(store, GABEN, TwitchApp("secret-id", "secret-client"))
     remember_itad_key(store, GABEN, ItadKey("secret-itad"))
+    remember_notion_token(store, GABEN, "secret-notion")
 
     asyncio.run(remove_profile(fake_context(home, FakeSteam(fail=auth), store), folder))
 
+    assert recall_notion_token(store, GABEN) is None
     assert not any(home.iterdir())
     assert auth.revoked == [auth.refresh]
     assert recall(store, GABEN) is None

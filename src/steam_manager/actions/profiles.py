@@ -10,9 +10,11 @@ from steam_manager.credentials import (
     CredentialStoreError,
     NoCredentialStoreError,
     forget_itad_key,
+    forget_notion_token,
     forget_twitch_app,
     recall,
     recall_itad_key,
+    recall_notion_token,
     recall_twitch_app,
 )
 from steam_manager.profiles import create_profile
@@ -36,6 +38,7 @@ __all__ = [
     "igdb_line",
     "invalid",
     "itad_line",
+    "notion_line",
     "remove_profile",
     "sign_in_line",
 ]
@@ -143,9 +146,24 @@ async def add_profile(context: Context, account: str, settings: Settings) -> Pat
         raise ProfileChangeError(message) from error
 
 
+def notion_line(store: Credentials, steamid: int) -> str:
+    """
+    Say whether a profile keeps a Notion token.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: The line ``profile show`` prints.
+    """
+    try:
+        token = recall_notion_token(store, steamid)
+    except CredentialStoreError as error:
+        return f"Notion: unknown, {error}"
+    return f"Notion: {'no' if token is None else 'a'} token is kept"
+
+
 async def remove_profile(context: Context, folder: Path) -> None:
     """
-    Remove a profile: sign it out, forget its Twitch app and IsThereAnyDeal key, delete its folder.
+    Remove a profile: sign it out, forget its keys and tokens, delete its folder.
 
     :param context: What the command or the server runs with.
     :param folder: The profile's folder.
@@ -167,6 +185,7 @@ async def remove_profile(context: Context, folder: Path) -> None:
         await sign_out(context, steamid)
         forget_twitch_app(context.credentials(), steamid)
         forget_itad_key(context.credentials(), steamid)
+        forget_notion_token(context.credentials(), steamid)
     except NoCredentialStoreError:
         pass  # nowhere to keep a sign-in, a Twitch app or a key, so none to end
     except (CredentialStoreError, SignInError, FetchError) as error:

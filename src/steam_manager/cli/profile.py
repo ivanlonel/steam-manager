@@ -13,6 +13,7 @@ from steam_manager.actions.profiles import (
     igdb_line,
     invalid,
     itad_line,
+    notion_line,
     remove_profile,
     sign_in_line,
 )
@@ -103,7 +104,10 @@ class _Profiles:
 
     def show(self, *, profile: str | None = None) -> int:
         """
-        Show a profile's folder, settings, sign-in, and whether it asks IGDB and IsThereAnyDeal.
+        Show a profile's folder, settings, sign-in, and the keys it keeps.
+
+        The keys' lines say whether it asks IGDB and IsThereAnyDeal, and whether it keeps a Notion
+        token.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code.
@@ -116,6 +120,7 @@ class _Profiles:
         print(igdb_line(store, settings.steamid))
         itad = itad_line(store, settings)
         print(f"{itad}: run steam-manager itad keep" if itad == NO_ITAD_KEY else itad)
+        print(notion_line(store, settings.steamid))
         print(sign_in_line(store, settings.steamid, self._context.now()))
         return 0
 
@@ -123,7 +128,8 @@ class _Profiles:
         """
         Remove a profile, its archive and its database, the user's own data in it.
 
-        It signs the profile out first, and forgets its Twitch app and its IsThereAnyDeal key.
+        It signs the profile out first, and forgets its Twitch app, its IsThereAnyDeal key and its
+        Notion token.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :param yes: Remove it without asking.
