@@ -213,7 +213,8 @@ Steam's tags share a name: the command then gives their numbers, and takes one i
 
 Steam has no list of the apps you tagged: each app's store page says it, about a second and a half a page. A sync
 reads again only the pages of the apps known to have a tag of yours. So the preview counts the apps never read, and
-the run reads every app's page first, then sends only what changes, then reads the changed ones again:
+the run goes a hundred apps at a time: it reads their pages, sends only what changes, then reads the changed ones
+again, so that a run Steam refuses ends within minutes:
 
 ```text
 Apply the tag Puzzle to 2 apps:

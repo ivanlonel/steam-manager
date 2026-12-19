@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The tag commands, and the browser's tag runs, go a hundred apps at a time: they read those apps' pages, send their votes and read the pages again before the next hundred, so a run Steam refuses ends within minutes instead of after hours of reading pages.
+
 ### Fixed
 
 - Web interface: a Profile page left open while `web` restarts no longer keeps a dead QR code: each server numbers its codes from the moment it starts. A page still showing a code hides it, and says why, once another tab begins a sign-in by password.

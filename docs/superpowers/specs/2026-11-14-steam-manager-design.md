@@ -995,8 +995,9 @@ the web interface joins their sections as it lands.
   - A tag is applied to an app, reported on it, or neither. Applying a reported one replaces the report, and the other
     way round: the preview says so, and the log's `before` keeps which it was.
   - The preview counts the apps whose page was never read, instead of refusing them as for a list no sync has fetched.
-    The run reads every app's page first and sends only what changes. An app whose page can't be read is reported and
-    not sent; the others are.
+    The run goes a hundred apps at a time: it reads their pages, sends only what changes, and reads them again before the
+    next hundred, so that a refusal shows within minutes, not after hours. An app whose page can't be read is reported
+    and not sent; the others are.
   - A tag is a public vote, so the preview of one applied or reported says so. A report goes only to the apps the
     database shows with that tag, as the store's page offers it on those alone, and to those whose tags it doesn't have,
     as most of the catalog's: the user may be looking at the tag on the page, so the preview counts those (the review of
@@ -1013,10 +1014,11 @@ the web interface joins their sections as it lands.
   - A withdrawal takes back only its own vote: `tag remove` leaves a report as it is, and `tag unreport` an applied tag.
     Its `before` is NULL, as the action says what it took back; a vote that replaces the other has it in `before`, as
     `{"vote": "applied"}` or `{"vote": "reported"}`.
-  - The run plans from the pages read at its start: one that came and could be read. An app whose page didn't is counted
-    as not sent, with its request among the failures. When the store stops answering before the first vote, nothing is
-    sent. After the votes the run reads the pages of the apps it sent, and counts those that don't show the change; it
-    says nothing of one whose page couldn't be read again, and exits 1.
+  - Each hundred apps are planned from their pages as read just before: one that came and could be read. An app whose
+    page didn't is counted as not sent, with its request among the failures. When the store stops answering before a
+    hundred's first vote, nothing more is sent. After a hundred's votes the run reads the pages of the apps it sent, and
+    counts those that don't show the change; it says nothing of one whose page couldn't be read again, and exits 1. Ten
+    refusals in a row end the run, counted across the hundreds.
   - Ten apps are named, so the preview also counts the votes a change replaces, says that one found on an app never read is
     replaced too, and the summary counts those replaced (the review of part 4).
   - A page that comes signed out ends the run before any vote, as a store that stops does: the token would be refused

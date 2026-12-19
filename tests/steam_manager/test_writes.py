@@ -14,6 +14,7 @@ import httpx2
 import pytest
 from sqlalchemy import event, insert, select
 
+from steam_manager import writes
 from steam_manager.db.schema.classification import AppTag
 from steam_manager.db.user_tables import SteamWrite
 from steam_manager.organize.common import UserDataError
@@ -862,6 +863,84 @@ def test_an_app_whose_tags_no_model_reads_isnt_sent(profile: OpenProfile) -> Non
 
     assert [fields["appid"] for fields in votes_sent(steam)] == ["620"]
     assert (report.done, report.unsent, report.complete) == ([620], 1, False)
+
+
+def page_and_vote_order(steam: FakeSteam) -> list[tuple[str, int]]:
+    """
+    List the store pages a fake Steam was asked for and the votes it was sent, in order.
+
+    :param steam: The fake Steam.
+    :return: Each as ``page`` or ``vote``, with its app.
+    """
+    return [
+        ("vote", int(fields["appid"]))
+        if path == "/tagdata/tagapp"
+        else ("page", int(path.split("/")[2]))
+        for path, fields in steam.asked
+        if path == "/tagdata/tagapp" or (path.startswith("/app/") and not path.endswith("/v2"))
+    ]
+
+
+def test_a_tag_run_goes_a_batch_at_a_time(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each batch's pages are read, its votes sent and its pages read again before the next's."""
+    monkeypatch.setattr(writes, "TAG_BATCH", 2)
+    steam = FakeSteam()
+    load_tags(profile, steam)
+
+    report = applied(profile, steam, APPLY, [70, 400, 620])
+
+    first, second = [("page", 70), ("page", 400)], [("page", 620)]
+    assert page_and_vote_order(steam) == [
+        *first,
+        ("vote", 70),
+        ("vote", 400),
+        *first,
+        *second,
+        ("vote", 620),
+        *second,
+    ]
+    assert (report.done, report.unsent, report.complete) == ([70, 400, 620], 0, True)
+
+
+def test_ten_refusals_across_batches_stop_a_tag_run(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Steam's refusals count on from one batch to the next; the tenth in a row ends the run."""
+    monkeypatch.setattr(writes, "TAG_BATCH", 4)
+    steam = FakeSteam()
+    load_tags(profile, steam)
+    refused = httpx2.Response(500, json="15")
+    steam.fail = lambda request: refused if request.url.path == "/tagdata/tagapp" else None
+    apps = list(range(1001, 1017))
+
+    report = applied(profile, steam, APPLY, apps)
+
+    assert len(votes_sent(steam)) == 10
+    assert not set(steam.pages_asked()).intersection(apps[12:])
+    assert (len(report.failed), report.unsent) == (10, 6)
+    assert report.fetches.stopped == [
+        "Steam refused 10 changes in a row, the last one with: EResult 15"
+    ]
+
+
+def test_a_new_tag_keeps_its_id_across_batches(
+    profile: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tag the first batch created is voted by the id Steam gave it, never created again."""
+    monkeypatch.setattr(writes, "TAG_BATCH", 1)
+    steam = FakeSteam()
+    load_tags(profile, steam)
+
+    report = applied(
+        profile, steam, Write(WriteAction.TAG_ADD, tag="Portals", create=True), [400, 620]
+    )
+
+    first, second = votes_sent(steam)
+    assert "tagid" not in first
+    assert second["tagid"] == str(steam.tags["Portals"])
+    assert (report.done, report.misplaced, report.complete) == ([400, 620], 0, True)
 
 
 def test_a_new_tag_takes_the_id_steam_gives_it(profile: OpenProfile) -> None:

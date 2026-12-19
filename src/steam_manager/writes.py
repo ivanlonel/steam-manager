@@ -94,6 +94,7 @@ if TYPE_CHECKING:
     from steam_manager.wishlist_categories import CategoryChange
 
 __all__ = [
+    "TAG_BATCH",
     "Planned",
     "Write",
     "WriteAction",
@@ -112,6 +113,8 @@ _PAGE_SECONDS: Final = 1.5
 """How long an app's store page takes a run, its pause included (checked live 2026-12-16)."""
 _REFUSED: Final = 10
 """How many changes in a row fail before a run ends, as a rate limit or a lost login fails all."""
+TAG_BATCH: Final = 100
+"""How many apps a tag run reads, changes and reads again at a time, so a refusal shows soon."""
 _UNANSWERED: Final = "unanswered"
 """A logged app's outcome until Steam answers, and for good when the run is cut off first."""
 _LOCKED: Final = "another program is writing this profile's files"
@@ -1062,7 +1065,8 @@ async def _change_all(
     *,
     now: Callable[[], datetime],
     progress: Progress,
-) -> None:
+    in_a_row: int = 0,
+) -> int:
     """
     Change the apps in turn, until ten in a row fail for more than what Steam says of one app.
 
@@ -1076,8 +1080,10 @@ async def _change_all(
     :param report: The report, which gains each app once Steam answered, and why the run ended.
     :param now: Tells the time, in UTC.
     :param progress: Shows the write as a part named after its action.
+    :param in_a_row: How many changes failed so in a row before these, as a tag run's last batch
+        tells.
+    :return: How many failed so in a row at the end: ten when that ended the run.
     """
-    in_a_row = 0
     # ponytail: one request took 3,019 apps (checked 2026-12-16); split an order if Steam caps it.
     size = len(changing) if report.write.action is WriteAction.WISHLIST_RANK else 1
     if sorting := report.write.action in _SORTING:
@@ -1087,13 +1093,14 @@ async def _change_all(
             why = await _change(transport, login, engine, batch, report, now=now)
             part.advance(len(batch))
             if report.write.create and sorting and report.categoryid is None:
-                return
+                return in_a_row
             in_a_row = 0 if why is None or why in ABOUT_ONE_APP else in_a_row + 1
             if in_a_row == _REFUSED:
                 report.fetches.stopped.append(
                     f"Steam refused {in_a_row} changes in a row, the last one with: {why}"
                 )
-                return
+                return in_a_row
+    return in_a_row
 
 
 @contextmanager
@@ -1249,7 +1256,9 @@ async def _apply_tag(
     """
     Change the user's tag on apps, each in a request of its own, between two looks at its page.
 
-    An app whose page can't be read isn't sent, and doesn't stop the others.
+    The run goes :data:`TAG_BATCH` apps at a time: it reads their pages, sends what changes, and
+    reads those pages again before the next apps. An app whose page can't be read isn't sent, and
+    doesn't stop the others.
 
     :param profile: The open profile.
     :param transport: Sends the requests.
@@ -1261,45 +1270,79 @@ async def _apply_tag(
     :return: What became of each app.
     """
     fetch = partial(_fetch, profile, transport, token, write.step, now=now, progress=progress)
-    fetches = SyncReport()
+    change = partial(
+        _change_all,
+        transport,
+        StoreLogin.new(profile.settings.steamid, token),
+        profile.engine,
+        now=now,
+        progress=progress,
+    )
     wanted = list(dict.fromkeys(appids))
-    read = await _read_pages(profile, fetch, fetches, wanted)
-    if not read or fetches.stopped or any(SIGNED_OUT in each for each in fetches.failed):
-        return WriteReport(write, [], len(wanted), fetches)
+    report = WriteReport(write, [], 0, SyncReport())
+    in_a_row = 0  # the changes Steam refused in a row, which count across batches
+    for start in range(0, len(wanted), TAG_BATCH):
+        batch = wanted[start : start + TAG_BATCH]
+        streak = await _tag_batch(profile, fetch, change, batch, report, in_a_row=in_a_row)
+        if streak is None:
+            report.unsent += len(wanted) - start - len(batch)
+            break
+        in_a_row = streak
+    return report
+
+
+async def _tag_batch(
+    profile: OpenProfile,
+    fetch: Callable[..., Awaitable[SyncReport]],
+    change: Callable[..., Awaitable[int]],
+    apps: Sequence[int],
+    report: WriteReport,
+    *,
+    in_a_row: int,
+) -> int | None:
+    """
+    Change the user's tag on some apps of a run, between two looks at their pages.
+
+    :param profile: The open profile.
+    :param fetch: Fetches the tags of the ``apps`` it is given.
+    :param change: Sends the changes it is given, as :func:`_change_all` does.
+    :param apps: The apps, each once.
+    :param report: The run's report, which gains what became of them.
+    :param in_a_row: How many changes Steam refused in a row before them.
+    :return: How many changes it refused in a row after them; ``None`` when the run is to end.
+    """
+    fetches = report.fetches
+    read = await _read_pages(profile, fetch, fetches, apps)
+    if fetches.stopped or any(SIGNED_OUT in each for each in fetches.failed):
+        report.unsent += len(apps)
+        return None
+    if not read:
+        report.unsent += len(apps)
+        return in_a_row
     try:
-        plan = plan_write(profile.engine, write, [appid for appid in wanted if appid in read])
+        plan = plan_write(profile.engine, report.write, [appid for appid in apps if appid in read])
     except UserDataError as error:  # the user's own tag is gone from the apps since the preview
         fetches.stopped.append(str(error))
-        return WriteReport(write, [], len(wanted), fetches)
-    report = WriteReport(
-        plan.write,
-        plan.unchanged,
-        len(wanted) - len(plan.unchanged) - len(plan.without_tag),
-        fetches,
-        tagid=plan.write.tagid,
-        without_tag=plan.without_tag,
-    )
-    if not plan.changing:
-        return report
-    with _telling(fetches):
-        await _change_all(
-            transport,
-            StoreLogin.new(profile.settings.steamid, token),
-            profile.engine,
-            plan.changing,
-            report,
-            now=now,
-            progress=progress,
-        )
-    sent = [each.appid for each in plan.changing[: len(report.done) + len(report.failed)]]
-    report.unsent -= len(sent)
-    report.replaced = len(
+        report.unsent += len(apps)
+        return None
+    if report.tagid is None:
+        report.write, report.tagid = plan.write, plan.write.tagid
+    report.unchanged += plan.unchanged
+    report.without_tag += plan.without_tag
+    answered = len(report.done) + len(report.failed)  # by the batches before
+    if plan.changing:
+        with _telling(fetches):
+            in_a_row = await change(plan.changing, report, in_a_row=in_a_row)
+    count = len(report.done) + len(report.failed) - answered
+    sent = [each.appid for each in plan.changing[:count]]
+    report.unsent += len(apps) - len(plan.unchanged) - len(plan.without_tag) - len(sent)
+    report.replaced += len(
         set(report.done).intersection(each.appid for each in plan.changing if each.before)
     )
     if sent:
         read = await _read_pages(profile, fetch, fetches, sent)
-        report.misplaced = _unshown(profile.engine, report, read)
-    return report
+        report.misplaced += _unshown(profile.engine, report, read)
+    return None if fetches.stopped else in_a_row
 
 
 async def apply_write(
