@@ -1062,7 +1062,7 @@ The builder's calls (2026-12-17):
   need a migration and give nothing more. An older steam-manager refuses a file that holds one, as it does one with
   a ranking.
 - A grid, a chart or a ranking has one preset of a name, whatever its case and spaces, and none takes a built-in one's
-  name.
+  name. A settings file edited by hand to break this is refused, naming both presets.
 - `v_wishlist` stays: ranking and the category match read its columns. Its presets are its own.
 - `v_games` keeps its own way of showing a value where the four differed: the release date as a date, a share of
   positive reviews only where there are reviews, and a flag the store never sent as blank. One thing changes: an owned app

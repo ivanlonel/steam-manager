@@ -324,8 +324,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Presets, part 2**
 
-- A hand-edited settings file can hold presets whose names differ only in case, or a user preset `owned` beside the
-  built-in *Owned*: one of each pair is listed but never reached. Refuse such a file, or read them by `seen_name`.
 - `export nope --preset x` says `nope has no preset` rather than naming the unknown table: check the name first.
 - No test exports a preset to Parquet.
 - A hand-edited preset's columns: a repeat gives CSV the column twice and JSON or Parquet once, a column in other capitals
