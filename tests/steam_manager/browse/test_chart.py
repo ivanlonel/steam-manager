@@ -369,6 +369,24 @@ def test_scatter_keeps_the_grids_order(reader: Engine, monkeypatch: pytest.Monke
     assert (drawn.more, drawn.left_out, drawn.labels) == (1, 1, [])
 
 
+def test_scatter_counts_without_working_out_the_columns(tmp_path: Path) -> None:
+    """A wide report's column neither charted nor filtered costs nothing: here, it would fail."""
+    padding = ", ".join(f"0 AS c{number}" for number in range(64))
+    engine = made_reader(
+        tmp_path,
+        "CREATE TABLE t (n INTEGER PRIMARY KEY, m INTEGER, x INTEGER)",
+        "INSERT INTO t VALUES (1, 2, -9223372036854775808), (2, 4, 5), (3, 6, 6)",
+        f"CREATE VIEW wide AS SELECT {padding}, n, m, abs(x) AS distance FROM t ORDER BY n",  # noqa: S608  # the test's own
+    )
+    columns = grid_columns(engine, "wide", report=None)
+
+    ask = ChartAsk(ChartKind.SCATTER, "n", "m")
+    drawn = read_chart(engine, "wide", columns, ask, where="n < 3", order="")
+
+    engine.dispose()
+    assert (drawn.rows, drawn.points) == (2, [Point(1, 2, None, None), Point(2, 4, None, None)])
+
+
 @pytest.mark.parametrize(
     ("span", "bins", "whole", "step"),
     [

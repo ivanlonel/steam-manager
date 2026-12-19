@@ -494,7 +494,7 @@ def test_default_columns_exist() -> None:
 
 
 def test_shown_columns() -> None:
-    """Kept columns win in their order; then the defaults; then every column."""
+    """Kept columns win in their order, in any case; then the defaults; then every column."""
     columns = [GridColumn(name, ColumnKind.TEXT) for name in ("appid", "name", "type", "x")]
     games = [
         GridColumn(column.name, ColumnKind.TEXT)
@@ -502,6 +502,7 @@ def test_shown_columns() -> None:
     ]
 
     assert shown_columns("t", columns, ["x", "gone", "appid"]) == ["x", "appid"]
+    assert shown_columns("t", columns, ["APPID", "X", "appid"]) == ["appid", "x"]
     assert shown_columns("t", columns, ["gone"]) == ["appid", "name", "type", "x"]
     assert shown_columns("t", columns, None) == ["appid", "name", "type", "x"]
     assert shown_columns("v_games", games, None) == list(DEFAULT_COLUMNS["v_games"])

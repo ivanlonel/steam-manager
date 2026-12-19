@@ -18,6 +18,7 @@ from sqlalchemy import select, table, text
 from sqlalchemy.exc import DBAPIError
 
 lazy from steam_manager.browse.grid import guarded, names_alone, query_error, select_text
+lazy from steam_manager.presets import match_columns
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -384,9 +385,7 @@ def preset_columns(
         one when the preset names none; and the names the table lacks, each once.
     :raise NoColumnsError: When the preset names columns and the table has none of them.
     """
-    # SQLite takes a column's name in any case, so the grid's ``APPID`` is ``appid``.
-    spelled = {column.lower(): column for column in types}
-    found = [spelled.get(column.lower()) for column in preset.columns]
+    found = match_columns(preset.columns, types)
     columns = list(dict.fromkeys(match for match in found if match is not None))
     missing = list(
         dict.fromkeys(

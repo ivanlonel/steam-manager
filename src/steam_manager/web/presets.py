@@ -25,7 +25,14 @@ from steam_manager.browse.grid import (
 )
 from steam_manager.browse.sql import QueryError, check_fragment
 from steam_manager.organize.common import UserDataError, clean_name, seen_name
-from steam_manager.presets import ChartPreset, GridPreset, PresetKind, Ranking, find_preset
+from steam_manager.presets import (
+    ChartPreset,
+    GridPreset,
+    PresetKind,
+    Ranking,
+    find_preset,
+    match_columns,
+)
 from steam_manager.profiles import read_settings, save_settings
 from steam_manager.web.common import refused, served_profile
 
@@ -359,11 +366,11 @@ def _notice(engine: Engine, name: str, columns: Sequence[GridColumn], preset: Gr
     :param preset: The preset.
     :return: A sentence for each; empty for none.
     """
-    names = {column.name for column in columns}
+    found = match_columns(preset.columns, [column.name for column in columns])
     notes = [
         f"{name} has no column {column!r}, which the preset shows."
-        for column in preset.columns
-        if column not in names
+        for column, match in zip(preset.columns, found, strict=True)
+        if match is None
     ]
     if reason := _gone(engine, name, preset):
         notes.append(f"The preset's filter or order: {reason}.")

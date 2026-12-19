@@ -251,7 +251,10 @@ class Settings(BaseModel):
             seen = {seen_name(name): name for name in built}
             for name in named:
                 if (other := seen.setdefault(seen_name(name), name)) in built:
-                    message = f"{grid}: {name!r} is the name of a preset steam-manager brings"
+                    message = (
+                        f"{grid}: {name!r} takes the name of {other!r}, a preset steam-manager "
+                        "brings"
+                    )
                     raise ValueError(message)
                 if other != name:
                     message = f"{grid}: {other!r} and {name!r} differ only in case or spacing"

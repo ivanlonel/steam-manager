@@ -93,6 +93,18 @@ def test_a_saved_preset_opens_as_it_was_saved(client: TestClient, profile: WebPr
     assert "Preset: Short</summary>" in page
 
 
+def test_a_grid_shows_a_presets_columns_in_any_case(client: TestClient) -> None:
+    """A column is found in any case, as an export finds it: shown once, and not called gone."""
+    preset = {**SHORT, "columns": ["APPID", "Name", "appid"]}
+    post(client, "save", name="Capitals", preset=preset)
+
+    page = client.get(GRID, params={"preset": "Capitals"}).text
+
+    assert shown(grid_config(page)) == ["appid", "name"]
+    assert "has no column" not in page
+    assert "Preset: Capitals</summary>" in page
+
+
 @pytest.mark.parametrize(
     "address",
     [{"where": "appid > 1"}, {"order": "appid"}, {"columns": ["appid"]}],

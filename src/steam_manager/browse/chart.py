@@ -18,6 +18,7 @@ from steam_manager.browse.grid import (
     QUERY_SECONDS,
     ColumnKind,
     check_name,
+    count_rows,
     guarded,
     query_error,
     select_text,
@@ -546,8 +547,7 @@ def _scatter(  # pylint: disable=too-many-locals  # each point's four parts
     kept = and_condition(where, both)
     named = [column for column in ("appid", "name") if column in kinds]
     rows = select_text(name, columns=[ask.x, ask.y, *named], where=kept, order=order)
-    counted = select_text(name, columns=(), where=kept, order="")
-    total = connection.exec_driver_sql(f"SELECT count(*) FROM (\n{counted}\n)").scalar_one()  # noqa: S608  # checked, run read-only
+    total = count_rows(connection, name, kept)
     points = []
     for x, y, *rest in connection.exec_driver_sql(f"{rows}\nLIMIT ?", (MOST_POINTS,)):
         found = dict(zip(named, rest, strict=True))
@@ -596,7 +596,7 @@ def read_chart(  # pylint: disable=too-many-locals  # each kind's figures, kept 
     base = select_text(name, columns=(), where=where, order="")
     with engine.connect() as connection, guarded(connection, seconds=seconds):
         try:
-            rows = connection.exec_driver_sql(f"SELECT count(*) FROM (\n{base}\n)").scalar_one()  # noqa: S608  # checked, run read-only
+            rows = count_rows(connection, name, where)
             if ask.kind is ChartKind.SCATTER:
                 points, placed = _scatter(connection, name, ask, kinds, where=where, order=order)
                 return Chart([], [], points, rows, rows - placed, placed - len(points))
