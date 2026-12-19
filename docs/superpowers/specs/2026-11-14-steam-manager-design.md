@@ -1131,8 +1131,10 @@ The owner's decisions (the interview of 2026-12-18):
   of their own, gives steam-manager its key file, which the system's credential store keeps, and
   shares each spreadsheet with its email address.
 - In Sheets, an app's custom lists are text, their names joined by a comma and a space, the form a
-  dropdown with multiple selections writes. steam-manager never sets the validation of that column, so a user who
-  wants chips sets the dropdown once, from the range of list names, and it stays.
+  dropdown with multiple selections writes. steam-manager sets that column's validation, as it sets the
+  status column's: a dropdown with multiple selections, in the chip style, whose choices are the list
+  names on `<copy> lists`, warning rather than refusing a new name (the owner, 2026-12-18, once the
+  spike found that Sheets' API sets one).
 
 The builder's calls (2026-12-18):
 
@@ -1155,10 +1157,12 @@ The builder's calls (2026-12-18):
   names one; a row naming none, or two that disagree, is named in the preview and skipped.
 - Every status, in order, unused ones included, and every custom list, empty ones included, go to
   the cloud too, so that an import into a new profile restores them: in Notion as the options of the
-  status and list columns, in Sheets on a second sheet, `<copy> lists`, which the status column's
-  dropdown takes its choices from (`ONE_OF_RANGE`, warning rather than refusing a new name). Notion
-  refuses an option holding a comma, and in Sheets a comma would split a list, so an export refuses
-  a status or list whose name holds one, naming it.
+  status and list columns, in Sheets on a second sheet, `<copy> lists`, which the status and list
+  columns' dropdowns take their choices from (`ONE_OF_RANGE`, warning rather than refusing a new
+  name). Notion refuses an option holding a comma, and in Sheets a comma would split a list, so an
+  export refuses a status or list whose name holds one, naming it. It also refuses two names that
+  differ only in case, naming them: Notion takes them for one option, and maps a name written in
+  other capitals onto the one it has.
 - An import creates a status or list the cloud names that steam-manager lacks, a status going last,
   as `tracking import` creates one, and the preview says so. It never renames, reorders or deletes
   one: a name renamed in the cloud comes in as a new one the apps move to, the old one staying,
@@ -1174,26 +1178,34 @@ The builder's calls (2026-12-18):
   text), JSON arrays of names joined by a comma and a space, and the column names in row 1.
 - The export record is user tables: by copy and appid, the status and the lists sent, and when; and
   by copy, every status and list it sent. Renaming a copy keeps it, and removing one drops it.
-- Windows keeps at most 2,560 bytes in an entry of its credential store, and keyring doesn't split a
-  longer secret, so the service account's key, about 2.3 KB, is kept in several entries of the
-  profile.
+- Windows keeps at most 2,560 bytes in an entry of its credential store, 1,280 characters as keyring
+  writes them (UTF-16), and keyring doesn't split a longer secret, so the service account's key file,
+  about 2,400 characters, is kept in two entries of the profile.
 - One engine works out the rows, reads the cloud copy through its adapter, compares, previews and
   applies; an adapter only prepares the columns and the statuses and lists, reads rows and writes
   batches of them. Both adapters send through the transport, so its pacing, `Retry-After` and
   endpoint-only errors cover them; the service account's token request is signed with
-  `cryptography`, already in `uv.lock`. Neither platform is a source: what the cloud answers is
-  never archived, and what no model reads is ignored, as the user's own columns are. An ADR records
-  why.
+  `cryptography`, which part 3 declares: `uv.lock` holds it only as keyring's dependency on Linux.
+  Neither platform is a source: what the cloud answers is never archived, and what no model reads is
+  ignored, as the user's own columns are. An ADR records why.
 - Exports and imports are runs, as Steam writes are: progress, Stop in the browser, Ctrl-C. The
   browser exports and imports with the same previews, and its Profile page adds and removes cloud
   copies and keeps and forgets the token and the key.
-- A live spike comes first, with a Notion integration and a Google service account the owner creates,
-  and a page and a spreadsheet for the tests. It checks creating a database and its options by name,
+- A live spike came first, with a Notion integration and a Google service account the owner created,
+  and a page and a spreadsheet for the tests. It checked creating a database and its options by name,
   the order of select options, what removing an option does to the rows holding it, and a cover
   from a URL; then the service account's token, writing a sheet in batches, `ONE_OF_RANGE` dropdowns,
   writing a value a strict dropdown would refuse, keeping the key in Windows' credential store, and
-  that text joined by a comma and a space shows as chips once the user's dropdown allows multiple
-  selections.
+  that text joined by a comma and a space shows as chips in a dropdown that allows multiple
+  selections. It found all of these hold (2026-12-18), and that removing an option clears it from
+  every row holding it.
+- What the spike found to build on. Notion's API version is `2026-03-11`, in which a database holds a
+  data source: the rows and the columns go by the data source's id, which the settings keep. An
+  integration may send 180 requests a minute (600 on the Business and Enterprise plans), and about 3
+  queries a second; past that Notion answers 429, or 529 when it is overloaded, with a `Retry-After`
+  of at most 60 seconds, which the transport honours. In Sheets, a write through the API ignores even
+  a strict dropdown, so a rule the user sets never fails an export, and a read leaves out a row's
+  trailing empty cells.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.
@@ -1253,7 +1265,7 @@ steam-manager lists create <name> | delete <name> [--yes] | rename <name> <new>
                     | import <file> [--yes]      # custom lists; a CSV file replaces their apps
 steam-manager wishlist add <app>... | remove <app>... [--yes]   # the account's wishlist on Steam
 steam-manager wishlist rank [--by <order>] [--keep <ranges>] [--preset <name>] [--undo] [--yes]
-steam-manager wishlist category add | remove <name> <app>... | match <name> --where <filter> | --preset <name>
+steam-manager wishlist category add | remove <name> <app>... | match <name> (--where <filter> | --preset <name>)
                                 | rename <name> <new> | notify <name> on|off   # the wishlist's categories
 steam-manager follow <app>... | unfollow <app>... | unignore <app>... [--yes]
 steam-manager ignore <app>... [--owned-elsewhere] [--yes]

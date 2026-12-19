@@ -245,6 +245,14 @@ text joined by a comma and a space, so that a user can lay a dropdown with chips
 milestone 4, part 4's deferred minors, now two stages old, and those of presets in the code the stage
 touches.
 
+The owner's decision of 2026-12-18, after the live spike: steam-manager sets the dropdown of a sheet's
+custom lists itself, with multiple selections in the chip style, as it sets the status column's. The
+spike of 2026-12-18 found that the rest of the design holds, and five things the spec now says: Sheets'
+API sets that dropdown (`allowMultipleSelections`); Notion takes two names that differ only in case for
+one, so an export refuses them; `cryptography` is in `uv.lock` only on Linux, so part 3 declares it; an
+entry of Windows' credential store holds 1,280 characters, so the key takes two; and Notion allows an
+integration 180 requests a minute. Its plan is `2026-12-18-cloud-part1-spike-and-minors.md`.
+
 ## How a stage runs
 
 1. Plan it with `superpowers:writing-plans`, in plan mode. Questions only the owner can answer
@@ -323,8 +331,7 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - A hand-edited preset's columns: a repeat gives CSV the column twice and JSON or Parquet once, a column in other capitals
   is dropped, and with every column gone the export holds them all after the warnings.
 - `wishlist rank --preset`'s refusal says `v_wishlist has no preset` and lists the rankings alone: say "no ranking".
-- The spec's `match` line reads `--preset` as a form of its own; `_preset`, `_to_stdout` and `category_match` each miss a
-  `:raise:` line.
+- `_preset`, `_to_stdout` and `category_match` each miss a `:raise:` line.
 
 **Presets, part 1**
 
