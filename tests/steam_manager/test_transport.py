@@ -346,6 +346,56 @@ def test_a_post_told_not_to_retry_is_sent_once() -> None:
     assert not clock.sleeps
 
 
+def test_a_post_is_sent_again_for_the_statuses_named() -> None:
+    """A status that says nothing was done is safe to retry, though others may hide a write."""
+    handler, requests = recorder(status=529)
+    steps = answers([529, 200])
+
+    def answered(request: httpx2.Request) -> httpx2.Response:
+        handler(request)
+        return steps(request)
+
+    transport = transport_for(answered, FakeClock())
+
+    response = asyncio.run(transport.post(URL, interval=0, content="{}", retry={429, 529}))
+
+    assert response.status_code == 200
+    assert [request.content for request in requests] == [b"{}", b"{}"]
+
+
+@pytest.mark.parametrize("step", [503, httpx2.ReadTimeout], ids=["503", "no answer"])
+def test_a_post_isnt_sent_again_for_any_other_failure(step: Step) -> None:
+    """Any other failure, or no answer at all, can come after the write was done."""
+    clock = FakeClock()
+    transport = transport_for(answers([step, 200]), clock)
+
+    with pytest.raises(RequestFailedError) as caught:
+        asyncio.run(transport.post(URL, interval=0, retry={429, 529}))
+
+    assert caught.value.attempts == 1
+    assert caught.value.status == (503 if step == 503 else None)
+    assert not clock.sleeps
+
+
+def test_patch_sends_its_body_and_is_retried() -> None:
+    """A PATCH sends a text body with its headers, again after a 503 as a GET is."""
+    handler, requests = recorder(status=200)
+    steps = answers([503, 200])
+
+    def answered(request: httpx2.Request) -> httpx2.Response:
+        handler(request)
+        return steps(request)
+
+    transport = transport_for(answered, FakeClock())
+    headers = {"Content-Type": "application/json"}
+
+    asyncio.run(transport.patch(URL, interval=0, content='{"a": 1}', headers=headers))
+
+    assert [request.method for request in requests] == ["PATCH", "PATCH"]
+    assert {request.content for request in requests} == {b'{"a": 1}'}
+    assert {request.headers["content-type"] for request in requests} == {"application/json"}
+
+
 def test_retry_after_seconds_replace_the_backoff() -> None:
     """A Retry-After in seconds is the wait, instead of the backoff."""
     clock = FakeClock()
