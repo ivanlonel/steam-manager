@@ -1,5 +1,6 @@
 """What the cloud copies share, whatever the platform."""
 
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import NamedTuple
 
@@ -7,7 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from steam_manager.organize.common import UserDataError
 
-__all__ = ["CloudCopy", "CloudError", "Names", "Platform"]
+__all__ = ["CellKind", "CloudCopy", "CloudError", "Column", "Names", "Platform", "Row", "Value"]
 
 
 class CloudError(UserDataError):
@@ -36,6 +37,52 @@ class CloudCopy(BaseModel):
     """The id of what holds its rows, Notion's data source; empty until the first export."""
     columns: tuple[str, ...] = ()
     """The columns the last export wrote, the only ones steam-manager reads or changes."""
+
+
+class CellKind(StrEnum):
+    """What a column of a cloud copy holds, which each platform has a column type for."""
+
+    TITLE = "title"
+    """The app's name, which names the row."""
+    NUMBER = "number"
+    """A number."""
+    FLAG = "flag"
+    """Yes or no."""
+    DATE = "date"
+    """A date, or a date and time."""
+    LINK = "link"
+    """A web address."""
+    CHOICE = "choice"
+    """One of some names: the app's tracking status."""
+    NAMES = "names"
+    """Any of some names, such as the app's custom lists."""
+    TEXT = "text"
+    """Anything else."""
+
+
+type Value = str | float | bool | tuple[str, ...] | None
+"""What a cell holds: names as a tuple, dates as the reports give them, blank as ``None``."""
+
+
+class Column(NamedTuple):
+    """A column of a cloud copy."""
+
+    name: str
+    """Its name."""
+    kind: CellKind
+    """What it holds."""
+
+
+@dataclass(frozen=True, slots=True)
+class Row:
+    """An app as a cloud copy should hold it."""
+
+    appid: int
+    """The app."""
+    values: dict[str, Value]
+    """Its value in each column."""
+    cover: str | None
+    """The address of its header image, or ``None`` when the store sent none."""
 
 
 class Names(NamedTuple):
