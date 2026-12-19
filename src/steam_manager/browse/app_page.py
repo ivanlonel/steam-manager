@@ -9,7 +9,7 @@ app's store page sells, which ``app_offer`` lists.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from sqlalchemy import select, tuple_
 
@@ -33,6 +33,7 @@ __all__ = [
     "SteamList",
     "app_images",
     "app_sections",
+    "header_url",
     "steam_lists",
 ]
 
@@ -193,6 +194,17 @@ def _records(sections: Sequence[Section], table: str) -> list[dict[str, object]]
     ]
 
 
+def header_url(owner: int, filename: str) -> str:
+    """
+    Address an app's header on Steam's image server, whatever its version.
+
+    :param owner: The app whose images it shows: its own, or another's when the store says so.
+    :param filename: The image's file, as the store sends it.
+    :return: The address.
+    """
+    return f"{STEAM_IMAGES}steam/apps/{owner}/{filename}"
+
+
 def app_images(sections: Sequence[Section]) -> AppImages:
     """
     Address an app's header and screenshots on Steam's image server.
@@ -206,7 +218,7 @@ def app_images(sections: Sequence[Section]) -> AppImages:
     if own and "header" in files:
         owner = own[0]["assets_appid"] or own[0]["appid"]
         modified = own[0]["assets_last_modified"]
-        header = f"{STEAM_IMAGES}steam/apps/{owner}/{files['header']}"
+        header = header_url(cast("int", owner), str(files["header"]))
         if modified is not None:
             header += f"?t={modified}"
     screenshots = [
