@@ -345,10 +345,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 **Milestone 4, part 4**
 
-- QR code numbers start at 1 again with the server, so a tab left open across a restart can keep a
-  dead code. A tab showing one also keeps it once another tab begins a password sign-in.
-- The word that a sign-in was kept outlives the profile's removal, so a stale tab's Cancel after the
-  profile is added again says that it is signed in.
 - A store page whose tags no model reads counts as read in a preview, so `tag remove` can say that the
   app is already without the tag.
 - `tag` doesn't read again an app read before when nothing seems to change there; the guide names the

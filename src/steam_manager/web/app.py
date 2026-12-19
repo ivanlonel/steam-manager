@@ -473,10 +473,16 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     _writing_to_steam(app, served, context, runs)
     _changing_categories(app, served, context, runs)
     _ranking(app, served, templates, context, saving=saving, runs=runs)
+    forget_sign_in = signin_routes(app, served=served, context=context, runs=runs)
     profile_routes(
-        app, served=served, templates=templates, context=context, saving=saving, runs=runs
+        app,
+        served=served,
+        templates=templates,
+        context=context,
+        saving=saving,
+        runs=runs,
+        forget_sign_in=forget_sign_in,
     )
-    signin_routes(app, served=served, context=context, runs=runs)
     chart_routes(app, served=served, templates=templates)
     return app
 

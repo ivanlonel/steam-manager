@@ -48,6 +48,8 @@ BUSY: Final = {"error": f"the sign-in of {STEAMID} is changing: try again in a m
 """What another change of the sign-in, or a removal, says meanwhile."""
 FIRST_CLIENT: Final = "1000000000000000001"
 """The client id the recorded QR beginning gives."""
+FIRST_QR: Final = int(NOON.timestamp() * 1000)
+"""The number of the first QR code a server started at :data:`NOON` gives: its start, in ms."""
 
 
 def old_sign_in(store: MemoryStore) -> SignIn:
@@ -75,14 +77,14 @@ def test_qr_sign_in_keeps_the_approved_sign_in(tmp_path: Path, store: MemoryStor
         polls = [sent(client, "signin/poll").json() for _ in range(2)]
         after = client.get(f"/p/{STEAMID}/signin/qr.svg")
 
-    assert begun.json() == {"state": "scan", "interval": 5, "qr": 1}
+    assert begun.json() == {"state": "scan", "interval": 5, "qr": FIRST_QR}
     assert revoked == [old.token]
     assert code.status_code == 200
     assert code.headers["content-type"].startswith("image/svg+xml")
     assert code.headers["cache-control"] == "no-store"
     assert "<svg" in code.text
     assert polls == [
-        {"state": "waiting", "qr": 1},
+        {"state": "waiting", "qr": FIRST_QR},
         {"state": "signed-in", "message": SIGNED_IN},
     ]
     assert recall(store, STEAMID) == SignIn(auth.refresh, renewable=True)
@@ -99,7 +101,7 @@ def test_a_renewed_qr_code_is_served(tmp_path: Path, store: MemoryStore) -> None
         second = client.get(f"/p/{STEAMID}/signin/qr.svg").text
         approved = sent(client, "signin/poll").json()
 
-    assert renewed == {"state": "waiting", "qr": 2}
+    assert renewed == {"state": "waiting", "qr": FIRST_QR + 1}
     assert first != second
     assert approved["state"] == "signed-in"
     assert auth.polled == [FIRST_CLIENT, "1000000000000000002"]
@@ -113,8 +115,36 @@ def test_every_tab_hears_of_a_renewed_qr_code(tmp_path: Path, store: MemoryStore
         polls = [sent(client, "signin/poll").json() for _ in range(2)]
         again = sent(client, "signin/qr").json()
 
-    assert polls == [{"state": "waiting", "qr": 2}] * 2
-    assert again["qr"] == 3  # never a number shown before: another tab would keep its old code
+    assert polls == [{"state": "waiting", "qr": FIRST_QR + 1}] * 2
+    # Never a number shown before: another tab would keep its old code.
+    assert again["qr"] == FIRST_QR + 2
+
+
+def test_qr_numbers_go_on_past_a_restart(tmp_path: Path, store: MemoryStore) -> None:
+    """A server started later never gives a QR code a number the one before it gave."""
+    profile = web_profile(tmp_path)
+    renewing = Auth(("poll_new_url", "poll_pending"), account=STEAMID)
+    with serving(profile, tmp_path, store, FakeSteam(fail=renewing)) as client:
+        first = sent(client, "signin/qr").json()["qr"]
+        renewed = sent(client, "signin/poll").json()["qr"]
+    later_start = NOON + timedelta(seconds=1)
+    with serving(
+        profile, tmp_path, store, FakeSteam(fail=Auth(account=STEAMID)), now=later_start
+    ) as client:
+        later = sent(client, "signin/qr").json()["qr"]
+
+    assert later > max(first, renewed)
+
+
+def test_a_password_sign_in_tells_polls_so(tmp_path: Path, store: MemoryStore) -> None:
+    """A tab still showing a QR code hears that a password sign-in replaced it."""
+    auth = Auth(("poll_pending",), account=STEAMID, confirmations=[Guard.NONE])
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+        sent(client, "signin/qr")
+        sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
+        polled = sent(client, "signin/poll").json()
+
+    assert polled == {"state": "waiting", "password": True}
 
 
 def test_qr_approved_by_another_account_keeps_nothing(tmp_path: Path, store: MemoryStore) -> None:
@@ -384,7 +414,7 @@ def test_a_refused_token_leaves_a_waiting_sign_in(tmp_path: Path, store: MemoryS
         polled = sent(client, "signin/poll").json()
 
     assert refused.json() == {"error": "that isn't a Steam sign-in token"}
-    assert polled == {"state": "waiting", "qr": 1}
+    assert polled == {"state": "waiting", "qr": FIRST_QR}
 
 
 def test_a_store_that_fails_refuses_a_sign_in_and_a_sign_out(tmp_path: Path) -> None:
@@ -459,7 +489,7 @@ def test_a_beginning_during_a_poll_is_refused(tmp_path: Path, store: MemoryStore
         sent(client, "signin/poll")
 
     assert [(answer.status_code, answer.json()) for answer in begun_again] == [(409, BUSY)]
-    assert renewed == {"state": "waiting", "qr": 2}
+    assert renewed == {"state": "waiting", "qr": FIRST_QR + 1}
     assert auth.polled == [FIRST_CLIENT, "1000000000000000002"]
 
 
@@ -596,7 +626,7 @@ def test_a_poll_steam_doesnt_answer_goes_on_waiting(
         polls = [sent(client, "signin/poll").json() for _ in range(2)]
 
     assert polls == [
-        {"state": "waiting", "qr": 1},
+        {"state": "waiting", "qr": FIRST_QR},
         {"state": "signed-in", "message": SIGNED_IN},
     ]
     assert len(down) == 2
@@ -645,7 +675,7 @@ def test_two_tabs_polls_leave_each_other_waiting(tmp_path: Path, store: MemorySt
         polled = sent(client, "signin/poll").json()
 
     assert [(answer.status_code, answer.json()) for answer in other] == [
-        (200, {"state": "waiting", "qr": 1})
+        (200, {"state": "waiting", "qr": FIRST_QR})
     ]
     assert polled == {"state": "signed-in", "message": SIGNED_IN}
 
