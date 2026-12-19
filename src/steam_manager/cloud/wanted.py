@@ -21,7 +21,7 @@ from steam_manager.browse.grid import (
     query_error,
     select_text,
 )
-from steam_manager.cloud.model import CellKind, CloudError, Column, Names, Row
+from steam_manager.cloud.model import LISTS, STATUS, CellKind, CloudError, Column, Names, Row
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.media import AppAsset
 from steam_manager.db.user_tables import CustomList, TrackingStatus
@@ -48,9 +48,9 @@ STORE_PAGE: Final = "store_page"
 ALWAYS: Final = (
     Column("name", CellKind.TITLE),
     Column("appid", CellKind.NUMBER),
-    Column("tracking_status", CellKind.CHOICE),
+    Column(STATUS, CellKind.CHOICE),
     Column("tracking_status_changed", CellKind.DATE),
-    Column("custom_lists", CellKind.NAMES),
+    Column(LISTS, CellKind.NAMES),
     Column(STORE_PAGE, CellKind.LINK),
 )
 """The columns every copy holds, whatever its preset shows: those an import reads, and the name."""
