@@ -220,6 +220,7 @@ class _Writes:
                         settings.ranking_presets.get("v_wishlist") or {},
                         preset,
                         report="v_wishlist",
+                        what="ranking",
                     )[1]
                 )
                 if ranking is None:

@@ -375,7 +375,7 @@ def test_wishlist_rank_that_cant_be_kept_sends_nothing(
         (["--preset", "Best", "--by", "appid"], "--preset names a whole ranking, so it takes no"),
         (["--preset", "Best", "--keep", ""], "--preset names a whole ranking, so it takes no"),
         (["--preset", "Best", "--undo"], "--preset names a whole ranking, so it takes no"),
-        (["--preset", "Best"], "v_wishlist has no preset 'Best'; it has none"),
+        (["--preset", "Best"], "v_wishlist has no ranking 'Best'; it has none"),
     ],
 )
 def test_wishlist_rank_refuses_what_it_cant_work_out(

@@ -325,7 +325,7 @@ def test_settings_refuse_a_users_preset_named_as_a_built_in(tmp_path: Path) -> N
 
     assert str(caught.value) == (
         f"{folder / SETTINGS_FILE}: grid_presets: Value error, "
-        "v_games: 'owned' is the name of a preset steam-manager brings"
+        "v_games: 'owned' takes the name of 'Owned', a preset steam-manager brings"
     )
 
 

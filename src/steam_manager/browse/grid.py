@@ -22,7 +22,7 @@ from steam_manager.browse.sql import FragmentError, QueryError, check_fragment, 
 from steam_manager.db.schema import Flag, SteamBase
 from steam_manager.db.user_tables import UserBase
 from steam_manager.export import exportable
-from steam_manager.presets import GridPreset
+from steam_manager.presets import GridPreset, match_columns
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping, Sequence
@@ -50,6 +50,7 @@ __all__ = [
     "Page",
     "check_name",
     "column_filter",
+    "count_rows",
     "filtered_appids",
     "grid_columns",
     "grid_presets",
@@ -397,16 +398,28 @@ def shown_columns(
 
     :param name: The table or report.
     :param columns: Its columns.
-    :param kept: The columns the user chose, in order, or ``None``.
+    :param kept: The columns the user chose, in order and in any case, or ``None``.
     :return: The kept columns that still exist; failing those, the defaults; failing those, all.
     """
     names = [column.name for column in columns]
-    existing = set(names)
     for choice in (kept or (), DEFAULT_COLUMNS.get(name, ())):
-        chosen = [column for column in dict.fromkeys(choice) if column in existing]
-        if chosen:
+        found = dict.fromkeys(match_columns(choice, names))
+        if chosen := [column for column in found if column is not None]:
             return chosen
     return names
+
+
+def _where_text(where: str) -> str:
+    """
+    Write a query's WHERE clause from the user's filter.
+
+    :param where: The filter; empty for none.
+    :return: The clause, after a line break; empty without a filter.
+    :raise steam_manager.browse.sql.FragmentError: When the filter holds a second statement, or
+        leaves something open.
+    """
+    kept = check_fragment(where, what="the filter")
+    return f"\nWHERE (\n{kept}\n)" if kept else ""
 
 
 def select_text(name: str, *, columns: Sequence[str], where: str, order: str) -> str:
@@ -424,12 +437,10 @@ def select_text(name: str, *, columns: Sequence[str], where: str, order: str) ->
     :raise steam_manager.browse.sql.FragmentError: When a fragment holds a second statement, or
         leaves something open.
     """
-    where = check_fragment(where, what="the filter")
+    kept = _where_text(where)
     order = check_fragment(order, what="the order")
     chosen = ", ".join(map(quote_name, columns)) or "*"
-    query = f"SELECT {chosen} FROM {quote_name(name)}"  # noqa: S608  # names quoted and checked
-    if where:
-        query += f"\nWHERE (\n{where}\n)"
+    query = f"SELECT {chosen} FROM {quote_name(name)}{kept}"  # noqa: S608  # names quoted and checked
     if order:
         query += f"\nORDER BY {order}"
     return query
@@ -490,7 +501,7 @@ def _check_columns(engine: Engine, name: str, columns: Sequence[str]) -> int:
     return len(columns) or len(found)
 
 
-def _count(connection: Connection, name: str, where: str) -> int:
+def count_rows(connection: Connection, name: str, where: str) -> int:
     """
     Count the rows of a table or a report a filter keeps.
 
@@ -498,12 +509,13 @@ def _count(connection: Connection, name: str, where: str) -> int:
     :param name: The table or report, already checked.
     :param where: The user's filter; empty for none.
     :return: The count.
+    :raise steam_manager.browse.sql.FragmentError: When the filter is refused.
     """
-    kept = select_text(name, columns=(), where=where, order="").removeprefix("SELECT *")
+    kept = f"SELECT 1 FROM {quote_name(name)}{_where_text(where)}"  # noqa: S608  # quoted and checked
     # A report ends in an ORDER BY, so SQLite won't merge it into a count and works out columns and
     # joins nobody reads. It merges it into a query that stops at a LIMIT, as a count of v_games
     # shows: 67 ms instead of 348 (measured 2026-12-17).
-    count = f"SELECT count(*) FROM (\nSELECT 1{kept}\nLIMIT -1)"  # noqa: S608  # checked, run read-only
+    count = f"SELECT count(*) FROM (\n{kept}\nLIMIT -1)"  # noqa: S608  # checked, run read-only
     return int(connection.exec_driver_sql(count).scalar_one())
 
 
@@ -578,7 +590,7 @@ def read_page(  # the page's name, filter, order, place, size, columns and time 
     rows = select_text(name, columns=columns, where=where, order=order)
     with engine.connect() as connection, guarded(connection, seconds=seconds):
         try:
-            total = _count(connection, name, where)
+            total = count_rows(connection, name, where)
             _check_all(size, total, width, cells)
             # SQLite reads a negative LIMIT as none: every row.
             result = connection.exec_driver_sql(
