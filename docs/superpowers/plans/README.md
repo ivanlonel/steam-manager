@@ -299,42 +299,10 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-**Presets, part 4**
+**Cloud copies, part 1**
 
-- `create_views`'s `DROP VIEW` lacks `IF EXISTS`, so two processes opening the same old database at once can end one with
-  `no such view`, read as another program holding it; the next open works.
-- `reports.md` says `v_wishlist` shows the describing store in `store_country`; `v_games` has it too.
-- The spec's history of the reports (milestone 2's notes) describes the retired four in the present tense; a note pointing to
-  *Presets* would keep a reader off them.
-- `_TAIL`'s docstring in `browse/grid.py` still speaks of "the account reports".
-- `create_views`'s comment gives half the reason: a dropped view also leaves a user's view that reads it broken, which
-  CONTRIBUTING's `legacy_alter_table` rule covers.
-
-**Presets, part 3**
-
-- A hand-edited ranking preset with spaces (`by: "appid "`) opens as changed; saving strips `by` but not `keep`.
-- A chart preset missing a field the form always sends, such as `measure`, opens as changed after an Apply that changed
-  nothing; only a hand-made one lacks it.
-- The grid and Chart pages send no `Cache-Control: no-store`, so Back that misses the browser's page memory can show a menu
-  from its HTTP cache; the guide promises the reload only from memory.
-- A ranking preset saved under a report other than `v_wishlist` is accepted, and no page shows it.
-- `?columns=` without a preset wins over the profile's choice, so a column change there seems lost on reload.
-- Tests: the chart's CR LF comparison, and *Save as* hidden on a refused or undone ranking. `test_presets` imports
-  `grid_config` from `test_app` rather than `conftest`.
-
-**Presets, part 2**
-
-- `wishlist rank --preset`'s refusal says `v_wishlist has no preset` and lists the rankings alone: say "no ranking".
-
-**Presets, part 1**
-
-- The grid's count through `LIMIT -1` also counts a plain table more slowly (52 ms became 116 on 4 million
-  rows); the spec says a report's rows. Use it for views alone, or say a grid's rows.
-- The chart's two counts still work out every column of `v_games`: share the grid's `_count` with them.
-- `_count` strips `SELECT *` from `select_text`'s query; building `SELECT 1 FROM` itself drops the dependency.
-- A refused category creation counts as refused outright when Steam sends no `x-eresult` at all, so the summary
-  no longer says the category may exist; only an EResult other than 1 should.
-- `_LISTED_COLUMNS` in `games.py` may name only `store.app`'s columns: another alias would cross join. Say so.
+- `_tag_batch` in `writes.py` takes `Callable[..., Awaitable[...]]` for `fetch` and `change`, so their keywords aren't
+  type-checked; a `Protocol` fits rule 5.
 
 ## The owner's to-dos
 

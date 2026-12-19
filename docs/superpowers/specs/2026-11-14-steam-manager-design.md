@@ -1067,7 +1067,8 @@ The builder's calls (2026-12-17):
   need a migration and give nothing more. An older steam-manager refuses a file that holds one, as it does one with
   a ranking.
 - A grid, a chart or a ranking has one preset of a name, whatever its case and spaces, and none takes a built-in one's
-  name. A settings file edited by hand to break this is refused, naming both presets.
+  name. A settings file edited by hand to break this is refused, naming both presets. A release that brings a new built-in
+  preset therefore renames a user's of that name when it reads their settings, so that the profile still opens.
 - `v_wishlist` stays: ranking and the category match read its columns. Its presets are its own.
 - `v_games` keeps its own way of showing a value where the four differed: the release date as a date, a share of
   positive reviews only where there are reviews, and a flag the store never sent as blank. One thing changes: an owned app
@@ -1081,15 +1082,17 @@ The builder's calls (2026-12-17):
   the report no longer has is left out, with a warning on standard error; SQLite would otherwise write the column's name in
   every row. A preset none of whose columns remain is refused, naming them, rather than exporting every column.
 - In the browser, a preset opens from a link, `?preset=<name>`, and a field the address gives wins over the preset's, which
-  the menu then marks `(changed)`. With a preset open, a change of the grid's columns goes in the address, not in the profile.
+  the menu then marks `(changed)`. With a preset open, a change of the grid's columns goes in the address, not in the
+  profile. Without one, it goes in the profile, and the address drops the columns it asked for. A ranking preset is kept for
+  `v_wishlist` alone.
 - *Save* keeps the open preset's name; *Save as* asks before it replaces one of that name; *Rename* refuses a name another
   preset has; a built-in preset refuses each. The Chart and Ranking pages offer *Save as* once a chart is drawn or a ranking
   previewed.
 - A preset gone answers 404 with the names there are, and a page whose address names it opens from the rest of the address with
   no preset open. *Rename* keeps the page's address, and its changes, under the new name. A column the preset shows that the grid lacks is left out and named, as
   is a double-quoted name its SQL uses that no column has.
-- Back to a page with a preset menu that the browser kept in memory reloads it, so that the menu is never older than the
-  presets. A report left without presets leaves the file.
+- Back to a page with a preset menu fetches the page again, whether the browser kept it in memory or in its cache, so that the
+  menu is never older than the presets. A report left without presets leaves the file.
 
 ### Cloud copies
 
@@ -1991,7 +1994,8 @@ The owner's decisions (2026-11-16):
   and never `on_notion`, which names the owner's personal Notion database. `owned` and
   `ignored` came with the signed-in sync (milestone 2, part 1), the tracking status with part 3.
 
-The builder's calls:
+The builder's calls, in the order they were made. *Presets* replaced `v_owned`, `v_ignored`, `v_followed` and `v_tracked`,
+which the older ones speak of as they were:
 
 - Milestone 2, part 1 (2026-12-02) adds the notebook's `v_owned`, `v_ignored`,
   `v_achievement_status` and `v_wishlist_category_size`. `v_owned` takes `v_wishlist`'s changes:
@@ -2094,9 +2098,10 @@ The owner's decisions of 2026-12-17 ([Presets](#presets)), by which `v_games` ca
   `offer_kind` and `offer_id`. The parity test names each.
 - An owned app never played shows 0 in each count of minutes, `playtime_2weeks` included. Its dates stay blank, and so do the
   minutes of an app neither owned nor played.
-- The grid counts a report's rows through a `LIMIT`, so that SQLite leaves out the columns and joins the filter doesn't read:
-  it won't merge a query that ends in an `ORDER BY` into a count. On the owner's catalog of 224,943 apps the count of
-  `v_games` fell from 348 to 67 ms, and an export of every column grew from 9 to 17 seconds (builder's call).
+- The grid counts its rows through a `LIMIT`, as the Chart page does, so that SQLite leaves out the columns and joins the
+  filter doesn't read: it won't merge a query that ends in an `ORDER BY` into a count. On the owner's catalog of 224,943
+  apps the count of `v_games` fell from 348 to 67 ms; a plain table's grew, from 52 to 116 ms on 4 million rows; and an
+  export of every column grew from 9 to 17 seconds (builder's call).
 
 ### Loader
 

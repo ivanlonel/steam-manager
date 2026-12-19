@@ -110,7 +110,7 @@ _TAIL: Final = (
     "tracking_status",
     "custom_lists",
 )
-"""The default columns the account reports share, after their own."""
+"""The default columns ``v_wishlist`` and the presets of ``v_games`` share, after their own."""
 
 
 def _with_tail(names: Sequence[str]) -> tuple[str, ...]:

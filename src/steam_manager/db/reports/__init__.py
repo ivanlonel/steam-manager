@@ -77,7 +77,9 @@ def create_views(engine: Engine, *, home_country: str) -> None:
         the database past the wait; no view changes.
     """
     # Only the current and the retired reports' names are looked at: a retired report's view
-    # left behind would stop SQLite renaming the tables it reads, which Alembic needs.
+    # left behind would stop SQLite renaming the tables it reads, which Alembic needs. So would a
+    # view of the user's that reads a dropped one, which CONTRIBUTING's legacy_alter_table rule
+    # is for.
     with engine.begin() as connection:
         views = text("SELECT name, sql FROM sqlite_schema WHERE type = 'view'")
         stored: dict[str, str] = {row.name: row.sql for row in connection.execute(views)}
@@ -92,7 +94,8 @@ def create_views(engine: Engine, *, home_country: str) -> None:
             # would be committed alone, and a rewrite another program stops halfway would stay.
             connection.exec_driver_sql("BEGIN IMMEDIATE")
         for name in gone:
-            connection.exec_driver_sql(f"DROP VIEW {name}")
+            # Another process that opens the same old database may have dropped it meanwhile.
+            connection.exec_driver_sql(f"DROP VIEW IF EXISTS {name}")
         for view in stale:
             connection.execute(DropView(view.table, if_exists=True))
             connection.execute(view)

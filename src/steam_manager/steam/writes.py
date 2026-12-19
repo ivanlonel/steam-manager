@@ -131,8 +131,8 @@ class WriteRefusedError(Exception):
         super().__init__(f"{endpoint_of(response.url)} refused {what}: {reason}")
         self.reason: str = reason
         """Why, as far as the answer tells."""
-        self.outright: bool = response.headers.get("x-eresult") != "1"
-        """Whether Steam said no, rather than yes without telling what it did."""
+        self.outright: bool = response.headers.get("x-eresult", "1") != "1"
+        """Whether Steam said no, rather than yes, or nothing, without telling what it did."""
 
 
 async def _write_wishlist(
@@ -169,7 +169,8 @@ async def _write_wishlist(
         retry=retry,
     )
     if (eresult := response.headers.get("x-eresult")) != "1":
-        raise WriteRefusedError(response, what, refusals.get(eresult or "", f"EResult {eresult}"))
+        reason = "no EResult" if eresult is None else refusals.get(eresult, f"EResult {eresult}")
+        raise WriteRefusedError(response, what, reason)
     return response
 
 

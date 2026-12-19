@@ -11,11 +11,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `export --preset` takes a column the preset names in any case, as the report spells it, and each column once. A preset none of whose columns the report still has is refused, rather than exporting every column. `export` with an unknown table and a preset names the table, not the preset.
 - A settings file edited by hand that holds two presets of one grid whose names differ only in case or spacing, or a grid preset named as one steam-manager brings, is refused with both names: one of each pair could be listed but never opened.
 - The tag commands, and the browser's tag runs, go a hundred apps at a time: they read those apps' pages, send their votes and read the pages again before the next hundred, so a run Steam refuses ends within minutes instead of after hours of reading pages.
+- `wishlist rank --preset` with a name no ranking has says that there is no such ranking, rather than no such preset.
+- Web interface: a ranking preset can be saved for `v_wishlist` alone, the one report a page ranks.
 
 ### Fixed
 
 - Web interface: a Profile page left open while `web` restarts no longer keeps a dead QR code: each server numbers its codes from the moment it starts. A page still showing a code hides it, and says why, once another tab begins a sign-in by password.
 - Web interface: a Profile page left open on an account removed and added again no longer says that the removed profile's sign-in was kept.
+- Web interface: a grid shows the columns a preset edited by hand names in other capitals, instead of calling them gone, as `export --preset` already did.
+- Web interface: a column shown or hidden on a grid whose address asks for columns stays so after a reload.
+- Web interface: Back to a grid or a Chart page always fetches it again, so its preset menu is never from before a preset was renamed or deleted.
+- Web interface: a chart of a report no longer works out columns it doesn't show to count its rows.
+- A wishlist category that Steam answers without saying whether it created it is reported as one that may exist.
+- Two programs that open a profile an older release wrote, at the same moment, no longer end one of them with a missing view.
 
 ## [0.4.0] - 2026-12-18
 
