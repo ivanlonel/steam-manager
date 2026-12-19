@@ -343,15 +343,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   no longer says the category may exist; only an EResult other than 1 should.
 - `_LISTED_COLUMNS` in `games.py` may name only `store.app`'s columns: another alias would cross join. Say so.
 
-**Milestone 4, part 4**
-
-- A store page whose tags no model reads counts as read in a preview, so `tag remove` can say that the
-  app is already without the tag.
-- `tag` doesn't read again an app read before when nothing seems to change there; the guide names the
-  browser's **Sync this app**.
-- A run on tags reads every app's page before its first vote, so a wide one that Steam refuses shows it
-  only after hours. Voting 100 apps at a time would show it within minutes.
-
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository
