@@ -224,7 +224,7 @@ The owner's order (2026-12-18):
 
 | Part | Stage                                                                         | Pull request |
 | ---: | ----------------------------------------------------------------------------- | ------------ |
-|    1 | The live spike on Notion and Google Sheets, then the deferred minors          |              |
+|    1 | The live spike on Notion and Google Sheets, then the deferred minors          | #111         |
 |    2 | The engine, the export record and the `cloud` commands, with Notion's adapter |              |
 |    3 | Google Sheets' adapter, with its service account                              |              |
 |    4 | Cloud copies in the browser                                                   |              |
