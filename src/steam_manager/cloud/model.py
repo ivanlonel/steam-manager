@@ -2,17 +2,36 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 
 from steam_manager.organize.common import UserDataError
 
-__all__ = ["CellKind", "CloudCopy", "CloudError", "Column", "Names", "Platform", "Row", "Value"]
+__all__ = [
+    "LISTS",
+    "STATUS",
+    "CellKind",
+    "CloudCopy",
+    "CloudError",
+    "Column",
+    "Held",
+    "HeldRow",
+    "Names",
+    "Platform",
+    "Row",
+    "Value",
+]
 
 
 class CloudError(UserDataError):
     """A cloud copy can't be read or written as asked; nothing in the message is a secret."""
+
+
+STATUS: Final = "tracking_status"
+"""The column of a cloud copy holding each app's tracking status."""
+LISTS: Final = "custom_lists"
+"""The column of a cloud copy holding each app's custom lists."""
 
 
 class Platform(StrEnum):
@@ -92,3 +111,27 @@ class Names(NamedTuple):
     """The statuses."""
     lists: tuple[str, ...]
     """The custom lists."""
+
+
+@dataclass(frozen=True, slots=True)
+class HeldRow:
+    """A row as a cloud copy holds it."""
+
+    key: str
+    """What the platform knows it by: in Notion, its page's id."""
+    values: dict[str, Value]
+    """Its value in each column steam-manager manages."""
+    cover: str | None
+    """The address of its cover, or ``None`` for none, or an image uploaded there."""
+
+
+@dataclass(frozen=True, slots=True)
+class Held:
+    """What a cloud copy holds."""
+
+    columns: dict[str, CellKind | None]
+    """Every column's kind, the user's own included; ``None`` for a type no column here takes."""
+    names: Names
+    """The statuses and lists it offers, in its order."""
+    rows: list[HeldRow]
+    """Its rows, the oldest first."""

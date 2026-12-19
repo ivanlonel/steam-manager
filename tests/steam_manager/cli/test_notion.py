@@ -63,11 +63,11 @@ def test_notion_keep_checks_then_keeps_the_token(  # pylint: disable=too-many-ar
     [
         (401, UNSEEN, 1, "Notion refused the token: it is wrong, revoked or expired"),
         (
-            404,
+            410,
             UNSEEN,
             1,
             (
-                "Notion didn't answer (GET https://api.notion.com/v1/users/me failed: HTTP 404 "
+                "Notion didn't answer (GET https://api.notion.com/v1/users/me failed: HTTP 410 "
                 "after 1 attempt)"
             ),
         ),
