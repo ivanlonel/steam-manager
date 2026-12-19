@@ -26,12 +26,14 @@ from sqlalchemy import select
 
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
+from steam_manager.browse.grid import BUILT_IN
 from steam_manager.db.engine import open_database
 from steam_manager.db.reports import create_views
 from steam_manager.db.schema.progress import LoadedArchive
 from steam_manager.db.steam_schema import ensure_steam_schema
 from steam_manager.db.user_schema import upgrade_user_tables
 from steam_manager.loader import LoadReport, load, rebuild
+from steam_manager.organize.common import seen_name
 from steam_manager.presets import ChartPreset, GridPreset, Ranking
 from steam_manager.steam.community import INDIVIDUAL_BASE
 from steam_manager.steam.store import API_LANGUAGES
@@ -229,6 +231,32 @@ class Settings(BaseModel):
         home = info.data.get("home_country")
         found = dict.fromkeys(_country(code) for code in codes)
         return tuple(country for country in found if country != home)
+
+    @field_validator("grid_presets", "chart_presets", "ranking_presets")
+    @classmethod
+    def _names_apart[P](
+        cls, presets: frozendict[str, frozendict[str, P]], info: ValidationInfo
+    ) -> frozendict[str, frozendict[str, P]]:
+        """
+        Refuse two presets of a grid that one name finds, as the commands and the pages find one.
+
+        :param presets: The presets, by grid, then by name.
+        :param info: Which setting holds them.
+        :return: Them, as they are.
+        :raise ValueError: When two of a grid's names differ only in case or spacing, or a grid
+            preset takes the name of one steam-manager brings.
+        """
+        for grid, named in presets.items():
+            built = BUILT_IN.get(grid, {}) if info.field_name == "grid_presets" else {}
+            seen = {seen_name(name): name for name in built}
+            for name in named:
+                if (other := seen.setdefault(seen_name(name), name)) in built:
+                    message = f"{grid}: {name!r} is the name of a preset steam-manager brings"
+                    raise ValueError(message)
+                if other != name:
+                    message = f"{grid}: {other!r} and {name!r} differ only in case or spacing"
+                    raise ValueError(message)
+        return presets
 
     @property
     def countries(self) -> tuple[str, ...]:

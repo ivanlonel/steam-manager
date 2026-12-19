@@ -278,6 +278,70 @@ def test_settings_keep_presets(tmp_path: Path) -> None:
     }
 
 
+def hand_written(tmp_path: Path, **fields: object) -> Path:
+    r"""
+    Make a profile folder whose settings file was written by hand.
+
+    :param tmp_path: Where the folder goes.
+    :param \*\*fields: The settings beside the SteamID and the home country.
+    :return: The folder.
+    """
+    folder = tmp_path / str(STEAMID)
+    folder.mkdir()
+    settings = {"steamid": STEAMID, "home_country": "BR", **fields}
+    (folder / SETTINGS_FILE).write_bytes(json.dumps(settings).encode())
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("field", "preset"),
+    [
+        ("grid_presets", {"where": "owned"}),
+        ("chart_presets", {"kind": "bar", "x": "name"}),
+        ("ranking_presets", {"by": "name"}),
+    ],
+)
+def test_settings_refuse_preset_names_apart_only_in_case(
+    tmp_path: Path, field: str, preset: dict[str, str]
+) -> None:
+    """Two presets of one grid whose names differ only in case or spacing are refused, by name."""
+    folder = hand_written(tmp_path, **{field: {"v_wishlist": {"Short": preset, " short": preset}}})
+
+    with pytest.raises(SettingsError) as caught:
+        read_settings(folder)
+
+    assert str(caught.value) == (
+        f"{folder / SETTINGS_FILE}: {field}: Value error, "
+        "v_wishlist: 'Short' and ' short' differ only in case or spacing"
+    )
+
+
+def test_settings_refuse_a_users_preset_named_as_a_built_in(tmp_path: Path) -> None:
+    """A grid preset of the user's can't take the name of one steam-manager brings, in any case."""
+    folder = hand_written(tmp_path, grid_presets={"v_games": {"owned": {"where": "owned"}}})
+
+    with pytest.raises(SettingsError) as caught:
+        read_settings(folder)
+
+    assert str(caught.value) == (
+        f"{folder / SETTINGS_FILE}: grid_presets: Value error, "
+        "v_games: 'owned' is the name of a preset steam-manager brings"
+    )
+
+
+def test_settings_take_one_preset_name_under_two_grids(tmp_path: Path) -> None:
+    """The same name, or one in another case, can name a preset of each grid."""
+    presets = {"v_games": {"Short": {"where": "owned"}}, "v_wishlist": {"short": {"where": "1"}}}
+    folder = hand_written(
+        tmp_path, grid_presets=presets, chart_presets={"v_wishlist": {"Owned": {}}}
+    )
+
+    settings = read_settings(folder)
+
+    assert set(settings.grid_presets) == {"v_games", "v_wishlist"}
+    assert set(settings.chart_presets["v_wishlist"]) == {"Owned"}
+
+
 def test_save_settings_is_atomic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A save that fails leaves the old settings whole, and no other file behind."""
     settings = Settings(steamid=STEAMID, home_country="BR")
