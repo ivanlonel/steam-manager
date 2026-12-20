@@ -570,3 +570,22 @@ def test_cloud_import_stops_when_the_status_column_is_gone(
         "error: the columns steam-manager writes changed in Notion: tracking_status is missing: "
         "rename or retype them in Notion as they were\n"
     )
+
+
+def test_an_export_after_an_import_overwrites_nothing(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What an import brought in is no edit to overwrite: a status set here since goes unnamed."""
+    folder = tracking(home, store)
+    fake = FakeNotion()
+    source = exported(run, fake)
+    edited(fake, PLAYED)
+    assert run("cloud", "import", "Games", "--yes", steam=fake) == 0
+    with open_profile(folder, skip_load=True) as opened:
+        statuses.give(opened.engine, "dropped", [620], TODAY)
+    capsys.readouterr()
+
+    assert run("cloud", "export", "Games", "--yes", steam=fake) == 0
+
+    assert "overwrites" not in capsys.readouterr().out
+    assert fake.rows(source)[0]["properties"]["tracking_status"] == "dropped"
