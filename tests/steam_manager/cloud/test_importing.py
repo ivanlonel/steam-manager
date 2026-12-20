@@ -1,7 +1,7 @@
 """Tests for planning and applying an import: what a cloud copy brings back."""
 
 import asyncio
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -20,7 +20,7 @@ from steam_manager.cloud.model import (
     Platform,
 )
 from steam_manager.cloud.notion import MOST_ROWS
-from steam_manager.cloud.record import Record, Sent, read_record
+from steam_manager.cloud.record import Record, Sent, read_record, start_record
 from steam_manager.cloud.wanted import ALWAYS, GAMES, STORE_PAGE, read_wanted
 from steam_manager.db.reports import reports
 from steam_manager.organize import custom_lists, statuses
@@ -428,6 +428,52 @@ def test_a_managed_column_changed_in_the_cloud_stops_the_import() -> None:
     assert raised.value.advice == "rename or retype them in Notion as they were"
 
 
+def test_an_import_records_the_clouds_spelling() -> None:
+    """The record keeps names as the cloud spells them, so the next export sees no edit there."""
+    cloud = Names(("Backlog", "playing", "played"), ("co-op  list",))
+    ours = Names(("backlog", "playing", "played"), ("Co-op list",))
+    plan = plan_import(
+        holding(row("a", 620, "Backlog", ("co-op  list",)), names=cloud),
+        mine(names=ours),
+        recorded({620: (None, ())}, ours),
+    )
+
+    assert plan.added == [(620, "Co-op list")]
+    assert plan.statuses == {620: "backlog"}
+    assert plan.sent == {620: Sent("Backlog", frozenset({"co-op  list"}))}
+    assert plan.names == cloud
+
+
+def test_an_app_no_sync_fetched_reads_not_fetched_yet() -> None:
+    """A row added in the cloud by its appid alone names its app as the export would."""
+    plan = plan_import(holding(row("a", 999_990, "backlog", name="")), mine(), None)
+
+    assert plan.shown[999_990] == "999990 (not fetched yet)"
+
+
+def test_the_unfetched_count_leaves_out_apps_tracked_here() -> None:
+    """An app the profile already tracks comes in as no stranger, fetched or not."""
+    plan = plan_import(
+        holding(row("a", 999_990, "played")),
+        mine({999_990: "backlog"}),
+        recorded({999_990: ("backlog", ())}),
+    )
+
+    assert plan.statuses == {999_990: "played"}
+    assert plan.unfetched == 0
+    assert not any("no sync has fetched" in line for line in plan.lines())
+
+
+def test_the_deleted_heading_says_renamed_too() -> None:
+    """A name renamed here is gone by its old name, as a deleted one is; the heading says so."""
+    sent = Names(("backlog", "playing", "played", "Gone"), NAMES.lists)
+    plan = plan_import(
+        holding(row("a", 620, "Gone"), names=sent), mine(), recorded({620: (None, ())}, sent)
+    )
+
+    assert "It brings back nothing deleted or renamed here since the export:" in plan.lines()
+
+
 @pytest.fixture(name="opened")
 def opened_fixture(tmp_path: Path) -> Iterator[OpenProfile]:
     """
@@ -454,7 +500,12 @@ def imported(opened: OpenProfile, held: Held) -> ImportPlan:
     :param held: What the copy holds.
     :return: What the import did.
     """
-    return apply_import(opened.engine, "Games", held, now=NOW, today=TODAY)
+    with opened.engine.connect() as connection:
+        record = read_record(connection, "Games")
+    exported_at = record.exported_at if record is not None else None
+    return apply_import(
+        opened.engine, "Games", held, exported_at=exported_at, now=NOW, today=TODAY
+    )
 
 
 def test_read_mine_reads_what_the_profile_holds(opened: OpenProfile) -> None:
@@ -585,3 +636,25 @@ def test_an_import_into_a_new_profile_restores_everything(tmp_path: Path) -> Non
         )
 
     assert after == before
+
+
+def test_an_export_since_the_preview_stops_the_import(opened: OpenProfile) -> None:
+    """An export in another terminal while the prompt waits would be undone: the import stops."""
+    imported(opened, holding(row("a", 620, "playing"), names=DEFAULTS))
+    changed = holding(row("a", 620, "dropped"), names=DEFAULTS)
+    with opened.engine.connect() as connection:
+        preview = plan_import(
+            changed, read_mine(connection, [620]), read_record(connection, "Games")
+        )
+    with opened.engine.begin() as connection:
+        start_record(connection, "Games", DEFAULTS, datetime(2026, 12, 21, tzinfo=UTC))
+
+    with pytest.raises(
+        CloudError, match="an export or import of the cloud copy Games ran since the preview"
+    ) as caught:
+        apply_import(
+            opened.engine, "Games", changed, exported_at=preview.exported_at, now=NOW, today=TODAY
+        )
+
+    assert caught.value.advice == "import again"
+    assert statuses.status_of(opened.engine, 620) == "playing"

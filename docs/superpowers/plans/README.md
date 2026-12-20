@@ -304,24 +304,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - `_tag_batch` in `writes.py` takes `Callable[..., Awaitable[...]]` for `fetch` and `change`, so their keywords aren't
   type-checked; a `Protocol` fits rule 5.
 
-**Cloud copies, part 2**
-
-- The import matches names by `seen_name` (case, spacing, Unicode form) and records the profile's
-  spelling, while the export compares by case alone: a cloud name differing in inner spacing or
-  Unicode form is named as an overwrite at the next export. Record the cloud's spelling instead.
-- An app no sync has fetched shows as "(no name)" in the import's preview and "(not fetched yet)"
-  in the export's.
-- "1 app no sync has fetched comes in" also counts apps already tracked here.
-- `_apps(held, skipped: list[str])` should take `MutableSequence[str]` (rule 5).
-- `plan_import` builds `ImportPlan` positionally, and `kept`, `skipped` and `deleted` share a type;
-  use keywords.
-- An export run in another terminal while an import's prompt waits makes the import revert what
-  that export sent; carry the record's `exported_at` from the preview and refuse if it changed.
-- "Only what changed in Notion since the last export comes in" (`cloud import`'s docstring,
-  `docs/usage/cloud.md`) should say "or import".
-- The preview's "deleted here since the export" heading also covers a status or list renamed here;
-  "deleted or renamed here" would say so.
-
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository

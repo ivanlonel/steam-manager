@@ -122,10 +122,10 @@ class _Cloud:
         """
         Import from a cloud copy the statuses and lists edited there, after showing what changes.
 
-        Only what changed in Notion since the last export comes in, and an app whose status
-        changed here too keeps the one it has here. A copy nothing was exported to from this
-        profile, such as one added on another computer, replaces the statuses and lists of the
-        apps it holds.
+        Only what changed in Notion since the last export or import comes in, and an app whose
+        status changed here too keeps the one it has here. A copy nothing was exported to from
+        this profile, such as one added on another computer, replaces the statuses and lists of
+        the apps it holds.
 
         :param name: The copy's name.
         :param yes: Import without asking.
@@ -145,7 +145,14 @@ class _Cloud:
                     print("Nothing was changed.")
                     return 0
             now = self._context.now()
-            outcome = run_import(opened, name, held, now=now, today=self._context.today())
+            outcome = run_import(
+                opened,
+                name,
+                held,
+                exported_at=plan.exported_at,
+                now=now,
+                today=self._context.today(),
+            )
         # Nothing to bring in still records what the copy holds, which has nothing to say.
         return outcome.code if plan.nothing else printed(outcome)
 
