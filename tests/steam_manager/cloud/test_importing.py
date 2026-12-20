@@ -182,6 +182,10 @@ def test_without_a_record_the_cloud_replaces_ours() -> None:
     assert plan.statuses == {400: "played", 620: None}
     assert plan.added == [(400, "Couch")]
     assert plan.removed == [(400, "Co-op"), (620, "Co-op")]
+    assert plan.lines()[0] == (
+        "Nothing was exported to the copy from this profile: its statuses and lists replace "
+        "those of the apps it holds."
+    )
 
 
 def test_a_row_naming_no_app_or_two_is_skipped() -> None:
@@ -366,6 +370,19 @@ def test_the_preview_names_what_comes_in() -> None:
     ]
 
 
+def test_the_summary_counts_what_changed() -> None:
+    """After the run, each kind of change is counted in one sentence."""
+    plan = plan_import(
+        holding(row("a", 620, "played", ("Couch",)), row("b", 400, name="Portal")),
+        mine({620: "playing", 400: "backlog"}, {400: ("Co-op",)}),
+        None,
+    )
+
+    assert plan.summary() == [
+        "Changed the status of 2 apps, put 1 app in lists, took 1 app out of lists."
+    ]
+
+
 def test_an_import_with_nothing_to_bring_in_says_so() -> None:
     """A copy that holds what steam-manager has brings nothing in."""
     plan = plan_import(
@@ -374,6 +391,7 @@ def test_an_import_with_nothing_to_bring_in_says_so() -> None:
 
     assert plan.nothing
     assert plan.lines() == ["Nothing to bring in: the copy holds what steam-manager has."]
+    assert plan.summary() == ["Nothing changed."]
 
 
 @pytest.fixture(name="opened")

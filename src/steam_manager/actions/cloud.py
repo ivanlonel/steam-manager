@@ -1,4 +1,4 @@
-"""Add, list and remove a profile's cloud copies, and preview and run exports, printing nothing."""
+"""Add, list and remove a profile's cloud copies, and preview and run exports and imports."""
 
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from steam_manager.actions.sync import SyncOutcome
 from steam_manager.browse.grid import grid_presets
 from steam_manager.cloud.exporting import apply_export, apps_named, plan_export
+from steam_manager.cloud.importing import apply_import, plan_import, read_mine
 from steam_manager.cloud.model import CloudCopy, CloudError, Platform
 from steam_manager.cloud.notion import MOST_ROWS, Notion, notion_id
 from steam_manager.cloud.record import drop_record, read_record
@@ -19,15 +20,26 @@ from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
+    from datetime import date, datetime
     from pathlib import Path
 
     from steam_manager.actions.context import Context
     from steam_manager.cloud.exporting import ExportPlan
+    from steam_manager.cloud.importing import ImportPlan
     from steam_manager.cloud.model import Held
     from steam_manager.profiles import OpenProfile, Settings
     from steam_manager.sync import Progress
 
-__all__ = ["add_copy", "find_copy", "list_copies", "preview_export", "remove_copy", "run_export"]
+__all__ = [
+    "add_copy",
+    "find_copy",
+    "list_copies",
+    "preview_export",
+    "preview_import",
+    "remove_copy",
+    "run_export",
+    "run_import",
+]
 
 
 def find_copy(settings: Settings, name: str) -> tuple[str, CloudCopy]:
@@ -242,3 +254,53 @@ async def run_export(
         )
     notes = [f"error: {report.stopped[-1]}: {report.advice}"] if report.advice else []
     return SyncOutcome(0 if report.complete else 1, report.lines(), notes)
+
+
+async def preview_import(
+    context: Context, opened: OpenProfile, name: str
+) -> tuple[Held, ImportPlan]:
+    """
+    Work out what importing from a cloud copy changes, reading what it holds in Notion.
+
+    :param context: What the action runs with.
+    :param opened: The profile.
+    :param name: The copy's name, in any case.
+    :return: What the copy holds, which :func:`run_import` brings in once the user agrees, and
+        the plan.
+    :raise UserDataError: When no copy has that name, it has no database yet, or a name it holds
+        can't be a status or a list.
+    :raise CloudError: When no token is kept, Notion refuses or doesn't answer, or a managed
+        column was renamed or retyped.
+    """
+    settings = read_settings(opened.folder)
+    spelled, copy = find_copy(settings, name)
+    if not copy.table:
+        message = f"the cloud copy {spelled} has no database yet"
+        advice = f"export to it first, with steam-manager cloud export {spelled}"
+        raise UserDataError(message, advice=advice)
+    async with _notion(context, settings.steamid) as notion:
+        held = await notion.read(copy.table, copy.columns)
+    appids = {apps[0] for row in held.rows if len(apps := apps_named(row)) == 1}
+    with opened.engine.connect() as connection:
+        plan = plan_import(held, read_mine(connection, appids), read_record(connection, spelled))
+    return held, plan
+
+
+def run_import(
+    opened: OpenProfile, name: str, held: Held, *, now: datetime, today: date
+) -> SyncOutcome:
+    """
+    Import from a cloud copy what it holds, as the preview read it, planned again as it is written.
+
+    :param opened: The profile.
+    :param name: The copy's name, in any case.
+    :param held: What the copy holds, as :func:`preview_import` read it.
+    :param now: The time, in UTC, which a record the import begins keeps.
+    :param today: The day the statuses it changes are dated.
+    :return: What it did; an import changes everything or nothing, so its code is 0.
+    :raise UserDataError: When no copy has that name, or a name it holds can't be a status or a
+        list.
+    """
+    spelled, _ = find_copy(read_settings(opened.folder), name)
+    plan = apply_import(opened.engine, spelled, held, now=now, today=today)
+    return SyncOutcome(0, plan.summary(), [])

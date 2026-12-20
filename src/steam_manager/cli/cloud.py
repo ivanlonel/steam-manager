@@ -1,4 +1,4 @@
-"""The ``cloud`` commands: add, list and remove a profile's cloud copies, and export to them."""
+"""The ``cloud`` commands: add, list and remove a profile's cloud copies, export and import."""
 
 import asyncio
 from typing import TYPE_CHECKING
@@ -9,8 +9,10 @@ from steam_manager.actions.cloud import (
     add_copy,
     list_copies,
     preview_export,
+    preview_import,
     remove_copy,
     run_export,
+    run_import,
 )
 from steam_manager.cli.common import asked, fail, organizing, printed, refusing
 from steam_manager.cli.output import stderr_progress
@@ -115,6 +117,38 @@ class _Cloud:
         # Nothing to send still records the export, which has nothing more to say.
         return outcome.code if plan.nothing else printed(outcome)
 
+    @refusing
+    def import_(self, name: str, *, yes: bool = False, profile: str | None = None) -> int:
+        """
+        Import from a cloud copy the statuses and lists edited there, after showing what changes.
+
+        Only what changed in Notion since the last export comes in, and an app whose status
+        changed here too keeps the one it has here. A copy nothing was exported to from this
+        profile, such as one added on another computer, replaces the statuses and lists of the
+        apps it holds.
+
+        :param name: The copy's name.
+        :param yes: Import without asking.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code.
+        """
+        with organizing(self._context, profile) as opened:
+            held, plan = asyncio.run(preview_import(self._context, opened, name))
+            print("\n".join(plan.lines()))
+            if not plan.nothing:
+                agreed = asked("Go ahead? [y/N] ", yes=yes)
+                if agreed is None:
+                    return fail(
+                        "an import changes the profile's statuses and lists; confirm with --yes"
+                    )
+                if not agreed:
+                    print("Nothing was changed.")
+                    return 0
+            now = self._context.now()
+            outcome = run_import(opened, name, held, now=now, today=self._context.today())
+        # Nothing to bring in still records what the copy holds, which has nothing to say.
+        return outcome.code if plan.nothing else printed(outcome)
+
 
 def register(app: App, context: Context) -> None:
     """
@@ -129,4 +163,5 @@ def register(app: App, context: Context) -> None:
     commands.command(cloud.listed, name="list")
     commands.command(cloud.remove)
     commands.command(cloud.export)
+    commands.command(cloud.import_, name="import")
     app.command(commands)

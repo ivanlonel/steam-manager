@@ -1,8 +1,10 @@
-"""Tests for the cloud commands: adding, listing and removing cloud copies, and exporting."""
+"""Tests for the cloud commands: adding, listing and removing copies, exporting and importing."""
 
 import asyncio
 from datetime import date
 from typing import TYPE_CHECKING, Final
+
+import httpx2
 
 from steam_manager.cloud.model import CellKind, Column, Names
 from steam_manager.cloud.record import read_record
@@ -16,7 +18,7 @@ from tests.steam_manager.cli.conftest import Terminal
 from tests.steam_manager.cloud._notion import PAGE, FakeNotion, refusal
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     import pytest
@@ -359,4 +361,188 @@ def test_cloud_list_tells_when_each_copy_was_exported(
     assert run("cloud", "list") == 0
     assert capsys.readouterr().out == (
         "Games: the preset Mine, in Notion, last exported 2026-11-28 12:00:00 UTC\n"
+    )
+
+
+def exported(run: Run, fake: FakeNotion) -> str:
+    """
+    Add the cloud copy Games and export to it.
+
+    :param run: Runs the command line.
+    :param fake: The Notion it is in.
+    :return: Its data source's id.
+    """
+    added(run, fake)
+    assert run("cloud", "export", "Games", "--yes", steam=fake) == 0
+    return next(iter(fake.sources))
+
+
+def edited(fake: FakeNotion, properties: Mapping[str, object], *, appid: int | None = 620) -> None:
+    """
+    Edit a row in Notion as its app does, or add one when no row is named.
+
+    :param fake: The Notion.
+    :param properties: The values it sends.
+    :param appid: The app whose row it edits, or ``None`` to add a row.
+    """
+    source = next(iter(fake.sources))
+    if appid is None:
+        body = {"parent": {"data_source_id": source}, "properties": properties}
+        request = httpx2.Request("POST", "https://api.notion.com/v1/pages", json=body)
+    else:
+        key = next(
+            key
+            for key, page in fake.pages.items()
+            if page.get("source") == source and page["properties"].get("appid") == appid
+        )
+        url = f"https://api.notion.com/v1/pages/{key}"
+        request = httpx2.Request("PATCH", url, json={"properties": properties})
+    assert fake(request).status_code == 200
+
+
+PLAYED: Final = {"tracking_status": {"select": {"name": "played"}}}
+"""Portal 2's status, changed in Notion."""
+
+
+def test_cloud_import_answered_no_changes_nothing(
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The preview comes first, and anything but a yes leaves the profile as it is."""
+    folder = tracking(home, store)
+    fake = FakeNotion()
+    exported(run, fake)
+    edited(fake, PLAYED)
+    capsys.readouterr()
+    monkeypatch.setattr("sys.stdin", Terminal("n\n"))
+
+    assert run("cloud", "import", "Games", steam=fake) == 0
+
+    with open_profile(folder, skip_load=True) as opened:
+        assert statuses.status_of(opened.engine, 620) == "playing"
+    assert capsys.readouterr().out == (
+        "It changes the status of 1 app:\n"
+        "  620 (no name): playing becomes played\n"
+        "1 app no sync has fetched comes in; the next sync fetches it.\n"
+        "Go ahead? [y/N] Nothing was changed.\n"
+    )
+
+
+def test_cloud_import_with_yes_doesnt_ask(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With ``--yes`` the import runs at once, dated today, and says what it did."""
+    folder = tracking(home, store)
+    fake = FakeNotion()
+    exported(run, fake)
+    edited(fake, PLAYED)
+    capsys.readouterr()
+
+    assert run("cloud", "import", "Games", "--yes", steam=fake) == 0
+
+    with open_profile(folder, skip_load=True) as opened:
+        assert statuses.status_of(opened.engine, 620) == "played"
+    assert capsys.readouterr().out.endswith("Changed the status of 1 app.\n")
+
+
+def test_cloud_import_without_a_terminal_needs_yes(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A script can't answer, so without ``--yes`` nothing changes."""
+    folder = tracking(home, store)
+    fake = FakeNotion()
+    exported(run, fake)
+    edited(fake, PLAYED)
+    capsys.readouterr()
+
+    assert run("cloud", "import", "Games", steam=fake) == 1
+
+    with open_profile(folder, skip_load=True) as opened:
+        assert statuses.status_of(opened.engine, 620) == "playing"
+    assert capsys.readouterr().err == (
+        "error: an import changes the profile's statuses and lists; confirm with --yes\n"
+    )
+
+
+def test_an_import_with_nothing_to_bring_in_says_so_alone(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An import right after an export asks nothing: the preview says it all."""
+    tracking(home, store)
+    fake = FakeNotion()
+    exported(run, fake)
+    capsys.readouterr()
+
+    assert run("cloud", "import", "Games", steam=fake) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == "Nothing to bring in: the copy holds what steam-manager has.\n"
+    assert captured.err == ""
+
+
+def test_cloud_import_of_a_copy_never_exported_says_so(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A copy whose first export hasn't run has no database to read, and Notion isn't asked."""
+    tracking(home, store)
+    fake = FakeNotion()
+    added(run, fake)
+    fake.asked.clear()
+    capsys.readouterr()
+
+    assert run("cloud", "import", "Games", steam=fake) == 1
+
+    assert not fake.asked
+    assert capsys.readouterr().err == (
+        "error: the cloud copy Games has no database yet: export to it first, with "
+        "steam-manager cloud export Games\n"
+    )
+
+
+def test_an_import_without_a_record_says_it_replaces(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A database taken on another computer replaces the statuses and lists of its apps."""
+    folder = tracking(home, store)
+    fake = FakeNotion()
+    database = made(fake)
+    added(run, fake, database)
+    edited(
+        fake,
+        {"appid": {"number": 620}, "name": {"title": [{"text": {"content": "P2"}}]}},
+        appid=None,
+    )
+    capsys.readouterr()
+
+    assert run("cloud", "import", "Games", "--yes", steam=fake) == 0
+
+    with open_profile(folder, skip_load=True) as opened:
+        assert statuses.status_of(opened.engine, 620) is None
+    assert capsys.readouterr().out.startswith(
+        "Nothing was exported to the copy from this profile: its statuses and lists replace "
+        "those of the apps it holds.\n"
+    )
+
+
+def test_an_import_counts_the_apps_no_sync_has_fetched(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A row added in Notion by its store page brings its app in, as ``tracking set`` does."""
+    folder = tracking(home, store)
+    fake = FakeNotion()
+    exported(run, fake)
+    link = "https://store.steampowered.com/app/999990/New_game/"
+    title = {"title": [{"text": {"content": "New game"}}]}
+    edited(fake, {"name": title, "store_page": {"url": link}, **PLAYED}, appid=None)
+    capsys.readouterr()
+
+    assert run("cloud", "import", "Games", "--yes", steam=fake) == 0
+
+    with open_profile(folder, skip_load=True) as opened:
+        assert statuses.status_of(opened.engine, 999_990) == "played"
+    assert "1 app no sync has fetched comes in; the next sync fetches it.\n" in (
+        capsys.readouterr().out
     )
