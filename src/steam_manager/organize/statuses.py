@@ -32,6 +32,7 @@ __all__ = [
     "StatusError",
     "Tracked",
     "add",
+    "append",
     "changes",
     "clear",
     "give",
@@ -43,6 +44,7 @@ __all__ = [
     "replace",
     "status_of",
     "tracked",
+    "write",
 ]
 
 
@@ -109,11 +111,11 @@ def add(engine: Engine, name: str) -> str:
     name = _NAMING.clean(name)
     with writing(engine) as connection:
         _NAMING.free(connection, name)
-        _append(connection, name)
+        append(connection, name)
     return name
 
 
-def _append(connection: Connection, name: str) -> None:
+def append(connection: Connection, name: str) -> None:
     """
     Add a tracking status after the others.
 
@@ -230,6 +232,21 @@ def _set(connection: Connection, wanted: Mapping[int, str], today: date) -> None
     )
 
 
+def write(connection: Connection, wanted: Mapping[int, str | None], today: date) -> None:
+    """
+    Give apps their statuses, or take them away, dated today where an app gets one.
+
+    :param connection: The profile database, in a transaction.
+    :param wanted: Each app's status, or ``None`` to take its status away.
+    :param today: The day of the change.
+    """
+    gone = sorted(appid for appid, status in wanted.items() if status is None)
+    for chunk in itertools.batched(gone, BATCH, strict=False):
+        connection.execute(delete(TrackedApp).where(TrackedApp.appid.in_(chunk)))
+    given = {appid: status for appid, status in wanted.items() if status is not None}
+    _set(connection, given, today)
+
+
 def give(  # the database, the status, its apps and day, then whether to create it
     engine: Engine, status: str, appids: Iterable[int], today: date, *, create: bool = False
 ) -> Given:
@@ -254,7 +271,7 @@ def give(  # the database, the status, its apps and day, then whether to create 
     with writing(engine) as connection:
         created = create and status not in _NAMING.names(connection)
         if created:
-            _append(connection, status)
+            append(connection, status)
         else:
             _NAMING.known(connection, status)
         had: set[int] = set()

@@ -25,6 +25,7 @@ __all__ = [
     "finish_record",
     "read_record",
     "record_apps",
+    "record_names",
     "start_record",
 ]
 
@@ -87,9 +88,9 @@ def read_record(connection: Connection, copy: str) -> Record | None:
     )
 
 
-def _add_names(connection: Connection, copy: str, names: Names) -> None:
+def record_names(connection: Connection, copy: str, names: Names) -> None:
     """
-    Add names to those a copy's record holds.
+    Add names to those a copy's record holds, as an import does with those the copy offers.
 
     :param connection: The profile database, in a transaction.
     :param copy: The cloud copy's name.
@@ -118,7 +119,7 @@ def start_record(connection: Connection, copy: str, names: Names, now: datetime)
     row = {"cloud_copy": copy, "exported_at": f"{now:%Y-%m-%d %H:%M:%S}"}
     adding = insert(CloudExport).values(row)
     connection.execute(adding.on_conflict_do_update(set_={"exported_at": row["exported_at"]}))
-    _add_names(connection, copy, names)
+    record_names(connection, copy, names)
 
 
 def record_apps(connection: Connection, copy: str, apps: Mapping[int, Sent]) -> None:
@@ -159,7 +160,7 @@ def finish_record(
     :param appids: The apps it holds, and no other.
     """
     connection.execute(delete(CloudExportName).where(CloudExportName.cloud_copy == copy))
-    _add_names(connection, copy, names)
+    record_names(connection, copy, names)
     held = select(CloudExportApp.appid).where(CloudExportApp.cloud_copy == copy)
     gone = sorted(set(connection.scalars(held)) - set(appids))
     for chunk in itertools.batched(gone, BATCH, strict=False):

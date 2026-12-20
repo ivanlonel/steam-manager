@@ -43,6 +43,7 @@ __all__ = [
     "remove",
     "rename",
     "replace",
+    "write",
 ]
 
 
@@ -215,6 +216,37 @@ def remove(engine: Engine, name: str, appids: Iterable[int]) -> int:
             ).rowcount
             for chunk in itertools.batched(sorted(set(appids)), BATCH, strict=False)
         )
+
+
+def write(
+    connection: Connection,
+    added: Iterable[tuple[int, str]],
+    removed: Iterable[tuple[int, str]],
+    *,
+    created: Iterable[str] = (),
+) -> None:
+    """
+    Put apps in custom lists and take them out, creating lists first.
+
+    :param connection: The profile database, in a transaction.
+    :param added: Each app and a list it goes in, which doesn't hold it yet.
+    :param removed: Each app and a list it leaves.
+    :param created: The lists to create, which don't exist yet.
+    """
+    if names := [{"name": name} for name in created]:
+        connection.execute(insert(CustomList), names)
+    if rows := [{"custom_list": name, "appid": appid} for appid, name in added]:
+        connection.execute(insert(CustomListApp), rows)
+    leaving: dict[str, list[int]] = {}
+    for appid, name in removed:
+        leaving.setdefault(name, []).append(appid)
+    for name, appids in leaving.items():
+        for chunk in itertools.batched(sorted(appids), BATCH, strict=False):
+            connection.execute(
+                delete(CustomListApp).where(
+                    CustomListApp.custom_list == name, CustomListApp.appid.in_(chunk)
+                )
+            )
 
 
 def members(engine: Engine, name: str) -> list[tuple[int, str | None]]:
