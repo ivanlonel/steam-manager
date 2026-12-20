@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from cyclopts import App
 
 from steam_manager.actions.cloud import (
+    ADAPTERS,
     add_copy,
     list_copies,
     preview_export,
@@ -16,6 +17,7 @@ from steam_manager.actions.cloud import (
 )
 from steam_manager.cli.common import asked, fail, organizing, printed, refusing
 from steam_manager.cli.output import stderr_progress
+from steam_manager.cloud.model import Platform
 from steam_manager.sync import QUIET
 
 if TYPE_CHECKING:
@@ -51,7 +53,10 @@ class _Cloud:
         :return: The exit code.
         """
         folder = self._context.profile(profile)
-        said = asyncio.run(add_copy(self._context, folder, name, target=notion, preset=preset))
+        adding = add_copy(
+            self._context, folder, name, platform=Platform.NOTION, target=notion, preset=preset
+        )
+        said = asyncio.run(adding)
         print(said)
         return 0
 
@@ -69,7 +74,8 @@ class _Cloud:
             print("No cloud copy yet: add one with steam-manager cloud add.")
         for name, copy, when in copies:
             exported = f"last exported {when} UTC" if when else "never exported"
-            print(f"{name}: the preset {copy.preset}, in Notion, {exported}")
+            title = ADAPTERS[copy.platform].title
+            print(f"{name}: the preset {copy.preset}, in {title}, {exported}")
         return 0
 
     @refusing
@@ -106,9 +112,7 @@ class _Cloud:
             if not plan.nothing:
                 agreed = asked("Go ahead? [y/N] ", yes=yes)
                 if agreed is None:
-                    return fail(
-                        f"an export changes the cloud copy {name} in Notion; confirm with --yes"
-                    )
+                    return fail(f"an export changes the cloud copy {name}; confirm with --yes")
                 if not agreed:
                     print("Nothing was sent.")
                     return 0

@@ -5,7 +5,7 @@ import json
 import re
 from datetime import UTC, datetime
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Final, cast
 
 from steam_manager.cloud.model import (
     LISTS,
@@ -13,9 +13,12 @@ from steam_manager.cloud.model import (
     CellKind,
     CloudError,
     Column,
+    Found,
     Held,
     HeldRow,
     Names,
+    RefusedError,
+    printable,
 )
 from steam_manager.steam.webapi import is_json
 from steam_manager.transport import RequestFailedError
@@ -25,7 +28,7 @@ if TYPE_CHECKING:
 
     import httpx2
 
-    from steam_manager.cloud.model import Row, Value
+    from steam_manager.cloud.model import Change, Row, Value
     from steam_manager.transport import Transport
 
 __all__ = [
@@ -36,11 +39,8 @@ __all__ = [
     "MOST_ROWS",
     "PER_MINUTE",
     "VERSION",
-    "Found",
     "Notion",
-    "RefusedError",
     "notion_id",
-    "printable",
 ]
 
 API: Final = "https://api.notion.com/v1"
@@ -61,7 +61,6 @@ MOST_OPTIONS: Final = 1000
 PER_MINUTE: Final = 180
 """The requests Notion takes from a connection in a minute, on its plans below Business."""
 
-_SHOWN: Final = 200
 # Half of what a text object takes, which counts a character outside the first 65,536 as two.
 _PART: Final = 1000
 _PAGE: Final = 100
@@ -98,40 +97,6 @@ _LINK: Final = re.compile(
     r"([0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{12})/?(?:[?#].*)?",
     re.ASCII | re.IGNORECASE,
 )
-
-
-class Found(NamedTuple):
-    """What an id names in Notion."""
-
-    target: str
-    """The id."""
-    table: str
-    """The id of its data source when it is a database; nothing when it is a page."""
-
-
-class RefusedError(CloudError):
-    """Notion refused a request for its own sake, such as one row: others may still go."""
-
-    def __init__(self, status: int, said: str) -> None:
-        """
-        Hold the refusal.
-
-        :param status: The answer's HTTP status.
-        :param said: Why, in Notion's words.
-        """
-        super().__init__(f"Notion refused it: {said}")
-        self.status: int = status
-        """The answer's HTTP status."""
-
-
-def printable(text: str) -> str:
-    """
-    Make text Notion sent safe to print: no control character, and short.
-
-    :param text: The text, such as a workspace's name.
-    :return: It, each character that isn't printable as a space, cut to 200 characters.
-    """
-    return "".join(char if char.isprintable() else " " for char in text)[:_SHOWN]
 
 
 def notion_id(text: str) -> str:
@@ -276,7 +241,7 @@ def _refusal(response: httpx2.Response) -> CloudError:
         advice = "a personal access token isn't held to it: run steam-manager notion keep"
         return CloudError(message, advice=advice)
     said = error.get("message") or f"HTTP {response.status_code}"
-    return RefusedError(response.status_code, printable(said))
+    return RefusedError(response.status_code, f"Notion refused it: {printable(said)}")
 
 
 def _refuse_trashed(thing: Mapping[str, Any], what: str) -> None:
@@ -294,6 +259,42 @@ def _refuse_trashed(thing: Mapping[str, Any], what: str) -> None:
 
 class Notion:
     """Notion, asked with one user's token."""
+
+    title: ClassVar[str] = "Notion"
+    """Its name."""
+    holder: ClassVar[str] = "database"
+    """What holds a copy's rows."""
+    creates: ClassVar[str] = "It creates the database, with {columns} columns, under the page."
+    """The preview's line for a first export."""
+    on_adding: ClassVar[str] = (
+        "Each row added is a block, and a Free Notion workspace holds a limited number of them "
+        "unless the token is a personal access token; deleting a row gives none back."
+    )
+    """What the preview says of an export that adds rows."""
+    on_dropping: ClassVar[str] = "Notion keeps removed columns under Deleted properties."
+    """What the preview says of the columns an export removes."""
+    batch: ClassVar[int] = 1
+    """The most rows one request writes: a row is a page."""
+    per_minute: ClassVar[int] = PER_MINUTE
+    """How many requests it takes in a minute."""
+    most_rows: ClassVar[int] = MOST_ROWS
+    """The most rows a copy holds."""
+    most_names: ClassVar[int | None] = MOST_NAMES
+    """The most names a row's cell takes."""
+    most_options: ClassVar[int | None] = MOST_OPTIONS
+    """The most names a column offers."""
+    covers: ClassVar[bool] = True
+    """Whether a row shows its app's header image: as its page's cover."""
+
+    @staticmethod
+    def link(text: str) -> str:
+        """
+        Read the id of a Notion page or database, as :func:`notion_id` does.
+
+        :param text: The id, or the link Notion copies.
+        :return: The id, without dashes.
+        """
+        return notion_id(text)
 
     def __init__(self, transport: Transport, token: str) -> None:
         """
@@ -453,11 +454,13 @@ class Notion:
                 return held
             asked["start_cursor"] = answer["next_cursor"]
 
-    async def create(self, page: str, title: str, columns: Sequence[Column], names: Names) -> str:
+    async def create(
+        self, target: str, title: str, columns: Sequence[Column], names: Names
+    ) -> str:
         """
         Create a copy's database.
 
-        :param page: The id of the page it goes under.
+        :param target: The id of the page it goes under.
         :param title: Its title.
         :param columns: Its columns.
         :param names: The statuses and lists its columns offer, in order.
@@ -467,7 +470,7 @@ class Notion:
         :raise RequestFailedError: When the request failed, and nothing was created.
         """
         body = {
-            "parent": {"type": "page_id", "page_id": page},
+            "parent": {"type": "page_id", "page_id": target},
             "title": [{"type": "text", "text": {"content": title}}],
             "initial_data_source": {
                 "properties": {column.name: _config(column, names) for column in columns}
@@ -509,50 +512,58 @@ class Notion:
         }
         await self._ask("PATCH", f"data_sources/{table}", {"properties": properties})
 
-    async def add_row(self, table: str, row: Row, columns: Sequence[Column]) -> None:
+    async def add_rows(self, table: str, rows: Sequence[Row], columns: Sequence[Column]) -> None:
         """
-        Add a row.
+        Add rows, a request each: give one, so that it is added or not.
 
         :param table: The data source's id.
-        :param row: The row, its values settled.
+        :param rows: The rows, their values settled.
         :param columns: The columns they are for.
-        :raise RefusedError: When Notion refuses this row.
+        :raise RefusedError: When Notion refuses a row.
         :raise CloudError: When it would refuse any.
-        :raise RequestFailedError: When the request failed; the row may be there all the same.
+        :raise RequestFailedError: When a request failed; the row may be there all the same.
         """
         body = {"parent": {"type": "data_source_id", "data_source_id": table}}
-        await self._ask("POST", "pages", body | _row(row.values, columns, row.cover), once=True)
+        for row in rows:
+            content = body | _row(row.values, columns, row.cover)
+            await self._ask("POST", "pages", content, once=True)
 
-    async def change_row(
+    async def change_rows(
         self,
-        key: str,
-        values: Mapping[str, Value],
+        table: str,  # noqa: ARG002  # a page is known by its id alone
+        changes: Sequence[Change],
         columns: Sequence[Column],
-        cover: str | None,
     ) -> None:
         """
-        Change some of a row's cells.
+        Change some cells of rows, a request each: give one, so that it is changed or not.
 
-        :param key: The row's id.
-        :param values: The cells' new values, settled; the others stay as they are.
+        :param table: The data source's id.
+        :param changes: The changes; the cells they don't name stay as they are.
         :param columns: The copy's columns.
-        :param cover: The address of its new cover, or ``None`` to leave it.
-        :raise RefusedError: When Notion refuses this row.
+        :raise RefusedError: When Notion refuses a row.
         :raise CloudError: When it would refuse any.
-        :raise RequestFailedError: When the request failed.
+        :raise RequestFailedError: When a request failed.
         """
-        await self._ask("PATCH", f"pages/{key}", _row(values, columns, cover))
+        for change in changes:
+            body = _row(change.values, columns, change.cover)
+            await self._ask("PATCH", f"pages/{change.key}", body)
 
-    async def remove_row(self, key: str) -> None:
+    async def remove_rows(
+        self,
+        table: str,  # noqa: ARG002  # a page is known by its id alone
+        keys: Sequence[str],
+    ) -> None:
         """
-        Put a row in Notion's trash.
+        Put rows in Notion's trash, a request each: give one, so that it goes or not.
 
-        :param key: The row's id.
-        :raise RefusedError: When Notion refuses this row.
+        :param table: The data source's id.
+        :param keys: The rows' ids.
+        :raise RefusedError: When Notion refuses a row.
         :raise CloudError: When it would refuse any.
-        :raise RequestFailedError: When the request failed.
+        :raise RequestFailedError: When a request failed.
         """
-        await self._ask("PATCH", f"pages/{key}", {"in_trash": True})
+        for key in keys:
+            await self._ask("PATCH", f"pages/{key}", {"in_trash": True})
 
     async def _ask(
         self,

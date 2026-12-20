@@ -32,6 +32,7 @@ from steam_manager.sync import QUIET
 from tests.steam_manager._accounts import GABEN
 from tests.steam_manager._database import portal_profile
 from tests.steam_manager.cloud._notion import PAGE, FakeNotion, refusal
+from tests.steam_manager.cloud._recorder import Recorder
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping
@@ -145,7 +146,7 @@ def planned(
     :param known: The apps steam-manager knows.
     :return: The plan.
     """
-    return plan_export(want, have, managed=managed, record=record, known=known)
+    return plan_export(Notion, want, have, managed=managed, record=record, known=known)
 
 
 @pytest.mark.parametrize(
@@ -229,7 +230,7 @@ def test_an_edit_in_a_row_to_remove_is_named() -> None:
 
     lines = planned(wanted(), held(gone), record=sent).lines()
 
-    assert "It overwrites 1 edit made in Notion that no import brought in:" in lines
+    assert "It overwrites 1 edit made in the cloud copy that no import brought in:" in lines
     assert "  400 Portal: status played goes with the row" in lines
 
 
@@ -257,7 +258,7 @@ def test_a_status_renamed_here_is_no_edit() -> None:
 
     assert [each.values for each in plan.changing] == [{STATUS: "later"}]
     assert plan.offered == Names(("playing", "later", "played", "backlog"), NAMES.lists)
-    assert not any("becomes" in line or "made in Notion" in line for line in plan.lines())
+    assert not any("becomes" in line or "made in the cloud copy" in line for line in plan.lines())
 
 
 def test_a_status_made_in_the_cloud_is_named_before_it_is_dropped() -> None:
@@ -270,8 +271,8 @@ def test_a_status_made_in_the_cloud_is_named_before_it_is_dropped() -> None:
     assert plan.offered == offered
     assert not plan.nothing
     assert (
-        "It drops what was made in Notion and never imported: the status wish, the list Friends."
-        in plan.lines()
+        "It drops what was made in the cloud copy and never imported: the status wish, the list "
+        "Friends." in plan.lines()
     )
 
 
@@ -286,7 +287,7 @@ def test_a_row_naming_no_known_app_is_named_before_it_goes() -> None:
     assert plan.lines()[-4:-1] == [
         (
             "2 of the rows it removes name no app steam-manager knows, such as rows added in "
-            "Notion and never imported:"
+            "the cloud copy and never imported:"
         ),
         "  1030300 Silk [31msong",
         "  (no name)",
@@ -347,7 +348,9 @@ def test_a_changed_managed_column_stops(columns: dict[str, CellKind | None], sai
     with pytest.raises(CloudError) as caught:
         planned(wanted(row(620)), there)
 
-    assert str(caught.value) == f"the columns steam-manager writes changed in Notion: {said}"
+    assert str(caught.value) == (
+        f"the columns steam-manager writes changed in the cloud copy: {said}"
+    )
 
 
 def test_a_column_of_the_users_own_stops_the_export() -> None:
@@ -361,7 +364,7 @@ def test_a_column_of_the_users_own_stops_the_export() -> None:
         )
 
     assert str(caught.value) == (
-        "the database already has columns of its own named like those the export adds: owned"
+        "the cloud copy already has columns of its own named like those the export adds: owned"
     )
     assert "rename" in caught.value.advice
 
@@ -386,7 +389,8 @@ def test_a_column_taken_out_of_the_preset_is_dropped_when_there() -> None:
 
     assert plan.drop_columns == ("price",)
     assert not plan.nothing
-    assert "It removes the column price: Notion keeps it under Deleted properties." in plan.lines()
+    removes = "It removes the column price. Notion keeps removed columns under Deleted properties."
+    assert removes in plan.lines()
     assert planned(
         wanted(row(620), columns=ALWAYS), held(holding(row(620)), columns=ALWAYS)
     ).nothing
@@ -427,19 +431,16 @@ def test_the_preview_warns_of_the_block_limit() -> None:
 @pytest.mark.parametrize(
     ("names", "said"),
     [
-        (Names(("a, b",), ()), "Notion refuses a comma in a name, which the status 'a, b' holds"),
+        (Names(("a, b",), ()), "a name can't hold a comma, which the status 'a, b' holds"),
         (
             Names(("x,y",), ("Co-op", "Couch, sofa")),
-            (
-                "Notion refuses a comma in a name, which the status 'x,y' and the list "
-                "'Couch, sofa' hold"
-            ),
+            ("a name can't hold a comma, which the status 'x,y' and the list 'Couch, sofa' hold"),
         ),
         (
             Names(("Backlog", "playing", "backlog"), ()),
             (
-                "the statuses 'Backlog' and 'backlog' differ only in case, which Notion takes for "
-                "one name"
+                "the statuses 'Backlog' and 'backlog' differ only in case, which an import can't "
+                "tell apart"
             ),
         ),
         (
@@ -513,7 +514,9 @@ def export(
         with opened.engine.connect() as connection:
             record = read_record(connection, COPY)
         want = read_wanted(opened.engine, GAMES, preset, most=MOST_ROWS)
-        plan = plan_export(want, have, managed=copy.columns, record=record, known=want.rows)
+        plan = plan_export(
+            Notion, want, have, managed=copy.columns, record=record, known=want.rows
+        )
         report = await apply_export(opened, notion, COPY, plan, now=lambda: NOW, progress=QUIET)
         return plan, report
 
@@ -682,7 +685,7 @@ def test_ten_refusals_in_a_row_stop(opened: OpenProfile) -> None:
     assert fake.writes.count(("POST", "pages")) == 10
     assert len(report.failed) == 10
     assert (
-        "The export stopped: 10 rows failed in a row, the last with: Notion refused it: No."
+        "The export stopped: 10 requests failed in a row, the last with: Notion refused it: No."
         in report.lines()
     )
 
@@ -782,3 +785,120 @@ def test_an_export_whose_copy_was_removed_meanwhile_stops(
     assert report.stopped == ["the cloud copy Games was removed while the export ran"]
     with opened.engine.connect() as connection:
         assert read_record(connection, COPY) is None
+
+
+def recorded_export(
+    opened: OpenProfile, recorder: Recorder, want: Wanted, have: Held | None
+) -> tuple[ExportPlan, ExportReport]:
+    """
+    Export to the copy through the recorder, as the command does once the user agreed.
+
+    :param opened: The profile.
+    :param recorder: The platform.
+    :param want: What the copy should hold.
+    :param have: What it holds, or ``None`` before the first export.
+    :return: The plan, and what the run did.
+    """
+    if have is not None:
+        copy = CloudCopy(
+            platform=Platform.NOTION, target=PAGE, preset="Tracked", table="table", columns=MANAGED
+        )
+        keep_copy(opened.folder, COPY, copy)
+    plan = plan_export(Recorder, want, have, managed=MANAGED, record=None, known=KNOWN)
+    report = asyncio.run(
+        apply_export(opened, recorder, COPY, plan, now=lambda: NOW, progress=QUIET)
+    )
+    return plan, report
+
+
+def test_rows_go_in_batches_of_the_adapters_size(opened: OpenProfile) -> None:
+    """Rows go as many to a call as the platform takes, and the plan counts the calls."""
+    recorder = Recorder()
+
+    plan, report = recorded_export(opened, recorder, wanted(*map(row, range(1, 6))), None)
+
+    assert plan.writes == 4
+    assert recorder.calls == [("add", [1, 2]), ("add", [3, 4]), ("add", [5])]
+    assert report.done["added"] == 5
+
+
+def test_a_refused_batch_fails_each_of_its_rows(opened: OpenProfile) -> None:
+    """A call refused fails each of its rows; the others are written and recorded."""
+    _, report = recorded_export(
+        opened, Recorder(refusing={2}), wanted(*map(row, range(1, 6))), None
+    )
+
+    assert report.failed == [
+        "3 Portal 2 (Elsewhere refused it: no)",
+        "4 Portal 2 (Elsewhere refused it: no)",
+    ]
+    assert report.done["added"] == 3
+    with opened.engine.connect() as connection:
+        record = read_record(connection, COPY)
+    assert record is not None
+    assert set(record.apps) == {1, 2, 5}
+
+
+def test_changes_go_before_removals_and_removals_last_row_first(opened: OpenProfile) -> None:
+    """Changes go first, then removals from the copy's last row up, then additions."""
+    recorder = Recorder()
+    have = held(
+        holding(row(620)),
+        holding(row(10, "Counter-Strike")),
+        holding(row(70, "Half-Life")),
+        holding(row(400, "Portal")),
+    )
+
+    recorded_export(opened, recorder, wanted(row(620, price=1.0), row(5)), have)
+
+    assert recorder.calls == [
+        ("change", ["row-620"]),
+        ("remove", ["row-400", "row-70"]),
+        ("remove", ["row-10"]),
+        ("add", [5]),
+    ]
+
+
+def test_a_platform_without_covers_never_changes_one() -> None:
+    """A header image is no change on a platform that shows none."""
+    cover = Row(620, row(620).values, "https://shared.steamstatic.com/header.jpg")
+
+    plan = plan_export(
+        Recorder, wanted(cover), held(holding(row(620))), managed=MANAGED, record=None, known=KNOWN
+    )
+
+    assert (plan.unchanged, plan.changing) == (1, [])
+
+
+def test_an_untyped_copy_checks_columns_by_name() -> None:
+    """A copy whose columns have no type is checked by their names alone."""
+    untyped = Held(dict.fromkeys(MANAGED), NAMES, [], typed=False)
+    lacking = Held(dict.fromkeys(MANAGED[:-1]), NAMES, [], typed=False)
+
+    plan_export(Recorder, wanted(row(620)), untyped, managed=MANAGED, record=None, known=KNOWN)
+    with pytest.raises(CloudError, match="price is missing"):
+        plan_export(Recorder, wanted(row(620)), lacking, managed=MANAGED, record=None, known=KNOWN)
+
+
+def test_the_preview_speaks_of_the_platform() -> None:
+    """No line of a preview names Notion when the copy is elsewhere."""
+    have = held(
+        holding(row(620), **{STATUS: "backlog"}),
+        holding(row(999_990, "Nobody")),
+        columns=(*COLUMNS, Column("old", CellKind.TEXT)),
+        names=Names((*NAMES.statuses, "wish"), NAMES.lists),
+    )
+    record = recorded({620: Sent("playing", frozenset({"Co-op"}))})
+    changing = plan_export(
+        Recorder,
+        wanted(row(620, **{STATUS: "played"}), row(5)),
+        have,
+        managed=(*MANAGED, "old"),
+        record=record,
+        known=KNOWN,
+    )
+    creating = plan_export(Recorder, wanted(row(5)), None, managed=(), record=None, known=KNOWN)
+
+    lines = [*changing.lines(), *creating.lines()]
+    assert "It creates the table, with 7 columns." in lines
+    assert not [line for line in lines if "Notion" in line]

@@ -302,7 +302,7 @@ def test_cloud_export_without_a_terminal_needs_yes(
 
     assert not fake.writes
     assert capsys.readouterr().err == (
-        "error: an export changes the cloud copy Games in Notion; confirm with --yes\n"
+        "error: an export changes the cloud copy Games; confirm with --yes\n"
     )
 
 
@@ -567,8 +567,8 @@ def test_cloud_import_stops_when_the_status_column_is_gone(
     with open_profile(folder, skip_load=True) as opened:
         assert statuses.status_of(opened.engine, 620) == "playing"
     assert capsys.readouterr().err == (
-        "error: the columns steam-manager writes changed in Notion: tracking_status is missing: "
-        "rename or retype them in Notion as they were\n"
+        "error: the columns steam-manager writes changed in the cloud copy: tracking_status is "
+        "missing: rename or retype them there as they were\n"
     )
 
 

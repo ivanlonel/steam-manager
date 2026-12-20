@@ -1232,14 +1232,12 @@ The owner's answers to part 2's plan (2026-12-19):
 
 The builder's calls for part 2 (2026-12-19):
 
-- No adapter protocol yet: the engine calls `Notion`'s public methods, and part 3 draws the
-  protocol from the two adapters.
 - A row Notion refuses doesn't stop an export; ten in a row do, as in Steam writes. The block limit,
   a refused token, and a copy Notion no longer finds stop it at once. A first export finds its page
   before asking, so that a page no longer shared shows in the preview. A copy removed while its
   export runs, as in another terminal, stops the run, and its record goes.
-- An export removes rows, then changes them, then adds them, so that a run cut off never holds more
-  rows than the copy will. The statuses and lists it no longer offers, and the columns the preset
+- An export changes rows, then removes them, then adds them, as part 3 says, so that a run cut off
+  never holds more rows than the copy will. The statuses and lists it no longer offers, and the columns the preset
   dropped, go last, and only once every row was written: dropping an option clears it from the rows
   holding it, which the next import would read as the user's edit. The columns it adds are in the
   settings once Notion answers the schema request, so that the next export knows them for its own
@@ -1289,6 +1287,19 @@ The builder's calls for part 2 (2026-12-19):
   database from a page by its id, read from a link holding `?v=`, and a second copy of that
   database is refused. A list name of 101 characters is kept whole, as an option and in a row, and
   a list deleted here leaves the options at the next export.
+
+The builder's calls for part 3 (2026-12-20):
+
+- Each platform is an `Adapter` (`cloud/model.py`), the protocol drawn from Notion's adapter and
+  Sheets': its name, what holds a copy's rows there, its preview lines, its limits (a `None` limit
+  is none), whether rows show covers, and its reads and writes. The engine takes every limit and
+  every word about a platform from it, so its own messages say "the cloud copy", never "Notion".
+- An export writes rows in batches of as many as the platform takes in a request: Notion one, a row
+  being a page. It changes rows first, then removes them from the copy's last row up, then adds
+  them: a platform that knows a row by its place finds each where the preview did, and a run cut
+  off never holds more rows than the copy will. A request refused fails each of its rows, and ten
+  refused in a row stop the run. The progress counts requests.
+- A copy on a platform whose columns have no types is checked by its columns' names alone.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.

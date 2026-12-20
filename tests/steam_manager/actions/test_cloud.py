@@ -48,7 +48,7 @@ def test_a_removed_row_is_unknown_only_when_the_database_lacks_its_app(
             LISTS: (),
             STORE_PAGE: None,
         }
-        asyncio.run(fake.notion().add_row(table, Row(appid, values, None), ALWAYS))
+        asyncio.run(fake.notion().add_rows(table, [Row(appid, values, None)], ALWAYS))
     columns = tuple(column.name for column in ALWAYS)
     copy = CloudCopy(
         platform=Platform.NOTION, target=PAGE, preset="Nobody", table=table, columns=columns
@@ -79,7 +79,7 @@ def test_a_second_row_of_a_wanted_app_names_its_edit(tmp_path: Path, store: Memo
             LISTS: (),
             STORE_PAGE: None,
         }
-        asyncio.run(fake.notion().add_row(table, Row(620, values, None), ALWAYS))
+        asyncio.run(fake.notion().add_rows(table, [Row(620, values, None)], ALWAYS))
     columns = tuple(column.name for column in ALWAYS)
     copy = CloudCopy(
         platform=Platform.NOTION, target=PAGE, preset="Portal", table=table, columns=columns
@@ -192,7 +192,7 @@ def test_a_tracked_app_no_sync_fetched_is_known(tmp_path: Path, store: MemorySto
         LISTS: (),
         STORE_PAGE: None,
     }
-    asyncio.run(fake.notion().add_row(table, Row(999_990, values, None), ALWAYS))
+    asyncio.run(fake.notion().add_rows(table, [Row(999_990, values, None)], ALWAYS))
     columns = tuple(column.name for column in ALWAYS)
     copy = CloudCopy(
         platform=Platform.NOTION, target=PAGE, preset="Nobody", table=table, columns=columns

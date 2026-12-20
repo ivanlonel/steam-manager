@@ -6,13 +6,16 @@ export record, which tells an edit made in the cloud from what the last export s
 what runs: the copy isn't read again once the user agreed, and only the cells that change are
 sent, so an edit made meanwhile in a cell that doesn't change survives for an import to find.
 
-A run shapes the columns first, then removes, changes and adds rows, recording each one Notion
-takes. Only once every row was written does it drop the options and columns no longer wanted:
-dropping an option clears it from the rows still holding it, which an import would read as the
-user's edit.
+A run shapes the columns first, then changes, removes and adds rows, as many to a request as the
+platform takes, recording each request it takes. Changes go first and removals from the last row
+up, so that a platform that knows a row by its place finds each where the preview did; additions
+go last, so that a run cut off never holds more rows than the copy will. Only once every row was
+written does it drop the options and columns no longer wanted: dropping an option clears it from
+the rows still holding it, which an import would read as the user's edit.
 """
 
 import contextlib
+import itertools
 import math
 from collections import Counter
 from dataclasses import dataclass, field
@@ -21,13 +24,16 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from sqlalchemy.exc import IntegrityError
 
-from steam_manager.cloud.model import LISTS, STATUS, CellKind, CloudError, Names, Row
-from steam_manager.cloud.notion import (
-    MOST_NAMES,
-    MOST_OPTIONS,
-    PER_MINUTE,
-    Notion,
+from steam_manager.cloud.model import (
+    LISTS,
+    STATUS,
+    CellKind,
+    Change,
+    CloudError,
+    Column,
+    Names,
     RefusedError,
+    Row,
     printable,
 )
 from steam_manager.cloud.record import (
@@ -50,7 +56,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
     from datetime import datetime
 
-    from steam_manager.cloud.model import CloudCopy, Column, Held, HeldRow, Value
+    from steam_manager.cloud.model import Adapter, CloudCopy, Held, HeldRow, Value
     from steam_manager.cloud.record import Record
     from steam_manager.cloud.wanted import Wanted
     from steam_manager.profiles import OpenProfile
@@ -69,7 +75,7 @@ __all__ = [
 _SHOWN: Final = 10
 """How many rows of each kind a preview or a report names."""
 _IN_A_ROW: Final = 10
-"""How many rows failing in a row end a run, as a lost token or a full workspace fails all."""
+"""How many requests failing in a row end a run, as a lost token or a full workspace fails all."""
 _NAMED: Final = (
     ("status", STATUS, CellKind.CHOICE, "becomes", "goes"),
     ("lists", LISTS, CellKind.NAMES, "become", "go"),
@@ -77,10 +83,6 @@ _NAMED: Final = (
 """The columns an import reads, what a preview calls them, and its verbs for a change and loss."""
 _RENAME: Final = "rename it: steam-manager tracking rename-status, or steam-manager lists rename"
 _NO_NAMES: Final = Names((), ())
-_BLOCKS: Final = (
-    "Each row added is a block, and a Free Notion workspace holds a limited number of them "
-    "unless the token is a personal access token; deleting a row gives none back."
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +163,8 @@ def _listed(title: str, items: Sequence[str]) -> list[str]:
 class ExportPlan:  # pylint: disable=too-many-instance-attributes  # a field per line it tells
     """What an export changes in a cloud copy."""
 
+    cloud: type[Adapter]
+    """The platform the copy is on."""
     columns: tuple[Column, ...]
     """The copy's columns once the export ends."""
     names: Names
@@ -184,7 +188,7 @@ class ExportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
     kept: dict[int, Sent] = field(default_factory=dict)
     """The apps whose rows are as they should be, with the status and lists those hold."""
     cut: int = 0
-    """How many names it leaves out, past the hundred a cell takes."""
+    """How many names it leaves out, past those a cell takes."""
     edits: list[str] = field(default_factory=list)
     """Each edit made in the cloud that it overwrites, no import having brought it in."""
     unknown: list[str] = field(default_factory=list)
@@ -219,20 +223,24 @@ class ExportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
     @property
     def writes(self) -> int:
         """How many requests change the copy."""
-        rows = len(self.removing) + len(self.changing) + len(self.adding)
+        rows = sum(
+            math.ceil(len(each) / self.cloud.batch)
+            for each in (self.changing, self.removing, self.adding)
+        )
         return rows + (self.creating or self.reshaping) + self.dropping
 
     def _notes(self) -> list[str]:
         """
         Tell what the copy leaves out.
 
-        :return: The names past a cell's hundred, and the columns the report lacks.
+        :return: The names past those a cell takes, and the columns the report lacks.
         """
         notes: list[str] = []
         if self.cut:
             are = "is" if self.cut == 1 else "are"
+            most = self.cloud.most_names
             notes.append(
-                f"{_count(self.cut, 'name')} past the {MOST_NAMES} a cell takes {are} left out."
+                f"{_count(self.cut, 'name')} past the {most} a cell takes {are} left out."
             )
         if self.missing:
             notes.append(
@@ -250,21 +258,20 @@ class ExportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
         """
         lines: list[str] = []
         if self.creating:
-            lines.append(
-                f"It creates the database, with {len(self.columns)} columns, under the page."
-            )
+            lines.append(self.cloud.creates.format(columns=len(self.columns)))
         if self.add_columns:
             added = ", ".join(column.name for column in self.add_columns)
             lines.append(f"It adds the {_noun(len(self.add_columns), 'column')} {added}.")
         if self.drop_columns:
-            them = "it" if len(self.drop_columns) == 1 else "them"
-            lines.append(
+            removes = (
                 f"It removes the {_noun(len(self.drop_columns), 'column')} "
-                f"{', '.join(self.drop_columns)}: Notion keeps {them} under Deleted properties."
+                f"{', '.join(self.drop_columns)}."
             )
+            lines.append(" ".join(filter(None, (removes, self.cloud.on_dropping))))
         if self.made:
             lines.append(
-                f"It drops what was made in Notion and never imported: {', '.join(self.made)}."
+                "It drops what was made in the cloud copy and never imported: "
+                f"{', '.join(self.made)}."
             )
         return lines
 
@@ -291,12 +298,13 @@ class ExportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
         if self.edits:
             edits = _count(len(self.edits), "edit")
             lines += _listed(
-                f"It overwrites {edits} made in Notion that no import brought in:", self.edits
+                f"It overwrites {edits} made in the cloud copy that no import brought in:",
+                self.edits,
             )
         if self.unknown:
             title = (
                 f"{len(self.unknown):,} of the rows it removes name no app steam-manager knows, "
-                "such as rows added in Notion and never imported:"
+                "such as rows added in the cloud copy and never imported:"
             )
             lines += _listed(title, self.unknown)
         if self.kept:
@@ -316,12 +324,12 @@ class ExportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
         if self.nothing:
             return [f"Nothing changes: {_as_they_should(len(self.kept))}.", *self._notes()]
         lines = [*self._shape_lines(), *self._row_lines(), *self._notes()]
-        if self.adding:
-            lines.append(_BLOCKS)
-        if self.writes > PER_MINUTE:
-            minutes = math.ceil(self.writes / PER_MINUTE)
+        if self.adding and self.cloud.on_adding:
+            lines.append(self.cloud.on_adding)
+        if self.writes > (per_minute := self.cloud.per_minute):
+            minutes = math.ceil(self.writes / per_minute)
             lines.append(
-                f"It takes about {minutes} minutes, at about {PER_MINUTE} writes a minute."
+                f"It takes about {minutes} minutes, at about {per_minute} writes a minute."
             )
         return lines
 
@@ -401,10 +409,13 @@ def _sent(values: Mapping[str, Value]) -> Sent:
     return Sent(status if isinstance(status, str) else None, frozenset(lists))
 
 
-def _edits(shown: str, sent: Sent | None, there: HeldRow, row: Row | None) -> list[str]:
+def _edits(
+    cloud: type[Adapter], shown: str, sent: Sent | None, there: HeldRow, row: Row | None
+) -> list[str]:
     """
     Tell the edits made in the cloud to a row's status and lists that an export overwrites.
 
+    :param cloud: The platform the copy is on.
     :param shown: How the preview names the row.
     :param sent: What the last export sent of its app, or ``None`` when it sent nothing of
         it: whatever the row holds then counts as an edit.
@@ -414,39 +425,42 @@ def _edits(shown: str, sent: Sent | None, there: HeldRow, row: Row | None) -> li
     """
     lines: list[str] = []
     for word, column, kind, becomes, goes in _NAMED:
-        cloud = there.values.get(column, _blank(kind))
+        there_now = there.values.get(column, _blank(kind))
         if sent is not None:
             before: Value = sent.status if kind is CellKind.CHOICE else tuple(sent.lists)
-            if Notion.same(kind, before, cloud):
+            if cloud.same(kind, before, there_now):
                 continue
         if row is None:
-            if cloud:
-                lines.append(f"{shown}: {word} {_said(cloud)} {goes} with the row")
-        elif not Notion.same(kind, row.values[column], cloud):
-            lines.append(f"{shown}: {word} {_said(cloud)} {becomes} {_said(row.values[column])}")
+            if there_now:
+                lines.append(f"{shown}: {word} {_said(there_now)} {goes} with the row")
+        elif not cloud.same(kind, row.values[column], there_now):
+            lines.append(
+                f"{shown}: {word} {_said(there_now)} {becomes} {_said(row.values[column])}"
+            )
     return lines
 
 
-def _refuse_names(names: Names) -> None:
+def _refuse_names(cloud: type[Adapter], names: Names) -> None:
     """
-    Refuse statuses and lists Notion would refuse, or take for one.
+    Refuse statuses and lists a platform would refuse, or an import take for one.
 
+    :param cloud: The platform the copy is on.
     :param names: The statuses and lists.
-    :raise CloudError: When there are over a thousand of either, or a name holds a comma, or two
-        differ only in case; the message names them.
+    :raise CloudError: When there are more of either than a column offers there, or a name holds
+        a comma, or two differ only in case; the message names them.
     """
     kinds = (("status", "statuses", names.statuses), ("list", "lists", names.lists))
     for _, plural, named in kinds:
-        if len(named) > MOST_OPTIONS:
+        if cloud.most_options is not None and len(named) > cloud.most_options:
             message = (
-                f"Notion offers at most {MOST_OPTIONS:,} names in a column, and there are "
-                f"{len(named):,} {plural}"
+                f"{cloud.title} offers at most {cloud.most_options:,} names in a column, and "
+                f"there are {len(named):,} {plural}"
             )
             raise CloudError(message)
     commas = [f"the {word} {name!r}" for word, _, named in kinds for name in named if "," in name]
     if commas:
         holds = "holds" if len(commas) == 1 else "hold"
-        message = f"Notion refuses a comma in a name, which {' and '.join(commas)} {holds}"
+        message = f"a name can't hold a comma, which {' and '.join(commas)} {holds}"
         raise CloudError(message, advice=_RENAME)
     for _, plural, named in kinds:
         apart: dict[str, list[str]] = {}
@@ -454,8 +468,8 @@ def _refuse_names(names: Names) -> None:
             apart.setdefault(name.casefold(), []).append(name)
         if alike := [" and ".join(map(repr, same)) for same in apart.values() if len(same) > 1]:
             message = (
-                f"the {plural} {'; '.join(alike)} differ only in case, which Notion takes for one "
-                "name"
+                f"the {plural} {'; '.join(alike)} differ only in case, which an import can't "
+                "tell apart"
             )
             raise CloudError(message, advice=_RENAME)
 
@@ -479,21 +493,24 @@ def _columns(
         if name not in held.columns
         else f"{name} isn't a {kinds[name]} column any more"
         for name in managed
-        if name in kinds and held.columns.get(name) is not kinds[name]
+        if name in kinds and not held.holds(Column(name, kinds[name]))
     ]
     if changed:
-        message = f"the columns steam-manager writes changed in Notion: {'; '.join(changed)}"
-        raise CloudError(message, advice="rename or retype them in Notion as they were")
+        message = (
+            f"the columns steam-manager writes changed in the cloud copy: {'; '.join(changed)}"
+        )
+        raise CloudError(message, advice="rename or retype them there as they were")
     if own := [
         column.name
         for column in columns
         if column.name not in managed and column.name in held.columns
     ]:
         message = (
-            "the database already has columns of its own named like those the export adds: "
+            "the cloud copy already has columns of its own named like those the export adds: "
             f"{', '.join(own)}"
         )
-        raise CloudError(message, advice="rename them in Notion, or take them out of the preset")
+        advice = "rename them in the cloud copy, or take them out of the preset"
+        raise CloudError(message, advice=advice)
     return (
         tuple(column for column in columns if column.name not in managed),
         tuple(name for name in managed if name not in kinds and name in held.columns),
@@ -502,7 +519,7 @@ def _columns(
 
 def _folded(names: Names) -> list[list[str]]:
     """
-    Fold names as Notion tells options apart.
+    Fold names as the platforms tell options apart.
 
     :param names: The statuses and lists.
     :return: Each, in order, in no case.
@@ -511,6 +528,7 @@ def _folded(names: Names) -> list[list[str]]:
 
 
 def _match(
+    cloud: type[Adapter],
     held: Iterable[HeldRow],
     wanted: Collection[int],
     *,
@@ -520,6 +538,7 @@ def _match(
     """
     Find each wanted app's row: the oldest that names it first, by its appid, then its link.
 
+    :param cloud: The platform the copy is on.
     :param held: The copy's rows, the oldest first.
     :param wanted: The apps it should hold.
     :param known: The apps steam-manager knows.
@@ -542,11 +561,12 @@ def _match(
         if app is None or app not in known:
             unknown.append(shown)
         else:
-            edits += _edits(shown, sent.get(app), there, None)
+            edits += _edits(cloud, shown, sent.get(app), there, None)
     return taken, removing, edits, unknown
 
 
 def _compare(
+    cloud: type[Adapter],
     rows: Mapping[int, Row],
     taken: Mapping[int, HeldRow],
     kinds: Mapping[str, CellKind],
@@ -555,6 +575,7 @@ def _compare(
     """
     Compare each wanted row with the copy's row of its app.
 
+    :param cloud: The platform the copy is on.
     :param rows: The wanted rows, settled.
     :param taken: Each app's row in the copy.
     :param kinds: What each column holds; one the copy lacks holds blanks.
@@ -571,11 +592,11 @@ def _compare(
             adding.append(row)
             continue
         shown = _app(appid, row.values["name"])
-        edits += _edits(shown, sent.get(appid), there, row)
+        edits += _edits(cloud, shown, sent.get(appid), there, row)
         values = {
             name: value
             for name, value in row.values.items()
-            if not Notion.same(kinds[name], value, there.values.get(name, _blank(kinds[name])))
+            if not cloud.same(kinds[name], value, there.values.get(name, _blank(kinds[name])))
         }
         cover = row.cover if row.cover not in {None, there.cover} else None
         if values or cover:
@@ -609,6 +630,7 @@ def _offered(held: Names, wanted: Names, exported: Names) -> tuple[Names, list[s
 
 
 def plan_export(  # pylint: disable=too-many-locals  # each part of the plan, as it goes in
+    cloud: type[Adapter],
     wanted: Wanted,
     held: Held | None,
     *,
@@ -619,6 +641,7 @@ def plan_export(  # pylint: disable=too-many-locals  # each part of the plan, as
     """
     Work out what an export changes in a cloud copy.
 
+    :param cloud: The platform the copy is on.
     :param wanted: What the copy should hold.
     :param held: What it holds, or ``None`` before its first export, which creates it.
     :param managed: The columns the last export wrote, which steam-manager alone writes.
@@ -627,32 +650,36 @@ def plan_export(  # pylint: disable=too-many-locals  # each part of the plan, as
     :param known: The apps steam-manager knows; a row that names none of them is told before it
         goes.
     :return: The plan.
-    :raise CloudError: When Notion would refuse a status or list, or a column steam-manager writes
-        changed there, or one it would add is the user's own: the message names each.
+    :raise CloudError: When the platform would refuse a status or list, or an import couldn't tell
+        two apart, or a column steam-manager writes changed there, or one it would add is the
+        user's own: the message names each.
     """
-    _refuse_names(wanted.names)
+    _refuse_names(cloud, wanted.names)
     kinds = {column.name: column.kind for column in wanted.columns}
     rows = {
         appid: Row(
             appid,
-            {name: Notion.settle(kind, row.values[name]) for name, kind in kinds.items()},
-            row.cover,
+            {name: cloud.settle(kind, row.values[name]) for name, kind in kinds.items()},
+            row.cover if cloud.covers else None,
         )
         for appid, row in wanted.rows.items()
     }
+    most = cloud.most_names
     cut = sum(
-        max(0, len(cast("tuple[str, ...]", row.values[name])) - MOST_NAMES)
+        max(0, len(cast("tuple[str, ...]", row.values[name])) - most)
         for row in wanted.rows.values()
         for name, kind in kinds.items()
-        if kind is CellKind.NAMES
+        if kind is CellKind.NAMES and most is not None
     )
-    plan = partial(ExportPlan, wanted.columns, wanted.names, cut=cut, missing=list(wanted.missing))
+    plan = partial(
+        ExportPlan, cloud, wanted.columns, wanted.names, cut=cut, missing=list(wanted.missing)
+    )
     if held is None:
         return plan(creating=True, offered=wanted.names, adding=list(rows.values()))
     add_columns, drop_columns = _columns(wanted.columns, held, managed)
     sent = record.apps if record is not None else {}
-    taken, removing, gone_edits, unknown = _match(held.rows, rows, known=known, sent=sent)
-    adding, changing, kept, edits = _compare(rows, taken, kinds, sent)
+    taken, removing, gone_edits, unknown = _match(cloud, held.rows, rows, known=known, sent=sent)
+    adding, changing, kept, edits = _compare(cloud, rows, taken, kinds, sent)
     offered, made = _offered(held.names, wanted.names, record.names if record else _NO_NAMES)
     return plan(
         offered=offered,
@@ -676,9 +703,11 @@ class ExportReport:  # pylint: disable=too-many-instance-attributes  # a field p
     unchanged: int
     """How many rows were as they should be."""
     cut: int
-    """How many names it left out, past the hundred a cell takes."""
+    """How many names it left out, past those a cell takes."""
+    most_names: int | None
+    """The most names a cell takes on the platform, or ``None`` for no limit."""
     done: Counter[str] = field(default_factory=Counter)
-    """How many rows Notion ``added``, ``changed`` and ``removed``."""
+    """How many rows the platform ``added``, ``changed`` and ``removed``."""
     failed: list[str] = field(default_factory=list)
     """Each row that failed, with why, such as ``620 Portal 2 (Notion refused it: ...)``."""
     stopped: list[str] = field(default_factory=list)
@@ -710,7 +739,8 @@ class ExportReport:  # pylint: disable=too-many-instance-attributes  # a field p
         if self.cut:
             were = "was" if self.cut == 1 else "were"
             lines.append(
-                f"{_count(self.cut, 'name')} past the {MOST_NAMES} a cell takes {were} left out."
+                f"{_count(self.cut, 'name')} past the {self.most_names} a cell takes {were} "
+                "left out."
             )
         if self.failed:
             more = len(self.failed) - _SHOWN
@@ -778,28 +808,29 @@ def _keep(opened: OpenProfile, name: str, **changed: Any) -> None:  # noqa: ANN4
         keep_copy(opened.folder, name, changing)
 
 
-async def _shape(opened: OpenProfile, notion: Notion, name: str, plan: ExportPlan) -> str:
+async def _shape(opened: OpenProfile, cloud: Adapter, name: str, plan: ExportPlan) -> str:
     """
-    Create a copy's database, or give it the columns and names its rows need.
+    Create what holds a copy's rows, or give it the columns and names its rows need.
 
-    What steam-manager made is in the settings as soon as Notion answers, so that an export cut
-    off afterwards goes on in the same database, and doesn't take a column it added for the user's.
+    What steam-manager made is in the settings as soon as the platform answers, so that an export
+    cut off afterwards goes on in the same place, and doesn't take a column it added for the
+    user's.
 
     :param opened: The profile.
-    :param notion: Notion.
+    :param cloud: The platform.
     :param name: The copy's name.
     :param plan: The plan.
-    :return: The id of the data source the rows go in.
-    :raise CloudError: When Notion refuses, or the copy was removed meanwhile.
+    :return: The id of what holds the rows.
+    :raise CloudError: When the platform refuses, or the copy was removed meanwhile.
     :raise steam_manager.transport.FetchError: When a request failed.
     """
     copy = _copy(opened, name)
     if plan.creating:
-        table = await notion.create(copy.target, name, plan.columns, plan.names)
+        table = await cloud.create(copy.target, name, plan.columns, plan.names)
         _keep(opened, name, table=table, columns=tuple(column.name for column in plan.columns))
         return table
     if plan.reshaping:
-        await notion.shape(copy.table, add=plan.add_columns, names=plan.offered)
+        await cloud.shape(copy.table, add=plan.add_columns, names=plan.offered)
         added = tuple(column.name for column in plan.add_columns)
         _keep(opened, name, columns=(*copy.columns, *added))
     return copy.table
@@ -807,7 +838,7 @@ async def _shape(opened: OpenProfile, notion: Notion, name: str, plan: ExportPla
 
 async def _write_rows(
     opened: OpenProfile,
-    notion: Notion,
+    cloud: Adapter,
     name: str,
     table: str,
     *,
@@ -816,51 +847,62 @@ async def _write_rows(
     part: Part,
 ) -> bool:
     """
-    Remove, change and add the rows, in that order, recording each one Notion takes.
+    Change, remove and add the rows, in that order and in batches, recording each batch taken.
 
     :param opened: The profile.
-    :param notion: Notion.
+    :param cloud: The platform.
     :param name: The copy's name.
-    :param table: The id of the data source the rows are in.
+    :param table: The id of what holds the rows.
     :param plan: The plan.
     :param report: The report, which gains each row's outcome.
-    :param part: The run's part, advanced by each row.
+    :param part: The run's part, advanced by each request.
     :return: Whether every row was written.
     """
-    sends: list[tuple[str, str, Callable[[], Awaitable[None]], Mapping[int, Sent]]] = [
-        *(
-            ("removed", each.shown, partial(notion.remove_row, each.key), {})
-            for each in plan.removing
-        ),
-        *(
-            (
-                "changed",
-                each.shown,
-                partial(notion.change_row, each.key, each.values, plan.columns, each.cover),
-                {each.appid: each.sent},
-            )
-            for each in plan.changing
-        ),
-        *(
-            (
-                "added",
-                _app(row.appid, row.values["name"]),
-                partial(notion.add_row, table, row, plan.columns),
-                {row.appid: _sent(row.values)},
-            )
-            for row in plan.adding
-        ),
+    sends: list[tuple[str, list[str], Callable[[], Awaitable[None]], dict[int, Sent]]] = [
+        (
+            "changed",
+            [each.shown for each in chunk],
+            partial(
+                cloud.change_rows,
+                table,
+                [Change(each.key, each.values, each.cover) for each in chunk],
+                plan.columns,
+            ),
+            {each.appid: each.sent for each in chunk},
+        )
+        for chunk in itertools.batched(plan.changing, plan.cloud.batch, strict=False)
+    ]
+    # From the last row up: a platform that knows a row by its place keeps those above it.
+    sends += [
+        (
+            "removed",
+            [each.shown for each in chunk],
+            partial(cloud.remove_rows, table, [each.key for each in chunk]),
+            {},
+        )
+        for chunk in itertools.batched(reversed(plan.removing), plan.cloud.batch, strict=False)
+    ]
+    sends += [
+        (
+            "added",
+            [_app(row.appid, row.values["name"]) for row in chunk],
+            partial(cloud.add_rows, table, chunk, plan.columns),
+            {row.appid: _sent(row.values) for row in chunk},
+        )
+        for chunk in itertools.batched(plan.adding, plan.cloud.batch, strict=False)
     ]
     in_a_row = 0
     for verb, shown, send, sent in sends:
         try:
             await send()
         except (RefusedError, RequestFailedError) as error:
-            # This row's alone: the others may still go.
-            report.failed.append(f"{shown} ({error})")
+            # These rows' alone: the others may still go.
+            report.failed += [f"{each} ({error})" for each in shown]
             in_a_row += 1
             if in_a_row == _IN_A_ROW:
-                report.stopped.append(f"{in_a_row} rows failed in a row, the last with: {error}")
+                report.stopped.append(
+                    f"{in_a_row} requests failed in a row, the last with: {error}"
+                )
                 return False
             continue
         except (CloudError, FetchError) as error:
@@ -869,7 +911,7 @@ async def _write_rows(
         finally:
             part.advance(1)
         in_a_row = 0
-        report.done[verb] += 1
+        report.done[verb] += len(shown)
         try:
             with opened.engine.begin() as connection:
                 record_apps(connection, name, sent)
@@ -882,7 +924,7 @@ async def _write_rows(
 
 async def apply_export(
     opened: OpenProfile,
-    notion: Notion,
+    cloud: Adapter,
     name: str,
     plan: ExportPlan,
     *,
@@ -890,14 +932,15 @@ async def apply_export(
     progress: Progress,
 ) -> ExportReport:
     """
-    Apply an export's plan to its cloud copy, and record what Notion took.
+    Apply an export's plan to its cloud copy, and record what the platform took.
 
-    A row Notion refuses, or whose request fails, doesn't stop the others; ten in a row do, as do
-    a refusal that every request would get, such as the token's or the block limit's, and a host
-    that stopped answering. What is no longer wanted is dropped only when every row was written.
+    A request the platform refuses, or that fails, fails its rows and doesn't stop the others; ten
+    in a row do, as do a refusal that every request would get, such as the token's or the block
+    limit's, and a host that stopped answering. What is no longer wanted is dropped only when every
+    row was written.
 
     :param opened: The profile.
-    :param notion: Notion, asked with the user's token.
+    :param cloud: The platform, asked with the user's credentials.
     :param name: The copy's name, as the settings spell it.
     :param plan: The plan the user agreed to.
     :param now: Tells the time, in UTC.
@@ -905,11 +948,11 @@ async def apply_export(
     :return: What it did.
     :raise steam_manager.profiles.SettingsError: When the settings can't be read or saved.
     """
-    report = ExportReport(plan.unchanged, plan.cut)
+    report = ExportReport(plan.unchanged, plan.cut, plan.cloud.most_names)
     started = now()
     with showing(progress, "export", plan.writes) as part:
         try:
-            table = await _shape(opened, notion, name, plan)
+            table = await _shape(opened, cloud, name, plan)
         except (CloudError, FetchError) as error:
             _stop(report, error)
             return report
@@ -917,11 +960,11 @@ async def apply_export(
         with opened.engine.begin() as connection:
             start_record(connection, name, plan.names, started)
             record_apps(connection, name, plan.kept)
-        if not await _write_rows(opened, notion, name, table, plan=plan, report=report, part=part):
+        if not await _write_rows(opened, cloud, name, table, plan=plan, report=report, part=part):
             return report
         try:
             if plan.dropping:
-                await notion.shape(table, drop=plan.drop_columns, names=plan.names)
+                await cloud.shape(table, drop=plan.drop_columns, names=plan.names)
                 part.advance(1)
             _keep(opened, name, columns=tuple(column.name for column in plan.columns))
         except (CloudError, FetchError) as error:
