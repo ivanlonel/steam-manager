@@ -2,10 +2,11 @@
 
 import asyncio
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 
+from steam_manager.actions.cloud import remove_copy
 from steam_manager.cloud.exporting import apply_export, apps_named, plan_export
 from steam_manager.cloud.model import (
     LISTS,
@@ -723,3 +724,61 @@ def test_a_row_whose_answer_was_lost_isnt_added_twice(opened: OpenProfile) -> No
     assert not plan.adding
     assert again.complete
     assert len(fake.rows(source)) == 1
+
+
+def test_a_failed_drop_stops_after_the_rows(opened: OpenProfile) -> None:
+    """Every row is written and recorded; the columns to drop stay for the next export to drop."""
+    fake = FakeNotion()
+    export(opened, fake)
+    statuses.give(opened.engine, "played", [620], TODAY)
+    custom_lists.delete_list(opened.engine, "Empty")
+
+    def dropping(method: str, path: str, body: Any) -> httpx2.Response | None:  # noqa: ANN401  # JSON
+        drops = method == "PATCH" and path.startswith("data_sources/")
+        return (
+            refusal(400, "validation_error", "No.")
+            if drops and None in body["properties"].values()
+            else None
+        )
+
+    fake.fail = dropping
+    _, report = export(opened, fake, TRACKED.model_copy(update={"columns": ("owned",)}))
+
+    assert report.stopped == ["Notion refused it: No."]
+    assert report.done["changed"] == 1
+    assert "price" in read_settings(opened.folder).cloud_copies[COPY].columns
+    with opened.engine.connect() as connection:
+        record = read_record(connection, COPY)
+    assert record is not None
+    assert record.apps[620].status == "played"
+    assert "Empty" in record.names.lists
+
+
+@pytest.mark.parametrize(
+    ("method", "prefix"),
+    [("POST", "pages"), ("PATCH", "data_sources/")],
+    ids=["while the rows are written", "while the columns are dropped"],
+)
+def test_an_export_whose_copy_was_removed_meanwhile_stops(
+    opened: OpenProfile, method: str, prefix: str
+) -> None:
+    """A copy removed in another terminal ends the run with a word, and leaves no record."""
+    fake = FakeNotion()
+    if method == "PATCH":
+        export(opened, fake)
+
+    def removing(asked: str, path: str, _: object) -> None:
+        if (
+            asked == method
+            and path.startswith(prefix)
+            and COPY in read_settings(opened.folder).cloud_copies
+        ):
+            remove_copy(opened, COPY)
+
+    fake.fail = removing
+    preset = TRACKED.model_copy(update={"columns": ("owned",)}) if method == "PATCH" else TRACKED
+    _, report = export(opened, fake, preset)
+
+    assert report.stopped == ["the cloud copy Games was removed while the export ran"]
+    with opened.engine.connect() as connection:
+        assert read_record(connection, COPY) is None

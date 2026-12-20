@@ -3,13 +3,18 @@
 import asyncio
 from typing import TYPE_CHECKING, Final
 
-from steam_manager.actions.cloud import list_copies, preview_export
-from steam_manager.cloud.model import LISTS, STATUS, CloudCopy, Names, Platform, Row
+import pytest
+
+from steam_manager.actions.cloud import list_copies, preview_export, run_export
+from steam_manager.cloud.model import LISTS, STATUS, CloudCopy, CloudError, Names, Platform, Row
 from steam_manager.cloud.wanted import ALWAYS, STORE_PAGE
-from steam_manager.credentials import remember_notion_token
+from steam_manager.credentials import NOTION_SERVICE, remember_notion_token
+from steam_manager.organize import statuses
 from steam_manager.presets import GridPreset
 from steam_manager.profiles import keep_copy, open_profile, read_settings, save_settings
-from tests.steam_manager._accounts import GABEN, fake_context
+from steam_manager.sync import QUIET
+from tests._fakes import LockedServiceStore
+from tests.steam_manager._accounts import GABEN, NOW, fake_context
 from tests.steam_manager._database import portal_profile
 from tests.steam_manager.cloud._notion import PAGE, FakeNotion
 
@@ -95,3 +100,94 @@ def test_list_copies_tells_when_each_was_exported(tmp_path: Path) -> None:
 
     with open_profile(folder, skip_load=True) as opened:
         assert [(name, when) for name, _, when in list_copies(opened)] == [("Games", None)]
+
+
+def portal_copy(folder: Path, store: MemoryStore, target: str = PAGE) -> None:
+    """
+    Give a profile the preset of Portal 2, a Notion token, and a copy of it never exported.
+
+    :param folder: The profile's folder.
+    :param store: The credential store, which gets the token.
+    :param target: The page the copy goes under.
+    """
+    presets = frozendict({"v_games": frozendict({"Portal": PORTAL})})
+    save_settings(folder, read_settings(folder).model_copy(update={"grid_presets": presets}))
+    remember_notion_token(store, GABEN, "secret-notion-5d1f")
+    keep_copy(folder, "Games", CloudCopy(platform=Platform.NOTION, target=target, preset="Portal"))
+
+
+def test_a_first_export_checks_the_page_before_asking(tmp_path: Path, store: MemoryStore) -> None:
+    """A page no longer shared is told by the preview, before the user is asked anything."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store, target="1" * 32)
+    fake = FakeNotion()
+
+    with (
+        open_profile(folder, skip_load=True) as opened,
+        pytest.raises(CloudError, match="Notion finds no page or database") as caught,
+    ):
+        asyncio.run(preview_export(fake_context(tmp_path, fake, store), opened, "Games"))
+
+    assert "Connections" in caught.value.advice
+    assert not fake.writes
+
+
+def test_a_store_that_cant_be_read_is_a_cloud_error(tmp_path: Path) -> None:
+    """A locked credential store stops the preview with its own words, not a traceback."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, LockedServiceStore(NOTION_SERVICE))
+    context = fake_context(tmp_path, FakeNotion(), LockedServiceStore(NOTION_SERVICE))
+
+    with (
+        open_profile(folder, skip_load=True) as opened,
+        pytest.raises(CloudError, match=r"credential store failed \(KeyringLocked\)"),
+    ):
+        asyncio.run(preview_export(context, opened, "Games"))
+
+
+def test_a_token_forgotten_before_the_run_is_a_cloud_error(
+    tmp_path: Path, store: MemoryStore
+) -> None:
+    """A token forgotten between the preview and the run stops the run before it sends."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    fake = FakeNotion()
+    context = fake_context(tmp_path, fake, store)
+
+    with open_profile(folder, skip_load=True) as opened:
+        plan = asyncio.run(preview_export(context, opened, "Games"))
+        store.entries.clear()
+        with pytest.raises(CloudError, match="no Notion token is kept"):
+            asyncio.run(run_export(context, opened, "Games", plan, progress=QUIET))
+
+    assert not fake.writes
+
+
+def test_a_tracked_app_no_sync_fetched_is_known(tmp_path: Path, store: MemoryStore) -> None:
+    """A row of an app tracked here, though no sync fetched it, isn't told as unknown."""
+    folder = portal_profile(tmp_path, GABEN)
+    presets = frozendict({"v_games": frozendict({"Nobody": NOBODY})})
+    save_settings(folder, read_settings(folder).model_copy(update={"grid_presets": presets}))
+    remember_notion_token(store, GABEN, "secret-notion-5d1f")
+    fake = FakeNotion()
+    table = asyncio.run(fake.notion().create(PAGE, "Games", ALWAYS, Names(("backlog",), ())))
+    values: dict[str, Value] = {
+        "name": None,
+        "appid": 999_990,
+        STATUS: "backlog",
+        LISTS: (),
+        STORE_PAGE: None,
+    }
+    asyncio.run(fake.notion().add_row(table, Row(999_990, values, None), ALWAYS))
+    columns = tuple(column.name for column in ALWAYS)
+    copy = CloudCopy(
+        platform=Platform.NOTION, target=PAGE, preset="Nobody", table=table, columns=columns
+    )
+    keep_copy(folder, "Games", copy)
+
+    with open_profile(folder, skip_load=True) as opened:
+        statuses.give(opened.engine, "backlog", [999_990], NOW.date())
+        plan = asyncio.run(preview_export(fake_context(tmp_path, fake, store), opened, "Games"))
+
+    assert len(plan.removing) == 1
+    assert plan.unknown == []
