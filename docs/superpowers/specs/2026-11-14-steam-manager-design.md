@@ -1250,6 +1250,18 @@ The builder's calls for part 2 (2026-12-19):
 - An import updates the export record too, or a list removed here after an import would come back
   at the next one. A row added in the cloud only adds: it never clears a status or takes an app out
   of a list.
+- An import plans again once it holds the write lock, so that a status set after its preview counts
+  as a change made here, and writes the statuses, the lists and the record in one transaction. One
+  with nothing to bring in asks nothing, and still records what the copy holds.
+- A status or list deleted here since the export is named only for an app the cloud put in it since
+  then, and only that status or membership is skipped: the app's other changes come in.
+- Without a record, a row with neither a status nor a list clears what its app has here, and is
+  named and skipped only when no sync has fetched the app and the profile holds nothing of it:
+  naming every empty row of a copy of the whole library would bury the rest. The preview's first
+  line says that the copy replaces. That import starts the record, dated by it, so `cloud list`
+  shows it as the copy's last export.
+- A copy whose first export hasn't run has no database, and its import is refused before Notion is
+  asked.
 - The store link's column is `store_page`, which no `v_games` column is called. A preset that names
   no columns sends the grid's default ones, not every column of the report. The others go as the
   report has them: `publishers` stays JSON text, as in an export file. A comma in a source's name,

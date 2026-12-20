@@ -6,8 +6,8 @@ A preset of `v_games` drives it ([Presets](web.md)): its filter picks the apps, 
 data shown beside their statuses and lists. A profile can keep several, such as one of the whole
 library and one of the wishlist for friends.
 
-Nothing is automatic, and `sync` never touches a copy: it changes only when you export to it, after
-a preview of what the export does there.
+Nothing is automatic, and `sync` never touches a copy: it changes only when you export to it, and
+your statuses and lists only when you import from it, each after a preview.
 
 ## A token for Notion
 
@@ -142,6 +142,51 @@ error: the Notion workspace has reached its Free plan's block limit: a personal 
 An export that stops, or in which a row failed, ends with code 1. Every row Notion took is in the
 export record, and the next export sends the rest. The statuses, lists and columns that go are
 dropped only once every row is written, so that no row loses a status meanwhile.
+
+## Importing
+
+```text
+steam-manager cloud import Games
+```
+
+reads the copy and shows which statuses and lists edited there it brings back:
+
+```text
+It creates the status replaying.
+It changes the status of 2 apps:
+  400 Portal: none becomes backlog
+  620 Portal 2: playing becomes replaying
+It puts 1 app in lists:
+  620 Portal 2: Co-op
+It keeps the status of 1 app changed here too:
+  220 Half-Life 2: played here, dropped in the cloud
+It skips 1 row:
+  Mystery: names no app
+Go ahead? [y/N]
+```
+
+- Only what changed in Notion since the last export comes in, as the export record tells. A
+  status changed on both sides since then keeps the one steam-manager has, and the preview names
+  the app. A status that changes is dated the day of the import.
+- A row deleted in Notion clears nothing, and the next export puts it back.
+- A row added in Notion brings its app in, named by its appid, in `appid`, or by its store page's
+  link, in `store_page`. It only adds: its status, if it has one, and its lists, never clearing
+  what the app has. A row with neither has nothing to bring in, and a row naming no app,
+  or two, or rows of one app that disagree, are skipped; the preview names them. Apps no sync has
+  fetched are counted, and the next sync fetches them, as with `tracking set`.
+- A status or a list Notion offers that steam-manager lacks is created, a status going last.
+  Nothing is renamed, reordered or deleted: a name renamed in Notion comes in as a new one, which
+  its apps move to, and the old one stays, empty. A status or a list deleted here since the export
+  isn't brought back, and the preview names each app Notion put in it since.
+- A copy nothing was exported to from this profile, such as one added on another computer,
+  replaces the statuses and lists of the apps it holds, as the preview's first line says. That
+  import starts the export record, so `cloud list` shows it as the copy's last export.
+
+An answer other than `y` changes nothing, and `--yes` skips the question. When nothing comes in, it
+says so and asks nothing. The statuses, the lists and the export record change together, so an
+import that fails changes nothing; and the profile is read again once you answer, so a status you
+set meanwhile counts as a change made here. A copy whose first export hasn't run has no database
+yet, and nothing to import.
 
 ## Listing and removing
 
