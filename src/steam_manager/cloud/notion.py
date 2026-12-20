@@ -32,7 +32,9 @@ __all__ = [
     "API",
     "INTERVAL",
     "MOST_NAMES",
+    "MOST_OPTIONS",
     "MOST_ROWS",
+    "PER_MINUTE",
     "VERSION",
     "Found",
     "Notion",
@@ -54,6 +56,10 @@ MOST_ROWS: Final = 10_000
 """The most rows a query reads, by Notion's docs, so the most apps a copy holds."""
 MOST_NAMES: Final = 100
 """The most names a row's cell takes."""
+MOST_OPTIONS: Final = 1000
+"""The most names a column offers, which one request can set."""
+PER_MINUTE: Final = 180
+"""The requests Notion takes from an integration in a minute, on its plans below Business."""
 
 _SHOWN: Final = 200
 # Half of what a text object takes, which counts a character outside the first 65,536 as two.
