@@ -38,6 +38,7 @@ __all__ = [
     "Notion",
     "RefusedError",
     "notion_id",
+    "printable",
 ]
 
 API: Final = "https://api.notion.com/v1"
@@ -114,7 +115,7 @@ class RefusedError(CloudError):
         """The answer's HTTP status."""
 
 
-def _shown(text: str) -> str:
+def printable(text: str) -> str:
     """
     Make text Notion sent safe to print: no control character, and short.
 
@@ -266,7 +267,7 @@ def _refusal(response: httpx2.Response) -> CloudError:
         advice = "a personal access token isn't held to it: run steam-manager notion keep"
         return CloudError(message, advice=advice)
     said = error.get("message") or f"HTTP {response.status_code}"
-    return RefusedError(response.status_code, _shown(said))
+    return RefusedError(response.status_code, printable(said))
 
 
 def _refuse_trashed(thing: Mapping[str, Any], what: str) -> None:
@@ -304,7 +305,7 @@ class Notion:
         :raise RequestFailedError: When the request failed.
         """
         user = await self._ask("GET", "users/me")
-        return _shown(user.get("bot", {}).get("workspace_name") or "")
+        return printable(user.get("bot", {}).get("workspace_name") or "")
 
     @staticmethod
     def settle(kind: CellKind, value: Value) -> Value:
