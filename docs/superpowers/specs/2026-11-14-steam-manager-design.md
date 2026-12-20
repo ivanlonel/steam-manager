@@ -1155,7 +1155,7 @@ The builder's calls (2026-12-18):
   keeps its key; each is checked by its service first, and `google keep` prints the account's email
   address for the sharing. Cloud copies live in `settings.json`, by name, as presets do: the
   platform, the target and the preset.
-- The target: in Notion, a page shared with the integration, under which the first export creates
+- The target: in Notion, a page shared with the connection, under which the first export creates
   the database, titled with the copy's name; in Sheets, a spreadsheet shared with the service
   account, in which the first export adds a sheet named after the copy. The id of what it created
   goes in the settings, and later exports reuse it. On another computer, `cloud add` takes the
@@ -1235,7 +1235,9 @@ The builder's calls for part 2 (2026-12-19):
 - No adapter protocol yet: the engine calls `Notion`'s public methods, and part 3 draws the
   protocol from the two adapters.
 - A row Notion refuses doesn't stop an export; ten in a row do, as in Steam writes. The block limit,
-  a refused token, and a copy Notion no longer finds stop it at once.
+  a refused token, and a copy Notion no longer finds stop it at once. A first export finds its page
+  before asking, so that a page no longer shared shows in the preview. A copy removed while its
+  export runs, as in another terminal, stops the run, and its record goes.
 - An export removes rows, then changes them, then adds them, so that a run cut off never holds more
   rows than the copy will. The statuses and lists it no longer offers, and the columns the preset
   dropped, go last, and only once every row was written: dropping an option clears it from the rows
@@ -1248,11 +1250,15 @@ The builder's calls for part 2 (2026-12-19):
   export runs.
 - Previews name the first ten rows of each kind and count the rest, as Steam writes do.
 - An import updates the export record too, or a list removed here after an import would come back
-  at the next one. A row added in the cloud only adds: it never clears a status or takes an app out
+  at the next one. The record keeps each name as the cloud spells it, so that the next export, which
+  compares names by case alone, finds no edit in a name the import matched despite its spacing or
+  Unicode form. A row added in the cloud only adds: it never clears a status or takes an app out
   of a list.
 - An import plans again once it holds the write lock, so that a status set after its preview counts
   as a change made here, and writes the statuses, the lists and the record in one transaction. One
-  with nothing to bring in asks nothing, and still records what the copy holds.
+  with nothing to bring in asks nothing, and still records what the copy holds. An export or import
+  that changed the record since the preview, as one in another terminal while the prompt waits,
+  stops it, saying to import again: the copy as the preview read it would undo what that one did.
 - A status or list deleted here since the export is named only for an app the cloud put in it since
   then, and only that status or membership is skipped: the app's other changes come in.
 - Without a record, a row with neither a status nor a list clears what its app has here, and is

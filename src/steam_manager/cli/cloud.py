@@ -149,7 +149,7 @@ class _Cloud:
                 opened,
                 name,
                 held,
-                exported_at=plan.exported_at,
+                previewed=plan.record,
                 now=now,
                 today=self._context.today(),
             )

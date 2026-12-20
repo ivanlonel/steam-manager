@@ -20,7 +20,7 @@ from steam_manager.cloud.model import (
     Platform,
 )
 from steam_manager.cloud.notion import MOST_ROWS
-from steam_manager.cloud.record import Record, Sent, read_record, start_record
+from steam_manager.cloud.record import Record, Sent, read_record, record_apps, start_record
 from steam_manager.cloud.wanted import ALWAYS, GAMES, STORE_PAGE, read_wanted
 from steam_manager.db.reports import reports
 from steam_manager.organize import custom_lists, statuses
@@ -502,10 +502,7 @@ def imported(opened: OpenProfile, held: Held) -> ImportPlan:
     """
     with opened.engine.connect() as connection:
         record = read_record(connection, "Games")
-    exported_at = record.exported_at if record is not None else None
-    return apply_import(
-        opened.engine, "Games", held, exported_at=exported_at, now=NOW, today=TODAY
-    )
+    return apply_import(opened.engine, "Games", held, previewed=record, now=NOW, today=TODAY)
 
 
 def test_read_mine_reads_what_the_profile_holds(opened: OpenProfile) -> None:
@@ -653,8 +650,28 @@ def test_an_export_since_the_preview_stops_the_import(opened: OpenProfile) -> No
         CloudError, match="an export or import of the cloud copy Games ran since the preview"
     ) as caught:
         apply_import(
-            opened.engine, "Games", changed, exported_at=preview.exported_at, now=NOW, today=TODAY
+            opened.engine, "Games", changed, previewed=preview.record, now=NOW, today=TODAY
         )
 
     assert caught.value.advice == "import again"
     assert statuses.status_of(opened.engine, 620) == "playing"
+
+
+def test_an_export_running_during_the_preview_stops_the_import(opened: OpenProfile) -> None:
+    """An export begun before the preview and writing rows after it would be undone too."""
+    imported(opened, holding(row("a", 620, "playing"), names=DEFAULTS))
+    changed = holding(row("a", 620, "dropped"), names=DEFAULTS)
+    with opened.engine.connect() as connection:
+        preview = plan_import(
+            changed, read_mine(connection, [620]), read_record(connection, "Games")
+        )
+    statuses.give(opened.engine, "played", [620], TODAY)
+    with opened.engine.begin() as connection:
+        record_apps(connection, "Games", {620: Sent("played", frozenset())})
+
+    with pytest.raises(CloudError, match="ran since the preview"):
+        apply_import(
+            opened.engine, "Games", changed, previewed=preview.record, now=NOW, today=TODAY
+        )
+
+    assert statuses.status_of(opened.engine, 620) == "played"
