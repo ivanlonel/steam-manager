@@ -1,16 +1,20 @@
-"""Keep a profile's Twitch app, IsThereAnyDeal key and Notion token, each checked first."""
+"""Keep a profile's Twitch app, keys and tokens, each checked first by the service it serves."""
 
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
+from steam_manager.cloud.google import access_token, read_key
 from steam_manager.cloud.model import CloudError
 from steam_manager.cloud.notion import Notion
 from steam_manager.credentials import (
+    DamagedGoogleKeyError,
     DamagedItadKeyError,
     DamagedTwitchAppError,
+    recall_google_key,
     recall_itad_key,
     recall_notion_token,
     recall_twitch_app,
+    remember_google_key,
     remember_itad_key,
     remember_notion_token,
     remember_twitch_app,
@@ -20,13 +24,17 @@ from steam_manager.itad import ItadKey, ItadRefusedError, ItadUncheckedError, ch
 from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from steam_manager.actions.context import Context
     from steam_manager.credentials import Credentials
 
 __all__ = [
     "KeyRefusedError",
     "check_client_id",
+    "google_key_store",
     "itad_key_store",
+    "keep_google_key",
     "keep_itad_key",
     "keep_notion_token",
     "keep_twitch_app",
@@ -205,3 +213,50 @@ async def keep_notion_token(context: Context, steamid: int, token: str) -> str:
         raise KeyRefusedError(message) from error
     remember_notion_token(store, steamid, token)
     return workspace
+
+
+def google_key_store(context: Context, steamid: int) -> Credentials:
+    """
+    Open the credential store, failing unless it can keep the profile's service account's key.
+
+    A damaged entry passes: keeping a key again is how it is replaced.
+
+    :param context: What the action runs with.
+    :param steamid: The profile's SteamID64.
+    :return: The store.
+    :raise CredentialStoreError: When there is no store, or it can't be read.
+    """
+    store = context.credentials()
+    with suppress(DamagedGoogleKeyError):
+        recall_google_key(store, steamid)
+    return store
+
+
+async def keep_google_key(context: Context, steamid: int, path: Path) -> str:
+    """
+    Keep the key a profile reaches its cloud copies in Google Sheets with, once Google takes it.
+
+    :param context: What the action runs with.
+    :param steamid: The profile's SteamID64.
+    :param path: The key file the Google Cloud console downloads.
+    :return: The service account's email address, which each spreadsheet is shared with.
+    :raise KeyRefusedError: When the file isn't a service account's key, Google refuses it, or
+        Google doesn't answer.
+    :raise CredentialStoreError: When the store can't keep it.
+    """
+    store = google_key_store(context, steamid)
+    try:
+        key = read_key(path)
+    except CloudError as error:
+        raise KeyRefusedError(str(error)) from error
+    try:
+        async with context.connect() as transport:
+            await access_token(transport, key, context.now())
+    except CloudError as error:
+        message = f"{error}: nothing was kept"
+        raise KeyRefusedError(message) from error
+    except FetchError as error:
+        message = f"Google didn't answer ({error}): nothing was kept"
+        raise KeyRefusedError(message) from error
+    remember_google_key(store, steamid, key)
+    return key.client_email

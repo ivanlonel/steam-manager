@@ -3,10 +3,13 @@
 import json
 from contextlib import nullcontext
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Final, Protocol
 
 import keyring.errors
+from pydantic import ValidationError
 
+from steam_manager.cloud.google import ServiceKey
 from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
 from steam_manager.steam.signin import SignInError, renew_access, revoke, token_claims
@@ -20,12 +23,14 @@ if TYPE_CHECKING:
     from steam_manager.transport import Transport
 
 __all__ = [
+    "GOOGLE_SERVICE",
     "IGDB_SERVICE",
     "ITAD_SERVICE",
     "NOTION_SERVICE",
     "SERVICE",
     "CredentialStoreError",
     "Credentials",
+    "DamagedGoogleKeyError",
     "DamagedItadKeyError",
     "DamagedSignInError",
     "DamagedTwitchAppError",
@@ -34,15 +39,18 @@ __all__ = [
     "access_token",
     "check_token",
     "forget",
+    "forget_google_key",
     "forget_itad_key",
     "forget_notion_token",
     "forget_twitch_app",
     "keep",
     "recall",
+    "recall_google_key",
     "recall_itad_key",
     "recall_notion_token",
     "recall_twitch_app",
     "remember",
+    "remember_google_key",
     "remember_itad_key",
     "remember_notion_token",
     "remember_twitch_app",
@@ -56,9 +64,14 @@ ITAD_SERVICE: Final = "steam-manager-itad"
 """The service every IsThereAnyDeal key belongs to; its user name is the profile's SteamID64."""
 NOTION_SERVICE: Final = "steam-manager-notion"
 """The service every Notion token belongs to; its user name is the profile's SteamID64."""
+GOOGLE_SERVICE: Final = "steam-manager-google"
+"""The service each service account's key belongs to, in parts named ``<SteamID64>:<number>``."""
 _TWITCH_APP: Final = "a Twitch app"
 _ITAD_KEY: Final = "an IsThereAnyDeal key"
 _NOTION: Final = "a Notion token"
+_GOOGLE: Final = "a service account's key"
+_PART: Final = 1280
+"""The most characters an entry holds: Windows keeps 2,560 bytes, and keyring writes UTF-16."""
 
 
 class Credentials(Protocol):
@@ -122,6 +135,21 @@ class DamagedTwitchAppError(CredentialStoreError):
         """
         super().__init__(
             f"the Twitch app kept for {steamid} is damaged: run steam-manager igdb keep"
+        )
+
+
+class DamagedGoogleKeyError(CredentialStoreError):
+    """A profile's service account's key in the store isn't one as this program keeps it."""
+
+    def __init__(self, steamid: int) -> None:
+        """
+        Name the profile whose entry is damaged, never quoting the entry: it holds a private key.
+
+        :param steamid: The profile's SteamID64.
+        """
+        super().__init__(
+            f"the service account's key kept for {steamid} is damaged: run steam-manager google "
+            "keep <key file>"
         )
 
 
@@ -367,6 +395,79 @@ def forget_notion_token(store: Credentials, steamid: int) -> bool:
     :raise CredentialStoreError: When the store is missing or failed.
     """
     return _forget(store, NOTION_SERVICE, steamid, _NOTION)
+
+
+def _forget_parts(store: Credentials, steamid: int, first: int = 1) -> bool:
+    """
+    Delete a profile's parts of its service account's key, from one on.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :param first: The number of the first part to delete.
+    :return: Whether there was one.
+    """
+    number = first
+    while _using(partial(store.get_password, GOOGLE_SERVICE, f"{steamid}:{number}"), _GOOGLE):
+        _using(partial(store.delete_password, GOOGLE_SERVICE, f"{steamid}:{number}"), _GOOGLE)
+        number += 1
+    return number > first
+
+
+def remember_google_key(store: Credentials, steamid: int, key: ServiceKey) -> None:
+    """
+    Keep a profile's service account's key, replacing any it had.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :param key: The key.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    entry = json.dumps(
+        {
+            "client_email": key.client_email,
+            "private_key": key.private_key.get_secret_value(),
+            "private_key_id": key.private_key_id,
+        }
+    )
+    parts = [entry[start : start + _PART] for start in range(0, len(entry), _PART)]
+    for number, part in enumerate(parts, 1):
+        _using(partial(store.set_password, GOOGLE_SERVICE, f"{steamid}:{number}", part), _GOOGLE)
+    _forget_parts(store, steamid, len(parts) + 1)
+
+
+def recall_google_key(store: Credentials, steamid: int) -> ServiceKey | None:
+    """
+    Read a profile's service account's key.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: The key, or ``None`` when the profile keeps none.
+    :raise DamagedGoogleKeyError: When its parts aren't a key as this program keeps one.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    parts: list[str] = []
+    while part := _using(
+        partial(store.get_password, GOOGLE_SERVICE, f"{steamid}:{len(parts) + 1}"), _GOOGLE
+    ):
+        parts.append(part)
+    if not parts:
+        return None
+    try:
+        return ServiceKey.model_validate_json("".join(parts))
+    except ValidationError:
+        raise DamagedGoogleKeyError(steamid) from None
+
+
+def forget_google_key(store: Credentials, steamid: int) -> bool:
+    """
+    Forget a profile's service account's key, which Google accepts until it is deleted there.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: Whether it had one, damaged or not.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    return _forget_parts(store, steamid)
 
 
 async def keep(
