@@ -145,6 +145,20 @@ def test_a_store_that_cant_be_read_is_a_cloud_error(tmp_path: Path) -> None:
         asyncio.run(preview_export(context, opened, "Games"))
 
 
+def test_notion_not_answering_is_a_cloud_error(tmp_path: Path, store: MemoryStore) -> None:
+    """A request to Notion that fails stops the preview with its own words, not a traceback."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    fake = FakeNotion()
+    fake.fail = lambda *_: 410
+
+    with (
+        open_profile(folder, skip_load=True) as opened,
+        pytest.raises(CloudError, match=r"Notion didn't answer \(GET .* failed: HTTP 410"),
+    ):
+        asyncio.run(preview_export(fake_context(tmp_path, fake, store), opened, "Games"))
+
+
 def test_a_token_forgotten_before_the_run_is_a_cloud_error(
     tmp_path: Path, store: MemoryStore
 ) -> None:
