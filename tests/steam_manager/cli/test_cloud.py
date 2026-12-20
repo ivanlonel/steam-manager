@@ -479,7 +479,9 @@ def test_an_import_with_nothing_to_bring_in_says_so_alone(
     assert run("cloud", "import", "Games", steam=fake) == 0
 
     captured = capsys.readouterr()
-    assert captured.out == "Nothing to bring in: the copy holds what steam-manager has.\n"
+    assert captured.out == (
+        "Nothing to bring in: nothing changed in the copy since the last export or import.\n"
+    )
     assert captured.err == ""
 
 

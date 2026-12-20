@@ -400,8 +400,17 @@ def test_an_import_with_nothing_to_bring_in_says_so() -> None:
     )
 
     assert plan.nothing
-    assert plan.lines() == ["Nothing to bring in: the copy holds what steam-manager has."]
+    assert plan.lines() == [
+        "Nothing to bring in: nothing changed in the copy since the last export or import."
+    ]
     assert plan.summary() == ["Nothing changed."]
+
+
+def test_without_a_record_nothing_to_bring_in_means_the_copy_holds_ours() -> None:
+    """With no record, a copy that brings nothing holds what steam-manager has."""
+    plan = plan_import(holding(row("a", 620, "playing")), mine({620: "playing"}), None)
+
+    assert plan.lines() == ["Nothing to bring in: the copy holds what steam-manager has."]
 
 
 def test_a_managed_column_changed_in_the_cloud_stops_the_import() -> None:
