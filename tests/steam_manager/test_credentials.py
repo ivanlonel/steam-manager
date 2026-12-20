@@ -12,11 +12,13 @@ import pytest
 from keyring.backends.fail import Keyring as NoStore
 
 from steam_manager.credentials import (
+    GOOGLE_SERVICE,
     IGDB_SERVICE,
     ITAD_SERVICE,
     NOTION_SERVICE,
     SERVICE,
     CredentialStoreError,
+    DamagedGoogleKeyError,
     DamagedItadKeyError,
     DamagedSignInError,
     DamagedTwitchAppError,
@@ -24,14 +26,17 @@ from steam_manager.credentials import (
     SignIn,
     access_token,
     forget,
+    forget_google_key,
     forget_itad_key,
     forget_notion_token,
     forget_twitch_app,
     recall,
+    recall_google_key,
     recall_itad_key,
     recall_notion_token,
     recall_twitch_app,
     remember,
+    remember_google_key,
     remember_itad_key,
     remember_notion_token,
     remember_twitch_app,
@@ -43,6 +48,7 @@ from tests._fakes import FailingWrites, FakeClock, MemoryStore, transport_for
 from tests.steam_manager._accounts import ACCESS, REPLACEMENT, Auth
 from tests.steam_manager._steam import FakeSteam, fake_transport
 from tests.steam_manager._tokens import fake_token
+from tests.steam_manager.cloud._google import KEY
 
 NO_STORE: Final = NoStore()  # type: ignore[no-untyped-call]  # keyring leaves __init__ bare
 """What ``keyring.get_keyring()`` gives on a system without a credential store."""
@@ -654,3 +660,54 @@ def test_no_credential_store_cant_keep_a_notion_token() -> None:
     ):
         with pytest.raises(NoCredentialStoreError, match=r"so it can't keep a Notion token$"):
             attempt()
+
+
+def test_a_key_longer_than_an_entry_takes_two() -> None:
+    """A service account's key, past what an entry holds, is kept in numbered parts."""
+    store = MemoryStore()
+
+    remember_google_key(store, STEAMID, KEY)
+
+    parts = {user: entry for (service, user), entry in store.entries.items()}
+    assert sorted(parts) == [f"{STEAMID}:1", f"{STEAMID}:2"]
+    assert all(len(entry) <= 1280 for entry in parts.values())
+    assert {service for service, _ in store.entries} == {GOOGLE_SERVICE}
+    assert recall_google_key(store, STEAMID) == KEY
+
+
+def test_a_shorter_key_leaves_no_part_of_the_longer() -> None:
+    """A key that takes fewer parts than the one it replaces leaves none of the old ones."""
+    store = MemoryStore()
+    longer = KEY.model_copy(update={"client_email": f"{'x' * 1000}@tests.example"})
+    remember_google_key(store, STEAMID, longer)
+
+    remember_google_key(store, STEAMID, KEY)
+
+    assert sorted(user for _, user in store.entries) == [f"{STEAMID}:1", f"{STEAMID}:2"]
+    assert recall_google_key(store, STEAMID) == KEY
+
+
+def test_forget_removes_every_part() -> None:
+    """Forgetting a key deletes each of its parts, and says whether there was one."""
+    store = MemoryStore()
+    remember_google_key(store, STEAMID, KEY)
+
+    assert forget_google_key(store, STEAMID)
+    assert not store.entries
+    assert not forget_google_key(store, STEAMID)
+    assert recall_google_key(store, STEAMID) is None
+
+
+def test_a_damaged_google_key_is_never_quoted() -> None:
+    """Parts that aren't a key say the key is damaged and how to replace it, quoting none."""
+    store = MemoryStore()
+    store.set_password(GOOGLE_SERVICE, f"{STEAMID}:1", '{"private_key": "secret-part')
+
+    with pytest.raises(DamagedGoogleKeyError) as caught:
+        recall_google_key(store, STEAMID)
+
+    assert str(caught.value) == (
+        f"the service account's key kept for {STEAMID} is damaged: run steam-manager google keep "
+        "<key file>"
+    )
+    assert "secret" not in "".join(traceback.format_exception(caught.value))

@@ -17,6 +17,7 @@ from steam_manager.cli import (
     cloud,
     database,
     export,
+    google,
     igdb,
     itad,
     lists,
@@ -46,6 +47,7 @@ __all__ = [
     "connect_to_steam",
     "database",
     "export",
+    "google",
     "igdb",
     "itad",
     "lists",
@@ -77,7 +79,7 @@ def make_app(
     :param connect: Opens the transport to Steam.
     :param now: Tells the time, in UTC.
     :param credentials: Opens the system's credential store, where sign-ins, Twitch apps,
-        IsThereAnyDeal keys and Notion tokens are kept.
+        IsThereAnyDeal keys, Notion tokens and service accounts' keys are kept.
     :param read_secret: Asks the user for a secret after a prompt, without showing it.
     :return: The app; calling it runs the command its tokens name.
     """
@@ -100,6 +102,7 @@ def make_app(
         igdb,
         itad,
         notion,
+        google,
         cloud,
         web,
         writes,

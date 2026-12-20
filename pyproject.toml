@@ -25,6 +25,7 @@ classifiers = [
 # A runtime dependency is declared by the change that first imports it (deptry enforces this).
 dependencies = [
   "alembic~=1.20.1",
+  "cryptography~=51.0.1",
   "cyclopts~=5.7.5",
   "httpx2~=2.18.1",
   "keyring~=25.7.0",
