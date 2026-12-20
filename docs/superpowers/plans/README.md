@@ -299,11 +299,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-**Cloud copies, part 1**
-
-- `_tag_batch` in `writes.py` takes `Callable[..., Awaitable[...]]` for `fetch` and `change`, so their keywords aren't
-  type-checked; a `Protocol` fits rule 5.
-
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository

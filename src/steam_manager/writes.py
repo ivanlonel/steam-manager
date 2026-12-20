@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import partial
 from itertools import batched
-from typing import TYPE_CHECKING, Final, NamedTuple, override
+from typing import TYPE_CHECKING, Final, NamedTuple, Protocol, override
 
 from sqlalchemy import bindparam, insert, select, update
 from sqlalchemy.exc import OperationalError
@@ -76,7 +76,6 @@ from steam_manager.wishlist_categories import find_category
 
 if TYPE_CHECKING:
     from collections.abc import (
-        Awaitable,
         Callable,
         Collection,
         Generator,
@@ -1216,9 +1215,37 @@ async def _fetch(
     )
 
 
+class _Fetch(Protocol):
+    """Fetches the user's tags on some apps, as :func:`_fetch` given all but them does."""
+
+    async def __call__(self, *, apps: Collection[int]) -> SyncReport:
+        """
+        Fetch them.
+
+        :param apps: The apps whose store pages to read.
+        :return: What it did and found.
+        """
+
+
+class _Change(Protocol):
+    """Sends changes, as :func:`_change_all` given its transport, login and engine does."""
+
+    async def __call__(
+        self, changing: Sequence[Planned], report: WriteReport, *, in_a_row: int
+    ) -> int:
+        """
+        Send them.
+
+        :param changing: The apps.
+        :param report: The report, which gains each app once Steam answered.
+        :param in_a_row: How many changes failed in a row before these.
+        :return: How many failed in a row at the end.
+        """
+
+
 async def _read_pages(
     profile: OpenProfile,
-    fetch: Callable[..., Awaitable[SyncReport]],
+    fetch: _Fetch,
     fetches: SyncReport,
     appids: Collection[int],
 ) -> set[int]:
@@ -1294,8 +1321,8 @@ async def _apply_tag(
 
 async def _tag_batch(
     profile: OpenProfile,
-    fetch: Callable[..., Awaitable[SyncReport]],
-    change: Callable[..., Awaitable[int]],
+    fetch: _Fetch,
+    change: _Change,
     apps: Sequence[int],
     report: WriteReport,
     *,
