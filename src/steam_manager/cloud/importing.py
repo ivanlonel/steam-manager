@@ -7,8 +7,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from steam_manager.cloud.exporting import _app, _count, _held_app, _listed, apps_named
-from steam_manager.cloud.model import LISTS, STATUS, CloudError, Names
-from steam_manager.cloud.notion import printable
+from steam_manager.cloud.model import LISTS, STATUS, CloudError, Names, printable
 from steam_manager.cloud.record import (
     Sent,
     read_record,
@@ -307,10 +306,12 @@ def _check_columns(held: Held) -> None:
         if column.name not in held.columns
         else f"{column.name} isn't a {column.kind} column any more"
         for column in ALWAYS
-        if held.columns.get(column.name) is not column.kind
+        if not held.holds(column)
     ]:
-        message = f"the columns steam-manager writes changed in Notion: {'; '.join(changed)}"
-        raise CloudError(message, advice="rename or retype them in Notion as they were")
+        message = (
+            f"the columns steam-manager writes changed in the cloud copy: {'; '.join(changed)}"
+        )
+        raise CloudError(message, advice="rename or retype them there as they were")
 
 
 def plan_import(  # pylint: disable=too-many-locals  # each part of the plan as it is worked out

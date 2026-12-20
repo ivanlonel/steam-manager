@@ -19,7 +19,7 @@ from steam_manager.cloud.model import (
     Names,
     Platform,
 )
-from steam_manager.cloud.notion import MOST_ROWS
+from steam_manager.cloud.notion import MOST_ROWS, Notion
 from steam_manager.cloud.record import Record, Sent, read_record, record_apps, start_record
 from steam_manager.cloud.wanted import ALWAYS, GAMES, STORE_PAGE, read_wanted
 from steam_manager.db.reports import reports
@@ -422,10 +422,10 @@ def test_a_managed_column_changed_in_the_cloud_stops_the_import() -> None:
         plan_import(held, mine({620: "playing"}), recorded({620: ("playing", ())}))
 
     assert str(raised.value) == (
-        "the columns steam-manager writes changed in Notion: tracking_status is missing; "
+        "the columns steam-manager writes changed in the cloud copy: tracking_status is missing; "
         "custom_lists isn't a names column any more"
     )
-    assert raised.value.advice == "rename or retype them in Notion as they were"
+    assert raised.value.advice == "rename or retype them there as they were"
 
 
 def test_an_import_records_the_clouds_spelling() -> None:
@@ -609,7 +609,7 @@ def test_an_import_into_a_new_profile_restores_everything(tmp_path: Path) -> Non
         )
         report = reports(home_country=read_settings(old.folder).home_country)[GAMES]
         wanted = read_wanted(old.engine, report, everything, most=MOST_ROWS)
-        plan = plan_export(wanted, None, managed=(), record=None, known=set())
+        plan = plan_export(Notion, wanted, None, managed=(), record=None, known=set())
         fake = FakeNotion()
         asyncio.run(
             apply_export(old, fake.notion(), "Games", plan, now=lambda: NOW, progress=QUIET)

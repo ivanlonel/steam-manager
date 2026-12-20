@@ -6,8 +6,17 @@ from typing import TYPE_CHECKING, Final
 import httpx2
 import pytest
 
-from steam_manager.cloud.model import CellKind, CloudError, Column, Names, Row
-from steam_manager.cloud.notion import Found, Notion, RefusedError, notion_id
+from steam_manager.cloud.model import (
+    CellKind,
+    Change,
+    CloudError,
+    Column,
+    Found,
+    Names,
+    RefusedError,
+    Row,
+)
+from steam_manager.cloud.notion import Notion, notion_id
 from steam_manager.transport import RequestFailedError
 from tests._fakes import FakeClock, recorder, transport_for
 from tests.steam_manager.cloud._notion import PAGE, FakeNotion, refusal
@@ -84,8 +93,8 @@ def test_owner_names_the_workspace(workspace: str | None, named: str) -> None:
         lambda notion: notion.find(KEY),
         lambda notion: notion.read(KEY, ()),
         lambda notion: notion.create(KEY, "Games", COLUMNS, NAMES),
-        lambda notion: notion.add_row(KEY, portal(), COLUMNS),
-        lambda notion: notion.remove_row(KEY),
+        lambda notion: notion.add_rows(KEY, [portal()], COLUMNS),
+        lambda notion: notion.remove_rows(KEY, [KEY]),
     ],
     ids=["owner", "find", "read", "create", "add", "remove"],
 )
@@ -178,7 +187,7 @@ def test_settle_gives_what_notion_gives_back(kind: CellKind, value: Value, settl
     fake = FakeNotion()
     table = made(fake)
     column = next(column.name for column in COLUMNS if column.kind is kind)
-    asyncio.run(fake.notion().add_row(table, portal(**{column: settled}), COLUMNS))
+    asyncio.run(fake.notion().add_rows(table, [portal(**{column: settled})], COLUMNS))
 
     held = asyncio.run(fake.notion().read(table, [column]))
 
@@ -254,7 +263,7 @@ def test_read_follows_the_pages() -> None:
     async def fill() -> None:
         """Add 250 rows."""
         for appid in range(1, 251):
-            await notion.add_row(table, portal(appid), COLUMNS)
+            await notion.add_rows(table, [portal(appid)], COLUMNS)
 
     asyncio.run(fill())
     held = asyncio.run(notion.read(table, ["appid"]))
@@ -280,7 +289,7 @@ def test_an_incomplete_query_stops() -> None:
     table = made(fake)
     fake.cap = 1
     for appid in (400, 620):
-        asyncio.run(fake.notion().add_row(table, portal(appid), COLUMNS))
+        asyncio.run(fake.notion().add_rows(table, [portal(appid)], COLUMNS))
 
     with pytest.raises(CloudError, match="more rows than a query reads, 10,000"):
         asyncio.run(fake.notion().read(table, ()))
@@ -293,7 +302,7 @@ def test_the_users_columns_are_not_read() -> None:
     properties = fake.sources[table]["properties"]
     properties["Notes"] = {"type": "rich_text", "rich_text": {}}
     properties["Score"] = {"type": "formula", "formula": {}}
-    asyncio.run(fake.notion().add_row(table, portal(), COLUMNS))
+    asyncio.run(fake.notion().add_rows(table, [portal()], COLUMNS))
 
     held = asyncio.run(fake.notion().read(table, ["appid", "Score"]))
 
@@ -333,8 +342,8 @@ def test_the_cover_is_sent_and_read() -> None:
     table = made(fake)
     notion = fake.notion()
     address = "https://example.com/header.jpg"
-    asyncio.run(notion.add_row(table, Row(620, {"appid": 620}, address), COLUMNS))
-    asyncio.run(notion.add_row(table, Row(400, {"appid": 400}, None), COLUMNS))
+    asyncio.run(notion.add_rows(table, [Row(620, {"appid": 620}, address)], COLUMNS))
+    asyncio.run(notion.add_rows(table, [Row(400, {"appid": 400}, None)], COLUMNS))
 
     assert [row.cover for row in asyncio.run(notion.read(table, ())).rows] == [address, None]
 
@@ -345,10 +354,11 @@ def test_change_row_sends_the_cells_given_alone() -> None:
     table = made(fake)
     notion = fake.notion()
     row = Row(620, {"appid": 620, "tracking_status": "playing"}, "https://example.com/1.jpg")
-    asyncio.run(notion.add_row(table, row, COLUMNS))
+    asyncio.run(notion.add_rows(table, [row], COLUMNS))
     (held,) = asyncio.run(notion.read(table, ["appid", "tracking_status"])).rows
 
-    asyncio.run(notion.change_row(held.key, {"tracking_status": None}, COLUMNS, None))
+    change = Change(held.key, {"tracking_status": None}, None)
+    asyncio.run(notion.change_rows(table, [change], COLUMNS))
 
     assert fake.asked[-1][2] == {"properties": {"tracking_status": {"select": None}}}
     (held,) = asyncio.run(notion.read(table, ["appid", "tracking_status"])).rows
@@ -360,10 +370,10 @@ def test_remove_row_puts_it_in_the_trash() -> None:
     """The user can restore a removed row, and a query no longer gives it."""
     fake = FakeNotion()
     table = made(fake)
-    asyncio.run(fake.notion().add_row(table, portal(), COLUMNS))
+    asyncio.run(fake.notion().add_rows(table, [portal()], COLUMNS))
     (held,) = asyncio.run(fake.notion().read(table, ())).rows
 
-    asyncio.run(fake.notion().remove_row(held.key))
+    asyncio.run(fake.notion().remove_rows(table, [held.key]))
 
     assert fake.pages[held.key]["in_trash"]
     assert not asyncio.run(fake.notion().read(table, ())).rows
@@ -390,7 +400,7 @@ def test_shape_keeps_the_order_of_the_names() -> None:
 @pytest.mark.parametrize(
     ("ask", "status"),
     [
-        (lambda notion, table: notion.add_row(table, portal(), COLUMNS), 503),
+        (lambda notion, table: notion.add_rows(table, [portal()], COLUMNS), 503),
         (lambda notion, _: notion.create(PAGE, "Games", COLUMNS, NAMES), 503),
     ],
     ids=["a row", "a database"],
@@ -441,7 +451,7 @@ def test_the_block_limit_says_so() -> None:
     fake.fail = lambda *_: refusal(403, "restricted_resource", block_limit="block_creation")
 
     with pytest.raises(CloudError, match="reached its Free plan's block limit") as caught:
-        asyncio.run(fake.notion().add_row(table, portal(), COLUMNS))
+        asyncio.run(fake.notion().add_rows(table, [portal()], COLUMNS))
 
     assert not isinstance(caught.value, RefusedError)
     assert "personal access token" in caught.value.advice
@@ -465,7 +475,7 @@ def test_a_refused_row_says_why(answer: httpx2.Response, said: str) -> None:
     fake.fail = lambda *_: answer
 
     with pytest.raises(RefusedError) as caught:
-        asyncio.run(fake.notion().add_row(table, portal(), COLUMNS))
+        asyncio.run(fake.notion().add_rows(table, [portal()], COLUMNS))
 
     assert str(caught.value) == f"Notion refused it: {said}"
     assert caught.value.status == answer.status_code
@@ -484,14 +494,14 @@ def test_a_change_answered_with_a_page_fails_the_row() -> None:
     fake = FakeNotion()
     table = made(fake)
     notion = fake.notion()
-    asyncio.run(notion.add_row(table, portal(), COLUMNS))
+    asyncio.run(notion.add_rows(table, [portal()], COLUMNS))
     (held,) = asyncio.run(notion.read(table, ["appid"])).rows
     fake.fail = lambda method, *_: (
         httpx2.Response(200, text="<html>Sign in</html>") if method == "PATCH" else None
     )
 
     with pytest.raises(RequestFailedError):
-        asyncio.run(notion.change_row(held.key, {"appid": 400}, COLUMNS, None))
+        asyncio.run(notion.change_rows(table, [Change(held.key, {"appid": 400}, None)], COLUMNS))
 
 
 def test_read_asks_only_for_the_managed_columns() -> None:
@@ -499,7 +509,7 @@ def test_read_asks_only_for_the_managed_columns() -> None:
     fake = FakeNotion()
     table = made(fake)
     fake.sources[table]["properties"]["Notes"] = {"type": "rich_text", "rich_text": {}}
-    asyncio.run(fake.notion().add_row(table, portal(), COLUMNS))
+    asyncio.run(fake.notion().add_rows(table, [portal()], COLUMNS))
 
     held = asyncio.run(fake.notion().read(table, ["appid", "tracking_status", "gone"]))
 
