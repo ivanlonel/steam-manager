@@ -1292,8 +1292,10 @@ The builder's calls for part 3 (2026-12-20):
 
 - Each platform is an `Adapter` (`cloud/model.py`), the protocol drawn from Notion's adapter and
   Sheets': its name, what holds a copy's rows there, its preview lines, its limits (a `None` limit
-  is none), whether rows show covers, and its reads and writes. The engine takes every limit and
-  every word about a platform from it, so its own messages say "the cloud copy", never "Notion".
+  is none), whether rows show covers, whether it takes names that differ only in case for one, and
+  its reads and writes. The engine takes every limit and every word about a platform from it, so
+  its own messages say "the cloud copy", never "Notion", and it tells names apart as the platform
+  does: a status renamed here only in case is a new option in Sheets, and the same one in Notion.
 - An export writes rows in batches of as many as the platform takes in a request: Notion one, a row
   being a page. It changes rows first, then removes them from the copy's last row up, then adds
   them: a platform that knows a row by its place finds each where the preview did, and a run cut

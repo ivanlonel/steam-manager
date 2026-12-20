@@ -517,14 +517,26 @@ def _columns(
     )
 
 
-def _folded(names: Names) -> list[list[str]]:
+def _fold(cloud: type[Adapter], name: str) -> str:
     """
-    Fold names as the platforms tell options apart.
+    Fold a name as a platform tells names apart.
 
-    :param names: The statuses and lists.
-    :return: Each, in order, in no case.
+    :param cloud: The platform.
+    :param name: The name.
+    :return: It, in no case when the platform takes a name in other capitals for the same.
     """
-    return [[name.casefold() for name in named] for named in names]
+    return name.casefold() if cloud.folds else name
+
+
+def _folded(cloud: type[Adapter], names: Names) -> list[list[str]]:
+    """
+    Fold the statuses and lists as a platform tells them apart.
+
+    :param cloud: The platform.
+    :param names: The statuses and lists.
+    :return: Each, in order, folded.
+    """
+    return [[_fold(cloud, name) for name in named] for named in names]
 
 
 def _match(
@@ -606,25 +618,29 @@ def _compare(
     return adding, changing, kept, edits
 
 
-def _offered(held: Names, wanted: Names, exported: Names) -> tuple[Names, list[str]]:
+def _offered(
+    cloud: type[Adapter], held: Names, wanted: Names, exported: Names
+) -> tuple[Names, list[str]]:
     """
     Work out the names to offer while the rows are written, and those made in the cloud.
 
+    :param cloud: The platform the copy is on.
     :param held: What the copy offers.
     :param wanted: What it should offer.
     :param exported: What the last export sent.
     :return: The wanted names, then those to drop once every row is written; and how the preview
         names those to drop that no export sent.
     """
+    wants, sent = ([set(each) for each in _folded(cloud, names)] for names in (wanted, exported))
     gone = [
-        [name for name in there if name.casefold() not in {each.casefold() for each in want}]
-        for there, want in zip(held, wanted, strict=True)
+        [name for name in there if _fold(cloud, name) not in want]
+        for there, want in zip(held, wants, strict=True)
     ]
     made = [
         f"the {word} {printable(name)}"
-        for word, dropped, sent in zip(("status", "list"), gone, exported, strict=True)
+        for word, dropped, was in zip(("status", "list"), gone, sent, strict=True)
         for name in dropped
-        if name.casefold() not in {each.casefold() for each in sent}
+        if _fold(cloud, name) not in was
     ]
     return Names(*(want + tuple(drop) for want, drop in zip(wanted, gone, strict=True))), made
 
@@ -680,10 +696,12 @@ def plan_export(  # pylint: disable=too-many-locals  # each part of the plan, as
     sent = record.apps if record is not None else {}
     taken, removing, gone_edits, unknown = _match(cloud, held.rows, rows, known=known, sent=sent)
     adding, changing, kept, edits = _compare(cloud, rows, taken, kinds, sent)
-    offered, made = _offered(held.names, wanted.names, record.names if record else _NO_NAMES)
+    offered, made = _offered(
+        cloud, held.names, wanted.names, record.names if record else _NO_NAMES
+    )
     return plan(
         offered=offered,
-        reshaping=bool(add_columns) or _folded(offered) != _folded(held.names),
+        reshaping=bool(add_columns) or _folded(cloud, offered) != _folded(cloud, held.names),
         add_columns=add_columns,
         drop_columns=drop_columns,
         adding=adding,

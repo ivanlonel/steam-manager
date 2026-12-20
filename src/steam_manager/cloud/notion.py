@@ -285,6 +285,8 @@ class Notion:
     """The most names a column offers."""
     covers: ClassVar[bool] = True
     """Whether a row shows its app's header image: as its page's cover."""
+    folds: ClassVar[bool] = True
+    """Whether it takes names that differ only in case for one: a select's options do."""
 
     @staticmethod
     def link(text: str) -> str:
