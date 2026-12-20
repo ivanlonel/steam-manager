@@ -546,3 +546,25 @@ def test_an_import_counts_the_apps_no_sync_has_fetched(
     assert "1 app no sync has fetched comes in; the next sync fetches it.\n" in (
         capsys.readouterr().out
     )
+
+
+def test_cloud_import_stops_when_the_status_column_is_gone(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A status column deleted in Notion stops the import: read as it is, every status would go."""
+    folder = tracking(home, store)
+    fake = FakeNotion()
+    source = exported(run, fake)
+    body = {"properties": {"tracking_status": None}}
+    url = f"https://api.notion.com/v1/data_sources/{source}"
+    assert fake(httpx2.Request("PATCH", url, json=body)).status_code == 200
+    capsys.readouterr()
+
+    assert run("cloud", "import", "Games", "--yes", steam=fake) == 1
+
+    with open_profile(folder, skip_load=True) as opened:
+        assert statuses.status_of(opened.engine, 620) == "playing"
+    assert capsys.readouterr().err == (
+        "error: the columns steam-manager writes changed in Notion: tracking_status is missing: "
+        "rename or retype them in Notion as they were\n"
+    )

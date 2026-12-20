@@ -87,8 +87,8 @@ names the report gives them, or the grid's default ones when the preset names no
 - A copy holds at most 10,000 apps, as many as a query in Notion reads.
 
 Columns you add in Notion are yours: steam-manager never reads them and never writes them. A
-managed column you rename or retype stops the next export, which names it, since steam-manager
-wouldn't know where to write. A column added to the preset appears in the copy at the next export,
+managed column you rename or retype stops the next export or import, which names it, since
+steam-manager wouldn't know where to write or what to read. A column added to the preset appears in the copy at the next export,
 and one taken out of it is removed there; Notion keeps it under *Deleted properties*.
 
 ## Exporting

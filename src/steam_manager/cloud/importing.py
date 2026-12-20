@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from steam_manager.cloud.exporting import _count, _held_app, _listed, apps_named
-from steam_manager.cloud.model import LISTS, STATUS, Names
+from steam_manager.cloud.model import LISTS, STATUS, CloudError, Names
 from steam_manager.cloud.notion import printable
 from steam_manager.cloud.record import (
     Sent,
@@ -16,6 +16,7 @@ from steam_manager.cloud.record import (
     record_names,
     start_record,
 )
+from steam_manager.cloud.wanted import ALWAYS
 from steam_manager.db.schema.apps import App
 from steam_manager.db.user_tables import CustomList, CustomListApp, TrackedApp, TrackingStatus
 from steam_manager.organize import custom_lists, statuses
@@ -283,6 +284,27 @@ def _apps(held: Held, skipped: list[str]) -> dict[int, HeldRow]:
     return chosen
 
 
+def _check_columns(held: Held) -> None:
+    """
+    Refuse a copy whose columns every copy has were renamed, deleted or retyped.
+
+    Read as it is, such a copy holds no status or no list in any row, which an import would bring
+    in as each one cleared.
+
+    :param held: What the copy holds.
+    :raise CloudError: When one is missing or holds another type, naming each.
+    """
+    if changed := [
+        f"{column.name} is missing"
+        if column.name not in held.columns
+        else f"{column.name} isn't a {column.kind} column any more"
+        for column in ALWAYS
+        if held.columns.get(column.name) is not column.kind
+    ]:
+        message = f"the columns steam-manager writes changed in Notion: {'; '.join(changed)}"
+        raise CloudError(message, advice="rename or retype them in Notion as they were")
+
+
 def plan_import(  # pylint: disable=too-many-locals  # each part of the plan as it is worked out
     held: Held, mine: Mine, record: Record | None
 ) -> ImportPlan:
@@ -294,7 +316,9 @@ def plan_import(  # pylint: disable=too-many-locals  # each part of the plan as 
     :param record: What the last export sent, or ``None`` when nothing was exported to it.
     :return: The plan.
     :raise UserDataError: When a status or list to create is empty or holds a control character.
+    :raise CloudError: When a column every copy has was renamed, deleted or retyped.
     """
+    _check_columns(held)
     sent_names = record.names if record is not None else Names((), ())
     tracking = _Spelling(mine.names.statuses, sent_names.statuses, "tracking status")
     listing = _Spelling(mine.names.lists, sent_names.lists, "custom list")
@@ -458,6 +482,7 @@ def apply_import(
     :param today: The day the statuses it changes are dated.
     :return: What it did.
     :raise UserDataError: When a status or list to create is empty or holds a control character.
+    :raise CloudError: When a column every copy has was renamed, deleted or retyped.
     """
     appids = {apps[0] for there in held.rows if len(apps := apps_named(there)) == 1}
     with writing(engine) as connection:
