@@ -102,6 +102,8 @@ class ImportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
     """How the preview names each app."""
     unfetched: int = 0
     """How many of the apps it gives a status or a list no sync has fetched."""
+    replacing: bool = False
+    """Whether nothing was exported to compare with, so the copy replaces what the apps have."""
 
     @property
     def nothing(self) -> bool:
@@ -116,7 +118,12 @@ class ImportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
             apps whose status it keeps, the rows it skips, the names it doesn't bring back, and
             how many apps no sync has fetched.
         """
-        lines = [
+        replaces = (
+            "Nothing was exported to the copy from this profile: its statuses and lists replace "
+            "those of the apps it holds."
+        )
+        lines = [replaces] if self.replacing and not self.nothing else []
+        lines += [
             f"It creates the {one if len(created) == 1 else many} {', '.join(created)}."
             for many, one, created in (
                 ("statuses", "status", self.creating.statuses),
@@ -149,6 +156,24 @@ class ImportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
             alone = "Nothing to bring in: the copy holds what steam-manager has."
             lines.insert(0, "Nothing to bring in." if lines else alone)
         return lines
+
+    def summary(self) -> list[str]:
+        """
+        Tell what the import did, once it ran.
+
+        :return: How many apps changed status, went in lists and left them, in one sentence.
+        """
+        puts, takes = {appid for appid, _ in self.added}, {appid for appid, _ in self.removed}
+        done = [
+            phrase
+            for count, phrase in (
+                (len(self.statuses), f"changed the status of {app_count(len(self.statuses))}"),
+                (len(puts), f"put {app_count(len(puts))} in lists"),
+                (len(takes), f"took {app_count(len(takes))} out of lists"),
+            )
+            if count
+        ]
+        return [f"{', '.join(done).capitalize()}."] if done else ["Nothing changed."]
 
     def _grouped(self, pairs: Sequence[tuple[int, str]]) -> list[str]:
         """
@@ -295,6 +320,7 @@ def plan_import(  # pylint: disable=too-many-locals  # each part of the plan as 
         plan.before,
         plan.shown,
         len(unfetched - mine.known),
+        replacing=record is None,
     )
 
 
