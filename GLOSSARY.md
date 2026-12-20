@@ -72,6 +72,11 @@ _Avoid_: Mirror, remote, backup, sync (that is the sources')
 What a profile's last export sent to a cloud copy, which an import compares the cloud with.
 _Avoid_: Snapshot, base, sync state
 
+**Managed column**:
+A column of a cloud copy that steam-manager writes: those every copy has, and its preset's. The
+others are the user's own, which steam-manager never reads.
+_Avoid_: System column, own column (that is the user's)
+
 **Preset**:
 A named filter, sort and columns of a grid, a named chart, or a named ranking, which a profile keeps or
 steam-manager brings.

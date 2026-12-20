@@ -19,6 +19,7 @@ usage/igdb
 usage/itad
 usage/sync
 usage/tracking
+usage/cloud
 usage/steam-writes
 usage/reports
 usage/web

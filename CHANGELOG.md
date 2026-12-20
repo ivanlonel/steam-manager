@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Command line: `notion keep` keeps a profile's Notion token, a personal access token or an internal connection's, once Notion accepts it, in the system's credential store, and `notion forget` forgets it. `profile show` says whether one is kept, and `profile remove` forgets it too.
+- Command line: cloud copies keep a profile's tracking statuses and custom lists in a Notion database, of the games a preset of `v_games` picks, with the preset's columns. `cloud add` takes a page shared with the token, or the database a copy made on another computer; `cloud export` reads the copy, shows what it adds, changes and removes there and each edit made in Notion it would overwrite, then asks; `cloud list` and `cloud remove` list and forget copies.
+
 ### Changed
 
 - `export --preset` takes a column the preset names in any case, as the report spells it, and each column once. A preset none of whose columns the report still has is refused, rather than exporting every column. `export` with an unknown table and a preset names the table, not the preset.
