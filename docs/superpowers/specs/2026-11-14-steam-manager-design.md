@@ -32,7 +32,7 @@ account and not just reading it; analysis the notebooks don't do.
 
 ## Non-goals
 
-- No communication with Google Sheets, and no Steam Spy.
+- No Steam Spy.
 - No hosted, multi-user service, and no several accounts in one database.
 - No history that depends on when the application ran, except **change events** (ADR 0004).
 - No PyPI release for now: releases are GitHub Releases with the wheel attached.
@@ -1185,10 +1185,12 @@ The builder's calls (2026-12-18):
   array of names, such as `custom_lists`, the tags or the languages, is a multi-select, cut to
   Notion's 100 values in a row, the cut counted in the summary; the status is a select. A row's cover
   is the app's header image. A copy of more than 10,000 apps is refused in Notion, which a query
-  can't read past. Sheets is written with plain values (`RAW`, so that a name starting with `=` stays
+  can't read past, as Notion's documentation says: no check has gone that far (the owner,
+  2026-12-19). Sheets is written with plain values (`RAW`, so that a name starting with `=` stays
   text), JSON arrays of names joined by a comma and a space, and the column names in row 1.
-- The export record is user tables: by copy and appid, the status and the lists sent, and when; and
-  by copy, every status and list it sent. Renaming a copy keeps it, and removing one drops it.
+- The export record is user tables: by copy, when its last export began, which `cloud list` shows,
+  and every status and list it sent; and by copy and appid, the status and the lists sent. Renaming a
+  copy keeps it, and removing one drops it.
 - Windows keeps at most 2,560 bytes in an entry of its credential store, 1,280 characters as keyring
   writes them (UTF-16), and keyring doesn't split a longer secret, so the service account's key file,
   about 2,400 characters, is kept in two entries of the profile.
@@ -1217,6 +1219,58 @@ The builder's calls (2026-12-18):
   of at most 60 seconds, which the transport honours. In Sheets, a write through the API ignores even
   a strict dropdown, so a rule the user sets never fails an export, and a read leaves out a row's
   trailing empty cells.
+
+The owner's answers to part 2's plan (2026-12-19):
+
+- Both kinds of Notion token serve: a personal access token, and an internal connection's, which
+  Notion used to call an integration's. Notion holds a Free workspace to a lifetime limit of
+  blocks, 1,000 with two or more members and 5,000 for a one-person workspace created since
+  2026-11-23. Each row is a block, and deleting one gives none back. The limit holds a connection's
+  writes and not a personal access token's (Notion's documentation, read 2026-12-19). Each preview
+  that adds rows says so, and an export that reaches the limit stops at once and says so.
+- The 10,000-result cap of a query rests on Notion's documentation, not on a live check.
+
+The builder's calls for part 2 (2026-12-19):
+
+- No adapter protocol yet: the engine calls `Notion`'s public methods, and part 3 draws the
+  protocol from the two adapters.
+- A row Notion refuses doesn't stop an export; ten in a row do, as in Steam writes. The block limit,
+  a refused token, and a copy Notion no longer finds stop it at once.
+- An export removes rows, then changes them, then adds them, so that a run cut off never holds more
+  rows than the copy will. The statuses and lists it no longer offers, and the columns the preset
+  dropped, go last, and only once every row was written: dropping an option clears it from the rows
+  holding it, which the next import would read as the user's edit. The columns it adds are in the
+  settings once Notion answers the schema request, so that the next export knows them for its own
+  even after a refused row.
+- The preview's plan is what runs: the copy isn't read again after the user answers, and only the
+  cells that change are sent. An edit made meanwhile to another cell survives, for the next import
+  to find; one to a cell the export changes is written over, so the guide says not to edit while an
+  export runs.
+- Previews name the first ten rows of each kind and count the rest, as Steam writes do.
+- An import updates the export record too, or a list removed here after an import would come back
+  at the next one. A row added in the cloud only adds: it never clears a status or takes an app out
+  of a list.
+- The store link's column is `store_page`, which no `v_games` column is called. A preset that names
+  no columns sends the grid's default ones, not every column of the report. The others go as the
+  report has them: `publishers` stays JSON text, as in an export file. A comma in a source's name,
+  such as a tag's, becomes a semicolon, since Notion refuses it; none holds one today.
+- `cloud add` with a database refuses one that lacks a column every copy has, or holds it with
+  another type: it isn't a copy steam-manager made. Its managed columns are those, and the preset's
+  columns it holds under their names and types; the rest are the user's.
+- A managed column the preset no longer shows doesn't stop an export when it is missing or retyped:
+  only the columns still written need their names and types. It is dropped at the end if it is
+  there.
+- Rows the user archived in Notion are read too; left out, each export would add them again.
+- A row's cover is set again whenever it isn't the app's header image; one the user uploaded reads
+  as none.
+- A live check of part 2 (2026-12-19), on a copy of a real profile, exported 60 apps chosen to hold
+  the most tags, store categories and interface languages: 13 columns, 61 requests in 31 seconds.
+  Notion took 394 tags, 66 store categories and 30 languages as options the rows brought, a schema
+  of 56 KB, without refusing any. A second export in a row changed nothing, dates, Wilson scores of
+  13 decimals and a `website` that isn't a link (`www.konami.com`) included. `find` tells a
+  database from a page by its id, read from a link holding `?v=`, and a second copy of that
+  database is refused. A list name of 101 characters is kept whole, as an option and in a row, and
+  a list deleted here leaves the options at the next export.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.
