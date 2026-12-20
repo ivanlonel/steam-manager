@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Web interface: a Profile page left open while `web` restarts no longer keeps a dead QR code: each server numbers its codes from the moment it starts. A page still showing a code hides it, and says why, once another tab begins a sign-in by password.
 - Web interface: a Profile page left open on an account removed and added again no longer says that the removed profile's sign-in was kept.
-- Web interface: a grid shows the columns a preset edited by hand names in other capitals, instead of calling them gone, as `export --preset` already did.
+- Web interface: a grid shows the columns a preset edited by hand names in other capitals, instead of calling them gone, as `export --preset` now does.
 - Web interface: a column shown or hidden on a grid whose address asks for columns stays so after a reload.
 - Web interface: Back to a grid or a Chart page always fetches it again, so its preset menu is never from before a preset was renamed or deleted.
 - Web interface: a chart of a report no longer works out columns it doesn't show to count its rows.

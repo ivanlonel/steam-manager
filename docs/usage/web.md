@@ -194,8 +194,8 @@ A preset renamed or deleted meanwhile, such as in another tab, is said to be gon
 of those there are. **Save**, **Rename** and **Delete** then change nothing, and a page whose
 address names it opens from the rest of the address with no preset open, as **Apply** does. A column the preset
 shows that the grid no longer has is left out, and the page says which; so is a column that its
-WHERE or ORDER BY names in double quotes, which SQLite would otherwise read as text. Back to a page
-that the browser kept in memory asks the server for it again, so that its menu isn't older than
+WHERE or ORDER BY names in double quotes, which SQLite would otherwise read as text. Back to a page,
+whether the browser kept it in memory or in its cache, asks the server for it again, so that its menu isn't older than
 the presets.
 
 The Chart page and the Ranking page have the same menu, and **Save as** there once a chart is
