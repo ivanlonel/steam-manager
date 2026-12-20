@@ -230,6 +230,8 @@ class Adapter(Protocol):
     """The most names a column offers, or ``None`` for no limit."""
     covers: ClassVar[bool]
     """Whether a row shows its app's header image."""
+    folds: ClassVar[bool]
+    """Whether it takes two names that differ only in case for one, offering one of them."""
 
     @staticmethod
     def link(text: str) -> str:

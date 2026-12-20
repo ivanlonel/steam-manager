@@ -25,6 +25,7 @@ class Recorder:
     most_names: ClassVar[int | None] = None
     most_options: ClassVar[int | None] = None
     covers: ClassVar[bool] = False
+    folds: ClassVar[bool] = True
 
     @staticmethod
     def settle(kind: CellKind, value: Value) -> Value:

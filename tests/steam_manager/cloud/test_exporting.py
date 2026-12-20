@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 import pytest
 
@@ -902,3 +902,31 @@ def test_the_preview_speaks_of_the_platform() -> None:
     lines = [*changing.lines(), *creating.lines()]
     assert "It creates the table, with 7 columns." in lines
     assert not [line for line in lines if "Notion" in line]
+
+
+class CaseKeeping(Recorder):  # pylint: disable=abstract-method  # it reads nothing, as Recorder
+    """A platform that tells names apart by their case, as Sheets does."""
+
+    folds: ClassVar[bool] = False
+
+
+def test_a_platform_that_keeps_case_offers_a_name_recased_here() -> None:
+    """A status renamed here only in case reshapes a copy whose platform keeps case."""
+    renamed = Names(("Backlog",), ())
+    before = Names(("backlog",), ())
+    record = Record("2026-12-18 10:00:00", {}, before)
+
+    plan = plan_export(
+        CaseKeeping,
+        wanted(columns=COLUMNS, names=renamed),
+        held(names=before),
+        managed=MANAGED,
+        record=record,
+        known=KNOWN,
+    )
+
+    assert plan.reshaping
+    assert plan.offered == Names(("Backlog", "backlog"), ())
+    assert plan.names == renamed
+    assert plan.dropping
+    assert not plan.made
