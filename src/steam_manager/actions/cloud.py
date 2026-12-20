@@ -213,8 +213,9 @@ async def preview_export(  # pylint: disable=too-many-locals  # each part the pl
     with opened.engine.connect() as connection:
         record = read_record(connection, spelled)
     named = {apps[0] for row in held.rows if (apps := apps_named(row))} if held else set()
+    # The preset's apps are known; only the others are looked for in the database.
     named -= set(wanted.rows)
-    known = named - set(unknown_apps(opened.engine, named))
+    known = set(wanted.rows) | (named - set(unknown_apps(opened.engine, named)))
     return plan_export(wanted, held, managed=copy.columns, record=record, known=known)
 
 
