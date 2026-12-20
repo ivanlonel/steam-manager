@@ -1,0 +1,243 @@
+"""Add, list and remove a profile's cloud copies, and preview and run exports, printing nothing."""
+
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
+
+from steam_manager.actions.sync import SyncOutcome
+from steam_manager.browse.grid import grid_presets
+from steam_manager.cloud.exporting import apply_export, apps_named, plan_export
+from steam_manager.cloud.model import CloudCopy, CloudError, Platform
+from steam_manager.cloud.notion import MOST_ROWS, Notion, notion_id
+from steam_manager.cloud.record import drop_record, read_record
+from steam_manager.cloud.wanted import ALWAYS, GAMES, copy_columns, read_wanted
+from steam_manager.credentials import CredentialStoreError, recall_notion_token
+from steam_manager.db.reports import reports
+from steam_manager.organize.common import UserDataError, clean_name, seen_name, unknown_apps
+from steam_manager.presets import find_preset
+from steam_manager.profiles import keep_copy, open_profile, read_settings
+from steam_manager.transport import FetchError
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+    from pathlib import Path
+
+    from steam_manager.actions.context import Context
+    from steam_manager.cloud.exporting import ExportPlan
+    from steam_manager.cloud.model import Held
+    from steam_manager.profiles import OpenProfile, Settings
+    from steam_manager.sync import Progress
+
+__all__ = ["add_copy", "find_copy", "list_copies", "preview_export", "remove_copy", "run_export"]
+
+
+def find_copy(settings: Settings, name: str) -> tuple[str, CloudCopy]:
+    """
+    Find a cloud copy by its name, in any case and spacing.
+
+    :param settings: The profile's settings.
+    :param name: The name asked for.
+    :return: The name the settings spell it with, and the copy.
+    :raise UserDataError: When no copy has that name; the message lists those there are.
+    """
+    return find_preset(settings.cloud_copies, name, report="the profile", what="cloud copy")
+
+
+@asynccontextmanager
+async def _notion(context: Context, steamid: int) -> AsyncGenerator[Notion]:
+    """
+    Reach Notion with a profile's token.
+
+    :param context: What the action runs with.
+    :param steamid: The profile's SteamID64.
+    :yield: Notion, asked with the token.
+    :raise CloudError: When no token is kept, the store can't be read, or Notion doesn't answer.
+    """
+    try:
+        token = recall_notion_token(context.credentials(), steamid)
+    except CredentialStoreError as error:
+        raise CloudError(str(error)) from error
+    if token is None:
+        message = f"no Notion token is kept for {steamid}"
+        raise CloudError(message, advice="run steam-manager notion keep")
+    try:
+        async with context.connect() as transport:
+            yield Notion(transport, token)
+    except FetchError as error:
+        message = f"Notion didn't answer ({error})"
+        raise CloudError(message) from error
+
+
+def _managed(folder: Path, settings: Settings, preset: str, held: Held) -> tuple[str, ...]:
+    """
+    Tell which of a database's columns are steam-manager's, refusing one it didn't make.
+
+    :param folder: The profile's folder.
+    :param settings: Its settings.
+    :param preset: The copy's preset, by the name it has.
+    :param held: What the database holds.
+    :return: The columns every copy has, then those of the preset the database holds by that name
+        and of that type.
+    :raise CloudError: When it lacks one of the columns every copy has, or holds it otherwise.
+    """
+    problems = [
+        f"{column.name} is missing"
+        if column.name not in held.columns
+        else f"{column.name} isn't a {column.kind} column"
+        for column in ALWAYS
+        if held.columns.get(column.name) is not column.kind
+    ]
+    if problems:
+        message = f"the database isn't a cloud copy steam-manager made: {'; '.join(problems)}"
+        advice = (
+            "give the link of a page instead, under which the first export creates its database"
+        )
+        raise CloudError(message, advice=advice)
+    report = reports(home_country=settings.home_country)[GAMES]
+    with open_profile(folder, skip_load=True) as opened:
+        columns, _ = copy_columns(opened.engine, report, grid_presets(settings, GAMES)[preset])
+    return tuple(column.name for column in columns if held.columns.get(column.name) is column.kind)
+
+
+async def add_copy(  # pylint: disable=too-many-locals  # each check, before anything is kept
+    context: Context, folder: Path, name: str, *, target: str, preset: str
+) -> str:
+    """
+    Add a cloud copy in Notion to a profile, once Notion shows its page or database.
+
+    Nothing is written there: a page gets its database at the first export, and a database is one
+    a copy on another computer made, whose columns are checked.
+
+    :param context: What the action runs with.
+    :param folder: The profile's folder.
+    :param name: The copy's name.
+    :param target: The link of the page or database, or its id.
+    :param preset: The preset of the games that picks its apps and columns.
+    :return: What was added, for the command to say.
+    :raise UserDataError: When the name is taken or isn't one, the preset is missing, or another
+        copy uses the database.
+    :raise CloudError: When the link isn't Notion's, no token is kept, Notion refuses or doesn't
+        find it, or the database isn't a copy steam-manager made.
+    """
+    settings = read_settings(folder)
+    name = clean_name(name, "cloud copy")
+    for taken in settings.cloud_copies:
+        if seen_name(taken) == seen_name(name):
+            message = f"the profile has a cloud copy called {taken!r} already"
+            raise UserDataError(message)
+    spelled, _ = find_preset(grid_presets(settings, GAMES), preset, report=GAMES)
+    asked = notion_id(target)
+    async with _notion(context, settings.steamid) as notion:
+        found = await notion.find(asked)
+        held = await notion.schema(found.table) if found.table else None
+    columns: tuple[str, ...] = ()
+    if held is not None:
+        for other, copy in settings.cloud_copies.items():
+            if copy.table == found.table:
+                message = f"the cloud copy {other} uses that database already"
+                raise UserDataError(message)
+        columns = _managed(folder, settings, spelled, held)
+    copy = CloudCopy(
+        platform=Platform.NOTION,
+        target=found.target,
+        preset=spelled,
+        table=found.table,
+        columns=columns,
+    )
+    keep_copy(folder, name, copy)
+    if held is None:
+        return (
+            f"Added the cloud copy {name}: its first export creates its database under the page."
+        )
+    return f"Added the cloud copy {name}, whose database in Notion the next export reads first."
+
+
+def list_copies(opened: OpenProfile) -> list[tuple[str, CloudCopy, str | None]]:
+    """
+    List a profile's cloud copies.
+
+    :param opened: The profile.
+    :return: Each copy's name and settings, and when its last export began, in UTC, or ``None``
+        when none did.
+    """
+    copies = read_settings(opened.folder).cloud_copies
+    with opened.engine.connect() as connection:
+        records = {name: read_record(connection, name) for name in copies}
+    return [
+        (name, copy, record.exported_at if (record := records[name]) else None)
+        for name, copy in copies.items()
+    ]
+
+
+def remove_copy(opened: OpenProfile, name: str) -> str:
+    """
+    Remove a cloud copy from a profile, and its export record; its database stays in Notion.
+
+    :param opened: The profile.
+    :param name: The copy's name, in any case.
+    :return: What was removed, for the command to say.
+    :raise UserDataError: When no copy has that name.
+    """
+    spelled, _ = find_copy(read_settings(opened.folder), name)
+    with opened.engine.begin() as connection:
+        drop_record(connection, spelled)
+    keep_copy(opened.folder, spelled, None)
+    return f"Removed the cloud copy {spelled}; its database stays in Notion."
+
+
+async def preview_export(  # pylint: disable=too-many-locals  # each part the plan reads
+    context: Context, opened: OpenProfile, name: str
+) -> ExportPlan:
+    """
+    Work out what exporting a cloud copy changes, reading what it holds in Notion.
+
+    :param context: What the action runs with.
+    :param opened: The profile.
+    :param name: The copy's name, in any case.
+    :return: The plan, which :func:`run_export` applies once the user agrees.
+    :raise UserDataError: When no copy has that name, or its preset is gone.
+    :raise CloudError: When no token is kept, Notion refuses or doesn't answer, or the copy can't
+        be exported as it is, as :func:`~steam_manager.cloud.exporting.plan_export` says.
+    :raise steam_manager.browse.sql.QueryError: When the preset's filter or order is refused.
+    """
+    settings = read_settings(opened.folder)
+    spelled, copy = find_copy(settings, name)
+    try:
+        _, preset = find_preset(grid_presets(settings, GAMES), copy.preset, report=GAMES)
+    except UserDataError as error:
+        message = f"the cloud copy {spelled} exports a preset that is gone: {error}"
+        raise UserDataError(message) from error
+    report = reports(home_country=settings.home_country)[GAMES]
+    wanted = read_wanted(opened.engine, report, preset, most=MOST_ROWS)
+    async with _notion(context, settings.steamid) as notion:
+        held = await notion.read(copy.table, copy.columns) if copy.table else None
+    with opened.engine.connect() as connection:
+        record = read_record(connection, spelled)
+    named = {apps[0] for row in held.rows if (apps := apps_named(row))} if held else set()
+    named -= set(wanted.rows)
+    known = named - set(unknown_apps(opened.engine, named))
+    return plan_export(wanted, held, managed=copy.columns, record=record, known=known)
+
+
+async def run_export(
+    context: Context, opened: OpenProfile, name: str, plan: ExportPlan, *, progress: Progress
+) -> SyncOutcome:
+    """
+    Export a cloud copy as its plan says, printing nothing: the outcome says it all.
+
+    :param context: What the action runs with.
+    :param opened: The profile.
+    :param name: The copy's name, in any case.
+    :param plan: The plan the user agreed to.
+    :param progress: Shows the run as it goes.
+    :return: What it ended with: code 1 when a row failed or the run stopped.
+    :raise UserDataError: When no copy has that name.
+    :raise CloudError: When no token is kept.
+    """
+    settings = read_settings(opened.folder)
+    spelled, _ = find_copy(settings, name)
+    async with _notion(context, settings.steamid) as notion:
+        report = await apply_export(
+            opened, notion, spelled, plan, now=context.now, progress=progress
+        )
+    notes = [f"error: {report.stopped[-1]}: {report.advice}"] if report.advice else []
+    return SyncOutcome(0 if report.complete else 1, report.lines(), notes)

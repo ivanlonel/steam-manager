@@ -14,6 +14,7 @@ from cyclopts import App, CycloptsError, Parameter
 from steam_manager import __version__
 from steam_manager.actions.context import Context, reported
 from steam_manager.cli import (
+    cloud,
     database,
     export,
     igdb,
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
 # The submodules are listed so the docs give each a page.
 __all__ = [
     "ask_secret",
+    "cloud",
     "common",
     "connect_to_steam",
     "database",
@@ -88,7 +90,20 @@ def make_app(
         default_parameter=Parameter(negative_bool=(), negative_iterable=()),
     )
     app.command(profile.commands(context))
-    modules = (database, signin, sync, tracking, lists, export, igdb, itad, notion, web, writes)
+    modules = (
+        database,
+        signin,
+        sync,
+        tracking,
+        lists,
+        export,
+        igdb,
+        itad,
+        notion,
+        cloud,
+        web,
+        writes,
+    )
     for module in modules:
         module.register(app, context)
     return app

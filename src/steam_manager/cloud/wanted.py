@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from steam_manager.db.reports.scores import Report
     from steam_manager.presets import GridPreset
 
-__all__ = ["ALWAYS", "GAMES", "STORE_PAGE", "Wanted", "cell_kind", "read_wanted"]
+__all__ = ["ALWAYS", "GAMES", "STORE_PAGE", "Wanted", "cell_kind", "copy_columns", "read_wanted"]
 
 GAMES: Final = "v_games"
 """The report whose presets pick a copy's apps and columns."""
@@ -148,7 +148,7 @@ def _covers(connection: Connection, appids: Sequence[int]) -> dict[int, str]:
     }
 
 
-def _columns(
+def copy_columns(
     engine: Engine, report: Report, preset: GridPreset
 ) -> tuple[tuple[Column, ...], list[str]]:
     """
@@ -219,7 +219,7 @@ def read_wanted(engine: Engine, report: Report, preset: GridPreset, *, most: int
     :raise steam_manager.browse.sql.QueryError: When the preset's filter or order is refused, by
         the grid's checks or by SQLite; the message says why.
     """
-    columns, missing = _columns(engine, report, preset)
+    columns, missing = copy_columns(engine, report, preset)
     statuses = select(TrackingStatus.name).order_by(TrackingStatus.position)
     lists = select(CustomList.name).order_by(CustomList.name)
     with engine.connect() as connection:

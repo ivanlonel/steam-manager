@@ -15,12 +15,11 @@ from tests.steam_manager._steam import fake_transport, recorded
 from tests.steam_manager._tokens import MODULUS, fake_token
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Sequence
+    from collections.abc import AsyncGenerator, Callable, Sequence
     from pathlib import Path
 
     from steam_manager.credentials import Credentials
     from steam_manager.transport import Transport
-    from tests.steam_manager._steam import FakeSteam
 
 NOW: Final = datetime(2026, 11, 28, 12, tzinfo=UTC)
 """The time the commands run at."""
@@ -155,12 +154,14 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         return httpx2.Response(200, json=answer, headers=headers)
 
 
-def fake_context(home: Path, steam: FakeSteam, store: Credentials) -> Context:
+def fake_context(
+    home: Path, steam: Callable[[httpx2.Request], httpx2.Response], store: Credentials
+) -> Context:
     """
     Build what the commands run with, as ``make_app`` does, against a fake Steam.
 
     :param home: The data folder.
-    :param steam: What Steam answers.
+    :param steam: What Steam, or another service, answers.
     :param store: The credential store.
     :return: The context, at :data:`NOW`.
     """

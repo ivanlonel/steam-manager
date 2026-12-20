@@ -12,9 +12,10 @@ from tests.steam_manager._accounts import NOW
 from tests.steam_manager._steam import FakeSteam, fake_transport
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Mapping
+    from collections.abc import AsyncGenerator, Callable, Mapping
     from pathlib import Path
 
+    import httpx2
     from cyclopts import App
 
     from steam_manager.credentials import Credentials
@@ -28,7 +29,7 @@ class Run(Protocol):
     def __call__(
         self,
         *tokens: str,
-        steam: FakeSteam | None = None,
+        steam: Callable[[httpx2.Request], httpx2.Response] | None = None,
         environ: Mapping[str, str] | None = None,
         credentials: Credentials | None = None,
         typed: str = "",
@@ -37,7 +38,7 @@ class Run(Protocol):
         Run one command.
 
         :param \*tokens: The command line, without the program's name.
-        :param steam: What Steam answers; its defaults when ``None``.
+        :param steam: What Steam, or another service, answers; Steam's defaults when ``None``.
         :param environ: Variables to add to the environment.
         :param credentials: The credential store; the test's own when ``None``.
         :param typed: What the user types when asked for a secret.
@@ -73,7 +74,7 @@ def run_fixture(home: Path, store: MemoryStore) -> Run:
 
     def run(
         *tokens: str,
-        steam: FakeSteam | None = None,
+        steam: Callable[[httpx2.Request], httpx2.Response] | None = None,
         environ: Mapping[str, str] | None = None,
         credentials: Credentials | None = None,
         typed: str = "",

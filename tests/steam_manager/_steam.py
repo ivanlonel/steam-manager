@@ -828,11 +828,11 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         return recorded(f"review_histogram-{appid}.json") or {"success": 1, "results": results}
 
 
-def fake_transport(steam: FakeSteam) -> Transport:
+def fake_transport(steam: Callable[[httpx2.Request], httpx2.Response]) -> Transport:
     """
     Build a transport whose answers come from *steam*, and whose waits take no time.
 
-    :param steam: The fake Steam.
+    :param steam: The fake Steam, or another fake service.
     :return: The transport.
     """
     return transport_for(steam, FakeClock())

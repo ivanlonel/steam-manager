@@ -7,7 +7,7 @@ ended, so a command prints it and the server answers with it.
 did, for both.
 """
 
-from steam_manager.actions import context, keys, profiles, signin, summaries, sync, writes
+from steam_manager.actions import cloud, context, keys, profiles, signin, summaries, sync, writes
 
 # The submodules are listed so the docs give each a page.
-__all__ = ["context", "keys", "profiles", "signin", "summaries", "sync", "writes"]
+__all__ = ["cloud", "context", "keys", "profiles", "signin", "summaries", "sync", "writes"]
