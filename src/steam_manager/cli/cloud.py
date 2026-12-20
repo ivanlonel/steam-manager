@@ -40,7 +40,7 @@ class _Cloud:
         """
         Add a cloud copy: a Notion database of the games a preset picks, which you edit anywhere.
 
-        Nothing is written to Notion. Under a page shared with the integration, the first export
+        Nothing is written to Notion. Under a page shared with your connection, the first export
         creates the database; a database a copy made on another computer is taken as it is,
         once its columns are checked.
 

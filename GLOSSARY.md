@@ -31,8 +31,9 @@ account sees, and to change the account's lists.
 _Avoid_: Login, session, token (for the sign-in itself)
 
 **Notion token**:
-The token of the integration a user creates in their Notion workspace, or a personal access token of
-theirs, which a profile keeps in the system's credential store to reach its cloud copies there.
+The token of an internal connection a user creates in their Notion workspace (which Notion used to
+call an integration), or a personal access token of theirs, which a profile keeps in the system's
+credential store to reach its cloud copies there.
 _Avoid_: API key, sign-in
 
 **Service account**:

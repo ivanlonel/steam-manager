@@ -13,7 +13,7 @@ import httpx2
 from steam_manager import __version__
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Collection, Mapping
+    from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 
 TIMEOUT_SECONDS: Final = 120.0
 """
@@ -234,7 +234,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         url: str,
         *,
         interval: float,
-        params: Mapping[str, str] | None = None,
+        params: Mapping[str, str | Sequence[str]] | None = None,
         data: Mapping[str, str] | None = None,
         content: str | None = None,
         headers: Mapping[str, str] | None = None,
@@ -258,7 +258,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
 
         :param url: The URL, without its query string.
         :param interval: The seconds to leave after the previous request to the same host ended.
-        :param params: The query string's parameters.
+        :param params: The query string's parameters; a sequence repeats one.
         :param data: The form body's fields.
         :param content: A text body, sent in UTF-8, such as an IGDB query.
         :param headers: Headers for this request alone.
@@ -290,6 +290,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         content: str,
         headers: Mapping[str, str] | None = None,
         allow: Collection[int] = (),
+        check: Callable[[httpx2.Response], str | None] | None = None,
     ) -> httpx2.Response:
         """
         Send a PATCH request with a text body and return its answer, retried as a GET is.
@@ -301,6 +302,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         :param content: The body, sent in UTF-8.
         :param headers: Headers for this request alone.
         :param allow: Statuses besides 2xx that are answers rather than failures.
+        :param check: Tells why an answer about to be returned is a failure, or ``None``.
         :return: The answer.
         :raise RequestFailedError: When the answer has another status, or none came.
         :raise FailureStreakError: Instead, when the host has now failed ten requests in a row,
@@ -308,7 +310,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
             three requests in a row, to any hosts, got no answer: nothing more is sent at all.
         """
         request = self._client.build_request("PATCH", url, content=content, headers=headers)
-        return await self._request(request, allow=allow, check=None, interval=interval)
+        return await self._request(request, allow=allow, check=check, interval=interval)
 
     async def _request(  # pylint: disable=too-many-locals  # its options, then what a failure counts
         self,

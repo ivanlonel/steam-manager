@@ -31,7 +31,7 @@ UNSEEN: Final = "secret-notion-5d1f"
 TODAY: Final = date(2026, 11, 28)
 """The day the tests track apps on."""
 LINK: Final = f"https://www.notion.so/games/Cloud-copies-{PAGE}?pvs=4"
-"""The link Notion copies for the page shared with the integration."""
+"""The link Notion copies for the page shared with the connection."""
 TRACKED: Final = GridPreset(where="tracking_status IS NOT NULL", columns=("owned",))
 """The user's preset of the tracked games."""
 
@@ -138,7 +138,7 @@ def test_cloud_add_refuses_another_tools_database(
 def test_cloud_add_says_to_share_a_page_notion_doesnt_find(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A page that isn't shared with the integration is one Notion doesn't find."""
+    """A page that isn't shared with the connection is one Notion doesn't find."""
     tracking(home, store)
 
     assert (
@@ -148,7 +148,8 @@ def test_cloud_add_says_to_share_a_page_notion_doesnt_find(
 
     assert capsys.readouterr().err == (
         "error: Notion finds no page or database there that the token reaches: in Notion, open "
-        "its \N{BULLET}\N{BULLET}\N{BULLET} menu, then Connections, and add the integration\n"
+        "its \N{BULLET}\N{BULLET}\N{BULLET} menu, then Connections, and add your connection; a "
+        "personal access token reaches every page you can open\n"
     )
 
 

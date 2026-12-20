@@ -396,6 +396,16 @@ def test_patch_sends_its_body_and_is_retried() -> None:
     assert {request.headers["content-type"] for request in requests} == {"application/json"}
 
 
+def test_patch_fails_an_answer_its_check_refuses() -> None:
+    """A 2xx PATCH answer the caller can't read, such as a proxy's page, is a failed request."""
+    transport = transport_for(answers([httpx2.Response(200, text="<html>")]), FakeClock())
+
+    with pytest.raises(RequestFailedError) as caught:
+        asyncio.run(transport.patch(URL, interval=0, content="{}", check=lambda _: "not JSON"))
+
+    assert caught.value.reason == "HTTP 200, not JSON"
+
+
 def test_retry_after_seconds_replace_the_backoff() -> None:
     """A Retry-After in seconds is the wait, instead of the backoff."""
     clock = FakeClock()
