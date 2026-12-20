@@ -165,7 +165,7 @@ It skips 1 row:
 Go ahead? [y/N]
 ```
 
-- Only what changed in Notion since the last export comes in, as the export record tells. A
+- Only what changed in Notion since the last export or import comes in, as the export record tells. A
   status changed on both sides since then keeps the one steam-manager has, and the preview names
   the app. A status that changes is dated the day of the import.
 - A row deleted in Notion clears nothing, and the next export puts it back.

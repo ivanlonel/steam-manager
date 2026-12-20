@@ -294,7 +294,13 @@ async def preview_import(
 
 
 def run_import(
-    opened: OpenProfile, name: str, held: Held, *, now: datetime, today: date
+    opened: OpenProfile,
+    name: str,
+    held: Held,
+    *,
+    exported_at: str | None,
+    now: datetime,
+    today: date,
 ) -> SyncOutcome:
     """
     Import from a cloud copy what it holds, as the preview read it, planned again as it is written.
@@ -302,6 +308,7 @@ def run_import(
     :param opened: The profile.
     :param name: The copy's name, in any case.
     :param held: What the copy holds, as :func:`preview_import` read it.
+    :param exported_at: When the export the record keeps began, as the preview read it.
     :param now: The time, in UTC, which a record the import begins keeps.
     :param today: The day the statuses it changes are dated.
     :return: What it did; an import changes everything or nothing, so its code is 0.
@@ -309,5 +316,7 @@ def run_import(
         list.
     """
     spelled, _ = find_copy(read_settings(opened.folder), name)
-    plan = apply_import(opened.engine, spelled, held, now=now, today=today)
+    plan = apply_import(
+        opened.engine, spelled, held, exported_at=exported_at, now=now, today=today
+    )
     return SyncOutcome(0, plan.summary(), [])

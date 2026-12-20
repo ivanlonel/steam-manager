@@ -426,8 +426,7 @@ def test_cloud_import_answered_no_changes_nothing(
         assert statuses.status_of(opened.engine, 620) == "playing"
     assert capsys.readouterr().out == (
         "It changes the status of 1 app:\n"
-        "  620 (no name): playing becomes played\n"
-        "1 app no sync has fetched comes in; the next sync fetches it.\n"
+        "  620 (not fetched yet): playing becomes played\n"
         "Go ahead? [y/N] Nothing was changed.\n"
     )
 

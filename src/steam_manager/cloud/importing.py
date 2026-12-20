@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from steam_manager.cloud.exporting import _count, _held_app, _listed, apps_named
+from steam_manager.cloud.exporting import _app, _count, _held_app, _listed, apps_named
 from steam_manager.cloud.model import LISTS, STATUS, CloudError, Names
 from steam_manager.cloud.notion import printable
 from steam_manager.cloud.record import (
@@ -23,7 +23,7 @@ from steam_manager.organize import custom_lists, statuses
 from steam_manager.organize.common import BATCH, app_count, clean_name, seen_name, writing
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, MutableSequence, Sequence
     from datetime import date, datetime
 
     from sqlalchemy import Connection, Engine
@@ -105,6 +105,8 @@ class ImportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
     """How many of the apps it gives a status or a list no sync has fetched."""
     replacing: bool = False
     """Whether nothing was exported to compare with, so the copy replaces what the apps have."""
+    exported_at: str | None = None
+    """When the export the record keeps began, as the plan read it, or ``None`` without one."""
 
     @property
     def nothing(self) -> bool:
@@ -143,7 +145,7 @@ class ImportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
             (f"It takes {app_count(len(takes))} out of lists:", takes),
             (f"It keeps the status of {app_count(len(self.kept))} changed here too:", self.kept),
             (f"It skips {_count(len(self.skipped), 'row')}:", self.skipped),
-            ("It brings back nothing deleted here since the export:", self.deleted),
+            ("It brings back nothing deleted or renamed here since the export:", self.deleted),
         ):
             if items:
                 lines += _listed(title, items)
@@ -264,7 +266,7 @@ def _same(one: str | None, other: str | None) -> bool:
     return (one and seen_name(one)) == (other and seen_name(other))
 
 
-def _apps(held: Held, skipped: list[str]) -> dict[int, HeldRow]:
+def _apps(held: Held, skipped: MutableSequence[str]) -> dict[int, HeldRow]:
     """
     Take the row of each app, naming those that name no app or two, or disagree.
 
@@ -328,29 +330,41 @@ def plan_import(  # pylint: disable=too-many-locals  # each part of the plan as 
     sent_names = record.names if record is not None else Names((), ())
     tracking = _Spelling(mine.names.statuses, sent_names.statuses, "tracking status")
     listing = _Spelling(mine.names.lists, sent_names.lists, "custom list")
-    offered = Names(
-        tuple(tracking.take(name) or name for name in held.names.statuses),
-        tuple(listing.take(name) or name for name in held.names.lists),
+    # Every name the profile lacks is created, those no row holds too.
+    for spelling, offered in ((tracking, held.names.statuses), (listing, held.names.lists)):
+        for each in offered:
+            spelling.take(each)
+    plan = ImportPlan(
+        statuses={},
+        added=[],
+        removed=[],
+        creating=Names((), ()),
+        kept=[],
+        skipped=[],
+        deleted=[],
+        sent={},
+        names=held.names,
     )
-    plan = ImportPlan({}, [], [], Names((), ()), [], [], [], {}, offered)
     for app, there in _apps(held, plan.skipped).items():
         _plan_app(plan, there, app=app, mine=mine, record=record, spelling=(tracking, listing))
     unfetched = {appid for appid, status in plan.statuses.items() if status}
     unfetched |= {appid for appid, _ in plan.added}
+    tracked = set(mine.statuses) | set(mine.lists)
     return ImportPlan(
-        plan.statuses,
-        sorted(plan.added),
-        sorted(plan.removed),
-        Names(tuple(tracking.created), tuple(listing.created)),
-        plan.kept,
-        plan.skipped,
-        plan.deleted,
-        plan.sent,
-        offered,
-        plan.before,
-        plan.shown,
-        len(unfetched - mine.known),
+        statuses=plan.statuses,
+        added=sorted(plan.added),
+        removed=sorted(plan.removed),
+        creating=Names(tuple(tracking.created), tuple(listing.created)),
+        kept=plan.kept,
+        skipped=plan.skipped,
+        deleted=plan.deleted,
+        sent=plan.sent,
+        names=held.names,
+        before=plan.before,
+        shown=plan.shown,
+        unfetched=len(unfetched - mine.known - tracked),
         replacing=record is None,
+        exported_at=record.exported_at if record is not None else None,
     )
 
 
@@ -435,7 +449,9 @@ def _plan_app(  # pylint: disable=too-many-locals  # one app's every part, read 
     :param spelling: How the profile spells the statuses, then the lists.
     """
     tracking, listing = spelling
-    shown = _held_app(app, there)
+    # The export leaves the name of an app no sync fetched empty.
+    unnamed = app not in mine.known and not there.values.get("name")
+    shown = _app(app, None) if unnamed else _held_app(app, there)
     raw_status, raw_lists = _cells(there)
     was = record.apps.get(app) if record is not None else None
     ours = mine.statuses.get(app)
@@ -453,7 +469,7 @@ def _plan_app(  # pylint: disable=too-many-locals  # one app's every part, read 
         recorded_status: str | None = raw_status
     else:
         wanted, both = _decide(status, ours, was, recorded=record is not None)
-        recorded_status = was.status if both and was is not None else status
+        recorded_status = was.status if both and was is not None else raw_status
     if both:
         plan.kept.append(f"{shown}: {ours or 'none'} here, {status or 'none'} in the cloud")
     if not _same(wanted, ours):
@@ -468,11 +484,18 @@ def _plan_app(  # pylint: disable=too-many-locals  # one app's every part, read 
     plan.added.extend((app, name) for name in puts)
     plan.removed.extend((app, name) for name in takes)
     plan.shown[app] = shown
-    plan.sent[app] = Sent(recorded_status, frozenset([*cloud.values(), *gone]))
+    # As the cloud spells them: the next export compares the copy with the record.
+    plan.sent[app] = Sent(recorded_status, frozenset(raw_lists))
 
 
 def apply_import(
-    engine: Engine, name: str, held: Held, *, now: datetime, today: date
+    engine: Engine,
+    name: str,
+    held: Held,
+    *,
+    exported_at: str | None,
+    now: datetime,
+    today: date,
 ) -> ImportPlan:
     """
     Import from a cloud copy what it holds, planned again under the write lock.
@@ -484,15 +507,21 @@ def apply_import(
     :param engine: The profile database.
     :param name: The copy's name, as the settings spell it.
     :param held: What the copy holds, as the preview read it.
+    :param exported_at: When the export the record keeps began, as the preview read it.
     :param now: The time, in UTC, which a record the import begins keeps.
     :param today: The day the statuses it changes are dated.
     :return: What it did.
     :raise UserDataError: When a status or list to create is empty or holds a control character.
-    :raise CloudError: When a column every copy has was renamed, deleted or retyped.
+    :raise CloudError: When a column every copy has was renamed, deleted or retyped, or an export
+        or import began the record since the preview, which read the copy before it.
     """
     appids = {apps[0] for there in held.rows if len(apps := apps_named(there)) == 1}
     with writing(engine) as connection:
         record = read_record(connection, name)
+        if (record.exported_at if record is not None else None) != exported_at:
+            # The copy read before that export would undo what it sent.
+            message = f"an export or import of the cloud copy {name} ran since the preview"
+            raise CloudError(message, advice="import again")
         plan = plan_import(held, read_mine(connection, appids), record)
         for status in plan.creating.statuses:
             statuses.append(connection, status)
