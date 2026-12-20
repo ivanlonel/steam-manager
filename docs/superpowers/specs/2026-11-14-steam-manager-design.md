@@ -1824,7 +1824,11 @@ The builder's calls, where the owner set no value:
   write does (milestone 4, part 1), or does what repeating it would do again, such as a sign-in
   poll or an IGDB query; a retried Twitch token request only mints another token. One alone is sent once, as
   the caller asks (`retry=False`): the request that creates a wishlist category, which asked again could create
-  another that nothing deletes (milestone 4, part 4). Two others may not be safe to repeat, and are retried. The
+  another that nothing deletes (milestone 4, part 4). A caller can also name the statuses alone that a POST is
+  sent again for: Notion can save a write and still answer an error, so the requests that create a database or add
+  a row are sent again only on 429 and 529, which say that nothing was done (cloud copies, part 2). PATCH sends a
+  text body and is retried like GET: each one the application sends, such as a change to a Notion row, sets a
+  state. Two others may not be safe to repeat, and are retried. The
   first (part 1c) is a renewal whose
   lost answer held a new refresh token. The retry sends the old one, which Steam can refuse, and the
   summary then says to sign in again; giving up instead would lose the sign-in too. The new token,
