@@ -4,7 +4,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 
 from steam_manager.browse.grid import DEFAULT_COLUMNS, ColumnKind, GridColumn, grid_columns
 from steam_manager.browse.sql import QueryError
@@ -12,7 +12,8 @@ from steam_manager.cloud.model import CellKind, CloudError, Column, Names
 from steam_manager.cloud.wanted import ALWAYS, cell_kind, read_wanted
 from steam_manager.db.reports import reports
 from steam_manager.db.schema.apps import App
-from steam_manager.db.schema.lookups import Genre
+from steam_manager.db.schema.classification import AppCategory
+from steam_manager.db.schema.lookups import Genre, StoreCategory
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.presets import GridPreset
 from steam_manager.profiles import open_profile
@@ -260,3 +261,15 @@ def test_a_presets_sql_that_fails_says_why(
     """A filter naming a column that is gone is refused, rather than read as text."""
     with pytest.raises(QueryError, match=f"^{message}$"):
         wanted(games, preset)
+
+
+def test_a_name_a_list_holds_blank_is_left_out(games: Engine) -> None:
+    """A store category Steam lists for an app without naming it is no name a copy can hold."""
+    first = select(func.min(AppCategory.categoryid)).where(AppCategory.appid == 620)
+    with games.begin() as connection:
+        named = update(StoreCategory).where(StoreCategory.categoryid == first.scalar_subquery())
+        assert connection.execute(named.values(internal_name="SinglePlayer")).rowcount == 1
+
+    copy = wanted(games, GridPreset(where="appid = 620", columns=("store_categories",)))
+
+    assert copy.rows[620].values["store_categories"] == ("SinglePlayer",)

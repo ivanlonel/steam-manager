@@ -120,7 +120,9 @@ def _value(column: Column, raw: Any) -> Value:  # noqa: ANN401  # what SQLite gi
         separator = LIST_COLUMNS[column.name]
         if not raw:
             return ()
-        return tuple(json.loads(raw) if separator is None else raw.split(separator))
+        names = json.loads(raw) if separator is None else raw.split(separator)
+        # A store category Steam lists without naming it comes as null.
+        return tuple(name for name in names if isinstance(name, str) and name)
     if raw is None or column.kind is CellKind.NUMBER:
         value: Value = raw
         return value
