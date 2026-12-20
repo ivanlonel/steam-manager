@@ -154,8 +154,14 @@ class ImportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
                 f"the next sync fetches {them}."
             )
         if self.nothing:
-            alone = "Nothing to bring in: the copy holds what steam-manager has."
-            lines.insert(0, "Nothing to bring in." if lines else alone)
+            alone = (
+                "the copy holds what steam-manager has"
+                if self.replacing
+                else "nothing changed in the copy since the last export or import"
+            )
+            lines.insert(
+                0, f"Nothing to bring in: {alone}." if not lines else "Nothing to bring in."
+            )
         return lines
 
     def summary(self) -> list[str]:
