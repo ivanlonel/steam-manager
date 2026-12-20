@@ -221,13 +221,20 @@ async def preview_export(  # pylint: disable=too-many-locals  # each part the pl
     report = reports(home_country=settings.home_country)[GAMES]
     wanted = read_wanted(opened.engine, report, preset, most=MOST_ROWS)
     async with _notion(context, settings.steamid) as notion:
-        held = await notion.read(copy.table, copy.columns) if copy.table else None
+        if copy.table:
+            held = await notion.read(copy.table, copy.columns)
+        else:
+            # Nothing to read yet, but a page no longer shared is told before the user is asked.
+            await notion.find(copy.target)
+            held = None
     with opened.engine.connect() as connection:
         record = read_record(connection, spelled)
+        mine = read_mine(connection, ())
     named = {apps[0] for row in held.rows if (apps := apps_named(row))} if held else set()
-    # The preset's apps are known; only the others are looked for in the database.
-    named -= set(wanted.rows)
-    known = set(wanted.rows) | (named - set(unknown_apps(opened.engine, named)))
+    # The preset's apps and those tracked here are known; only the others are looked for.
+    tracked = set(wanted.rows) | set(mine.statuses) | set(mine.lists)
+    named -= tracked
+    known = tracked | (named - set(unknown_apps(opened.engine, named)))
     return plan_export(wanted, held, managed=copy.columns, record=record, known=known)
 
 

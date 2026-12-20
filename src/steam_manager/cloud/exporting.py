@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from sqlalchemy.exc import IntegrityError
+
 from steam_manager.cloud.model import LISTS, STATUS, CellKind, CloudError, Names, Row
 from steam_manager.cloud.notion import (
     MOST_NAMES,
@@ -28,7 +30,13 @@ from steam_manager.cloud.notion import (
     RefusedError,
     printable,
 )
-from steam_manager.cloud.record import Sent, finish_record, record_apps, start_record
+from steam_manager.cloud.record import (
+    Sent,
+    drop_record,
+    finish_record,
+    record_apps,
+    start_record,
+)
 from steam_manager.cloud.wanted import STORE_PAGE
 from steam_manager.organize.common import NOT_FETCHED
 from steam_manager.steam.store import NotAnAppError, appid_from
@@ -41,11 +49,8 @@ lazy from steam_manager.profiles import keep_copy, read_settings
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
     from datetime import datetime
-    from pathlib import Path
 
-    from sqlalchemy import Engine
-
-    from steam_manager.cloud.model import Column, Held, HeldRow, Value
+    from steam_manager.cloud.model import CloudCopy, Column, Held, HeldRow, Value
     from steam_manager.cloud.record import Record
     from steam_manager.cloud.wanted import Wanted
     from steam_manager.profiles import OpenProfile
@@ -731,48 +736,77 @@ def _stop(report: ExportReport, error: Exception) -> None:
         report.advice = error.advice
 
 
-def _keep(folder: Path, name: str, **changed: Any) -> None:  # noqa: ANN401  # a copy's fields
+def _copy(opened: OpenProfile, name: str) -> CloudCopy:
+    """
+    Read a cloud copy from the settings again, as the user may have changed them meanwhile.
+
+    :param opened: The profile.
+    :param name: The copy's name, as the settings spell it.
+    :return: The copy.
+    :raise CloudError: When it was removed meanwhile, as in another terminal; its record goes too.
+    """
+    copy = read_settings(opened.folder).cloud_copies.get(name)
+    if copy is None:
+        raise _removed(opened, name)
+    return copy
+
+
+def _removed(opened: OpenProfile, name: str) -> CloudError:
+    """
+    Forget the record of a cloud copy removed while its export ran.
+
+    :param opened: The profile.
+    :param name: The copy's name.
+    :return: The error that says so.
+    """
+    with opened.engine.begin() as connection:
+        drop_record(connection, name)
+    return CloudError(f"the cloud copy {name} was removed while the export ran")
+
+
+def _keep(opened: OpenProfile, name: str, **changed: Any) -> None:  # noqa: ANN401  # its fields
     r"""
     Change a cloud copy in the settings, read again, as the user may have changed others meanwhile.
 
-    :param folder: The profile's folder.
+    :param opened: The profile.
     :param name: The copy's name, as the settings spell it.
     :param \*\*changed: The fields that change.
+    :raise CloudError: When it was removed meanwhile.
     """
-    copy = read_settings(folder).cloud_copies[name]
+    copy = _copy(opened, name)
     if (changing := copy.model_copy(update=changed)) != copy:
-        keep_copy(folder, name, changing)
+        keep_copy(opened.folder, name, changing)
 
 
-async def _shape(folder: Path, notion: Notion, name: str, plan: ExportPlan) -> str:
+async def _shape(opened: OpenProfile, notion: Notion, name: str, plan: ExportPlan) -> str:
     """
     Create a copy's database, or give it the columns and names its rows need.
 
     What steam-manager made is in the settings as soon as Notion answers, so that an export cut
     off afterwards goes on in the same database, and doesn't take a column it added for the user's.
 
-    :param folder: The profile's folder.
+    :param opened: The profile.
     :param notion: Notion.
     :param name: The copy's name.
     :param plan: The plan.
     :return: The id of the data source the rows go in.
-    :raise CloudError: When Notion refuses.
+    :raise CloudError: When Notion refuses, or the copy was removed meanwhile.
     :raise steam_manager.transport.FetchError: When a request failed.
     """
-    copy = read_settings(folder).cloud_copies[name]
+    copy = _copy(opened, name)
     if plan.creating:
         table = await notion.create(copy.target, name, plan.columns, plan.names)
-        _keep(folder, name, table=table, columns=tuple(column.name for column in plan.columns))
+        _keep(opened, name, table=table, columns=tuple(column.name for column in plan.columns))
         return table
     if plan.reshaping:
         await notion.shape(copy.table, add=plan.add_columns, names=plan.offered)
         added = tuple(column.name for column in plan.add_columns)
-        _keep(folder, name, columns=(*copy.columns, *added))
+        _keep(opened, name, columns=(*copy.columns, *added))
     return copy.table
 
 
 async def _write_rows(
-    engine: Engine,
+    opened: OpenProfile,
     notion: Notion,
     name: str,
     table: str,
@@ -784,7 +818,7 @@ async def _write_rows(
     """
     Remove, change and add the rows, in that order, recording each one Notion takes.
 
-    :param engine: The profile database.
+    :param opened: The profile.
     :param notion: Notion.
     :param name: The copy's name.
     :param table: The id of the data source the rows are in.
@@ -836,8 +870,13 @@ async def _write_rows(
             part.advance(1)
         in_a_row = 0
         report.done[verb] += 1
-        with engine.begin() as connection:
-            record_apps(connection, name, sent)
+        try:
+            with opened.engine.begin() as connection:
+                record_apps(connection, name, sent)
+        except IntegrityError:
+            # Its record alone can be missing: the copy was removed meanwhile.
+            _stop(report, _removed(opened, name))
+            return False
     return not report.failed
 
 
@@ -870,7 +909,7 @@ async def apply_export(
     started = now()
     with showing(progress, "export", plan.writes) as part:
         try:
-            table = await _shape(opened.folder, notion, name, plan)
+            table = await _shape(opened, notion, name, plan)
         except (CloudError, FetchError) as error:
             _stop(report, error)
             return report
@@ -878,18 +917,16 @@ async def apply_export(
         with opened.engine.begin() as connection:
             start_record(connection, name, plan.names, started)
             record_apps(connection, name, plan.kept)
-        if not await _write_rows(
-            opened.engine, notion, name, table, plan=plan, report=report, part=part
-        ):
+        if not await _write_rows(opened, notion, name, table, plan=plan, report=report, part=part):
             return report
-        if plan.dropping:
-            try:
+        try:
+            if plan.dropping:
                 await notion.shape(table, drop=plan.drop_columns, names=plan.names)
-            except (CloudError, FetchError) as error:
-                _stop(report, error)
-                return report
-            part.advance(1)
-        _keep(opened.folder, name, columns=tuple(column.name for column in plan.columns))
+                part.advance(1)
+            _keep(opened, name, columns=tuple(column.name for column in plan.columns))
+        except (CloudError, FetchError) as error:
+            _stop(report, error)
+            return report
         appids = [
             *plan.kept,
             *(each.appid for each in plan.changing),
