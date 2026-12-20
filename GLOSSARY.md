@@ -69,7 +69,8 @@ with their tracking statuses and custom lists, which the user exports to and imp
 _Avoid_: Mirror, remote, backup, sync (that is the sources')
 
 **Export record**:
-What a profile's last export sent to a cloud copy, which an import compares the cloud with.
+What a profile's last export sent to a cloud copy, and its imports brought in since, which an
+import compares the cloud with.
 _Avoid_: Snapshot, base, sync state
 
 **Managed column**:
