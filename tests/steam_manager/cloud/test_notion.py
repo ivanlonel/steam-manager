@@ -470,3 +470,72 @@ def test_a_refused_row_says_why(answer: httpx2.Response, said: str) -> None:
     assert str(caught.value) == f"Notion refused it: {said}"
     assert caught.value.status == answer.status_code
     assert len(fake.asked) == 1
+
+
+def test_settle_keeps_the_first_of_names_alike() -> None:
+    """A name twice, the same text or in other capitals, is sent once, as first spelled."""
+    names = ("Co-op", "Co-op", "co-op", "Solo")
+
+    assert Notion.settle(CellKind.NAMES, names) == ("Co-op", "Solo")
+
+
+def test_a_change_answered_with_a_page_fails_the_row() -> None:
+    """A proxy's page in place of Notion's JSON is a failed request, not a traceback."""
+    fake = FakeNotion()
+    table = made(fake)
+    notion = fake.notion()
+    asyncio.run(notion.add_row(table, portal(), COLUMNS))
+    (held,) = asyncio.run(notion.read(table, ["appid"])).rows
+    fake.fail = lambda method, *_: (
+        httpx2.Response(200, text="<html>Sign in</html>") if method == "PATCH" else None
+    )
+
+    with pytest.raises(RequestFailedError):
+        asyncio.run(notion.change_row(held.key, {"appid": 400}, COLUMNS, None))
+
+
+def test_read_asks_only_for_the_managed_columns() -> None:
+    """The user's own columns never leave Notion: a query names the managed columns it holds."""
+    fake = FakeNotion()
+    table = made(fake)
+    fake.sources[table]["properties"]["Notes"] = {"type": "rich_text", "rich_text": {}}
+    asyncio.run(fake.notion().add_row(table, portal(), COLUMNS))
+
+    held = asyncio.run(fake.notion().read(table, ["appid", "tracking_status", "gone"]))
+
+    assert fake.filtered == [["appid", "tracking_status"]]
+    assert [row.values for row in held.rows] == [{"appid": 620, "tracking_status": None}]
+
+
+@pytest.mark.parametrize(
+    ("refused", "ask"),
+    [
+        ("databases/", lambda notion, _: notion.find(KEY)),
+        ("pages/", lambda notion, _: notion.find(KEY)),
+        ("data_sources/", lambda notion, table: notion.schema(table)),
+    ],
+    ids=["a database", "a page", "a data source"],
+)
+def test_a_refusal_other_than_absent_is_passed_on(
+    refused: str, ask: Callable[[Notion, str], Coroutine[None, None, object]]
+) -> None:
+    """Only "not there" is read as not there: another refusal reaches the caller as it came."""
+    fake = FakeNotion()
+    table = made(fake)
+    fake.fail = lambda _, path, __: (
+        refusal(403, "restricted_resource") if path.startswith(refused) else None
+    )
+
+    with pytest.raises(RefusedError) as caught:
+        asyncio.run(ask(fake.notion(), table))
+
+    assert caught.value.status == 403
+
+
+def test_the_share_advice_names_a_connection() -> None:
+    """Notion calls what reaches a page a connection now, and a personal token needs none."""
+    with pytest.raises(CloudError) as caught:
+        asyncio.run(FakeNotion().notion().find(KEY))
+
+    assert "connection" in caught.value.advice
+    assert "integration" not in caught.value.advice

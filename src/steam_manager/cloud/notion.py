@@ -59,7 +59,7 @@ MOST_NAMES: Final = 100
 MOST_OPTIONS: Final = 1000
 """The most names a column offers, which one request can set."""
 PER_MINUTE: Final = 180
-"""The requests Notion takes from an integration in a minute, on its plans below Business."""
+"""The requests Notion takes from a connection in a minute, on its plans below Business."""
 
 _SHOWN: Final = 200
 # Half of what a text object takes, which counts a character outside the first 65,536 as two.
@@ -78,7 +78,10 @@ _NOT_DONE: Final = (HTTPStatus.TOO_MANY_REQUESTS, _OVERLOADED)
 """The statuses that say a write did nothing: any other failure can have saved it."""
 _ABSENT: Final = (HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND)
 """What Notion answers to the id of something else, and to one it doesn't know or share."""
-_SHARE: Final = "in Notion, open its ••• menu, then Connections, and add the integration"
+_SHARE: Final = (
+    "in Notion, open its ••• menu, then Connections, and add your connection; a personal access "
+    "token reaches every page you can open"
+)
 _TYPES: Final = {
     CellKind.TITLE: "title",
     CellKind.NUMBER: "number",
@@ -297,7 +300,7 @@ class Notion:
         Hold the token, which travels in a header alone.
 
         :param transport: Sends the requests.
-        :param token: The token of an integration, or a personal access token.
+        :param token: The token of an internal connection, or a personal access token.
         """
         self._transport = transport
         self._headers = {"Authorization": f"Bearer {token}", "Notion-Version": VERSION}
@@ -327,9 +330,11 @@ class Notion:
         if kind is CellKind.FLAG:
             return bool(value)
         if kind is CellKind.NAMES:
-            names = [name.replace(",", ";") for name in cast("tuple[str, ...]", value)]
-            apart = {name.casefold(): name for name in reversed(names) if name}
-            return tuple(name for name in names if apart.get(name.casefold()) is name)[:MOST_NAMES]
+            apart: dict[str, str] = {}
+            for name in cast("tuple[str, ...]", value):
+                if name:
+                    apart.setdefault(name.casefold(), name.replace(",", ";"))
+            return tuple(apart.values())[:MOST_NAMES]
         if value and kind is CellKind.DATE:
             return _minute(str(value))
         return None if value == "" else value
@@ -424,13 +429,15 @@ class Notion:
         """
         held = await self.schema(table)
         kinds = {name: kind for name in managed if (kind := held.columns.get(name)) is not None}
+        # The title's id, which every database has, when no column is read: none would give all.
+        wanted = {"filter_properties": list(kinds) or ["title"]}
         asked: dict[str, Any] = {
             "page_size": _PAGE,
             "sorts": [{"timestamp": "created_time", "direction": "ascending"}],
             "archive_status": "all",
         }
         while True:
-            answer = await self._ask("POST", f"data_sources/{table}/query", asked)
+            answer = await self._ask("POST", f"data_sources/{table}/query", asked, params=wanted)
             if (answer.get("request_status") or {}).get("type") == "incomplete":
                 message = f"the database holds more rows than a query reads, {MOST_ROWS:,}"
                 raise CloudError(message)
@@ -548,7 +555,13 @@ class Notion:
         await self._ask("PATCH", f"pages/{key}", {"in_trash": True})
 
     async def _ask(
-        self, method: str, path: str, body: Mapping[str, Any] | None = None, *, once: bool = False
+        self,
+        method: str,
+        path: str,
+        body: Mapping[str, Any] | None = None,
+        *,
+        once: bool = False,
+        params: Mapping[str, Sequence[str]] | None = None,
     ) -> dict[str, Any]:
         """
         Send Notion a request.
@@ -558,6 +571,7 @@ class Notion:
         :param body: What to send, but for a ``GET``.
         :param once: Whether doing it twice makes two: it is then sent again only when Notion says
             that it did nothing.
+        :param params: The query string's parameters, of a ``POST``.
         :return: The answer.
         :raise RefusedError: When Notion refuses this request.
         :raise CloudError: When it would refuse any.
@@ -572,12 +586,18 @@ class Notion:
             )
         elif method == "PATCH":
             response = await self._transport.patch(
-                url, interval=INTERVAL, content=content, headers=headers, allow=_REFUSALS
+                url,
+                interval=INTERVAL,
+                content=content,
+                headers=headers,
+                allow=_REFUSALS,
+                check=_is_answer,
             )
         else:
             response = await self._transport.post(
                 url,
                 interval=INTERVAL,
+                params=params,
                 content=content,
                 headers=headers,
                 allow=_REFUSALS,

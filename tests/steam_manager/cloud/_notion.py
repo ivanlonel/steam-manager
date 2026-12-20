@@ -11,10 +11,10 @@ from steam_manager.cloud.notion import Notion
 from tests._fakes import FakeClock, transport_for
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Collection, Iterable, Mapping
 
 PAGE: Final = uuid.UUID(int=1).hex
-"""The page shared with the integration, under which a first export makes its database."""
+"""The page shared with the connection, under which a first export makes its database."""
 TYPES: Final = (
     "title",
     "rich_text",
@@ -69,7 +69,7 @@ def _dashed(key: str) -> str:
     return str(uuid.UUID(key))
 
 
-class FakeNotion:
+class FakeNotion:  # pylint: disable=too-many-instance-attributes  # a field per thing tests read
     """
     Notion as the adapter meets it: pages, databases with one data source each, and their rows.
 
@@ -79,7 +79,7 @@ class FakeNotion:
     """
 
     def __init__(self) -> None:
-        """Start with one empty page, shared with the integration."""
+        """Start with one empty page, shared with the connection."""
         self.pages: dict[str, dict[str, Any]] = {PAGE: {"in_trash": False}}
         """The pages, by id, rows included: each row with its data source, properties and cover."""
         self.databases: dict[str, dict[str, Any]] = {}
@@ -88,6 +88,8 @@ class FakeNotion:
         """The data sources, by id: each with its properties."""
         self.asked: list[tuple[str, str, Any]] = []
         """Each request's method, path after ``/v1/`` and body, in order."""
+        self.filtered: list[list[str]] = []
+        """Each query's ``filter_properties``, in order."""
         self.cap = 10_000
         """The most rows a query gives."""
         self.fail: Callable[[str, str, Any], int | httpx2.Response | None] = lambda *_: None
@@ -141,26 +143,37 @@ class FakeNotion:
         body = json.loads(request.content) if request.content else None
         asked = (request.method, path, body)
         self.asked.append(asked)
+        wanted = request.url.params.get_list("filter_properties")
+        if path.endswith("/query"):
+            self.filtered.append(wanted)
         failed = self.fail(*asked)
         if isinstance(failed, httpx2.Response):
             return failed
         if failed is not None:
             return httpx2.Response(failed)
         try:
-            answer = self._answer(*asked)
+            answer = self._answer(*asked, wanted=wanted)
         except _Refusal as refused:
             return refused.answer
         if self.lose(*asked):
             return refusal(503, "service_unavailable", "The change was saved")
         return httpx2.Response(200, json=answer)
 
-    def _answer(self, method: str, path: str, body: Any) -> dict[str, Any]:  # noqa: ANN401  # JSON
+    def _answer(
+        self,
+        method: str,
+        path: str,
+        body: Any,  # noqa: ANN401  # JSON
+        *,
+        wanted: Collection[str] = (),
+    ) -> dict[str, Any]:
         """
         Do what a request asks.
 
         :param method: Its method.
         :param path: Its path after ``/v1/``.
         :param body: Its body.
+        :param wanted: The properties a query asks for by name; every one when none.
         :return: The object to answer.
         :raise _Refusal: When Notion would refuse it.
         """
@@ -180,19 +193,20 @@ class FakeNotion:
         if action == "query":
             if self._trashed(key):
                 raise _Refusal(404, "object_not_found", f"Could not find data_source: {rest}.")
-            return self._query(key, body)
+            return self._query(key, body, wanted)
         if method == "PATCH" and held[kind][key].get("in_trash"):
             raise _Refusal(400, "validation_error", "Can't edit block that is archived.")
         if method == "PATCH":
             (self._change_source if kind == "data_sources" else self._change_page)(key, body)
         return self._object(kind, key)
 
-    def _object(self, kind: str, key: str) -> dict[str, Any]:
+    def _object(self, kind: str, key: str, wanted: Collection[str] = ()) -> dict[str, Any]:
         """
         Write an object as Notion answers it.
 
         :param kind: ``databases``, ``pages`` or ``data_sources``.
         :param key: Its id.
+        :param wanted: The properties of a page to give; every one when none.
         :return: The object.
         """
         if kind == "databases":
@@ -226,6 +240,7 @@ class FakeNotion:
             "properties": {
                 name: self._cell(config["type"], page["properties"].get(name))
                 for name, config in self._properties(page).items()
+                if not wanted or name in wanted
             },
         }
 
@@ -425,12 +440,13 @@ class FakeNotion:
         taken = list(dict.fromkeys(spelled[name.casefold()] for name in names))
         return taken if kind == "multi_select" else next(iter(taken), None)
 
-    def _query(self, key: str, body: Mapping[str, Any]) -> dict[str, Any]:
+    def _query(self, key: str, body: Mapping[str, Any], wanted: Collection[str]) -> dict[str, Any]:
         """
         Give a page of a data source's rows.
 
         :param key: Its id.
         :param body: The request's body.
+        :param wanted: The properties to give; every one when none.
         :return: The list.
         """
         found = [
@@ -443,7 +459,7 @@ class FakeNotion:
         more = end < min(len(found), self.cap)
         answer = {
             "object": "list",
-            "results": [self._object("pages", page) for page in found[start:end]],
+            "results": [self._object("pages", page, wanted) for page in found[start:end]],
             "has_more": more,
             "next_cursor": str(end) if more else None,
         }

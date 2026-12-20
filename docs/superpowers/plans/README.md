@@ -309,23 +309,14 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - A first export to a page reads nothing in its preview, so a token revoked or a page unshared since
   `cloud add` shows only after the answer, as "Export again to send the rest."; one `find` before
   asking would say it first.
-- `Notion.settle` dedupes names by identity, so an exact duplicate name in a list stays twice.
-- `Transport.patch` takes no `check`, so a 2xx PATCH answer that isn't JSON (a proxy's page) raises
-  `JSONDecodeError` as a traceback.
-- A 409 `conflict_error` counts as a refusal of the row, though Notion calls it transient; the next
-  export repairs it.
-- `_SHARE` says "add the integration" where Notion and the guide now say connection, and a personal
-  access token has nothing to share; the glossary's *Notion token* still says integration.
 - `docs/usage/profiles.md` says only rankings and presets change `settings.json`, and its key list
   lacks `cloud_copies`.
 - Uncovered: the final drop request failing (`exporting.py`), and `_notion`'s store-error and
-  missing-token-at-run branches (`actions/cloud.py`), and three branches of `notion.py`.
+  missing-token-at-run branches (`actions/cloud.py`).
 - `_keep` raises `KeyError` as a traceback when the copy is removed in another terminal during an
   export.
 - A tracked app no sync fetched counts as "no app steam-manager knows" when the export removes its
   row.
-- Rows could be queried with `filter_properties`, so that the user's own columns never leave Notion
-  and the answers are smaller (the reviewer's recommendation).
 - The import matches names by `seen_name` (case, spacing, Unicode form) and records the profile's
   spelling, while the export compares by case alone: a cloud name differing in inner spacing or
   Unicode form is named as an overwrite at the next export. Record the cloud's spelling instead.

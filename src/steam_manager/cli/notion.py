@@ -33,8 +33,8 @@ class _Notion:
         """
         Keep the token a profile reaches its cloud copies in Notion with.
 
-        An integration's token and a personal access token both serve. It asks for the token,
-        typed unseen; it is never an argument. Notion checks it before it is kept, in the
+        An internal connection's token and a personal access token both serve. It asks for the
+        token, typed unseen; it is never an argument. Notion checks it before it is kept, in the
         system's credential store, nowhere else. Without a terminal, it is the first line of
         standard input.
 
