@@ -8,7 +8,17 @@ import pytest
 
 from steam_manager.cloud.exporting import apply_export, plan_export
 from steam_manager.cloud.importing import ImportPlan, Mine, apply_import, plan_import, read_mine
-from steam_manager.cloud.model import LISTS, STATUS, CloudCopy, Held, HeldRow, Names, Platform
+from steam_manager.cloud.model import (
+    LISTS,
+    STATUS,
+    CellKind,
+    CloudCopy,
+    CloudError,
+    Held,
+    HeldRow,
+    Names,
+    Platform,
+)
 from steam_manager.cloud.notion import MOST_ROWS
 from steam_manager.cloud.record import Record, Sent, read_record
 from steam_manager.cloud.wanted import ALWAYS, GAMES, STORE_PAGE, read_wanted
@@ -392,6 +402,21 @@ def test_an_import_with_nothing_to_bring_in_says_so() -> None:
     assert plan.nothing
     assert plan.lines() == ["Nothing to bring in: the copy holds what steam-manager has."]
     assert plan.summary() == ["Nothing changed."]
+
+
+def test_a_managed_column_changed_in_the_cloud_stops_the_import() -> None:
+    """A status or list column renamed or retyped would read as every status cleared: it stops."""
+    columns = {column.name: column.kind for column in ALWAYS if column.name != STATUS}
+    held = Held({**columns, LISTS: CellKind.TEXT}, NAMES, [row("a", 620, "playing")])
+
+    with pytest.raises(CloudError) as raised:
+        plan_import(held, mine({620: "playing"}), recorded({620: ("playing", ())}))
+
+    assert str(raised.value) == (
+        "the columns steam-manager writes changed in Notion: tracking_status is missing; "
+        "custom_lists isn't a names column any more"
+    )
+    assert raised.value.advice == "rename or retype them in Notion as they were"
 
 
 @pytest.fixture(name="opened")
