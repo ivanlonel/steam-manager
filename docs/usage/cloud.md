@@ -185,8 +185,10 @@ Go ahead? [y/N]
 An answer other than `y` changes nothing, and `--yes` skips the question. When nothing comes in, it
 says so and asks nothing. The statuses, the lists and the export record change together, so an
 import that fails changes nothing; and the profile is read again once you answer, so a status you
-set meanwhile counts as a change made here. A copy whose first export hasn't run has no database
-yet, and nothing to import.
+set meanwhile counts as a change made here. An export or import run in another terminal while you
+answer stops the import, which says to import again: the copy as its preview read it would undo
+what that one did. A copy whose first export hasn't run has no database yet, and nothing to
+import.
 
 ## Listing and removing
 

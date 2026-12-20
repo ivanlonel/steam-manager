@@ -105,8 +105,8 @@ class ImportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
     """How many of the apps it gives a status or a list no sync has fetched."""
     replacing: bool = False
     """Whether nothing was exported to compare with, so the copy replaces what the apps have."""
-    exported_at: str | None = None
-    """When the export the record keeps began, as the plan read it, or ``None`` without one."""
+    record: Record | None = None
+    """The export record the plan read, which the import checks is still the same."""
 
     @property
     def nothing(self) -> bool:
@@ -364,7 +364,7 @@ def plan_import(  # pylint: disable=too-many-locals  # each part of the plan as 
         shown=plan.shown,
         unfetched=len(unfetched - mine.known - tracked),
         replacing=record is None,
-        exported_at=record.exported_at if record is not None else None,
+        record=record,
     )
 
 
@@ -493,7 +493,7 @@ def apply_import(
     name: str,
     held: Held,
     *,
-    exported_at: str | None,
+    previewed: Record | None,
     now: datetime,
     today: date,
 ) -> ImportPlan:
@@ -507,19 +507,19 @@ def apply_import(
     :param engine: The profile database.
     :param name: The copy's name, as the settings spell it.
     :param held: What the copy holds, as the preview read it.
-    :param exported_at: When the export the record keeps began, as the preview read it.
+    :param previewed: The export record, as the preview read it.
     :param now: The time, in UTC, which a record the import begins keeps.
     :param today: The day the statuses it changes are dated.
     :return: What it did.
     :raise UserDataError: When a status or list to create is empty or holds a control character.
     :raise CloudError: When a column every copy has was renamed, deleted or retyped, or an export
-        or import began the record since the preview, which read the copy before it.
+        or import changed the record since the preview, which read the copy before it.
     """
     appids = {apps[0] for there in held.rows if len(apps := apps_named(there)) == 1}
     with writing(engine) as connection:
         record = read_record(connection, name)
-        if (record.exported_at if record is not None else None) != exported_at:
-            # The copy read before that export would undo what it sent.
+        if record != previewed:
+            # The copy read before that export or import would undo what it sent or brought.
             message = f"an export or import of the cloud copy {name} ran since the preview"
             raise CloudError(message, advice="import again")
         plan = plan_import(held, read_mine(connection, appids), record)

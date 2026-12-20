@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from steam_manager.cloud.exporting import ExportPlan
     from steam_manager.cloud.importing import ImportPlan
     from steam_manager.cloud.model import Held
+    from steam_manager.cloud.record import Record
     from steam_manager.profiles import OpenProfile, Settings
     from steam_manager.sync import Progress
 
@@ -298,7 +299,7 @@ def run_import(
     name: str,
     held: Held,
     *,
-    exported_at: str | None,
+    previewed: Record | None,
     now: datetime,
     today: date,
 ) -> SyncOutcome:
@@ -308,15 +309,15 @@ def run_import(
     :param opened: The profile.
     :param name: The copy's name, in any case.
     :param held: What the copy holds, as :func:`preview_import` read it.
-    :param exported_at: When the export the record keeps began, as the preview read it.
+    :param previewed: The export record, as the preview read it.
     :param now: The time, in UTC, which a record the import begins keeps.
     :param today: The day the statuses it changes are dated.
     :return: What it did; an import changes everything or nothing, so its code is 0.
     :raise UserDataError: When no copy has that name, or a name it holds can't be a status or a
         list.
+    :raise CloudError: When a column every copy has changed, or an export or import changed the
+        record since the preview.
     """
     spelled, _ = find_copy(read_settings(opened.folder), name)
-    plan = apply_import(
-        opened.engine, spelled, held, exported_at=exported_at, now=now, today=today
-    )
+    plan = apply_import(opened.engine, spelled, held, previewed=previewed, now=now, today=today)
     return SyncOutcome(0, plan.summary(), [])
