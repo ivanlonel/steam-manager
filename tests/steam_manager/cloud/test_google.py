@@ -12,7 +12,7 @@ import httpx2
 import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from steam_manager.cloud.google import GRANT, SCOPE, TOKEN_URL, access_token, assertion, read_key
@@ -87,6 +87,7 @@ def test_access_token_posts_the_assertion() -> None:
     assert sent == {"grant_type": GRANT, "assertion": assertion(KEY, NOW)}
 
 
+@settings(deadline=None)  # each example signs with RSA, slower than the deadline under load
 @given(st.text().map(lambda text: f"secret-{text}"))
 def test_a_refused_key_is_a_cloud_error(key_id: str) -> None:
     """A key Google refuses is a cloud error saying what to do, and quoting no part of it."""
