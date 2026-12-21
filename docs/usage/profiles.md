@@ -23,14 +23,16 @@ SteamID64, holding three files:
   to gigabytes with a full catalog.
 
 `steam-manager profile show` prints a profile's folder, its settings, whether it asks IGDB and
-IsThereAnyDeal, whether it keeps a Notion token, and whether it is signed in. The IGDB line says `IGDB: on` while the profile
+IsThereAnyDeal, whether it keeps a Notion token and a Google service account's key, and whether it is signed in. The IGDB line says `IGDB: on` while the profile
 keeps a Twitch app ([IGDB's time to beat](igdb.md)), `IGDB: off`, or `IGDB: unknown, <reason>`
 when the credential store can't be read. The IsThereAnyDeal line says `IsThereAnyDeal: on` when
 the `itad` setting is on and the profile keeps a key ([IsThereAnyDeal's prices](itad.md)),
 `IsThereAnyDeal: off`, `IsThereAnyDeal: off, a key is kept`,
 `IsThereAnyDeal: on, but no key is kept: run steam-manager itad keep`, or
 `IsThereAnyDeal: unknown, <reason>`. The Notion line says `Notion: a token is kept`,
-`Notion: no token is kept`, or `Notion: unknown, <reason>`. The last line says `Signed in: until <date> UTC`, `Signed in: no`,
+`Notion: no token is kept`, or `Notion: unknown, <reason>`. The Google Sheets line says
+`Google Sheets: the key of <email> is kept`, naming the service account ([Cloud copies](cloud.md)),
+`Google Sheets: no service account's key is kept`, or `Google Sheets: unknown, <reason>`. The last line says `Signed in: until <date> UTC`, `Signed in: no`,
 `Signed in: no, the pasted token expired at <date> UTC`, or `Signed in: unknown, <reason>`
 ([Signing in](signin.md)).
 
@@ -63,8 +65,8 @@ hours to fetch again, and its database holds your tracking statuses, custom list
 ([Changing your lists on Steam](steam-writes.md#the-write-log)), which nothing can fetch again, a
 script must confirm with `--yes`: without a terminal to ask on, the command refuses. When another program holds one
 of the profile's files, nothing changes and the command says what to close. Otherwise a
-signed-in profile is signed out, its sign-in ended at Steam, and its Twitch app, IsThereAnyDeal key
-and Notion token are forgotten; when either fails, the profile is kept and the command says
+signed-in profile is signed out, its sign-in ended at Steam, and its Twitch app, IsThereAnyDeal key,
+Notion token and Google service account's key are forgotten; when either fails, the profile is kept and the command says
 why. The web interface adds and removes profiles too
 ([Profiles](web.md#profiles)).
 

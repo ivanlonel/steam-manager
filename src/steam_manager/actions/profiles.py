@@ -9,10 +9,12 @@ from steam_manager.actions.signin import sign_out
 from steam_manager.credentials import (
     CredentialStoreError,
     NoCredentialStoreError,
+    forget_google_key,
     forget_itad_key,
     forget_notion_token,
     forget_twitch_app,
     recall,
+    recall_google_key,
     recall_itad_key,
     recall_notion_token,
     recall_twitch_app,
@@ -35,6 +37,7 @@ __all__ = [
     "NO_ITAD_KEY",
     "ProfileChangeError",
     "add_profile",
+    "google_line",
     "igdb_line",
     "invalid",
     "itad_line",
@@ -161,6 +164,23 @@ def notion_line(store: Credentials, steamid: int) -> str:
     return f"Notion: {'no' if token is None else 'a'} token is kept"
 
 
+def google_line(store: Credentials, steamid: int) -> str:
+    """
+    Say whether a profile keeps a Google service account's key, and whose.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: The line ``profile show`` prints: the account's email, never the key.
+    """
+    try:
+        key = recall_google_key(store, steamid)
+    except CredentialStoreError as error:
+        return f"Google Sheets: unknown, {error}"
+    if key is None:
+        return "Google Sheets: no service account's key is kept"
+    return f"Google Sheets: the key of {key.client_email} is kept"
+
+
 async def remove_profile(context: Context, folder: Path) -> None:
     """
     Remove a profile: sign it out, forget its keys and tokens, delete its folder.
@@ -186,6 +206,7 @@ async def remove_profile(context: Context, folder: Path) -> None:
         forget_twitch_app(context.credentials(), steamid)
         forget_itad_key(context.credentials(), steamid)
         forget_notion_token(context.credentials(), steamid)
+        forget_google_key(context.credentials(), steamid)
     except NoCredentialStoreError:
         pass  # nowhere to keep a sign-in, a Twitch app or a key, so none to end
     except (CredentialStoreError, SignInError, FetchError) as error:

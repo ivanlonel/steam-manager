@@ -11,6 +11,7 @@ import pytest
 
 from steam_manager.actions.context import ProfileChoiceError
 from steam_manager.credentials import (
+    GOOGLE_SERVICE,
     IGDB_SERVICE,
     ITAD_SERVICE,
     NOTION_SERVICE,
@@ -21,6 +22,7 @@ from steam_manager.credentials import (
     recall_itad_key,
     recall_twitch_app,
     remember,
+    remember_google_key,
     remember_itad_key,
     remember_notion_token,
     remember_twitch_app,
@@ -33,6 +35,7 @@ from tests.steam_manager._accounts import GABEN, NO_STORE, NOW, OTHER, Auth, add
 from tests.steam_manager._steam import FakeSteam
 from tests.steam_manager._tokens import fake_token
 from tests.steam_manager.cli.conftest import Terminal, itad_on
+from tests.steam_manager.cloud._google import EMAIL, KEY
 
 if TYPE_CHECKING:
     from tests.steam_manager.cli.conftest import Run
@@ -303,7 +306,7 @@ def test_profile_show_says_whether_signed_in(
 def test_profile_show_says_whether_igdb_is_on(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """IGDB is on while a Twitch app is kept; two keys' lines follow, and the sign-in is last."""
+    """IGDB is on while a Twitch app is kept; three keys' lines follow, and the sign-in is last."""
     add_profile(home)
 
     run("profile", "show")
@@ -317,7 +320,7 @@ def test_profile_show_says_whether_igdb_is_on(
         "IGDB: on",
         "IGDB: unknown, the system's credential store failed (KeyringLocked)",
     ]
-    assert [lines[index + 3] for index, line in enumerate(lines) if line.startswith("IGDB")] == [
+    assert [lines[index + 4] for index, line in enumerate(lines) if line.startswith("IGDB")] == [
         "Signed in: no"
     ] * 3
     assert not [line for line in lines if "secret-" in line]
@@ -370,6 +373,28 @@ def test_profile_show_says_whether_a_notion_token_is_kept(
         "Notion: unknown, the system's credential store failed (KeyringLocked)",
     ]
     assert [lines[index - 1] for index in shown] == ["IsThereAnyDeal: off"] * 3
+    assert not [line for line in lines if "secret-" in line]
+
+
+def test_profile_show_says_whether_a_google_key_is_kept(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The line names the service account whose key is kept, after Notion's, never the key."""
+    add_profile(home)
+
+    run("profile", "show")
+    remember_google_key(store, GABEN, KEY)
+    run("profile", "show")
+    run("profile", "show", credentials=LockedServiceStore(GOOGLE_SERVICE))
+
+    lines = capsys.readouterr().out.splitlines()
+    shown = [index for index, line in enumerate(lines) if line.startswith("Google Sheets")]
+    assert [lines[index] for index in shown] == [
+        "Google Sheets: no service account's key is kept",
+        f"Google Sheets: the key of {EMAIL} is kept",
+        "Google Sheets: unknown, the system's credential store failed (KeyringLocked)",
+    ]
+    assert [lines[index - 1] for index in shown] == ["Notion: no token is kept"] * 3
     assert not [line for line in lines if "secret-" in line]
 
 

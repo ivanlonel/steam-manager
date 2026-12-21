@@ -18,10 +18,12 @@ from steam_manager.actions.profiles import (
 from steam_manager.credentials import (
     SignIn,
     recall,
+    recall_google_key,
     recall_itad_key,
     recall_notion_token,
     recall_twitch_app,
     remember,
+    remember_google_key,
     remember_itad_key,
     remember_notion_token,
     remember_twitch_app,
@@ -33,6 +35,7 @@ from steam_manager.steam.community import INDIVIDUAL_BASE
 from tests.steam_manager._accounts import GABEN, Auth, fake_context
 from tests.steam_manager._accounts import add_profile as profile_for_gaben
 from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager.cloud._google import KEY
 from tests.steam_manager.test_credentials import LockedStore
 
 if TYPE_CHECKING:
@@ -79,10 +82,12 @@ def test_remove_profile_signs_out_forgets_and_deletes(home: Path, store: MemoryS
     remember_twitch_app(store, GABEN, TwitchApp("secret-id", "secret-client"))
     remember_itad_key(store, GABEN, ItadKey("secret-itad"))
     remember_notion_token(store, GABEN, "secret-notion")
+    remember_google_key(store, GABEN, KEY)
 
     asyncio.run(remove_profile(fake_context(home, FakeSteam(fail=auth), store), folder))
 
     assert recall_notion_token(store, GABEN) is None
+    assert recall_google_key(store, GABEN) is None
     assert not any(home.iterdir())
     assert auth.revoked == [auth.refresh]
     assert recall(store, GABEN) is None
