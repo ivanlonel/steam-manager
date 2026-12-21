@@ -9,10 +9,12 @@ it in between. A write to row 7 then lands on another app's row: its status woul
 app, and a removal would delete a row the user wanted.
 
 steam-manager gives each row of a sheet a key made of its row number and a CRC32 of its `appid` and
-`store_page` cells, the two that name its app: `7:1a2b3c4d`. The preview's plan holds the keys it
-read. Before its first row write, and again after each removal, which moves the rows below it, the
-run reads the sheet, works out every row's key, and stops, writing nothing more, when a key of the
-plan isn't there: the row moved, or another row took its place. The user exports again, and the
+`store_page` cells, the two that name its app: `7:1a2b3c4d`. A row that names no app, such as
+one a friend added by typing a game's name, gets a CRC32 of all its cells instead, so that it is
+never taken for a note under the data that moved up to its place. The preview's plan holds the
+keys it read. Before its first row write, and again before each removal, the run reads the
+sheet, works out every row's key, and stops, writing nothing more, when a key of the plan isn't
+there: the row moved, or another row took its place. The user exports again, and the
 new preview reads the sheet as it now is.
 
 ## Considered options
@@ -36,6 +38,8 @@ then added at the end, so that the run's own writes move no row it has still to 
 - Sorting, inserting or deleting rows while an export runs stops it, and the guide says not to.
   Editing a cell doesn't: only `appid` and `store_page` make the key, and the export sends only the
   cells that change.
+- A row naming no app whose cells change while the export runs stops it too, even in the user's
+  own columns, which is safer than deleting it with the cells it now holds.
 - Two rows of the same app, at the same places, keep the same keys whatever their other cells hold,
   so a run can't tell a swap of two rows of one app; both name that app, and either one is right.
 - A CRC32 is no defence against a user forging a collision, and needn't be: the user owns the sheet.

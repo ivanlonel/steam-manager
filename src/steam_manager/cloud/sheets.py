@@ -193,16 +193,20 @@ def _drawn(taken: Collection[int]) -> tuple[int, int]:
     return sheet, named
 
 
-def _key(number: int, values: Mapping[str, Value]) -> str:
+def _key(number: int, cells: Sequence[object], places: Mapping[str, int]) -> str:
     """
     Make a row's key.
 
     :param number: Its number in the sheet.
-    :param values: Its cells.
-    :return: The number, and a checksum of what names its app.
+    :param cells: Its cells, from column A, without the trailing empty ones.
+    :param places: Each managed column's index.
+    :return: The number, and a checksum of what names its app; of all its cells when nothing
+        does, so that a row naming no app is never taken for a note that moved to its place.
     """
-    named = json.dumps([values.get("appid"), values.get(STORE_PAGE)]).encode()
-    return f"{number}:{zlib.crc32(named):08x}"
+    values = _row(cells, {name: places[name] for name in ("appid", STORE_PAGE) if name in places})
+    named = [values.get("appid"), values.get(STORE_PAGE)]
+    checked = named if any(value is not None for value in named) else list(cells)
+    return f"{number}:{zlib.crc32(json.dumps(checked).encode()):08x}"
 
 
 def _offered(rows: Sequence[Sequence[object]]) -> Names:
@@ -549,7 +553,7 @@ class Sheets:
         for number, cells in enumerate(rows[sheet][1:], 2):
             values = _row(cells, places)
             if any(value not in {None, ()} for value in values.values()):
-                held.append(HeldRow(_key(number, values), values, None))
+                held.append(HeldRow(_key(number, cells, places), values, None))
         columns: dict[str, CellKind | None] = {name: None for name in headers if name}
         return Held(columns, _offered(rows[lists]), held, typed=False)
 
@@ -686,6 +690,7 @@ class Sheets:
         :raise RequestFailedError: When the request failed: it may have deleted them.
         """
         spreadsheet, sheet, _ = _parts(table)
+        self._layout = None  # rows may have moved since the changes read them
         numbers = sorted(map((await self._laid(table, ())).row, keys), reverse=True)
         # ponytail: a spare row each time, as Google Sheets deletes every unfrozen row of none, and
         # rows added later fill it; read the grid's size first if empty rows ever pile up.
@@ -718,7 +723,7 @@ class Sheets:
                 )
                 raise CloudError(message, advice="export again")
             keys = frozenset(
-                _key(number, _row(cells, places)) for number, cells in enumerate(rows[1:], 2)
+                _key(number, cells, places) for number, cells in enumerate(rows[1:], 2)
             )
             self._layout = _Layout(places, len(headers), keys)
         return self._layout
