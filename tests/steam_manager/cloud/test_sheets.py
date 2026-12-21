@@ -652,6 +652,41 @@ def test_a_row_moved_since_the_preview_stops_the_run(
     assert fake.tabs == before
 
 
+def test_a_row_naming_no_app_is_known_by_all_its_cells() -> None:
+    """A removal of a row naming no app never lands on a note that moved up to its place."""
+    headers = [*HEADERS, "notes"]
+    fake = FakeSheets(
+        games(PORTAL, ["Hades"], ["", "", "", "", "", "total: 2"], headers=headers), LISTS
+    )
+    _, hades = reading(fake).rows
+    del fake.tab(5).cells[1]
+    before = copy.deepcopy(fake.tabs)
+
+    with pytest.raises(CloudError) as caught:
+        asking(fake, lambda sheets: sheets.remove_rows(TABLE, [hades.key]))
+
+    assert (str(caught.value), caught.value.advice) == (MOVED, "export again")
+    assert fake.tabs == before
+
+
+def test_a_removal_reads_the_sheet_again_after_the_changes() -> None:
+    """Rows moved between a run's changes and its removals stop the removals."""
+    fake = FakeSheets(games(PORTAL, ["Portal", 400, "", "", f"{STORE}/400/"]), LISTS)
+    portal_2, portal = reading(fake).rows
+
+    async def run(sheets: Sheets) -> None:
+        await sheets.change_rows(TABLE, [Change(portal_2.key, {STATUS: "Backlog"}, None)], COLUMNS)
+        cells = fake.tab(5).cells
+        cells[1], cells[2] = cells[2], cells[1]
+        await sheets.remove_rows(TABLE, [portal.key])
+
+    with pytest.raises(CloudError) as caught:
+        asking(fake, run)
+
+    assert (str(caught.value), caught.value.advice) == (MOVED, "export again")
+    assert len(fake.tab(5).cells) == 3
+
+
 def test_a_column_renamed_since_the_preview_stops_the_run() -> None:
     """A managed column renamed since the preview stops a write before anything is sent."""
     fake = FakeSheets(games(PORTAL), LISTS)
