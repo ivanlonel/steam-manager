@@ -98,7 +98,7 @@ repos:
       - id: text-unicode-replacement-char
 
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.15
+    rev: 0.14.0
     hooks:
       - id: uv-lock
       # Runs `uv sync --locked` after a checkout, merge or rebase (its own stages), which is
@@ -111,7 +111,7 @@ repos:
       - id: sync-with-uv
 
   - repo: https://github.com/tox-dev/pyproject-fmt
-    rev: v2.31.4
+    rev: v2.31.6
     hooks:
       - id: pyproject-fmt
 
@@ -127,7 +127,7 @@ repos:
         args: []
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.7
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         args:
@@ -146,11 +146,11 @@ repos:
           - mdformat-ruff==0.1.3  # sync-with-uv
           - mdformat-toc==0.5.0  # sync-with-uv
           # The engines behind the formatting, pinned so they too change only with uv.lock.
-          - markdown-it-py==4.3.0  # sync-with-uv
-          - mdit-py-plugins==0.7.0  # sync-with-uv
+          - markdown-it-py==4.4.0  # sync-with-uv
+          - mdit-py-plugins==0.8.0  # sync-with-uv
           - mdurl==0.1.2  # sync-with-uv
           - ruamel-yaml==0.19.1  # sync-with-uv
-          - ruff==0.17.7  # sync-with-uv
+          - ruff==0.17.8  # sync-with-uv
           - wcwidth==0.9.6  # sync-with-uv
 
   # npm is Biome's only channel: prek gives it a Node environment of its own, so the project
@@ -205,7 +205,7 @@ repos:
           # The checks' engines, pinned so they too change only with uv.lock.
           - cognitive-complexity==1.3.0  # sync-with-uv
           - docstring-parser-fork==0.0.16  # sync-with-uv
-          - docutils==0.22.4  # sync-with-uv
+          - docutils==0.23.2  # sync-with-uv
           - mccabe==0.7.0  # sync-with-uv
           - pycodestyle==2.15.0  # sync-with-uv
           - pyflakes==4.1.0  # sync-with-uv
@@ -273,7 +273,7 @@ repos:
         entry: djlint --lint
         language: python
         additional_dependencies:
-          - djlint==1.54.8  # sync-with-uv
+          - djlint==1.54.9  # sync-with-uv
           # Its engines, pinned so they too change only with uv.lock.
           - click==8.5.1  # sync-with-uv
           - cssbeautifier==2.0.3  # sync-with-uv
@@ -281,6 +281,6 @@ repos:
           - jsbeautifier==2.0.3  # sync-with-uv
           - json5==0.17.3  # sync-with-uv
           - pathspec==1.1.1  # sync-with-uv
-          - pyyaml==6.0.4  # sync-with-uv
-          - regex==2026.12.10  # sync-with-uv
+          - pyyaml==6.0.5  # sync-with-uv
+          - regex==2026.12.19  # sync-with-uv
         files: ^src/steam_manager/web/templates/.*\.html$
