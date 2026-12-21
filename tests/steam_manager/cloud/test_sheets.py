@@ -322,6 +322,14 @@ def test_a_rows_key_is_its_number_and_its_app() -> None:
     assert not set(keys) & {row.key for row in moved.rows}
 
 
+def test_names_settle_as_a_cell_reads_them_back() -> None:
+    """A name with spaces around it, as Steam sends some tags, settles as its cell reads it."""
+    settled = Sheets.settle(CellKind.NAMES, ("Dystopian ", " Co-op", "Dystopian", " "))
+
+    assert settled == ("Dystopian", "Co-op")
+    assert Sheets.same(CellKind.NAMES, settled, "Dystopian, Co-op")
+
+
 def test_settle_and_same() -> None:
     """Sheets keeps text to its cell's limit, names whole and once each, and compares by value."""
     assert Sheets.settle(CellKind.TEXT, "x" * (MOST_TEXT + 1)) == "x" * MOST_TEXT

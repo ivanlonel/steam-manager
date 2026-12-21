@@ -1346,6 +1346,17 @@ The builder's calls for part 3 (2026-12-20):
   `google keep` refuses a file that isn't a service account's JSON key, saying what to download, and
   keeps nothing. `profile show` names the service account whose key is kept, and `profile remove`
   forgets the key, as it forgets the Notion token.
+- A live check of part 3 (2026-12-21), on a copy of a real profile and the owner's test
+  spreadsheet, exported the 60 apps of part 2's check, 13 columns: 2 requests in 9 seconds. Steam
+  sends some tag names with a space after them (`Dystopian `, `Parody `), which a cell gives back
+  without it: each export rewrote those rows until names were settled as a cell reads them. A list
+  named `=1+1` came back as that name; a status and a list edited in the sheet came in with an
+  import; a copy removed and added again by its sheet's link changed nothing at its next export. A
+  reshape (a column added and one dropped, 5 apps removed, then added back) took 4 requests and
+  kept a note typed under the data in a column of the user's own, and the rows added under it had
+  both dropdowns. A probe of the adapter found that the rows `appendCells` adds carry the
+  dropdowns, that a blank row in the data keeps the rows' numbers, and that Google Sheets refuses a
+  sheet's title that differs from another's only in case.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.
