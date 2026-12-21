@@ -21,7 +21,7 @@ class Recorder:
     on_dropping: ClassVar[str] = ""
     batch: ClassVar[int] = 2
     per_minute: ClassVar[int] = 60
-    most_rows: ClassVar[int] = 10_000
+    most_rows: ClassVar[int] = 1_000_000
     most_names: ClassVar[int | None] = None
     most_options: ClassVar[int | None] = None
     covers: ClassVar[bool] = False
