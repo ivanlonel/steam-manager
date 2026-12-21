@@ -1173,7 +1173,8 @@ The builder's calls (2026-12-18):
   name). Notion refuses an option holding a comma, and in Sheets a comma would split a list, so an
   export refuses a status or list whose name holds one, naming it. It also refuses two names that
   differ only in case, naming them: Notion takes them for one option, and maps a name written in
-  other capitals onto the one it has.
+  other capitals onto the one it has; and an import, which folds case, couldn't tell them apart on
+  either platform.
 - An import creates a status or list the cloud names that steam-manager lacks, a status going last,
   as `tracking import` creates one, and the preview says so. It never renames, reorders or deletes
   one: a name renamed in the cloud comes in as a new one the apps move to, the old one staying,
@@ -1186,8 +1187,10 @@ The builder's calls (2026-12-18):
   Notion's 100 values in a row, the cut counted in the summary; the status is a select. A row's cover
   is the app's header image. A copy of more than 10,000 apps is refused in Notion, which a query
   can't read past, as Notion's documentation says: no check has gone that far (the owner,
-  2026-12-19). Sheets is written with plain values (`RAW`, so that a name starting with `=` stays
-  text), JSON arrays of names joined by a comma and a space, and the column names in row 1.
+  2026-12-19). Sheets is written with typed values: numbers as numbers, flags as flags, and the rest
+  as text (`stringValue`), which Sheets never reads as a formula, so that a name starting with `=`
+  stays text; JSON arrays of names are joined by a comma and a space, text is cut to a cell's 50,000
+  characters, and the column names are in row 1, frozen.
 - The export record is user tables: by copy, when its last export began, which `cloud list` shows,
   and every status and list it sent; and by copy and appid, the status and the lists sent. Renaming a
   copy keeps it, and removing one drops it.
@@ -1288,6 +1291,14 @@ The builder's calls for part 2 (2026-12-19):
   database is refused. A list name of 101 characters is kept whole, as an option and in a row, and
   a list deleted here leaves the options at the next export.
 
+The owner's answers to part 3's plan (2026-12-20):
+
+- `cloud add --sheets` goes by the sheet the link opens, which a Sheets link always names (`gid`). A
+  sheet whose row 1 holds `appid` is a copy's, checked as a Notion database is; any other link makes
+  the spreadsheet the target, and the first export adds the copy's sheets to it.
+- A Sheets copy holds at most 10,000 apps, as a Notion one does.
+- Sheets shows no images: a row has no cover, and `store_page` stays the link.
+
 The builder's calls for part 3 (2026-12-20):
 
 - Each platform is an `Adapter` (`cloud/model.py`), the protocol drawn from Notion's adapter and
@@ -1302,6 +1313,38 @@ The builder's calls for part 3 (2026-12-20):
   off never holds more rows than the copy will. A request refused fails each of its rows, and ten
   refused in a row stop the run. The progress counts requests.
 - A copy on a platform whose columns have no types is checked by its columns' names alone.
+- Google's limits (its documentation, read 2026-12-20): 60 reads and 60 writes a minute for each
+  user, a request of at most 2 MB recommended, and every `batchUpdate` applied whole or not at all.
+  An export sends Sheets 1,000 rows a request, about 1 MB.
+- A Sheets row is known by its place: its key is its row number and a CRC32 of its `appid` and
+  `store_page` cells, as ADR 0006 says. A run reads the sheet again before its first row write and
+  after each removal, and stops at a key it doesn't find there, writing nothing more: rows were
+  added, deleted, moved or sorted since the preview, and the user exports again. The rows' order is
+  the user's, and new rows go at the bottom (`appendCells`).
+- A sheet's row whose managed cells are all empty isn't one of the copy's: a note or a total typed
+  under the data, in the user's own columns, is never read, removed or imported. A managed column's
+  name that two columns share stops the run, naming it.
+- The settings keep a Sheets copy's target as the spreadsheet's id, and its table as
+  `<spreadsheet>/<sheet>/<lists sheet>`, by sheet ids, which renaming a sheet doesn't change. The
+  first export creates both sheets, row 1 frozen, with the names and both dropdowns, in one request
+  and with sheet ids steam-manager draws, so that a refused one leaves nothing behind. A title the
+  spreadsheet already has stops it before sending, naming it.
+- The columns the preset adds go at a sheet's right end, their names in row 1; the columns it drops
+  are deleted with their cells, as Sheets keeps no deleted ones. Each reshape writes `<copy> lists`
+  whole and sets both dropdowns again where their columns now are.
+- A Sheets write that creates, adds or removes is sent again only after Google's 429, which did
+  nothing: after a lost answer, sending it again could add the rows twice. A failed creation says to
+  look for the two sheets and delete them first. A change of cells, the same write twice, is sent
+  again as any request is. Each removal first adds a spare row at the bottom, since Sheets refuses
+  to delete every row but the frozen ones.
+- Sheets is read as unformatted values, so that a number never comes back in the user's locale.
+- The service account's key is kept as three fields, `client_email`, `private_key` and
+  `private_key_id`, in entries of 1,280 characters, two for a real key. Its token is asked of
+  `https://oauth2.googleapis.com/token` whatever the key file says, so that a crafted file can't send
+  a signed assertion elsewhere; a run keeps it, and asks again 5 minutes before it expires.
+  `google keep` refuses a file that isn't a service account's JSON key, saying what to download, and
+  keeps nothing. `profile show` names the service account whose key is kept, and `profile remove`
+  forgets the key, as it forgets the Notion token.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.
