@@ -221,6 +221,10 @@ class Adapter(Protocol):
     """What holds a copy's rows there, such as ``database``."""
     creates: ClassVar[str]
     """The preview's line for a first export, with ``{columns}`` for how many columns."""
+    starts: ClassVar[str]
+    """What a copy added to a place for one gets, as the command that adds it says."""
+    instead: ClassVar[str]
+    """What to give instead of the link of something that isn't a copy steam-manager made."""
     on_adding: ClassVar[str]
     """What the preview says of an export that adds rows, or nothing."""
     on_dropping: ClassVar[str]

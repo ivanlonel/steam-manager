@@ -38,23 +38,39 @@ class _Cloud:
         self._context = context
 
     @refusing
-    def add(self, name: str, *, notion: str, preset: str, profile: str | None = None) -> int:
+    def add(
+        self,
+        name: str,
+        *,
+        preset: str,
+        notion: str | None = None,
+        sheets: str | None = None,
+        profile: str | None = None,
+    ) -> int:
         """
-        Add a cloud copy: a Notion database of the games a preset picks, which you edit anywhere.
+        Add a cloud copy of the games a preset picks, in Notion or Google Sheets, to edit anywhere.
 
-        Nothing is written to Notion. Under a page shared with your connection, the first export
-        creates the database; a database a copy made on another computer is taken as it is,
-        once its columns are checked.
+        Nothing is written there. Under a Notion page shared with your connection, or in a
+        spreadsheet shared with your service account, the first export creates the copy; a copy
+        made on another computer is taken as it is, once its columns are checked.
 
-        :param name: The copy's name, which titles its database.
-        :param notion: The link of the page or database, as Notion copies it, or its id.
+        :param name: The copy's name, which titles its database or sheet.
         :param preset: The preset of the games that picks its apps and its columns.
+        :param notion: The link of the Notion page or database, as Notion copies it, or its id.
+        :param sheets: The link of a sheet of the Google spreadsheet, as the address bar shows it
+            with that sheet open, or the spreadsheet's id.
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code.
         """
+        if notion is not None and sheets is None:
+            platform, target = Platform.NOTION, notion
+        elif sheets is not None and notion is None:
+            platform, target = Platform.SHEETS, sheets
+        else:
+            return fail("give --notion or --sheets")
         folder = self._context.profile(profile)
         adding = add_copy(
-            self._context, folder, name, platform=Platform.NOTION, target=notion, preset=preset
+            self._context, folder, name, platform=platform, target=target, preset=preset
         )
         said = asyncio.run(adding)
         print(said)
@@ -83,7 +99,7 @@ class _Cloud:
         """
         Remove a cloud copy, and what steam-manager recorded of its exports.
 
-        Its database stays in Notion, where you can delete it.
+        Its database or sheet stays where it is, for you to delete.
 
         :param name: The copy's name.
         :param profile: The profile's SteamID; the only one when there is one.
@@ -98,7 +114,7 @@ class _Cloud:
         """
         Export to a cloud copy, after showing what it changes there.
 
-        It reads the copy in Notion first. Edit it there once the export has ended: a cell
+        It reads the copy first. Edit it there once the export has ended: a cell
         edited meanwhile can be written over.
 
         :param name: The copy's name.
@@ -126,7 +142,7 @@ class _Cloud:
         """
         Import from a cloud copy the statuses and lists edited there, after showing what changes.
 
-        Only what changed in Notion since the last export or import comes in, and an app whose
+        Only what changed in the copy since the last export or import comes in, and an app whose
         status changed here too keeps the one it has here. A copy nothing was exported to from
         this profile, such as one added on another computer, replaces the statuses and lists of
         the apps it holds.
@@ -169,7 +185,10 @@ def register(app: App, context: Context) -> None:
     :param context: What they run with.
     """
     cloud = _Cloud(context)
-    commands = App(name="cloud", help="Keep the tracking statuses and custom lists in Notion.")
+    commands = App(
+        name="cloud",
+        help="Keep the tracking statuses and custom lists in Notion or Google Sheets.",
+    )
     commands.command(cloud.add)
     commands.command(cloud.listed, name="list")
     commands.command(cloud.remove)

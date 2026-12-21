@@ -1,27 +1,30 @@
 """Tests for the cloud commands: adding, listing and removing copies, exporting and importing."""
 
 import asyncio
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Final
 
 import httpx2
+import pytest
 
-from steam_manager.cloud.model import CellKind, Column, Names
+from steam_manager.cloud.model import CellKind, CloudCopy, Column, Names, Platform
 from steam_manager.cloud.record import read_record
+from steam_manager.cloud.sheets import Sheets
 from steam_manager.cloud.wanted import ALWAYS
-from steam_manager.credentials import remember_notion_token
+from steam_manager.credentials import remember_google_key, remember_notion_token
 from steam_manager.organize import statuses
 from steam_manager.presets import GridPreset
-from steam_manager.profiles import open_profile, read_settings, save_settings
+from steam_manager.profiles import keep_copy, open_profile, read_settings, save_settings
+from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._accounts import GABEN, add_profile
 from tests.steam_manager.cli.conftest import Terminal
+from tests.steam_manager.cloud._google import KEY
 from tests.steam_manager.cloud._notion import PAGE, FakeNotion, refusal
+from tests.steam_manager.cloud._sheets import SPREADSHEET, FakeSheets, Tab
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
-
-    import pytest
 
     from tests._fakes import MemoryStore
     from tests.steam_manager.cli.conftest import Run
@@ -589,3 +592,169 @@ def test_an_export_after_an_import_overwrites_nothing(
 
     assert "overwrites" not in capsys.readouterr().out
     assert fake.rows(source)[0]["properties"]["tracking_status"] == "dropped"
+
+
+SHEET: Final = f"https://docs.google.com/spreadsheets/d/{SPREADSHEET}/edit?gid=0#gid=0"
+"""The link Google Sheets shows for the spreadsheet's first sheet, which isn't a copy's."""
+
+
+def in_sheets(home: Path, store: MemoryStore) -> Path:
+    """
+    Create a profile as :func:`tracking` does, keeping the service account's key too.
+
+    :param home: The data folder.
+    :param store: The credential store.
+    :return: The profile's folder.
+    """
+    folder = tracking(home, store)
+    remember_google_key(store, GABEN, KEY)
+    return folder
+
+
+def sheets_made(fake: FakeSheets, columns: Sequence[Column]) -> str:
+    """
+    Make a copy's sheets in the spreadsheet, as an export on another computer does.
+
+    :param fake: The spreadsheet.
+    :param columns: The copy's columns.
+    :return: The copy's table.
+    """
+    sheets = Sheets(transport_for(fake, FakeClock()), KEY, now=lambda: datetime.now(UTC))
+    return asyncio.run(sheets.create(SPREADSHEET, "Games", columns, Names(("playing",), ())))
+
+
+def tab_link(table: str) -> str:
+    """
+    Give the link Google Sheets shows for a copy's sheet.
+
+    :param table: The copy's table.
+    :return: The link.
+    """
+    return f"https://docs.google.com/spreadsheets/d/{SPREADSHEET}/edit#gid={table.split('/')[1]}"
+
+
+def test_cloud_add_with_sheets_takes_the_spreadsheet(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A link to a sheet that isn't a copy's adds a copy, which its first export makes there."""
+    folder = in_sheets(home, store)
+    fake = FakeSheets(Tab(0, "Notes"))
+
+    assert run("cloud", "add", "Games", "--sheets", SHEET, "--preset", "Mine", steam=fake) == 0
+
+    assert capsys.readouterr().out == (
+        "Added the cloud copy Games: its first export adds its sheet to the spreadsheet.\n"
+    )
+    assert read_settings(folder).cloud_copies["Games"] == CloudCopy(
+        platform=Platform.SHEETS, target=SPREADSHEET, preset="Mine"
+    )
+    assert not [path for _, path, _ in fake.asked if path.endswith(":batchUpdate")]
+
+
+def test_cloud_add_takes_the_tab_of_a_copy_and_checks_it(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A copy's sheet made on another computer is taken, with the columns it holds by name."""
+    folder = in_sheets(home, store)
+    fake = FakeSheets(Tab(0, "Notes"))
+    table = sheets_made(fake, (*ALWAYS, Column("owned", CellKind.FLAG)))
+
+    assert (
+        run("cloud", "add", "Games", "--sheets", tab_link(table), "--preset", "Mine", steam=fake)
+        == 0
+    )
+
+    assert capsys.readouterr().out == (
+        "Added the cloud copy Games, whose sheet in Google Sheets the next export reads first.\n"
+    )
+    copy = read_settings(folder).cloud_copies["Games"]
+    assert (copy.table, copy.columns) == (table, (*(column.name for column in ALWAYS), "owned"))
+
+
+def test_cloud_add_refuses_a_sheet_steam_manager_didnt_make(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A sheet without every column a copy has isn't a copy's, so it isn't taken."""
+    folder = in_sheets(home, store)
+    fake = FakeSheets()
+    table = sheets_made(fake, ALWAYS[:-1])
+
+    assert (
+        run("cloud", "add", "Games", "--sheets", tab_link(table), "--preset", "Mine", steam=fake)
+        == 1
+    )
+
+    assert not read_settings(folder).cloud_copies
+    assert capsys.readouterr().err == (
+        "error: the sheet isn't a cloud copy steam-manager made: store_page is missing: give the "
+        "link of another sheet of the spreadsheet instead, and the first export adds the copy's "
+        "own\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "given", [(), ("--notion", PAGE, "--sheets", SHEET)], ids=["neither", "both"]
+)
+def test_cloud_add_needs_one_platform(
+    run: Run,
+    home: Path,
+    store: MemoryStore,
+    capsys: pytest.CaptureFixture[str],
+    given: Sequence[str],
+) -> None:
+    """A copy is added to Notion or to Google Sheets, so one of the two is given."""
+    folder = in_sheets(home, store)
+
+    assert run("cloud", "add", "Games", *given, "--preset", "Mine") == 1
+
+    assert not read_settings(folder).cloud_copies
+    assert capsys.readouterr().err == "error: give --notion or --sheets\n"
+
+
+def test_cloud_export_without_a_google_key_says_to_keep_one(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A copy in Google Sheets needs the service account's key; the error says how to keep it."""
+    folder = tracking(home, store)
+    copy = CloudCopy(platform=Platform.SHEETS, target=SPREADSHEET, preset="Mine")
+    keep_copy(folder, "Games", copy)
+    fake = FakeSheets()
+
+    assert run("cloud", "export", "Games", "--yes", steam=fake) == 1
+
+    assert (fake.asked, fake.tokens) == ([], 0)
+    assert capsys.readouterr().err == (
+        f"error: no Google service account key is kept for {GABEN}: run steam-manager google "
+        "keep <key file>\n"
+    )
+
+
+def test_cloud_list_names_the_platform(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each copy names the platform it is on."""
+    in_sheets(home, store)
+    fake = FakeSheets(Tab(0, "Notes"))
+    assert run("cloud", "add", "Games", "--sheets", SHEET, "--preset", "Mine", steam=fake) == 0
+    capsys.readouterr()
+
+    assert run("cloud", "list") == 0
+
+    assert capsys.readouterr().out == "Games: the preset Mine, in Google Sheets, never exported\n"
+
+
+def test_cloud_export_and_import_through_google_sheets(
+    run: Run, home: Path, store: MemoryStore
+) -> None:
+    """A copy in Google Sheets is exported, edited there, and imported, as one in Notion is."""
+    folder = in_sheets(home, store)
+    fake = FakeSheets(Tab(0, "Notes"))
+    assert run("cloud", "add", "Games", "--sheets", SHEET, "--preset", "Mine", steam=fake) == 0
+
+    assert run("cloud", "export", "Games", "--yes", steam=fake) == 0
+    sheet = fake.tabs[1]
+    sheet.cells[1][sheet.cells[0].index("tracking_status")] = "played"
+    assert run("cloud", "import", "Games", "--yes", steam=fake) == 0
+
+    with open_profile(folder) as opened:
+        assert statuses.status_of(opened.engine, 620) == "played"
