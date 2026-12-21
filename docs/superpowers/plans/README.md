@@ -226,7 +226,7 @@ The owner's order (2026-12-18):
 | ---: | ----------------------------------------------------------------------------- | ------------ |
 |    1 | The live spike on Notion and Google Sheets, then the deferred minors          | #111         |
 |    2 | The engine, the export record and the `cloud` commands, with Notion's adapter | #113–#115    |
-|    3 | Google Sheets' adapter, with its service account                              |              |
+|    3 | Google Sheets' adapter, with its service account                              | #117–#119    |
 |    4 | Cloud copies in the browser                                                   |              |
 
 The owner's decisions of 2026-12-18, which the spec's *Cloud copies* gives in full: a cloud copy is
@@ -252,6 +252,13 @@ API sets that dropdown (`allowMultipleSelections`); Notion takes two names that 
 one, so an export refuses them; `cryptography` is in `uv.lock` only on Linux, so part 3 declares it; an
 entry of Windows' credential store holds 1,280 characters, so the key takes two; and Notion allows an
 integration 180 requests a minute. Its plan is `2026-12-18-cloud-part1-spike-and-minors.md`.
+
+The owner's answers of 2026-12-20, for part 3: `cloud add --sheets` goes by the sheet the link opens,
+taking a copy's sheet or else the spreadsheet; a Sheets copy holds at most 10,000 apps, as a Notion one
+does; and Sheets shows no images. Part 3 drew the `Adapter` protocol from the two adapters, made the
+engine write in batches (changes, then removals from the last row up, then additions), and knows a
+Sheets row by its place and a checksum of its app (ADR 0006). Its plan is
+`2026-12-20-cloud-part3-sheets.md`; part 4, the browser, is next.
 
 ## How a stage runs
 
@@ -298,6 +305,37 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
+
+### Cloud copies, part 3
+
+PR A (#117):
+
+- `Notion.settle` keys names alike before replacing a comma, so `("A, B", "A; B")` settles to two
+  `"A; B"` (in a request body only: a name with a comma is refused before sending).
+- A copy removed while its export runs still ends with "Export again to send the rest.", though
+  exporting again fails: the copy is gone.
+- `exporting.py` reads any `IntegrityError` around `record_apps` as the copy's removal; checking that
+  `read_record(...)` is `None` first, and raising otherwise, would make it exact.
+- The import's skipped rows (through `_held_app`), and apps whose `app` row has no name, still read
+  "(no name)" where the export says "(not fetched yet)".
+- `test_an_import_records_the_clouds_spelling` pins the record, not its effect: an assertion on the
+  next export's edits would pin that it names none.
+
+PR B (#118):
+
+- "Ten in a row" counting requests, and the progress totalling `plan.writes` with batches past 1, are
+  pinned by no test: every refusal test runs on Notion's batch of 1, and every run is quiet.
+- The import's name-only column check (`_check_columns` with `typed=False`) is untested; PR C's tests
+  cover `add_copy`'s.
+- The protocol doesn't say which errors fail a request's rows (`RefusedError`, `RequestFailedError`)
+  and which stop the run, nor that `Held.rows` comes in the copy's order, top to bottom, which
+  removals from the last row up need.
+- The spec's part 2 calls state part 3's order of writes in a line wrapped at 117 characters.
+- `apply_export` never checks that `plan.cloud` is the adapter it writes through: a copy removed and
+  added again on the other platform, by the same name, while the first terminal waits at
+  "Go ahead?", would send Notion's keys to Sheets.
+- `ExportPlan.creating`, `_shape_lines` and `lines()` still say "the database" and "the block limit"
+  in their docstrings, and no test pins `set(ADAPTERS) == set(Platform)`.
 
 ## The owner's to-dos
 

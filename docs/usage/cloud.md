@@ -1,10 +1,11 @@
 # Cloud copies
 
-A **cloud copy** keeps your tracking statuses and custom lists in a Notion database: a backup off
-the computer, a way to see and edit them from a phone or another computer, and a way to share them.
-A preset of `v_games` drives it ([Presets](web.md)): its filter picks the apps, and its columns the
-data shown beside their statuses and lists. A profile can keep several, such as one of the whole
-library and one of the wishlist for friends.
+A **cloud copy** keeps your tracking statuses and custom lists in a Notion database or in a sheet
+of a Google spreadsheet: a backup off the computer, a way to see and edit them from a phone or
+another computer, and a way to share them. A preset of `v_games` drives it ([Presets](web.md)): its
+filter picks the apps, and its columns the data shown beside their statuses and lists. A profile
+can keep several, such as one of the whole library in Notion and one of the wishlist in a
+spreadsheet for friends.
 
 Nothing is automatic, and `sync` never touches a copy: it changes only when you export to it, and
 your statuses and lists only when you import from it, each after a preview.
@@ -29,7 +30,7 @@ writes count against that limit; a personal access token's don't. Choose a conne
 steam-manager away from the rest of the workspace, on a paid plan or for a small copy. (Notion's
 documentation, read 2026-12-19.)
 
-## Keeping it
+## Keeping the token
 
 ```text
 steam-manager notion keep
@@ -46,7 +47,41 @@ Without a terminal, the token is the first line of standard input. `steam-manage
 forgets it; Notion goes on accepting it until you revoke it there. `profile show` says whether
 one is kept ([Profiles](profiles.md)).
 
+## A service account for Google Sheets
+
+steam-manager reaches Google Sheets with a **service account**: an account of a Google Cloud
+project of yours, which reaches only the spreadsheets shared with it. In the
+[Google Cloud console](https://console.cloud.google.com/):
+
+1. Create a project, or choose one of yours.
+1. Enable the **Google Sheets API** in it: **APIs & Services**, then **Library**.
+1. Create a service account: **IAM & Admin**, then **Service accounts**, then **Create service
+   account**. It needs no role.
+1. Open it, then **Keys**, **Add key**, **Create new key** and **JSON**: the browser downloads its
+   key file.
+
+## Keeping its key
+
+```text
+steam-manager google keep "C:\Users\me\Downloads\games-1a2b3c4d5e6f.json"
+```
+
+reads the key file, has Google check the key, and keeps it in the system's credential store, as
+the Notion token is kept. It says whom to share the spreadsheets with:
+
+```text
+Kept the service account's key for 76561197960287930. Share each spreadsheet with steam-manager@games-482913.iam.gserviceaccount.com, as an editor.
+```
+
+Delete the downloaded file then: it opens every spreadsheet shared with the account. A file that
+isn't a service account's JSON key, such as an OAuth client's or a P12 key, is refused, and nothing
+is kept. `steam-manager google forget` forgets the key; Google goes on accepting it until you delete
+it in the console, under the service account's **Keys**. `profile show` says whether one is kept,
+and whose ([Profiles](profiles.md)).
+
 ## Adding a copy
+
+### In Notion
 
 Make a page in Notion for the copies to go under. With a connection's token, share it: open the
 page's **•••** menu, then **Connections**, and add the connection. Then add the copy, with the
@@ -61,7 +96,7 @@ Added the cloud copy Games: its first export creates its database under the page
 ```
 
 Nothing is written to Notion yet. The database the first export creates is titled with the copy's
-name. A name finds one copy whatever its case, and a database holds one copy.
+name.
 
 On another computer, give the link of the database instead. steam-manager takes it only if it is a
 copy steam-manager made, with the columns every copy has, and the next export reads it first:
@@ -70,26 +105,73 @@ copy steam-manager made, with the columns every copy has, and the next export re
 Added the cloud copy Games, whose database in Notion the next export reads first.
 ```
 
+### In Google Sheets
+
+Share the spreadsheet with the service account's email address, as an editor: **Share**, then the
+address. Then add the copy, with the spreadsheet's link as the address bar shows it:
+
+```text
+steam-manager cloud add Games --sheets "https://docs.google.com/spreadsheets/d/1Abc…/edit#gid=0" --preset "My games"
+```
+
+```text
+Added the cloud copy Games: its first export adds its sheet to the spreadsheet.
+```
+
+Nothing is written yet. The first export adds two sheets named after the copy: `Games`, the copy's,
+and `Games lists`, which holds its statuses and lists. A spreadsheet that already has a sheet of
+either name stops that export, which names it.
+
+On another computer, open the copy's sheet and give its link, which names that sheet (`gid=` and a
+number). steam-manager takes it only if it is a copy steam-manager made, with its sheet of names
+beside it and the columns every copy has, and the next export reads it first:
+
+```text
+Added the cloud copy Games, whose sheet in Google Sheets the next export reads first.
+```
+
+A name finds one copy whatever its case, and a database or a sheet holds one copy.
+
 ## What a copy holds
 
 Every copy has the columns `appid`, `name`, `tracking_status`, `tracking_status_changed`,
 `custom_lists` and `store_page`, a link to the app's store page; then the preset's columns, by the
 names the report gives them, or the grid's default ones when the preset names none. These are the
-**managed columns**, which steam-manager writes. A row's cover is the app's header image.
+**managed columns**, which steam-manager writes. Every status, in order, and every custom list,
+unused and empty ones included, go with them, so that the copy holds them all. A copy holds at most
+10,000 apps.
 
+In Notion:
+
+- A row's cover is the app's header image.
 - The status is a select, and `custom_lists` a multi-select, as are the other lists of names, such
   as the tags and the languages. Notion takes 100 values in a row; past that they are cut, and the
   export counts the cut.
-- Every status, in order, and every custom list, unused and empty ones included, are the options of
-  those two columns, so that the copy holds them all.
-- Notion refuses a name holding a comma, and takes two names that differ only in case for one, so
-  an export refuses a status or a list named so, and says which.
-- A copy holds at most 10,000 apps, as many as a query in Notion reads.
+- The statuses and lists are the options of those two columns.
 
-Columns you add in Notion are yours: steam-manager never reads them and never writes them. A
-managed column you rename or retype stops the next export or import, which names it, since
-steam-manager wouldn't know where to write or what to read. A column added to the preset appears in the copy at the next export,
-and one taken out of it is removed there; Notion keeps it under *Deleted properties*.
+In Google Sheets:
+
+- The managed columns' names are in row 1, which is frozen. A row shows no image.
+- The sheet of names holds the statuses in column A and the lists in column B. The status column
+  offers the statuses in a dropdown, and `custom_lists` the lists, as chips, several to a cell.
+  Both only warn of a name they don't offer, which an import brings in.
+- The other lists of names, such as the tags, are text, the names joined by a comma and a space.
+- Numbers go as numbers and flags as `TRUE` or `FALSE`; the rest as text, which is never read as a
+  formula: a list named `=1+1` stays that name. A cell holds 50,000 characters; longer text is cut.
+- A row whose managed cells are all empty isn't one of the copy's: a note or a total you type under
+  the data, in your own columns, is never read, removed or imported.
+- The rows are in your order, so sort them as you like. Rows an export adds go at the bottom, under
+  the last row that holds anything.
+
+A comma would split a name in a list, and Notion refuses an option holding one, so an export
+refuses a status or a list named so, and says which; it refuses two names that differ only in case
+too, which an import couldn't tell apart.
+
+Columns you add are yours: steam-manager never reads them and never writes them. A managed column
+you rename, or retype in Notion, stops the next export or import, which names it, since
+steam-manager wouldn't know where to write or what to read. A column added to the preset appears in
+the copy at the next export, at the right end of a sheet, and one taken out of it is removed there:
+Notion keeps it under *Deleted properties*, and a sheet loses it with its cells.
 
 ## Exporting
 
@@ -105,16 +187,17 @@ It adds 2 rows:
   620 Portal 2
 It changes 1 row:
   220 Half-Life 2: tracking_status
-It overwrites 1 edit made in Notion that no import brought in:
+It overwrites 1 edit made in the cloud copy that no import brought in:
   220 Half-Life 2: status playing becomes finished
 Each row added is a block, and a Free Notion workspace holds a limited number of them unless the token is a personal access token; deleting a row gives none back.
 Go ahead? [y/N]
 ```
 
 It names the first ten rows of each kind and counts the rest. It also names the rows it would remove
-that name no app steam-manager knows, such as a row you added in Notion, and a status or list made
-in Notion that it would drop. An answer other than `y` sends nothing, and `--yes` skips the
-question, as a script needs. When nothing changes, it says so and asks nothing:
+that name no app steam-manager knows, such as a row you added in the copy, and a status or list
+made in the copy that it would drop. The line about blocks is Notion's alone. An answer other than
+`y` sends nothing, and `--yes` skips the question, as a script needs. When nothing changes, it says
+so and asks nothing:
 
 ```text
 Nothing changes: 60 rows are as they should be.
@@ -125,12 +208,25 @@ status and list.
 
 Don't edit the copy while an export runs. The export sends what the preview showed, without reading
 the copy again, and only the cells that change: an edit to another cell is kept, but one to a cell
-the export changes is written over. Notion lets a token send 180 requests a minute; 60 rows took
-about 30 seconds.
+the export changes is written over. Notion lets a token send 180 requests a minute, a row each; 60
+rows took about 30 seconds. Google Sheets takes 60 writes a minute, of up to 1,000 rows each.
 
-A row Notion refuses doesn't stop the export, and the summary names it; ten refused in a row stop
-it. The block limit, a token Notion refuses, or a copy it no longer finds, such as one deleted or no
-longer shared, stop it at once, with what to do:
+In Google Sheets, don't sort, insert or delete rows while an export runs either: a row is known
+there by its place. The export reads the sheet again before it writes, and stops, writing nothing
+more, when a row is no longer where the preview found it:
+
+```text
+The export stopped: rows were added, deleted, moved or sorted in the sheet since the preview.
+Export again to send the rest.
+error: rows were added, deleted, moved or sorted in the sheet since the preview: export again
+```
+
+A request the platform refuses doesn't stop the export, and the summary names its rows, the first
+ten of them; ten refused in a row stop it. What no request can get past stops it at once, with what
+to do: in Notion the block limit, a token Notion refuses, or a copy it no longer finds, such as one
+deleted or no longer shared; in Google Sheets a key Google refuses, a spreadsheet no longer shared
+with the service account, the Google Sheets API turned off in its project, or a sheet of the copy
+deleted:
 
 ```text
 Added 12 rows.
@@ -139,8 +235,8 @@ Export again to send the rest.
 error: the Notion workspace has reached its Free plan's block limit: a personal access token isn't held to it: run steam-manager notion keep
 ```
 
-An export that stops, or in which a row failed, ends with code 1. Every row Notion took is in the
-export record, and the next export sends the rest. The statuses, lists and columns that go are
+An export that stops, or in which a row failed, ends with code 1. Every row the platform took is in
+the export record, and the next export sends the rest. The statuses, lists and columns that go are
 dropped only once every row is written, so that no row loses a status meanwhile.
 
 ## Importing
@@ -165,19 +261,19 @@ It skips 1 row:
 Go ahead? [y/N]
 ```
 
-- Only what changed in Notion since the last export or import comes in, as the export record tells. A
-  status changed on both sides since then keeps the one steam-manager has, and the preview names
-  the app. A status that changes is dated the day of the import.
-- A row deleted in Notion clears nothing, and the next export puts it back.
-- A row added in Notion brings its app in, named by its appid, in `appid`, or by its store page's
+- Only what changed in the copy since the last export or import comes in, as the export record
+  tells. A status changed on both sides since then keeps the one steam-manager has, and the preview
+  names the app. A status that changes is dated the day of the import.
+- A row deleted in the copy clears nothing, and the next export puts it back.
+- A row added in the copy brings its app in, named by its appid, in `appid`, or by its store page's
   link, in `store_page`. It only adds: its status, if it has one, and its lists, never clearing
   what the app has. A row with neither has nothing to bring in, and a row naming no app,
   or two, or rows of one app that disagree, are skipped; the preview names them. Apps no sync has
   fetched are counted, and the next sync fetches them, as with `tracking set`.
-- A status or a list Notion offers that steam-manager lacks is created, a status going last.
-  Nothing is renamed, reordered or deleted: a name renamed in Notion comes in as a new one, which
+- A status or a list the copy holds that steam-manager lacks is created, a status going last.
+  Nothing is renamed, reordered or deleted: a name renamed in the copy comes in as a new one, which
   its apps move to, and the old one stays, empty. A status or a list deleted here since the export
-  isn't brought back, and the preview names each app Notion put in it since.
+  isn't brought back, and the preview names each app the copy put in it since.
 - A copy nothing was exported to from this profile, such as one added on another computer,
   replaces the statuses and lists of the apps it holds, as the preview's first line says. That
   import starts the export record, so `cloud list` shows it as the copy's last export.
@@ -187,8 +283,8 @@ says so and asks nothing. The statuses, the lists and the export record change t
 import that fails changes nothing; and the profile is read again once you answer, so a status you
 set meanwhile counts as a change made here. An export or import run in another terminal while you
 answer stops the import, which says to import again: the copy as its preview read it would undo
-what that one did. A copy whose first export hasn't run has no database yet, and nothing to
-import.
+what that one did. A copy whose first export hasn't run has no database or sheet yet, and nothing
+to import.
 
 ## Listing and removing
 
@@ -198,8 +294,8 @@ steam-manager cloud list
 
 ```text
 Games: the preset My games, in Notion, last exported 2026-12-19 18:30:00 UTC
-Wishlist: the preset Friends, in Notion, never exported
+Wishlist: the preset Friends, in Google Sheets, never exported
 ```
 
-`steam-manager cloud remove Games` forgets the copy and its export record. Its database stays in
-Notion, where you can delete it.
+`steam-manager cloud remove Games` forgets the copy and its export record. Its database or sheet
+stays where it is, for you to delete.
