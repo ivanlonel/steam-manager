@@ -1,6 +1,7 @@
 """Add, list and remove a profile's cloud copies, and preview and run exports and imports."""
 
 from contextlib import asynccontextmanager
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from steam_manager.actions.sync import SyncOutcome
@@ -10,8 +11,13 @@ from steam_manager.cloud.importing import apply_import, plan_import, read_mine
 from steam_manager.cloud.model import CloudCopy, CloudError, Platform
 from steam_manager.cloud.notion import Notion
 from steam_manager.cloud.record import drop_record, read_record
+from steam_manager.cloud.sheets import Sheets
 from steam_manager.cloud.wanted import ALWAYS, GAMES, copy_columns, read_wanted
-from steam_manager.credentials import CredentialStoreError, recall_notion_token
+from steam_manager.credentials import (
+    CredentialStoreError,
+    recall_google_key,
+    recall_notion_token,
+)
 from steam_manager.db.reports import reports
 from steam_manager.organize.common import UserDataError, clean_name, seen_name, unknown_apps
 from steam_manager.presets import find_preset
@@ -19,7 +25,7 @@ from steam_manager.profiles import keep_copy, open_profile, read_settings
 from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Mapping
+    from collections.abc import AsyncGenerator, Callable, Mapping
     from datetime import date, datetime
     from pathlib import Path
 
@@ -30,6 +36,7 @@ if TYPE_CHECKING:
     from steam_manager.cloud.record import Record
     from steam_manager.profiles import OpenProfile, Settings
     from steam_manager.sync import Progress
+    from steam_manager.transport import Transport
 
 __all__ = [
     "ADAPTERS",
@@ -44,7 +51,9 @@ __all__ = [
 ]
 
 
-ADAPTERS: Final[Mapping[Platform, type[Adapter]]] = frozendict({Platform.NOTION: Notion})
+ADAPTERS: Final[Mapping[Platform, type[Adapter]]] = frozendict(
+    {Platform.NOTION: Notion, Platform.SHEETS: Sheets}
+)
 """The adapter of each platform."""
 
 
@@ -60,6 +69,32 @@ def find_copy(settings: Settings, name: str) -> tuple[str, CloudCopy]:
     return find_preset(settings.cloud_copies, name, report="the profile", what="cloud copy")
 
 
+def _reach(context: Context, steamid: int, platform: Platform) -> Callable[[Transport], Adapter]:
+    """
+    Recall what a profile keeps to reach a platform.
+
+    :param context: What the action runs with.
+    :param steamid: The profile's SteamID64.
+    :param platform: The platform.
+    :return: What makes its adapter, given a transport.
+    :raise CloudError: When nothing is kept to reach it, or the store can't be read.
+    """
+    try:
+        if platform is Platform.SHEETS:
+            if (key := recall_google_key(context.credentials(), steamid)) is not None:
+                return partial(Sheets, key=key, now=context.now)
+            message = f"no Google service account key is kept for {steamid}"
+            advice = "run steam-manager google keep <key file>"
+        else:
+            if (token := recall_notion_token(context.credentials(), steamid)) is not None:
+                return partial(Notion, token=token)
+            message = f"no Notion token is kept for {steamid}"
+            advice = "run steam-manager notion keep"
+    except CredentialStoreError as error:
+        raise CloudError(str(error)) from error
+    raise CloudError(message, advice=advice)
+
+
 @asynccontextmanager
 async def _cloud(context: Context, steamid: int, platform: Platform) -> AsyncGenerator[Adapter]:
     """
@@ -72,19 +107,12 @@ async def _cloud(context: Context, steamid: int, platform: Platform) -> AsyncGen
     :raise CloudError: When nothing is kept to reach it, the store can't be read, or it doesn't
         answer.
     """
-    title = ADAPTERS[platform].title
-    try:
-        token = recall_notion_token(context.credentials(), steamid)
-    except CredentialStoreError as error:
-        raise CloudError(str(error)) from error
-    if token is None:
-        message = f"no Notion token is kept for {steamid}"
-        raise CloudError(message, advice="run steam-manager notion keep")
+    reach = _reach(context, steamid, platform)
     try:
         async with context.connect() as transport:
-            yield Notion(transport, token)
+            yield reach(transport)
     except FetchError as error:
-        message = f"{title} didn't answer ({error})"
+        message = f"{ADAPTERS[platform].title} didn't answer ({error})"
         raise CloudError(message) from error
 
 
@@ -114,10 +142,7 @@ def _managed(
         message = (
             f"the {cloud.holder} isn't a cloud copy steam-manager made: {'; '.join(problems)}"
         )
-        advice = (
-            "give the link of a page instead, under which the first export creates its database"
-        )
-        raise CloudError(message, advice=advice)
+        raise CloudError(message, advice=cloud.instead)
     report = reports(home_country=settings.home_country)[GAMES]
     with open_profile(folder, skip_load=True) as opened:
         columns, _ = copy_columns(opened.engine, report, grid_presets(settings, GAMES)[preset])
@@ -173,9 +198,7 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
     )
     keep_copy(folder, name, copy)
     if held is None:
-        return (
-            f"Added the cloud copy {name}: its first export creates its database under the page."
-        )
+        return f"Added the cloud copy {name}: {cloud.starts}."
     return (
         f"Added the cloud copy {name}, whose {cloud.holder} in {cloud.title} the next export "
         "reads first."

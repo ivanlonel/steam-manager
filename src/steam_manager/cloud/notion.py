@@ -266,6 +266,12 @@ class Notion:
     """What holds a copy's rows."""
     creates: ClassVar[str] = "It creates the database, with {columns} columns, under the page."
     """The preview's line for a first export."""
+    starts: ClassVar[str] = "its first export creates its database under the page"
+    """What a copy added for a page gets."""
+    instead: ClassVar[str] = (
+        "give the link of a page instead, under which the first export creates its database"
+    )
+    """What to give instead of the link of another tool's database."""
     on_adding: ClassVar[str] = (
         "Each row added is a block, and a Free Notion workspace holds a limited number of them "
         "unless the token is a personal access token; deleting a row gives none back."

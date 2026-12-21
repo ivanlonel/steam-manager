@@ -392,6 +392,13 @@ class Sheets:
         "It adds the sheet, with {columns} columns, and the sheet of its names to the spreadsheet."
     )
     """The preview's line for a first export."""
+    starts: ClassVar[str] = "its first export adds its sheet to the spreadsheet"
+    """What a copy added for a spreadsheet gets."""
+    instead: ClassVar[str] = (
+        "give the link of another sheet of the spreadsheet instead, and the first export adds the "
+        "copy's own"
+    )
+    """What to give instead of the link of a sheet steam-manager didn't make."""
     on_adding: ClassVar[str] = ""
     """Nothing to say of the rows it adds."""
     on_dropping: ClassVar[str] = ""

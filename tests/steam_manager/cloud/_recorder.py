@@ -17,6 +17,8 @@ class Recorder:
     title: ClassVar[str] = "Elsewhere"
     holder: ClassVar[str] = "table"
     creates: ClassVar[str] = "It creates the table, with {columns} columns."
+    starts: ClassVar[str] = "its first export creates its table"
+    instead: ClassVar[str] = "give another link"
     on_adding: ClassVar[str] = ""
     on_dropping: ClassVar[str] = ""
     batch: ClassVar[int] = 2

@@ -8,7 +8,7 @@ import pytest
 from steam_manager.actions.cloud import list_copies, preview_export, run_export
 from steam_manager.cloud.model import LISTS, STATUS, CloudCopy, CloudError, Names, Platform, Row
 from steam_manager.cloud.wanted import ALWAYS, STORE_PAGE
-from steam_manager.credentials import NOTION_SERVICE, remember_notion_token
+from steam_manager.credentials import GOOGLE_SERVICE, NOTION_SERVICE, remember_notion_token
 from steam_manager.organize import statuses
 from steam_manager.presets import GridPreset
 from steam_manager.profiles import keep_copy, open_profile, read_settings, save_settings
@@ -17,6 +17,7 @@ from tests._fakes import LockedServiceStore
 from tests.steam_manager._accounts import GABEN, NOW, fake_context
 from tests.steam_manager._database import portal_profile
 from tests.steam_manager.cloud._notion import PAGE, FakeNotion
+from tests.steam_manager.cloud._sheets import SPREADSHEET, FakeSheets
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -143,6 +144,25 @@ def test_a_store_that_cant_be_read_is_a_cloud_error(tmp_path: Path) -> None:
         pytest.raises(CloudError, match=r"credential store failed \(KeyringLocked\)"),
     ):
         asyncio.run(preview_export(context, opened, "Games"))
+
+
+def test_a_google_store_that_cant_be_read_is_a_cloud_error(tmp_path: Path) -> None:
+    """A locked store stops the preview of a copy in Google Sheets with its own words too."""
+    folder = portal_profile(tmp_path, GABEN)
+    store = LockedServiceStore(GOOGLE_SERVICE)
+    portal_copy(folder, store)
+    keep_copy(
+        folder, "Games", CloudCopy(platform=Platform.SHEETS, target=SPREADSHEET, preset="Portal")
+    )
+    fake = FakeSheets()
+
+    with (
+        open_profile(folder, skip_load=True) as opened,
+        pytest.raises(CloudError, match=r"credential store failed \(KeyringLocked\)"),
+    ):
+        asyncio.run(preview_export(fake_context(tmp_path, fake, store), opened, "Games"))
+
+    assert not fake.asked
 
 
 def test_notion_not_answering_is_a_cloud_error(tmp_path: Path, store: MemoryStore) -> None:
