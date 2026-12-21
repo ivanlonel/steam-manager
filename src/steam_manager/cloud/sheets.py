@@ -457,13 +457,14 @@ class Sheets:
         :param kind: What its column holds.
         :param value: The value.
         :return: It: an empty text as none, cut to what a cell holds, an unknown flag as no, and
-            names without commas, which would split them, each once, every one.
+            names without commas, which would split them, and without the spaces around them,
+            which a cell's names lose, each once, every one.
         """
         if kind is CellKind.FLAG:
             return bool(value)
         if kind is CellKind.NAMES:
-            named = (name.replace(",", ";") for name in cast("tuple[str, ...]", value) if name)
-            return tuple(dict.fromkeys(named))
+            named = (name.strip().replace(",", ";") for name in cast("tuple[str, ...]", value))
+            return tuple(dict.fromkeys(name for name in named if name))
         if isinstance(value, str):
             return value[:MOST_TEXT] or None
         return value
