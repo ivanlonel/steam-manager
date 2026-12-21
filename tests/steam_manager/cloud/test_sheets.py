@@ -730,7 +730,7 @@ def test_rows_after_a_shape_land_under_its_columns() -> None:
     async def write(sheets: Sheets) -> None:
         await sheets.add_rows(TABLE, [Row(400, cells | {"appid": 400}, None)], COLUMNS)
         await sheets.shape(TABLE, add=(genres,), names=NAMES)
-        more = cells | {"appid": 70, "genres": ("Action",)}
+        more: dict[str, Value] = cells | {"appid": 70, "genres": ("Action",)}
         await sheets.add_rows(TABLE, [Row(70, more, None)], (*COLUMNS, genres))
 
     asking(fake, write)
