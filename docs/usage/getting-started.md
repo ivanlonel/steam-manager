@@ -86,9 +86,8 @@ wishlist             -              1  2026-12-01 03:20 UTC      0
 
 ## Export a report
 
-A **report** is a ready-made table: `v_wishlist` for your wishlist, `v_games` for every app with
-review totals or on one of your lists, whose presets keep one list each, and `v_app_scores` for
-each app's review scores. Export
+A **report** is a ready-made table: `v_wishlist` for your wishlist, `v_games` for every app the store
+described or on one of your lists, whose presets keep one list each. Export
 one as CSV:
 
 ```text

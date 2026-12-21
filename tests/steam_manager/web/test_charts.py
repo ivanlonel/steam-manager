@@ -76,7 +76,7 @@ def test_chart_page_loads_chartjs(client: TestClient) -> None:
 
 def test_chart_page_draws_a_bar_chart(client: TestClient) -> None:
     """A bar chart's figures reach the script and the Data table, and the canvas names them."""
-    answer = client.get(CHART, params={"kind": "bar", "x": "name"})
+    answer = client.get(CHART, params={"kind": "bar", "x": "name", "where": "appid = 620"})
 
     config = chart_config(answer.text)
     assert answer.status_code == 200
@@ -88,7 +88,8 @@ def test_chart_page_draws_a_bar_chart(client: TestClient) -> None:
 
 def test_chart_caption_says_what_was_left_out(client: TestClient) -> None:
     """A row with no number to place is counted under the chart."""
-    page = client.get(CHART, params={"kind": "histogram", "x": "itad_best_cut"}).text
+    asked = {"kind": "histogram", "x": "itad_best_cut", "where": "appid = 620"}
+    page = client.get(CHART, params=asked).text
 
     assert found_text(_CAPTION, page) == "1 row; 1 left out: no number in itad_best_cut"
 

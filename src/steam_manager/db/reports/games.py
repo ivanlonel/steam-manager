@@ -1,4 +1,4 @@
-"""The games report: every rated and every account app, with its scores, price and lists."""
+"""The games report: every app the store or the account knows, with all that is known of it."""
 
 from typing import TYPE_CHECKING, Any, Final
 
@@ -39,6 +39,7 @@ from steam_manager.db.reports.store_columns import (
     wishlist_categories,
 )
 from steam_manager.db.schema.account import AppliedTag, FollowedApp, IgnoredApp, WishlistItem
+from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import AppLanguage, AppTag
 from steam_manager.db.schema.igdb import IgdbApp
@@ -48,7 +49,6 @@ from steam_manager.db.schema.lookups import Language, Tag
 from steam_manager.db.schema.reviews import (
     AppReviewHistogram,
     AppReviewSummary,
-    AppReviewTotal,
     ReviewHistory,
 )
 
@@ -196,7 +196,7 @@ def _play_times(library: type[OwnedGame]) -> dict[str, SQLColumnExpression[Any]]
 
 def games(home_country: str) -> Report:
     """
-    Build the games report: one row per app with review totals or of the account's, by appid.
+    Build the games report: one row per app the store described or of the account's, by appid.
 
     The notebook's columns come first, then every column of each table holding one row per app,
     the short texts but not the BBCode ones, then its tags, the user's own among them, genres,
@@ -211,8 +211,9 @@ def games(home_country: str) -> Report:
     :return: The query behind ``v_games``.
     """
     # One flat UNION: through UNION ALL the grid's first page took 278 ms instead of none, and
-    # read from ``app`` the report would miss the apps no sync has fetched (measured 2026-12-17).
-    appid = union(select(AppReviewTotal.appid), *ACCOUNT_SELECTS).subquery("d").c.appid
+    # read from ``app`` alone the report would miss the apps no sync has fetched (measured
+    # 2026-12-17).
+    appid = union(select(App.appid), *ACCOUNT_SELECTS).subquery("d").c.appid
     store = Store.aliases()
     totals, app, summary = store.totals, store.app, store.filtered
     best, offer, price = store.best, store.offer, store.price

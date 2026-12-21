@@ -252,7 +252,7 @@ def test_more_apps_than_the_platform_holds_are_refused(games: Engine) -> None:
     [
         (GridPreset(where="nope = 1"), "no such column: nope"),
         (GridPreset(where='"nope" = 1'), 'no such column: "nope"'),
-        (GridPreset(order="nope"), "no such column: nope"),
+        (GridPreset(where="appid = 620", order="nope"), "no such column: nope"),
     ],
 )
 def test_a_presets_sql_that_fails_says_why(

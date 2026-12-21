@@ -23,8 +23,8 @@ Signed in.
 It knows only the apps a sync has read for them ([Syncing](sync.md#steps)). Signed in.
 
 `v_games`
-: Every app with review totals, and every app on one of the account's lists or organized by you, even
-one the store no longer describes: its type, whether the store lists it, its reviews and scores,
+: Every app the database knows from the store, with reviews or without, and every app on one of the
+account's lists or organized by you, even one the store no longer describes: its type, whether the store lists it, its reviews and scores,
 its price, its release date, whether it is on the wishlist, owned, ignored or followed, and its
 tracking status and custom lists. Then every column the database holds once per app: its store
 data, its short texts (not the long descriptions, which its page in the web interface shows), its
@@ -41,9 +41,6 @@ store, and why; *Followed*, the apps it follows; and *Tracked*, the apps you gav
 or put in a custom list, those no sync has fetched yet included. Open one from the web
 interface's **Preset** menu ([Presets](web.md#presets)), or export it with
 `export v_games --preset Owned`.
-
-`v_app_scores`
-: Every app's review summary, totals and scores.
 
 `v_steam_writes`
 : Every change to the account's lists sent to Steam through steam-manager, newest first, with its

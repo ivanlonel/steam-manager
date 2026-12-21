@@ -42,9 +42,11 @@ def test_store_categories_lists_internal_names(tmp_path: Path) -> None:
     """An app's store categories are one JSON list of their internal names, in id order."""
     rows = report_view(tmp_path, "v_games", FULL_GAME).rows
 
-    assert [row["store_categories"] for row in rows] == [
-        None,
-        '["SinglePlayer","FullControllerSupport"]',
+    assert [
+        (row["appid"], row["store_categories"]) for row in rows if row["appid"] in {70, 620}
+    ] == [
+        (70, None),
+        (620, '["SinglePlayer","FullControllerSupport"]'),
     ]
 
 

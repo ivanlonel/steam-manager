@@ -2232,7 +2232,8 @@ The owner's decisions of 2026-12-15 (milestone 3, part 6):
 The owner's decisions of 2026-12-17 ([Presets](#presets)), by which `v_games` can stand in for the account's lists:
 
 - It lists every **account app**, with review totals or without, such as one the store no longer describes or no sync has
-  fetched. One without a name in the store takes the one its library gives. `review_count` is blank,
+  fetched. Since 2026-12-21 it lists every app the store described too, those without review totals and on no list
+  included, and so replaces `v_app_scores`, whose figures it holds; `create_views` drops that view (owner's call). One without a name in the store takes the one its library gives. `review_count` is blank,
   not 0, where there are no totals.
 - After the languages come the facts only the lists had, each with its values: `wishlist_categories`, `hist_positive`,
   `hist_negative`, `active_discounts`, `publishers`, `developers`, `franchises`, `manufacturers`, `demos`,

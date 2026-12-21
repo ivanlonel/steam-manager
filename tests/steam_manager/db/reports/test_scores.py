@@ -1,4 +1,4 @@
-"""Tests for the app scores report, compared with the notebook's view."""
+"""Tests for the review scores every report shows, compared with the notebook's views."""
 
 from typing import TYPE_CHECKING, Final
 
@@ -111,24 +111,25 @@ UNRATED: Final[Sample] = {
 """A catalog where no app has a review."""
 
 
-def test_app_scores_has_the_notebooks_columns(tmp_path: Path) -> None:
-    """The report keeps the notebook's columns, names and order."""
-    ours = report_view(tmp_path, "v_app_scores", {})
+def test_games_matches_the_notebooks_app_scores_on_the_same_rows(tmp_path: Path) -> None:
+    """
+    Labels, totals, both averages and the history sums come out as the notebook's app scores.
 
-    assert ours.columns == notebook_view("v_app_scores", {}).columns
+    ``v_games`` replaced the notebook's ``v_app_scores``. It blanks ``percent_positive`` where an
+    app has no reviews, which the notebook showed as 0.
+    """
+    expected = [
+        {**row, "percent_positive": None} if row["review_count"] == 0 else row
+        for row in notebook_view("v_app_scores", SCORED).rows
+    ]
 
-
-def test_app_scores_matches_the_notebook_on_the_same_rows(tmp_path: Path) -> None:
-    """Labels, totals, both averages and the history sums come out as the notebook's."""
-    expected = notebook_view("v_app_scores", SCORED).rows
-
-    assert mismatches(expected, report_view(tmp_path, "v_app_scores", SCORED).rows) == []
+    assert mismatches(expected, report_view(tmp_path, "v_games", SCORED).rows) == []
     assert expected[0]["bayes_avg"] is not None
 
 
 def test_no_rated_apps_gives_blank_scores(tmp_path: Path) -> None:
     """With no review anywhere, the prior and every score are blank rather than an error."""
-    (row,) = report_view(tmp_path, "v_app_scores", UNRATED).rows
+    (row,) = report_view(tmp_path, "v_games", UNRATED).rows
 
     assert (row["avg_rating"], row["bayes_avg"], row["wilson_score"]) == (None, None, None)
 

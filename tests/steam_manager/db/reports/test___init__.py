@@ -2,7 +2,7 @@
 
 import sqlite3
 from contextlib import closing
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 from sqlalchemy import URL, Engine, create_engine, event, inspect, text
@@ -14,6 +14,9 @@ from steam_manager.db.user_schema import upgrade_user_tables
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+RETIRED_VIEWS: Final = ("v_owned", "v_ignored", "v_followed", "v_tracked", "v_app_scores")
+"""Every report a release retired, written out so that the test doesn't read the list it checks."""
 
 
 def test_every_report_becomes_a_view(tmp_path: Path) -> None:
@@ -36,14 +39,14 @@ def test_views_are_replaced_and_others_kept(tmp_path: Path) -> None:
     SteamBase.metadata.create_all(engine)
     upgrade_user_tables(engine)
     with engine.begin() as connection:
-        connection.exec_driver_sql("CREATE VIEW v_app_scores AS SELECT 1 AS appid")
+        connection.exec_driver_sql("CREATE VIEW v_games AS SELECT 1 AS appid")
         connection.exec_driver_sql("CREATE VIEW v_mine AS SELECT appid FROM app")
 
     create_views(engine, home_country="BR")
 
     with engine.connect() as connection:
         found = inspect(connection)
-        scores = [column["name"] for column in found.get_columns("v_app_scores")]
+        scores = [column["name"] for column in found.get_columns("v_games")]
         views = set(found.get_view_names())
     engine.dispose()
     assert "bayes_avg" in scores
@@ -51,13 +54,13 @@ def test_views_are_replaced_and_others_kept(tmp_path: Path) -> None:
 
 
 def test_the_retired_reports_views_go_and_the_users_stay(tmp_path: Path) -> None:
-    """The views of v_owned, v_ignored, v_followed and v_tracked go; the user's own view stays."""
+    """The views of the retired reports go; the user's own view stays."""
     engine = open_database(tmp_path / "steam.sqlite")
     SteamBase.metadata.create_all(engine)
     upgrade_user_tables(engine)
     create_views(engine, home_country="BR")
     with engine.begin() as connection:
-        for name in ("v_owned", "v_ignored", "v_followed", "v_tracked", "v_mine"):
+        for name in (*RETIRED_VIEWS, "v_mine"):
             connection.exec_driver_sql(f"CREATE VIEW IF NOT EXISTS {name} AS SELECT 1 AS appid")
 
     create_views(engine, home_country="BR")
@@ -65,7 +68,7 @@ def test_the_retired_reports_views_go_and_the_users_stay(tmp_path: Path) -> None
     with engine.connect() as connection:
         views = set(inspect(connection).get_view_names())
     engine.dispose()
-    assert not views & {"v_owned", "v_ignored", "v_followed", "v_tracked"}
+    assert not views & set(RETIRED_VIEWS)
     assert views == {*reports(home_country="BR"), "v_mine"}
 
 

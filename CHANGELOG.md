@@ -15,11 +15,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Reports: `genres` is a JSON array of the names, as every other list is, instead of the names joined by a comma and a space. A filter written for the old text, such as one a preset or a bookmarked address keeps, no longer matches: choose the genre in the header filter again.
+- Reports: `v_games` lists every app the store described, also those without review totals that are on none of the account's lists.
 - `export --preset` takes a column the preset names in any case, as the report spells it, and each column once. A preset none of whose columns the report still has is refused, rather than exporting every column. `export` with an unknown table and a preset names the table, not the preset.
 - A settings file edited by hand that holds two presets of one grid whose names differ only in case or spacing, or a grid preset named as one steam-manager brings, is refused with both names: one of each pair could be listed but never opened.
 - The tag commands, and the browser's tag runs, go a hundred apps at a time: they read those apps' pages, send their votes and read the pages again before the next hundred, so a run Steam refuses ends within minutes instead of after hours of reading pages.
 - `wishlist rank --preset` with a name no ranking has says that there is no such ranking, rather than no such preset.
 - Web interface: a ranking preset can be saved for `v_wishlist` alone, the one report a page ranks.
+
+### Removed
+
+- Reports: `v_app_scores`, whose every column `v_games` holds. Opening a profile drops its view.
 
 ### Fixed
 

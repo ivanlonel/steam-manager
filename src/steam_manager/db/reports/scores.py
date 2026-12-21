@@ -1,10 +1,10 @@
 """
-The review scores every report shows, and the app scores report.
+The review scores every report shows.
 
 The Bayes average and the Wilson lower bound come from an app's positive and negative totals,
 with the prior taken from every rated app. Each report writes them out on its own totals
-instead of joining :func:`app_scores`: joining a view like it makes SQLite scan it once per
-row, which the notebooks measured at about 25 ms a row.
+instead of joining a view of scores: joining a view makes SQLite scan it once per row, which the
+notebooks measured at about 25 ms a row.
 """
 
 from typing import TYPE_CHECKING, Any, Final
@@ -20,7 +20,6 @@ from sqlalchemy import (
     Select,
     String,
     Text,
-    and_,
     case,
     cast,
     func,
@@ -31,7 +30,6 @@ from sqlalchemy import (
 from sqlalchemy.orm import aliased
 lazy from sqlalchemy import SQLColumnExpression
 
-from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.base import Flag
 from steam_manager.db.schema.lookups import ReviewScore
 from steam_manager.db.schema.reviews import AppReviewSummary, AppReviewTotal, ReviewHistory
@@ -43,7 +41,6 @@ __all__ = [
     "Columns",
     "Report",
     "Z",
-    "app_scores",
     "history_total",
     "labelled",
     "merged",
@@ -201,35 +198,4 @@ def history_total(
         select(func.sum(column))
         .where(ReviewHistory.appid == appid, ReviewHistory.is_recent.is_(False))
         .scalar_subquery()
-    )
-
-
-def app_scores() -> Report:
-    """
-    Build the app scores report: every app's review summary, totals and scores.
-
-    :return: The query behind ``v_app_scores``.
-    """
-    app = aliased(App, name="n")
-    summary = aliased(AppReviewSummary, name="f")
-    totals = aliased(AppReviewTotal, name="s")
-    columns: Columns = {
-        "appid": app.appid,
-        "name": app.name,
-        "review_count": summary.review_count,
-        "percent_positive": summary.percent_positive,
-        "review_score": summary.review_score,
-        "review_score_label": score_label(summary),
-        "positive": totals.positive,
-        "negative": totals.negative,
-        "counts_exact": totals.counts_exact,
-        **scores(totals),
-        "hist_positive": history_total(ReviewHistory.recommendations_up, app.appid),
-        "hist_negative": history_total(ReviewHistory.recommendations_down, app.appid),
-    }
-    return (
-        select(*labelled(columns))
-        .select_from(app)
-        .outerjoin(summary, and_(summary.appid == app.appid, summary.scope == "filtered"))
-        .outerjoin(totals, totals.appid == app.appid)
     )
