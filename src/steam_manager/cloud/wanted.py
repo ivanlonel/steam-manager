@@ -12,7 +12,6 @@ from sqlalchemy.sql.functions import coalesce
 from steam_manager.browse.app_page import header_url
 from steam_manager.browse.grid import (
     DEFAULT_COLUMNS,
-    LIST_COLUMNS,
     ColumnKind,
     count_rows,
     grid_columns,
@@ -117,10 +116,9 @@ def _value(column: Column, raw: Any) -> Value:  # noqa: ANN401  # what SQLite gi
     :return: The value.
     """
     if column.kind is CellKind.NAMES:
-        separator = LIST_COLUMNS[column.name]
         if not raw:
             return ()
-        names = json.loads(raw) if separator is None else raw.split(separator)
+        names = json.loads(raw)
         # A store category Steam lists without naming it comes as null.
         return tuple(name for name in names if isinstance(name, str) and name)
     if raw is None or column.kind is CellKind.NUMBER:

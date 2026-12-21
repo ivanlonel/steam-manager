@@ -129,8 +129,9 @@ def lists_fixture(tmp_path: Path) -> Generator[Engine]:
             "CREATE TABLE l (n INTEGER PRIMARY KEY, custom_lists TEXT, genres TEXT)"
         )
         connection.exec_driver_sql(
-            "INSERT INTO l VALUES (1, '[\"Co-op\", \"Later\"]', 'Action, Indie'),"
-            " (2, '[\"Later\"]', 'Action'), (3, NULL, NULL), (4, '[]', 'Casual, Action RPG')"
+            'INSERT INTO l VALUES (1, \'["Co-op", "Later"]\', \'["Action", "Indie"]\'),'
+            " (2, '[\"Later\"]', '[\"Action\"]'), (3, NULL, NULL),"
+            " (4, '[]', '[\"Casual\", \"Action RPG\"]')"
         )
     made.dispose()
     engine = open_reader(path)
@@ -535,7 +536,7 @@ OWNED = GridColumn("owned", ColumnKind.FLAG)
         (
             GridColumn("genres", ColumnKind.LIST),
             "Action",
-            "', ' || \"genres\" || ', ' LIKE '%, Action, %' ESCAPE '\\'",
+            "EXISTS (SELECT 1 FROM json_each(\"genres\") WHERE value = 'Action')",
         ),
     ],
 )
@@ -583,7 +584,7 @@ def test_column_filter_runs(reader: Engine, lists: Engine) -> None:
 
 
 def test_list_values(lists: Engine) -> None:
-    """A list column offers each name it holds once, sorted; joined text is split."""
+    """A list column offers each name it holds once, sorted."""
     assert list_values(lists, "l", "custom_lists") == ["Co-op", "Later"]
     assert list_values(lists, "l", "genres") == ["Action", "Action RPG", "Casual", "Indie"]
 
@@ -622,7 +623,7 @@ def test_list_values_stops_at_the_limit(tmp_path: Path, monkeypatch: pytest.Monk
     engine = made_reader(
         tmp_path,
         "CREATE VIEW endless AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c)"
-        " SELECT 'Action' AS genres FROM c",
+        " SELECT '[\"Action\"]' AS genres FROM c",
     )
 
     with pytest.raises(QueryError, match=r"longer than 0\.2 s"):

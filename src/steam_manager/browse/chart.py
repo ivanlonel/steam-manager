@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy.exc import DBAPIError
 
 from steam_manager.browse.grid import (
-    LIST_COLUMNS,
     QUERY_SECONDS,
     ColumnKind,
     check_name,
@@ -343,19 +342,6 @@ def _measured(ask: ChartAsk) -> str:
     return f"{ask.measure}({_measured_y(ask)})"
 
 
-def _json_array(column: str, separator: str) -> str:
-    """
-    Write a column of names joined by a separator as a JSON array, for ``json_each``.
-
-    ``json_quote`` escapes the names first; no escape it writes holds the separator.
-
-    :param column: The column, quoted.
-    :param separator: What joins its names.
-    :return: The expression; ``[null]`` for a NULL column, which counts as blank.
-    """
-    return f"""'[' || replace(json_quote({column}), '{separator}', '","') || ']'"""
-
-
 def _bars(
     connection: Connection, base: str, ask: ChartAsk, kind: ColumnKind
 ) -> tuple[list[str], list[float | None], int, int]:
@@ -372,9 +358,7 @@ def _bars(
     x = f"g.{quote_name(ask.x)}"
     joined = ""
     if kind is ColumnKind.LIST:
-        separator = LIST_COLUMNS[ask.x]
-        array = x if separator is None else _json_array(x, separator)
-        joined = f" LEFT JOIN json_each({array}) AS j"  # an empty list keeps its row, blank
+        joined = f" LEFT JOIN json_each({x}) AS j"  # an empty list keeps its row, blank
         label = "NULLIF(j.value, '')"
     elif kind is ColumnKind.FLAG:
         label = f"CASE WHEN {x} THEN 'yes' ELSE 'no' END"  # blank reads as no

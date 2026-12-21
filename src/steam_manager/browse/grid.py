@@ -80,20 +80,20 @@ EVERY_ROW: Final = 0
 """The page size that reads every row the filter keeps, which the grid offers as All."""
 DEFAULT_PAGE_SIZE: Final = 100
 """The rows a page holds until the user chooses."""
-LIST_COLUMNS: Final[Mapping[str, str | None]] = MappingProxyType(
+LIST_COLUMNS: Final = frozenset(
     {
-        "store_categories": None,
-        "custom_lists": None,
-        "wishlist_categories": None,
-        "genres": ", ",
-        "tags": None,
-        "applied_tags": None,
-        "interface_languages": None,
-        "full_audio_languages": None,
-        "subtitle_languages": None,
+        "applied_tags",
+        "custom_lists",
+        "full_audio_languages",
+        "genres",
+        "interface_languages",
+        "store_categories",
+        "subtitle_languages",
+        "tags",
+        "wishlist_categories",
     }
 )
-"""The report columns holding a list: a JSON array (``None``), or text joined by a separator."""
+"""The report columns holding a list, each a JSON array of names."""
 
 _TAIL: Final = (
     "type",
@@ -710,10 +710,6 @@ def column_filter(column: GridColumn, value: str) -> str:
         case ColumnKind.NUMBER:
             message = f"the filter on {column.name} takes a number, such as 5 or >= 1000"
             raise FragmentError(message)
-        case ColumnKind.LIST if (separator := LIST_COLUMNS.get(column.name)) is not None:
-            padded = _literal(separator)
-            pattern = _contains(f"{separator}{value}{separator}")
-            return f"{padded} || {name} || {padded} LIKE {pattern} ESCAPE '\\'"
         case ColumnKind.LIST:
             return f"EXISTS (SELECT 1 FROM json_each({name}) WHERE value = {_literal(value)})"  # noqa: S608  # name quoted, text escaped
         case _ if operator:
@@ -738,21 +734,14 @@ def list_values(engine: Engine, name: str, column: str) -> list[str]:
         raise QueryError(message)
     check_name(engine, name)
     _check_columns(engine, name, [column])
-    separator = LIST_COLUMNS[column]
     source, quoted = quote_name(name), quote_name(column)
-    if separator is None:
-        query = f"SELECT DISTINCT value FROM {source} AS t, json_each(t.{quoted})"  # noqa: S608  # names quoted and checked
-    else:
-        query = f"SELECT DISTINCT {quoted} FROM {source} WHERE {quoted} IS NOT NULL"  # noqa: S608  # names quoted and checked
+    query = f"SELECT DISTINCT value FROM {source} AS t, json_each(t.{quoted})"  # noqa: S608  # names quoted and checked
     with engine.connect() as connection, guarded(connection, seconds=QUERY_SECONDS):
         try:
             found = connection.exec_driver_sql(query).scalars().all()
         except DBAPIError as error:
             raise query_error(error, QUERY_SECONDS) from error
-    names = (
-        found if separator is None else [part for text in found for part in text.split(separator)]
-    )
-    return sorted({str(each) for each in names if each not in {None, ""}})
+    return sorted({str(each) for each in found if each not in {None, ""}})
 
 
 def sorted_appids(

@@ -496,14 +496,13 @@ def genres(app: type[App]) -> ColumnElement[Any]:
     lists, as the store page does: shown by their ids, they meant nothing.
 
     :param app: The app's alias.
-    :return: The names, comma-separated.
+    :return: One JSON array, blank when the app has no genre with a name.
     """
-    # group_concat skips a NULL, so a genre without a name drops out.
-    name = aggregate_order_by(func.group_concat(Genre.name, ", ", type_=Text), AppGenre.position)
+    names = aggregate_order_by(func.json_group_array(Genre.name), AppGenre.position)
     return (
-        select(name)
+        select(func.nullif(names, "[]", type_=Text))
         .select_from(join(AppGenre, Genre, AppGenre.genreid == Genre.genreid))
-        .where(AppGenre.appid == app.appid)
+        .where(AppGenre.appid == app.appid, Genre.name.is_not(None))
         .scalar_subquery()
     )
 

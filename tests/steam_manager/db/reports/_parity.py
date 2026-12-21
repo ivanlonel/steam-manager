@@ -1,5 +1,6 @@
 """Build the notebook's views and the reports on the same rows, and compare what they show."""
 
+import json
 import math
 import sqlite3
 from contextlib import closing
@@ -38,14 +39,21 @@ class View(NamedTuple):
 
 def notebook_view(view: str, sample: Sample) -> View:
     """
-    Read one of the notebook's views, over *sample*.
+    Read one of the notebook's views, over *sample*, with ``genres`` as the reports list it.
+
+    The notebook joined the genre names with a comma and a space; the reports write a JSON array,
+    as they do every other list.
 
     :param view: The view.
     :param sample: The rows its tables hold.
     :return: What it shows.
     """
     with closing(_notebook(sample)) as connection:
-        return _read(connection, view)
+        shown = _read(connection, view)
+    for row in shown.rows:
+        if isinstance(joined := row.get("genres"), str):
+            row["genres"] = json.dumps(joined.split(", "), separators=(",", ":"))
+    return shown
 
 
 def report_view(folder: Path, view: str, sample: Sample, *, home_country: str = "BR") -> View:

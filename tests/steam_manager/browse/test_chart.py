@@ -37,10 +37,11 @@ TABLE = (
 """The test grid: a plain table, loosely typed as views are."""
 ROWS = (
     "INSERT INTO t VALUES"
-    " (1, 'A', 'game', '[\"x\",\"y\"]', 'Action, Indie', 0.0, 3, '2020-05-01', 1577836800, 1),"
-    " (2, 'B', 'game', '[\"x\"]', 'Indie', 4.9, 1, '2022-01-15', NULL, 0),"
+    " (1, 'A', 'game', '[\"x\",\"y\"]', '[\"Action\",\"Indie\"]', 0.0, 3, '2020-05-01',"
+    " 1577836800, 1),"
+    " (2, 'B', 'game', '[\"x\"]', '[\"Indie\"]', 4.9, 1, '2022-01-15', NULL, 0),"
     " (3, 'C', 'dlc', '[]', NULL, 5.0, 2, 'soon', NULL, NULL),"
-    " (4, 'D', NULL, NULL, 'Indie', 100.0, NULL, NULL, NULL, 1)"
+    " (4, 'D', NULL, NULL, '[\"Indie\"]', 100.0, NULL, NULL, NULL, 1)"
 )
 """Its four rows."""
 
@@ -90,8 +91,8 @@ def test_bar_counts_each_name_of_a_list(reader: Engine) -> None:
     assert (drawn.labels, drawn.values) == (["(blank)", "x", "y"], [2, 2, 1])
 
 
-def test_bar_splits_genres_on_their_separator(reader: Engine) -> None:
-    """Genres, joined by a comma and a space, count each one."""
+def test_bar_counts_each_genre(reader: Engine) -> None:
+    """Genres, a JSON list as the other lists are, count each one."""
     drawn = chart(reader, ChartAsk(ChartKind.BAR, "genres"))
 
     assert (drawn.labels, drawn.values) == (["Indie", "(blank)", "Action"], [3, 1, 1])
@@ -276,20 +277,6 @@ def test_line_average_leaves_empty_periods_blank(reader: Engine) -> None:
     drawn = chart(reader, ChartAsk(ChartKind.LINE, "day", "n", Measure.AVERAGE))
 
     assert drawn.values == [3.0, None, 1.0]
-
-
-def test_bar_reads_genres_holding_quotes_and_backslashes(tmp_path: Path) -> None:
-    """A genre holding a quote or a backslash is a name of its own, not malformed JSON."""
-    engine = made_reader(
-        tmp_path, TABLE, ROWS, r"""INSERT INTO t (genres) VALUES ('Say "Hi", C:\Games')"""
-    )
-    drawn = chart(engine, ChartAsk(ChartKind.BAR, "genres"))
-    engine.dispose()
-
-    assert (drawn.labels, drawn.values) == (
-        ["Indie", "(blank)", "Action", "C:\\Games", 'Say "Hi"'],
-        [3, 1, 1, 1, 1],
-    )
 
 
 def test_bar_measures_leave_out_text_in_a_number_column(tmp_path: Path) -> None:
