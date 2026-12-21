@@ -84,7 +84,7 @@ def test_export_takes_a_users_preset_and_warns_of_a_column_gone(
 ) -> None:
     """A preset's order holds, and a column the report lacks is left out with a warning."""
     mine = GridPreset(
-        where="appid > 0", order="appid DESC", columns=("appid", "x", "custom_lists")
+        where="appid IN (620, 999)", order="appid DESC", columns=("appid", "x", "custom_lists")
     )
     listed(home, Mine=mine)
 
@@ -432,7 +432,7 @@ def test_one_row_is_one_row(
     archived(home)
     output = tmp_path / "apps.csv"
 
-    assert run("export", "v_games", "--output", str(output)) == 0
+    assert run("export", "app_review_total", "--output", str(output)) == 0
 
     assert capsys.readouterr().out.splitlines()[-1] == f"1 row written to {output}"
 

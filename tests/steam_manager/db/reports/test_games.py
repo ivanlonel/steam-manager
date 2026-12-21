@@ -462,6 +462,15 @@ def test_v_games_says_owned_and_ignored(tmp_path: Path) -> None:
     ]
 
 
+def test_games_lists_every_app_the_store_described(tmp_path: Path) -> None:
+    """An app with no review totals, on none of the account's lists, still shows."""
+    shown = report_view(tmp_path, "v_games", {"app": [{"appid": 80, "name": "Unreviewed"}]})
+
+    assert [(row["appid"], row["name"], row["review_count"]) for row in shown.rows] == [
+        (80, "Unreviewed", None)
+    ]
+
+
 def test_games_lists_every_account_app(tmp_path: Path) -> None:
     """An app of the account's lists shows without review totals, and even before any sync."""
     sample: Sample = {
@@ -501,8 +510,8 @@ def test_games_lists_every_account_app(tmp_path: Path) -> None:
     ids=lambda rows: next(iter(rows)),
 )
 def test_games_lists_the_apps_of_each_account_list(tmp_path: Path, rows: Sample) -> None:
-    """Each of the account's lists brings its apps, once, whatever the store says of them."""
-    shown = report_view(tmp_path, "v_games", {"app": [{"appid": 70}, {"appid": 80}], **rows})
+    """An app on one of the account's lists shows once, not once for the store and once for it."""
+    shown = report_view(tmp_path, "v_games", {"app": [{"appid": 70}], **rows})
 
     assert [row["appid"] for row in shown.rows] == [70]
 
@@ -515,7 +524,7 @@ def test_games_finds_one_app_by_its_key(tmp_path: Path) -> None:
     with closing(sqlite3.connect(tmp_path / "steam.sqlite")) as connection:
         steps = [str(row[3]) for row in connection.execute(query)]
 
-    assert "SEARCH app_review_total USING INTEGER PRIMARY KEY (rowid=?)" in steps
+    assert "SEARCH app USING INTEGER PRIMARY KEY (rowid=?)" in steps
     assert [step for step in steps if step.startswith("SCAN") and step != "SCAN d"] == []
 
 

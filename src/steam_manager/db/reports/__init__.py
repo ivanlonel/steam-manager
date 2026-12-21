@@ -39,9 +39,9 @@ __all__ = [
     "writes",
 ]
 
-RETIRED: Final = ("v_owned", "v_ignored", "v_followed", "v_tracked")
+RETIRED: Final = ("v_owned", "v_ignored", "v_followed", "v_tracked", "v_app_scores")
 """The views of reports a release retired, which :func:`create_views` drops: presets of
-``v_games`` replaced these four in v0.4.0."""
+``v_games`` replaced the first four in v0.4.0, and ``v_games`` itself ``v_app_scores`` later."""
 
 
 def reports(*, home_country: str) -> dict[str, Report]:
@@ -52,7 +52,6 @@ def reports(*, home_country: str) -> dict[str, Report]:
     :return: Each report's query, by the name of its view.
     """
     return {
-        "v_app_scores": scores.app_scores(),
         "v_games": games.games(home_country),
         "v_wishlist": wishlist.wishlist(home_country),
         "v_wishlist_category_size": wishlist.wishlist_category_size(),
