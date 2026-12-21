@@ -6,12 +6,14 @@ key is its number and a checksum of the cells that name its app: a row moved sin
 another.
 """
 
+import itertools
 import json
 import re
+import secrets
 import zlib
 from datetime import timedelta
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, ClassVar, Final, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Final, NamedTuple, cast
 
 from steam_manager.cloud.google import access_token
 from steam_manager.cloud.model import (
@@ -28,15 +30,16 @@ from steam_manager.cloud.model import (
 )
 from steam_manager.cloud.wanted import STORE_PAGE
 from steam_manager.steam.webapi import is_json
+from steam_manager.transport import RequestFailedError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
     from datetime import datetime
 
     import httpx2
 
     from steam_manager.cloud.google import ServiceKey
-    from steam_manager.cloud.model import Value
+    from steam_manager.cloud.model import Change, Column, Row, Value
     from steam_manager.transport import Transport
 
 __all__ = ["API", "BATCH", "INTERVAL", "MOST_TEXT", "Sheets", "sheets_link"]
@@ -53,6 +56,10 @@ _RENEW: Final = timedelta(minutes=5)
 """How long before a token expires another is asked."""
 _REFUSALS: Final = frozenset({400, 401, 403, 404})
 """The statuses Google Sheets refuses a request with, which no retry changes."""
+_NOT_DONE: Final = (HTTPStatus.TOO_MANY_REQUESTS,)
+"""The status that says a write did nothing: any other failure can have saved it."""
+_MOVED: Final = "rows were added, deleted, moved or sorted in the sheet since the preview"
+"""Why a write stops at a row that isn't where the preview read it."""
 _LINK: Final = re.compile(
     r"(?:(?:https?://)?docs\.google\.com/spreadsheets/(?:u/\d+/)?d/)?([\w-]{25,})(?:[/?#](.*))?",
     re.ASCII,
@@ -157,6 +164,35 @@ def _places(headers: Sequence[str], managed: Collection[str]) -> dict[str, int]:
     return places
 
 
+def _row(cells: Sequence[object], places: Mapping[str, int]) -> dict[str, Value]:
+    """
+    Read a row's managed cells.
+
+    :param cells: Its cells, from column A, without the trailing empty ones.
+    :param places: Each managed column's index.
+    :return: Each one's value.
+    """
+    return {
+        name: _cell(name, cells[index] if index < len(cells) else "")
+        for name, index in places.items()
+    }
+
+
+def _drawn(taken: Collection[int]) -> tuple[int, int]:
+    """
+    Draw the ids of two new sheets.
+
+    :param taken: Those the spreadsheet's sheets have.
+    :return: Two others.
+    """
+    sheet, named = 0, 0
+    while sheet in {0, *taken}:
+        sheet = secrets.randbelow(2**31 - 1) + 1
+    while named in {0, sheet, *taken}:
+        named = secrets.randbelow(2**31 - 1) + 1
+    return sheet, named
+
+
 def _key(number: int, values: Mapping[str, Value]) -> str:
     """
     Make a row's key.
@@ -181,6 +217,158 @@ def _offered(rows: Sequence[Sequence[object]]) -> Names:
         for index in (0, 1)
     )
     return Names(statuses, lists)
+
+
+class _Grid(NamedTuple):
+    """A sheet of a spreadsheet, as its properties give it."""
+
+    title: str
+    """Its name."""
+    rows: int
+    """How many rows its grid has."""
+    columns: int
+    """How many columns its grid has."""
+
+
+class _Layout(NamedTuple):
+    """Where a copy's columns and rows were, read before its rows are written."""
+
+    places: dict[str, int]
+    """Each managed column's index."""
+    width: int
+    """How many columns its headers span."""
+    keys: frozenset[str]
+    """The key of each row."""
+
+    def row(self, key: str) -> int:
+        """
+        Find a row the preview read.
+
+        :param key: Its key.
+        :return: Its number in the sheet.
+        :raise CloudError: When no row has that key: a row moved since the preview.
+        """
+        if key not in self.keys:
+            raise CloudError(_MOVED, advice="export again")
+        return int(key.partition(":")[0])
+
+
+def _entered(value: Value) -> dict[str, Any]:
+    """
+    Make a cell of a request, typed, so that no text is read as a formula.
+
+    :param value: What it holds.
+    :return: The cell: none clears it.
+    """
+    if value is None or value == ():
+        return {}
+    if isinstance(value, bool):
+        typed: dict[str, Value] = {"boolValue": value}
+    elif isinstance(value, int | float):
+        typed = {"numberValue": value}
+    else:
+        typed = {"stringValue": ", ".join(value) if isinstance(value, tuple) else value}
+    return {"userEnteredValue": typed}
+
+
+def _cells(sheet: int, row: int, column: int, *rows: Iterable[Value]) -> dict[str, Any]:
+    r"""
+    Write cells from one, across and down.
+
+    :param sheet: Their sheet's id.
+    :param row: The first one's row's index.
+    :param column: Its column's index.
+    :param \*rows: Their rows' values.
+    :return: The request.
+    """
+    corner = {"sheetId": sheet, "rowIndex": row, "columnIndex": column}
+    written = [{"values": [_entered(value) for value in values]} for values in rows]
+    return {"updateCells": {"start": corner, "rows": written, "fields": "userEnteredValue"}}
+
+
+def _offering(lists: int, names: Names) -> dict[str, Any]:
+    """
+    Write the names a copy offers over those its names' sheet held, clearing the rest.
+
+    :param lists: The names' sheet's id.
+    :param names: The statuses, in column A, and the lists, in column B.
+    :return: The request.
+    """
+    rows = [[STATUS, LISTS], *itertools.zip_longest(names.statuses, names.lists)]
+    span = {"sheetId": lists, "startRowIndex": 0, "startColumnIndex": 0, "endColumnIndex": 2}
+    written = [{"values": [_entered(value) for value in row]} for row in rows]
+    return {"updateCells": {"range": span, "rows": written, "fields": "userEnteredValue"}}
+
+
+def _dropdowns(sheet: int, headers: Sequence[str], lists: str) -> list[dict[str, Any]]:
+    """
+    Offer the names of a copy's names' sheet in its status and lists columns.
+
+    :param sheet: The copy's sheet's id.
+    :param headers: Its headers, as they are once the requests before these are applied.
+    :param lists: The names' sheet's name.
+    :return: The requests: a dropdown on each, the lists' taking several names as chips.
+    """
+    quoted = lists.replace("'", "''")
+    requests = []
+    for name, letter in ((STATUS, "A"), (LISTS, "B")):
+        column = headers.index(name)
+        condition: dict[str, Any] = {
+            "type": "ONE_OF_RANGE",
+            "values": [{"userEnteredValue": f"='{quoted}'!{letter}2:{letter}"}],
+        }
+        rule: dict[str, Any] = {"condition": condition, "strict": False, "showCustomUi": True}
+        if name == LISTS:
+            condition["allowMultipleSelections"] = True
+            rule["customUiMode"] = "CHIP"
+        span = {
+            "sheetId": sheet,
+            "startRowIndex": 1,
+            "startColumnIndex": column,
+            "endColumnIndex": column + 1,
+        }
+        requests.append({"setDataValidation": {"range": span, "rule": rule}})
+    return requests
+
+
+def _new_sheet(sheet: int, title: str, rows: int, columns: int) -> dict[str, Any]:
+    """
+    Add a sheet, its first row frozen.
+
+    :param sheet: Its id.
+    :param title: Its name.
+    :param rows: Its grid's rows: at least 2, as no grid is only its frozen rows.
+    :param columns: Its grid's columns.
+    :return: The request.
+    """
+    grid = {"rowCount": max(rows, 2), "columnCount": columns, "frozenRowCount": 1}
+    properties = {"sheetId": sheet, "title": title, "gridProperties": grid}
+    return {"addSheet": {"properties": properties}}
+
+
+def _grow(sheet: int, dimension: str, length: int) -> dict[str, Any]:
+    """
+    Add rows or columns at the end of a sheet's grid.
+
+    :param sheet: Its id.
+    :param dimension: ``ROWS`` or ``COLUMNS``.
+    :param length: How many.
+    :return: The request.
+    """
+    return {"appendDimension": {"sheetId": sheet, "dimension": dimension, "length": length}}
+
+
+def _delete(sheet: int, dimension: str, index: int) -> dict[str, Any]:
+    """
+    Delete a row or a column of a sheet, with its cells.
+
+    :param sheet: Its id.
+    :param dimension: ``ROWS`` or ``COLUMNS``.
+    :param index: Its index.
+    :return: The request.
+    """
+    span = {"sheetId": sheet, "dimension": dimension, "startIndex": index, "endIndex": index + 1}
+    return {"deleteDimension": {"range": span}}
 
 
 def _is_answer(response: httpx2.Response) -> str | None:
@@ -237,6 +425,8 @@ class Sheets:
         self._key = key
         self._now = now
         self._token: tuple[str, datetime] | None = None
+        # An instance writes one copy, so one layout is kept, and read again once it changed.
+        self._layout: _Layout | None = None
 
     @staticmethod
     def link(text: str) -> str:
@@ -300,8 +490,8 @@ class Sheets:
         rows = (await self._values(spreadsheet, {"sheetId": sheet, "endRowIndex": 1}))[sheet]
         if "appid" not in _headers(rows):
             return Found(spreadsheet, "")
-        title = tabs[sheet]
-        lists = next((each for each, named in tabs.items() if named == f"{title} lists"), None)
+        title = tabs[sheet].title
+        lists = next((each for each, grid in tabs.items() if grid.title == f"{title} lists"), None)
         if lists is None:
             message = (
                 f"the sheet {printable(title)} isn't a cloud copy steam-manager made: no sheet "
@@ -350,22 +540,206 @@ class Sheets:
         places = _places(headers, managed)
         held: list[HeldRow] = []
         for number, cells in enumerate(rows[sheet][1:], 2):
-            values = {
-                name: _cell(name, cells[index] if index < len(cells) else "")
-                for name, index in places.items()
-            }
+            values = _row(cells, places)
             if any(value not in {None, ()} for value in values.values()):
                 held.append(HeldRow(_key(number, values), values, None))
         columns: dict[str, CellKind | None] = {name: None for name in headers if name}
         return Held(columns, _offered(rows[lists]), held, typed=False)
 
-    async def _present(self, spreadsheet: str, sheet: int, lists: int) -> None:
+    async def create(
+        self, target: str, title: str, columns: Sequence[Column], names: Names
+    ) -> str:
+        """
+        Add a copy's sheet and the sheet of its names to a spreadsheet, in one request.
+
+        :param target: The spreadsheet's id.
+        :param title: The copy's name, which its sheet takes.
+        :param columns: Its columns, in order.
+        :param names: The statuses and lists its dropdowns offer.
+        :return: Its table: the spreadsheet's id and the two sheets'.
+        :raise CloudError: When the spreadsheet has a sheet of either name, or can't be reached, or
+            may have added the sheets though the request failed.
+        :raise RequestFailedError: When Google Sheets was too busy to add them.
+        """
+        tabs = await self._tabs(target)
+        lists = f"{title} lists"
+        for each in (title, lists):
+            if any(grid.title == each for grid in tabs.values()):
+                message = f"the spreadsheet already has a sheet named {printable(each)}"
+                raise CloudError(message, advice="rename or delete that sheet, then export again")
+        sheet, named = _drawn(tabs)
+        headers = [column.name for column in columns]
+        requests = [
+            _new_sheet(sheet, title, 2, len(headers)),
+            _new_sheet(named, lists, 1 + max(len(names.statuses), len(names.lists)), 2),
+            _cells(sheet, 0, 0, headers),
+            _offering(named, names),
+            *_dropdowns(sheet, headers, lists),
+        ]
+        try:
+            await self._update(target, requests, once=True)
+        except RequestFailedError as error:
+            if error.status in _NOT_DONE:
+                raise
+            message = f"{error}; Google Sheets may have created the sheets all the same"
+            advice = (
+                f"look in the spreadsheet for the sheets {printable(title)} and "
+                f"{printable(lists)}, and delete them before you try again"
+            )
+            raise CloudError(message, advice=advice) from error
+        return f"{target}/{sheet}/{named}"
+
+    async def shape(
+        self, table: str, *, add: Sequence[Column] = (), drop: Iterable[str] = (), names: Names
+    ) -> None:
+        """
+        Add columns at a copy's right end, delete others with their cells, and offer the names.
+
+        :param table: The copy's spreadsheet and sheets.
+        :param add: The columns to add.
+        :param drop: The columns to delete.
+        :param names: The statuses and lists its dropdowns offer from now on.
+        :raise CloudError: When it can't be reached, as :meth:`schema` says.
+        :raise RequestFailedError: When the request failed: it may have changed them.
+        """
+        spreadsheet, sheet, lists = _parts(table)
+        tabs = await self._present(spreadsheet, sheet, lists)
+        headers = _headers(
+            (await self._values(spreadsheet, {"sheetId": sheet, "endRowIndex": 1}))[sheet]
+        )
+        gone = sorted(_places(headers, set(drop)).values(), reverse=True)
+        kept = [header for index, header in enumerate(headers) if index not in gone]
+        requests = [_delete(sheet, "COLUMNS", index) for index in gone]
+        if add:
+            # At the grid's end, in columns no one has filled.
+            right = tabs[sheet].columns - len(gone)
+            requests += [
+                _grow(sheet, "COLUMNS", len(add)),
+                _cells(sheet, 0, right, [column.name for column in add]),
+            ]
+        needed = 1 + max(len(names.statuses), len(names.lists))
+        if needed > tabs[lists].rows:
+            requests.append(_grow(lists, "ROWS", needed - tabs[lists].rows))
+        requests += [_offering(lists, names), *_dropdowns(sheet, kept, tabs[lists].title)]
+        self._layout = None
+        await self._update(spreadsheet, requests, once=True)
+
+    async def add_rows(self, table: str, rows: Sequence[Row], columns: Sequence[Column]) -> None:
+        """
+        Add rows under the last row that holds anything, in one request.
+
+        :param table: The copy's spreadsheet and sheets.
+        :param rows: The rows, settled.
+        :param columns: The copy's columns.
+        :raise CloudError: When a column was renamed since the preview, or the copy can't be
+            reached.
+        :raise RequestFailedError: When the request failed: it may have added them.
+        """
+        spreadsheet, sheet, _ = _parts(table)
+        layout = await self._laid(table, columns)
+        written = []
+        for row in rows:
+            cells: list[dict[str, Any]] = [{} for _ in range(layout.width)]
+            for name, value in row.values.items():
+                cells[layout.places[name]] = _entered(value)
+            written.append({"values": cells})
+        appended = {"sheetId": sheet, "rows": written, "fields": "userEnteredValue"}
+        await self._update(spreadsheet, [{"appendCells": appended}], once=True)
+
+    async def change_rows(
+        self, table: str, changes: Sequence[Change], columns: Sequence[Column]
+    ) -> None:
+        """
+        Change cells of rows, in one request.
+
+        :param table: The copy's spreadsheet and sheets.
+        :param changes: Each row's key and the values that change, settled.
+        :param columns: The copy's columns.
+        :raise CloudError: When a row moved or a column was renamed since the preview, or the copy
+            can't be reached: nothing is changed.
+        :raise RequestFailedError: When the request failed.
+        """
+        spreadsheet, sheet, _ = _parts(table)
+        layout = await self._laid(table, columns)
+        requests = [
+            _cells(sheet, layout.row(change.key) - 1, layout.places[name], [value])
+            for change in changes
+            for name, value in change.values.items()
+        ]
+        await self._update(spreadsheet, requests, once=False)
+
+    async def remove_rows(self, table: str, keys: Sequence[str]) -> None:
+        """
+        Delete rows with their cells, the lowest first, in one request.
+
+        :param table: The copy's spreadsheet and sheets.
+        :param keys: The rows' keys.
+        :raise CloudError: When a row moved since the preview, or the copy can't be reached:
+            nothing is deleted.
+        :raise RequestFailedError: When the request failed: it may have deleted them.
+        """
+        spreadsheet, sheet, _ = _parts(table)
+        numbers = sorted(map((await self._laid(table, ())).row, keys), reverse=True)
+        # ponytail: a spare row each time, as Google Sheets deletes every unfrozen row of none, and
+        # rows added later fill it; read the grid's size first if empty rows ever pile up.
+        requests = [_grow(sheet, "ROWS", 1), *(_delete(sheet, "ROWS", row - 1) for row in numbers)]
+        self._layout = None
+        await self._update(spreadsheet, requests, once=True)
+
+    async def _laid(self, table: str, columns: Sequence[Column]) -> _Layout:
+        """
+        Read where a copy's columns and rows are, again only once that changed.
+
+        :param table: The copy's spreadsheet and sheets.
+        :param columns: The columns to write, besides those that name an app.
+        :return: Where they are.
+        :raise CloudError: When one of them is no longer in the sheet, or two columns share the
+            header of one, or the copy can't be reached.
+        :raise RequestFailedError: When a request failed.
+        """
+        named = {"appid", STORE_PAGE, *(column.name for column in columns)}
+        if self._layout is None or not named <= self._layout.places.keys():
+            spreadsheet, sheet, lists = _parts(table)
+            await self._present(spreadsheet, sheet, lists)
+            rows = (await self._values(spreadsheet, {"sheetId": sheet}))[sheet]
+            headers = _headers(rows)
+            places = _places(headers, named)
+            if missing := sorted(named - places.keys()):
+                message = (
+                    "these columns were renamed or deleted in the sheet since the preview: "
+                    + ", ".join(map(printable, missing))
+                )
+                raise CloudError(message, advice="export again")
+            keys = frozenset(
+                _key(number, _row(cells, places)) for number, cells in enumerate(rows[1:], 2)
+            )
+            self._layout = _Layout(places, len(headers), keys)
+        return self._layout
+
+    async def _update(
+        self, spreadsheet: str, requests: Sequence[Mapping[str, Any]], *, once: bool
+    ) -> None:
+        """
+        Change a spreadsheet: all the requests are applied, or none.
+
+        :param spreadsheet: Its id.
+        :param requests: The changes, in order.
+        :param once: Whether to send them again only when Google Sheets says it did nothing, as
+            changes that went twice would change something else.
+        :raise CloudError: When it can't be reached.
+        :raise RefusedError: When Google Sheets refuses them.
+        :raise RequestFailedError: When the request failed.
+        """
+        await self._ask(f"{API}/{spreadsheet}:batchUpdate", {"requests": requests}, once=once)
+
+    async def _present(self, spreadsheet: str, sheet: int, lists: int) -> dict[int, _Grid]:
         """
         Check that a copy's sheets are still in its spreadsheet.
 
         :param spreadsheet: The spreadsheet's id.
         :param sheet: The copy's sheet's id.
         :param lists: Its names' sheet's id.
+        :return: The spreadsheet's sheets, by their ids.
         :raise CloudError: When either is gone.
         """
         tabs = await self._tabs(spreadsheet)
@@ -375,22 +749,29 @@ class Sheets:
                 "spreadsheet: it was deleted"
             )
             raise CloudError(message, advice="remove the cloud copy and add it again")
+        return tabs
 
-    async def _tabs(self, spreadsheet: str) -> dict[int, str]:
+    async def _tabs(self, spreadsheet: str) -> dict[int, _Grid]:
         """
         Read a spreadsheet's sheets.
 
         :param spreadsheet: Its id.
-        :return: Each sheet's title, by its id.
+        :return: Each sheet's name and size, by its id.
         :raise CloudError: When it can't be reached.
         :raise RequestFailedError: When the request failed.
         """
-        fields = {"fields": "sheets.properties(sheetId,title)"}
-        answer = await self._ask(f"{API}/{spreadsheet}", params=fields)
-        return {
-            each["properties"].get("sheetId", 0): each["properties"]["title"]
-            for each in answer.get("sheets", ())
+        fields = {
+            "fields": "sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))"
         }
+        answer = await self._ask(f"{API}/{spreadsheet}", params=fields)
+        tabs: dict[int, _Grid] = {}
+        for each in answer.get("sheets", ()):
+            properties = each["properties"]
+            grid = properties.get("gridProperties", {})
+            tabs[properties.get("sheetId", 0)] = _Grid(
+                properties["title"], grid.get("rowCount", 0), grid.get("columnCount", 0)
+            )
+        return tabs
 
     async def _values(
         self, spreadsheet: str, *grids: Mapping[str, int]
@@ -430,6 +811,7 @@ class Sheets:
         body: Mapping[str, Any] | None = None,
         *,
         params: Mapping[str, str] | None = None,
+        once: bool = False,
     ) -> dict[str, Any]:
         """
         Send Google Sheets a request: a ``GET``, or a ``POST`` with a body.
@@ -437,6 +819,7 @@ class Sheets:
         :param url: The endpoint.
         :param body: What to send, for a ``POST``.
         :param params: The query string's parameters, of a ``GET``.
+        :param once: Whether to send it again only when Google Sheets says it did nothing.
         :return: The answer.
         :raise RefusedError: When Google Sheets refuses this request.
         :raise CloudError: When it would refuse any.
@@ -461,6 +844,7 @@ class Sheets:
                 headers=headers,
                 check=_is_answer,
                 allow=_REFUSALS,
+                retry=_NOT_DONE if once else True,
             )
         response = await sent
         if response.status_code in _REFUSALS:
