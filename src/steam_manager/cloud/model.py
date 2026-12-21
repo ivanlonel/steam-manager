@@ -74,6 +74,8 @@ class Platform(StrEnum):
 
     NOTION = "notion"
     """A database in Notion."""
+    SHEETS = "sheets"
+    """A sheet of a Google spreadsheet, beside the sheet of its names."""
 
 
 class CloudCopy(BaseModel):
@@ -84,11 +86,16 @@ class CloudCopy(BaseModel):
     platform: Platform
     """Where it is."""
     target: str
-    """The id of the page it is made in, or of the database it is."""
+    """The id of the Notion page it is made in, or of the database it is; or the spreadsheet's."""
     preset: str
     """The preset of ``v_games`` that picks its apps and columns."""
     table: str = ""
-    """The id of what holds its rows, Notion's data source; empty until the first export."""
+    """
+    What holds its rows; empty until the first export.
+
+    In Notion, the id of the data source. In Google Sheets, the spreadsheet's id, then the ids of
+    the copy's sheet and of the sheet of its names, each after a slash.
+    """
     columns: tuple[str, ...] = ()
     """The columns the last export wrote, the only ones steam-manager reads or changes."""
 
