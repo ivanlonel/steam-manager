@@ -1,7 +1,7 @@
 [build-system]
 build-backend = "uv_build"
 requires = [
-  "uv-build>=0.13.15,<0.14",
+  "uv-build>=0.14.0,<0.15",
 ]
 
 [project]
@@ -26,7 +26,7 @@ classifiers = [
 dependencies = [
   "alembic~=1.20.1",
   "cryptography~=51.0.1",
-  "cyclopts~=5.7.5",
+  "cyclopts~=5.8.1",
   "httpx2~=2.18.1",
   "keyring~=25.7.0",
   "pydantic~=2.14.4",
@@ -35,15 +35,15 @@ dependencies = [
   "sqlalchemy~=2.1.10",
 ]
 optional-dependencies.excel = [
-  "xlsxwriter~=3.3.5",
+  "xlsxwriter~=3.3.7",
 ]
 optional-dependencies.parquet = [
   "pyarrow~=26.0.1",
 ]
 optional-dependencies.web = [
-  "fastapi~=0.168.0",
+  "fastapi~=0.168.3",
   "jinja2~=3.1.6",
-  "uvicorn~=0.56.0",
+  "uvicorn~=0.58.0",
 ]
 urls.Repository = "https://github.com/ivanlonel/steam-manager"
 scripts.steam-manager = "steam_manager.cli:main"
@@ -53,7 +53,7 @@ dev = [
   "deptry~=0.25.1",
   "prek~=0.6.1",
   "pylint~=4.2.0",
-  "ruff~=0.17.7",
+  "ruff~=0.17.8",
   # In dev, not only beside it: the `uv run --exact` hooks would otherwise uninstall it, under a
   # running `just docs-live` too (on Windows a running .exe can't be removed, so they fail).
   { include-group = "doc" },
@@ -61,29 +61,29 @@ dev = [
   { include-group = "type" },
 ]
 test = [
-  "fastapi~=0.168.0",
-  "hypothesis~=6.173.2",
+  "fastapi~=0.168.3",
+  "hypothesis~=6.177.1",
   "jinja2~=3.1.6",
   "pyarrow~=26.0.1",
   "pytest~=9.2.0",
   "pytest-cov~=7.1.0",
-  "uvicorn~=0.56.0",
-  "xlsxwriter~=3.3.5",
+  "uvicorn~=0.58.0",
+  "xlsxwriter~=3.3.7",
 ]
 type = [
-  "mypy[faster-cache]~=2.4.1",
-  "ty~=1.4.0",
+  "mypy[faster-cache]~=2.5.0",
+  "ty~=1.5.0",
 ]
 doc = [
-  "fastapi~=0.168.0",
+  "fastapi~=0.168.3",
   "jinja2~=3.1.6",
-  "myst-parser[linkify]~=5.2.0",
+  "myst-parser[linkify]~=5.2.1",
   "sphinx~=9.2.0",
   "sphinx-autobuild~=2025.8.25",
-  "sphinx-autodoc-typehints~=3.17.10",
+  "sphinx-autodoc-typehints~=3.17.13",
   "sphinx-copybutton~=0.5.2",
-  "sphinx-rtd-theme~=3.1.0",
-  "uvicorn~=0.56.0",
+  "sphinx-rtd-theme~=3.1.1",
+  "uvicorn~=0.58.0",
 ]
 # Packages that are not installed in the local environment but run as git hooks. Listing them
 # keeps their versions in uv.lock, from where sync-with-uv copies them into
@@ -91,7 +91,7 @@ doc = [
 # Never install this group next to the project: pydoclint needs docstring-parser-fork and
 # cyclopts needs docstring-parser, and both provide the same `docstring_parser` module.
 hook = [
-  "djlint~=1.54.8",
+  "djlint~=1.54.9",
   "editorconfig-checker~=3.11.1",
   "flake8~=7.5.0",
   "flake8-cognitive-complexity~=0.1.0",
@@ -104,12 +104,12 @@ hook = [
   "mdformat-toc~=0.5.0",
   "pre-commit-hooks~=6.0.0",
   "pydoclint[flake8]~=0.12.0",
-  "pyproject-fmt~=2.31.4",
+  "pyproject-fmt~=2.31.6",
   "rust-just~=1.59.0",
   "sync-with-uv~=0.7.0",
   "taplo~=0.9.3",
   "typos~=1.53.0",
-  "uv~=0.13.15",
+  "uv~=0.14.0",
   "zizmor~=1.33.1",
 ]
 
