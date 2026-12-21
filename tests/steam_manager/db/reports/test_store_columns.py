@@ -146,4 +146,4 @@ def test_a_genre_steam_never_names_is_left_out(tmp_path: Path) -> None:
 
     (row,) = report_view(tmp_path, "v_wishlist", sample).rows
 
-    assert row["genres"] == "Action"
+    assert row["genres"] == '["Action"]'

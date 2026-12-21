@@ -113,9 +113,8 @@ What a filter takes depends on what its column holds:
   `coalesce("owned", 0) = 0`, which keeps the rows without a value too.
 - **Lists**: `genres`, `store_categories`, `custom_lists`, `wishlist_categories`, `tags`, `applied_tags` and the
   three language lists of `v_games` offer the names the column holds. Choosing `Co-op` in `custom_lists` writes
-  `EXISTS (SELECT 1 FROM json_each("custom_lists") WHERE value = 'Co-op')`, and `Action` in
-  `genres` writes `', ' || "genres" || ', ' LIKE '%, Action, %' ESCAPE '\'`, which leaves out
-  `Action RPG`.
+  `EXISTS (SELECT 1 FROM json_each("custom_lists") WHERE value = 'Co-op')`. Each list is a JSON
+  array, so `Action` in `genres` leaves out `Action RPG`.
 
 Typed filters apply on Enter, or on leaving the box, never halfway through typing.
 

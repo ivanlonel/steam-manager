@@ -483,9 +483,8 @@ The builder's calls (2026-12-12):
   and `\` escaped, or compares it as text when it starts with `=`, `<>`, `!=`, `<`, `<=`, `>` or
   `>=`, which gives ISO dates a range. A number takes one of those operators, or `=` when none,
   and a number as SQLite reads one; anything else is refused. A flag offers yes, `= 1`, and no,
-  `coalesce(column, 0) = 0`. A list takes one of its names: `json_each` finds it in a JSON
-  array, and `genres`, text joined by `, `, is padded with the separator and searched with
-  `LIKE`. A list's names are the column's distinct values, read under the same guard and time
+  `coalesce(column, 0) = 0`. A list takes one of its names, which `json_each` finds in its JSON
+  array. A list's names are the column's distinct values, read under the same guard and time
   limit as a page.
 - The column chooser: a Columns list shows, hides and orders the columns, as dragging a header
   does. A page carries only the shown columns, and the appid when the grid organizes apps, each
@@ -786,8 +785,8 @@ The builder's calls for part 5 (2026-12-14):
   Without `kind`, the page shows its form alone. Each grid's menus have a *Chart* link carrying its
   filter and order, and the Chart page's *Grid* link carries them back. The page's form is a GET,
   so its address is the chart.
-- Bar: the rows grouped by x's value. A list column counts each of its names (a JSON list through
-  `json_each`, `genres` split on `, `); an empty list and a blank value count under `(blank)`. A
+- Bar: the rows grouped by x's value. A list column counts each of its names, read from its JSON array
+  through `json_each`; an empty list and a blank value count under `(blank)`. A
   flag shows `yes` and `no`, blank counting as no, as its header filter reads it. The measure is
   the count of rows, or the sum or average of a number column y, whose rows holding no number,
   or one past ±1e300, such as the infinity SQLite stores for `1e999`, are left out of it and counted. The 50 largest bars show,
@@ -2197,7 +2196,9 @@ which the older ones speak of as they were:
   on the same rows: the same columns in order after the owner's changes, and the same values
   where the home store described the app, but one: `genres` leaves out a genre without a name,
   which the notebook showed by its id. Steam's `appdetails` never names some genres (see *Sync*),
-  and their ids meant nothing beside the names (builder's call, milestone 3, part 3).
+  and their ids meant nothing beside the names (builder's call, milestone 3, part 3). `genres` is
+  also a JSON array of the names, as every other list is, where the notebook joined them with
+  `, ` (owner's call, 2026-12-21): the grid, the charts and the cloud copies read one shape.
 - A price shows only for an app the home store described, and only the home country's: the
   price joins on both, as the notebook's `v_games` showed Brazilian prices only. A bundle's
   price at home can belong to an offer that doesn't hold the app there, so an app another store
