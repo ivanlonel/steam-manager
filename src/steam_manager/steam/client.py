@@ -3,10 +3,13 @@
 import asyncio
 import contextlib
 import gzip
+import hashlib
 import logging
+import platform
 import random
 import secrets
 import struct
+import sys
 import zlib
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -15,9 +18,19 @@ from typing import TYPE_CHECKING, Final, Self
 from google.protobuf.message import DecodeError, Message
 from websockets.exceptions import WebSocketException
 
-from steam_manager.steam._client_pb2 import CMsgClientHello, CMsgMulti, CMsgProtoBufHeader
+from steam_manager.steam._client_pb2 import (
+    CMsgClientHeartBeat,
+    CMsgClientHello,
+    CMsgClientLoggedOff,
+    CMsgClientLogOff,
+    CMsgClientLogon,
+    CMsgClientLogonResponse,
+    CMsgIPAddress,
+    CMsgMulti,
+    CMsgProtoBufHeader,
+)
 from steam_manager.steam.webapi import call
-from steam_manager.transport import RequestFailedError
+from steam_manager.transport import FetchError, RequestFailedError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Iterator
@@ -26,20 +39,53 @@ if TYPE_CHECKING:
 
     from steam_manager.transport import Socket, Transport
 
-__all__ = ["MOST_SERVERS", "PATIENCE_SECONDS", "PROTOCOL_VERSION", "Reply", "SteamClient"]
+__all__ = [
+    "DEVICE_NAME",
+    "LOGON_INTERVAL",
+    "MOST_SERVERS",
+    "PATIENCE_SECONDS",
+    "PROTOCOL_VERSION",
+    "Logon",
+    "LogonRefusedError",
+    "Reply",
+    "SteamClient",
+    "os_type",
+]
 
+DEVICE_NAME: Final = "steam-manager"
+"""The name this program gives itself at Steam."""
 PROTOCOL_VERSION: Final = 65580
 """The version of the protocol spoken, the one SteamKit speaks."""
 PATIENCE_SECONDS: Final = 10.0
 """How long a server may take to answer before another is asked."""
 MOST_SERVERS: Final = 3
 """The most servers one call is made to."""
+LOGON_INTERVAL: Final = 10.0
+"""The seconds to leave between two logons, as ArchiSteamFarm does."""
 LIST_INTERVAL: Final = 1.0
 """The seconds to leave after the previous Web API request before the servers are listed."""
 ELSEWHERE: Final = frozenset({20, 48})
 """The results of a server that can't serve now: ServiceUnavailable and TryAnotherCM."""
 _TURNS: Final = "Steam's client servers"
 """What the calls take turns of, whichever server each goes to."""
+_LOGONS: Final = "Steam logons"
+"""What the logons take turns of."""
+_OK: Final = 1
+"""The result of a logon Steam accepted."""
+_WINDOWS_11: Final = 22_000
+"""The first build of Windows 11; an older one is Windows 10's."""
+_MACOS: Final = {
+    "12": -77,
+    "13": -75,
+    "14": -73,
+    "15": -71,
+    "26": -69,
+    "27": -67,
+    "28": -65,
+}
+"""Each macOS's number among Steam's ``EOSType``, by its major version."""
+_LINUX: Final = {"5": -186, "6": -184, "7": -183}
+"""Each Linux kernel's number among Steam's ``EOSType``, by its major version."""
 _CALL: Final = "CALL"
 """What a failed call's error says where a failed request's names its HTTP method."""
 _PROTOBUF: Final = 0x8000_0000
@@ -55,13 +101,44 @@ class _Kind(IntEnum):
 
     MULTI = 1
     ANSWER = 147  # ServiceMethodResponse
+    ACCOUNT_CALL = 151  # ServiceMethodCallFromClient
+    HEARTBEAT = 703
+    LOG_OFF = 706
     LOGON_ANSWER = 751  # ClientLogOnResponse
+    LOGGED_OFF = 757
+    LOGON = 5514
     CALL = 9804  # ServiceMethodCallFromClientNonAuthed
     HELLO = 9805
 
 
+class LogonRefusedError(FetchError):
+    """Steam refused to log an account on. The message holds the result, never the token."""
+
+    def __init__(self, eresult: int) -> None:
+        """
+        Describe the refusal.
+
+        :param eresult: Steam's result (``EResult``).
+        """
+        super().__init__(f"Steam refused the logon (EResult {eresult})")
+        self.eresult: int = eresult
+        """Steam's result (``EResult``)."""
+
+
 class _LostError(Exception):
     """The connection is of no more use. Says why, and never what it carried."""
+
+
+@dataclass(frozen=True, slots=True)
+class Logon:
+    """An account to log on, from this computer."""
+
+    steamid: int
+    """The account's SteamID64."""
+    refresh_token: str = field(repr=False)
+    """Its sign-in's refresh token."""
+    machine_id: str = field(repr=False)
+    """What tells this computer from the account's others: any text, the same at every logon."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,16 +151,65 @@ class Reply[M: Message]:
     """The answer, empty when Steam refused. It can hold a token, so it is never shown."""
 
 
-def _packed(kind: _Kind, body: Message, header: CMsgProtoBufHeader | None = None) -> bytes:
+def os_type() -> int:
+    """
+    Tell which operating system this is, by Steam's number for it.
+
+    :return: The number (``EOSType``): the version's where Steam has one, else the system's.
+    """
+    number = -1
+    if sys.platform == "win32":
+        number = 20 if sys.getwindowsversion().build >= _WINDOWS_11 else 16
+    elif sys.platform == "darwin":
+        number = _MACOS.get(platform.mac_ver()[0].partition(".")[0], -102)
+    elif sys.platform == "linux":
+        number = _LINUX.get(platform.release().partition(".")[0], -203)
+    return number
+
+
+def _logon_message(logon: Logon) -> CMsgClientLogon:
+    """
+    Write a logon the way SteamKit does, which ArchiSteamFarm logs on with.
+
+    :param logon: The account.
+    :return: The message, which holds its refresh token.
+    """
+    # The Steam client sends three hashes of the computer's parts, in a binary KeyValues object.
+    machine = logon.machine_id.encode()
+    hashes = b"".join(
+        b"\x01%s\x00%s\x00"
+        % (name, hashlib.sha1(name + machine, usedforsecurity=False).hexdigest().encode())
+        for name in (b"BB3", b"FF2", b"3B3")
+    )
+    # Steam ends an account's session when another logs on with the same logon ID, so this one is
+    # worked out from the machine ID: neither the Steam client nor ArchiSteamFarm has it.
+    logon_id = zlib.crc32(machine)
+    return CMsgClientLogon(
+        protocol_version=PROTOCOL_VERSION,
+        deprecated_obfustucated_private_ip=logon_id,
+        client_package_version=1771,
+        client_language="english",
+        client_os_type=os_type() % 2**32,
+        should_remember_password=True,
+        obfuscated_private_ip=CMsgIPAddress(v4=logon_id),
+        machine_id=b"\x00MessageObject\x00" + hashes + b"\x08\x08",
+        chat_mode=2,  # the new chat, whose messages come only when asked for
+        machine_name=DEVICE_NAME,
+        supports_rate_limit_response=True,
+        access_token=logon.refresh_token,
+    )
+
+
+def _packed(kind: _Kind, body: Message, header: CMsgProtoBufHeader) -> bytes:
     """
     Pack a message the way it is sent.
 
     :param kind: Its number.
     :param body: Its body.
-    :param header: Its header, or ``None`` for an empty one.
+    :param header: Its header.
     :return: The frame.
     """
-    head = b"" if header is None else header.SerializeToString()
+    head = header.SerializeToString()
     return struct.pack("<II", kind | _PROTOBUF, len(head)) + head + body.SerializeToString()
 
 
@@ -118,6 +244,34 @@ def _unpacked(frame: bytes) -> Iterator[tuple[int, CMsgProtoBufHeader, bytes]]:
         start += 4 + size
 
 
+def _check_here(eresult: int) -> None:
+    """
+    Check that a server can serve now.
+
+    :param eresult: The result it gave.
+    :raise _LostError: When it says to ask another.
+    """
+    if eresult in ELSEWHERE:
+        message = f"EResult {eresult}"
+        raise _LostError(message)
+
+
+async def _keep_alive(socket: Socket, beat: bytes, seconds: int) -> None:
+    """
+    Send a heartbeat over and over, until the connection closes.
+
+    Nobody waits for it, so nobody sees the error that ends it: the next call finds the connection
+    closed, and opens another.
+
+    :param socket: The connection.
+    :param beat: The heartbeat, packed.
+    :param seconds: The seconds between two.
+    """
+    while True:
+        await asyncio.sleep(seconds)
+        await socket.send(beat)
+
+
 def _lists_servers(response: httpx2.Response) -> str | None:
     """
     Tell whether Steam's list of client servers holds any.
@@ -128,9 +282,12 @@ def _lists_servers(response: httpx2.Response) -> str | None:
     return None if response.json()["response"].get("serverlist") else "no servers"
 
 
-class SteamClient:
+class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connection and session
     """
     A connection to one of Steam's client servers, opened by the first call that needs it.
+
+    Given an account, it logs it on before the first call, keeps the session alive, and logs it
+    off before closing.
 
     A server that can't be reached, drops the connection, stays silent, says to go elsewhere or
     sends what can't be read is left for another, and the call is made again: three servers at
@@ -139,17 +296,28 @@ class SteamClient:
     It sends what it is asked to and nothing else: no online status and no game.
     """
 
-    def __init__(self, transport: Transport, *, patience: float = PATIENCE_SECONDS) -> None:
+    def __init__(
+        self,
+        transport: Transport,
+        logon: Logon | None = None,
+        *,
+        patience: float = PATIENCE_SECONDS,
+    ) -> None:
         """
         Prepare a connection, without opening it.
 
         :param transport: Lists the servers and reaches them.
+        :param logon: The account to log on, or ``None`` for the calls that need none.
         :param patience: The seconds a server may take to answer.
         """
         self._transport = transport
+        self._logon = logon
         self._patience = patience
         self._servers: list[str] = []
         self._socket: Socket | None = None
+        # What every message names once an account is logged on: it and its session.
+        self._session = CMsgProtoBufHeader()
+        self._beating: asyncio.Task[None] | None = None
         self._turn = asyncio.Lock()
 
     async def __aenter__(self) -> Self:
@@ -169,10 +337,16 @@ class SteamClient:
         await self.close()
 
     async def close(self) -> None:
-        """Close the connection, if one is open; a later call opens another."""
+        """Log off and close the connection, if one is open; a later call opens another."""
         socket, self._socket = self._socket, None
+        beating, self._beating = self._beating, None
+        session, self._session = self._session, CMsgProtoBufHeader()
+        if beating is not None:
+            beating.cancel()
         if socket is not None:
             with contextlib.suppress(WebSocketException, OSError):
+                if session.steamid:
+                    await socket.send(_packed(_Kind.LOG_OFF, CMsgClientLogOff(), session))
                 await socket.close()
 
     async def call[M: Message](
@@ -186,6 +360,7 @@ class SteamClient:
         :param answer: The kind of message it answers with.
         :param interval: The seconds to leave after the previous call ended.
         :return: What it answered, a refusal included.
+        :raise LogonRefusedError: When Steam refuses to log the account on.
         :raise RequestFailedError: When no server answered.
         """
         most = min(1 + self._transport.retries, MOST_SERVERS)
@@ -221,24 +396,55 @@ class SteamClient:
         :raise _LostError: When this server is of no use.
         """
         socket = self._socket or await self._connect()
-        job = secrets.randbits(63)
-        asking = CMsgProtoBufHeader(jobid_source=job, target_job_name=f"{method}#1")
+        asking = CMsgProtoBufHeader(
+            jobid_source=secrets.randbits(63), target_job_name=f"{method}#1"
+        )
+        asking.MergeFrom(self._session)
+        kind = _Kind.CALL if self._logon is None else _Kind.ACCOUNT_CALL
         async with self._patiently():
-            await socket.send(_packed(_Kind.CALL, request, asking))
-            while True:
-                for kind, header, body in _unpacked(await socket.recv(decode=False)):
-                    if kind == _Kind.ANSWER and header.jobid_target == job:
-                        if header.eresult in ELSEWHERE:
-                            message = f"EResult {header.eresult}"
-                            raise _LostError(message)
-                        return Reply(header.eresult, answer.FromString(body))
+            await socket.send(_packed(kind, request, asking))
+            header, body = await self._wait(socket, _Kind.ANSWER, asking.jobid_source)
+            _check_here(header.eresult)
+            return Reply(header.eresult, answer.FromString(body))
+
+    async def _wait(
+        self, socket: Socket, wanted: _Kind, job: int | None = None
+    ) -> tuple[CMsgProtoBufHeader, bytes]:
+        """
+        Wait for one message, passing over every other.
+
+        :param socket: The connection.
+        :param wanted: Its number.
+        :param job: The call it answers, or ``None`` for a message that answers none.
+        :return: Its header and body.
+        :raise _LostError: When Steam ends the session instead.
+        """
+        while True:
+            for kind, header, body in _unpacked(await socket.recv(decode=False)):
+                if kind == _Kind.LOGGED_OFF:
+                    over = CMsgClientLoggedOff.FromString(body)
+                    message = f"logged off, EResult {over.eresult}"
+                    raise _LostError(message)
+                if kind == wanted and job in {None, header.jobid_target}:
+                    return header, body
 
     async def _connect(self) -> Socket:
         """
-        Open a connection to a server not tried yet, and say hello.
+        Open a connection, leaving the interval between two logons when there is an account.
 
         :return: The connection.
-        :raise _LostError: When this server can't be reached.
+        """
+        if self._logon is None:
+            return await self._open()
+        async with self._transport.paced(_LOGONS, LOGON_INTERVAL):
+            return await self._open()
+
+    async def _open(self) -> Socket:
+        """
+        Reach a server not tried yet, say hello, and log on when there is an account.
+
+        :return: The connection.
+        :raise _LostError: When this server can't be reached, or can't serve now.
         """
         if not self._servers:
             self._servers = await self._listed()
@@ -247,11 +453,41 @@ class SteamClient:
         except RequestFailedError as error:
             raise _LostError(error.reason) from None
         self._socket = socket
-        async with self._patiently():
-            await socket.send(
-                _packed(_Kind.HELLO, CMsgClientHello(protocol_version=PROTOCOL_VERSION))
-            )
+        try:
+            async with self._patiently():
+                hello = CMsgClientHello(protocol_version=PROTOCOL_VERSION)
+                await socket.send(_packed(_Kind.HELLO, hello, self._session))
+                if self._logon is not None:
+                    await self._log_on(socket, self._logon)
+        except BaseException:  # a cancelled logon too leaves no half-open session behind
+            await self.close()
+            raise
         return socket
+
+    async def _log_on(self, socket: Socket, logon: Logon) -> None:
+        """
+        Log the account on, and keep its session alive from then on.
+
+        :param socket: The connection, after its hello.
+        :param logon: The account.
+        :raise LogonRefusedError: When Steam refuses.
+        """
+        asking = CMsgProtoBufHeader(steamid=logon.steamid, client_sessionid=0)
+        await socket.send(_packed(_Kind.LOGON, _logon_message(logon), asking))
+        header, body = await self._wait(socket, _Kind.LOGON_ANSWER)
+        answer = CMsgClientLogonResponse.FromString(body)
+        _check_here(answer.eresult)
+        if answer.eresult != _OK:
+            raise LogonRefusedError(answer.eresult)
+        self._session = CMsgProtoBufHeader(
+            steamid=header.steamid, client_sessionid=header.client_sessionid
+        )
+        _LOGGER.debug("logged on")
+        if answer.heartbeat_seconds > 0:  # without it, a heartbeat would follow the other at once
+            beat = _packed(_Kind.HEARTBEAT, CMsgClientHeartBeat(), self._session)
+            self._beating = asyncio.create_task(
+                _keep_alive(socket, beat, answer.heartbeat_seconds)
+            )
 
     async def _listed(self) -> list[str]:
         """

@@ -58,7 +58,6 @@ message CMsgClientLogon {
 
 message CMsgClientLogonResponse {
   optional int32 eresult = 1 [default = 2];
-  optional int32 legacy_out_of_game_heartbeat_seconds = 2;
   optional int32 heartbeat_seconds = 3;
 }
 

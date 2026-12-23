@@ -11,7 +11,11 @@ import httpx2
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosedError
 
-from steam_manager.steam._client_pb2 import CMsgMulti, CMsgProtoBufHeader
+from steam_manager.steam._client_pb2 import (
+    CMsgClientLogonResponse,
+    CMsgMulti,
+    CMsgProtoBufHeader,
+)
 from steam_manager.transport import Transport, open_socket
 from tests._fakes import FakeClock
 
@@ -26,7 +30,9 @@ if TYPE_CHECKING:
 PROTOBUF: Final = 0x8000_0000
 """The bit of a message's number that says its header and body are protobuf."""
 CALLS: Final = frozenset({151, 9804})
-"""The numbers of a method call: a signed-in client's, and any other's."""
+"""The numbers of a method call: a logged-on client's, and any other's."""
+SESSION: Final = 4321
+"""The session number each logon gets."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +115,26 @@ def sending(*frames: bytes | None) -> Reaction:
     return lambda received: frames if received.number in CALLS else ()
 
 
+def welcoming(reaction: Reaction, *, eresult: int = 1, heartbeat: int = 0) -> Reaction:
+    """
+    Answer a logon, then react to what follows.
+
+    :param reaction: How the server reacts to anything else.
+    :param eresult: The logon's result.
+    :param heartbeat: The seconds between two heartbeats the server asks for; 0 for none.
+    :return: The reaction.
+    """
+
+    def react(received: Received) -> Iterable[bytes | None]:
+        if received.number != 5514:
+            return reaction(received)
+        header = CMsgProtoBufHeader(steamid=received.header.steamid, client_sessionid=SESSION)
+        answer = CMsgClientLogonResponse(eresult=eresult, heartbeat_seconds=heartbeat)
+        return [bundled(packed(751, answer, header), packed(780, b"the account's licenses"))]
+
+    return react
+
+
 class _MemorySocket:
     """One connection to a :class:`FakeCM`, without a network."""
 
@@ -180,6 +206,8 @@ class FakeCM:
         """The URL of each connection asked for, in order."""
         self.open: int = 0
         """The connections open now."""
+        self.sockets: list[Socket] = []
+        """Every connection made in memory, in order."""
 
     @property
     def numbers(self) -> list[int]:
@@ -223,7 +251,9 @@ class FakeCM:
         if isinstance(reaction, type):
             message = f"can't reach {url}"
             raise reaction(message)
-        return _MemorySocket(self, reaction)
+        socket = _MemorySocket(self, reaction)
+        self.sockets.append(socket)
+        return socket
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
         """

@@ -75,14 +75,12 @@ class CMsgClientLogon(_message.Message):
     def __init__(self, protocol_version: _Optional[int] = ..., deprecated_obfustucated_private_ip: _Optional[int] = ..., client_package_version: _Optional[int] = ..., client_language: _Optional[str] = ..., client_os_type: _Optional[int] = ..., should_remember_password: _Optional[bool] = ..., obfuscated_private_ip: _Optional[_Union[CMsgIPAddress, _Mapping]] = ..., machine_id: _Optional[bytes] = ..., chat_mode: _Optional[int] = ..., machine_name: _Optional[str] = ..., supports_rate_limit_response: _Optional[bool] = ..., access_token: _Optional[str] = ...) -> None: ...
 
 class CMsgClientLogonResponse(_message.Message):
-    __slots__ = ("eresult", "legacy_out_of_game_heartbeat_seconds", "heartbeat_seconds")
+    __slots__ = ("eresult", "heartbeat_seconds")
     ERESULT_FIELD_NUMBER: _ClassVar[int]
-    LEGACY_OUT_OF_GAME_HEARTBEAT_SECONDS_FIELD_NUMBER: _ClassVar[int]
     HEARTBEAT_SECONDS_FIELD_NUMBER: _ClassVar[int]
     eresult: int
-    legacy_out_of_game_heartbeat_seconds: int
     heartbeat_seconds: int
-    def __init__(self, eresult: _Optional[int] = ..., legacy_out_of_game_heartbeat_seconds: _Optional[int] = ..., heartbeat_seconds: _Optional[int] = ...) -> None: ...
+    def __init__(self, eresult: _Optional[int] = ..., heartbeat_seconds: _Optional[int] = ...) -> None: ...
 
 class CMsgClientLogOff(_message.Message):
     __slots__ = ()
