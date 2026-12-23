@@ -1,10 +1,15 @@
 """Tests for the connection to Steam's client servers: calls, and what a lost server does."""
 
 import asyncio
+import gc
 import gzip
+import hashlib
 import logging
+import platform
 import re
 import struct
+import sys
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Final
 lazy from collections.abc import Iterator
 
@@ -17,11 +22,26 @@ from steam_manager.steam._client_pb2 import (
 from steam_manager.steam._client_pb2 import (
     CAuthentication_PollAuthSessionStatus_Response as PollAnswer,
 )
-from steam_manager.steam._client_pb2 import CMsgClientHello, CMsgMulti, CMsgProtoBufHeader
-from steam_manager.steam.client import SteamClient
-from steam_manager.transport import RequestFailedError
+from steam_manager.steam._client_pb2 import (
+    CMsgClientHello,
+    CMsgClientLoggedOff,
+    CMsgClientLogon,
+    CMsgMulti,
+    CMsgProtoBufHeader,
+)
+from steam_manager.steam.client import Logon, LogonRefusedError, SteamClient, os_type
+from steam_manager.transport import FetchError, RequestFailedError
 from tests._fakes import FakeClock
-from tests.steam_manager._cm import FakeCM, answering, bundled, packed, reply, sending
+from tests.steam_manager._cm import (
+    SESSION,
+    FakeCM,
+    answering,
+    bundled,
+    packed,
+    reply,
+    sending,
+    welcoming,
+)
 from tests.steam_manager.test_transport import SECRETS, everything_shown
 
 if TYPE_CHECKING:
@@ -33,6 +53,10 @@ METHOD: Final = "Authentication.PollAuthSessionStatus"
 """The method the tests call."""
 OURS: Final = PollAnswer(new_challenge_url="ours")
 """The answer a call is after."""
+
+
+LOGON: Final = Logon(76561197960287930, "a refresh token", "this computer")
+"""An account to log on."""
 
 
 async def poll(
@@ -50,19 +74,22 @@ async def poll(
     return await client.call(METHOD, request, PollAnswer, interval=interval)
 
 
-def polled(servers: FakeCM, transport: Transport | None = None) -> Reply[PollAnswer]:
+def polled(
+    servers: FakeCM, transport: Transport | None = None, logon: Logon | None = None
+) -> Reply[PollAnswer]:
     """
     Connect, call a method once and close.
 
     :param servers: The servers.
     :param transport: Reaches them, or ``None`` for the usual one.
+    :param logon: The account to log on, or ``None`` to stay signed out.
     :return: The answer.
     """
 
     async def run() -> Reply[PollAnswer]:
         async with (
             asyncio.timeout(3),
-            SteamClient(transport or servers.transport(), patience=0.05) as client,
+            SteamClient(transport or servers.transport(), logon, patience=0.05) as client,
         ):
             return await poll(client)
 
@@ -301,25 +328,265 @@ def test_calls_over_a_real_socket() -> None:
     assert servers.numbers == [9805, 9804] * 3
 
 
+def test_a_logon_sends_what_steam_clients_send() -> None:
+    """A logon says what SteamKit's says: the account, its refresh token, and this program."""
+    servers = FakeCM(welcoming(answering(OURS)))
+
+    assert polled(servers, logon=LOGON).body == OURS
+
+    logon = servers.received[1]
+    assert logon.number == 5514
+    assert logon.header == CMsgProtoBufHeader(steamid=LOGON.steamid, client_sessionid=0)
+    sent = CMsgClientLogon.FromString(logon.body)
+    logon_id = sent.obfuscated_private_ip
+    assert {field.name: value for field, value in sent.ListFields()} == {
+        "access_token": LOGON.refresh_token,
+        "machine_name": "steam-manager",
+        "machine_id": sent.machine_id,
+        "client_os_type": os_type() % 2**32,
+        "client_language": "english",
+        "protocol_version": 65580,
+        "client_package_version": 1771,
+        "obfuscated_private_ip": logon_id,
+        "deprecated_obfustucated_private_ip": logon_id.v4,
+        "should_remember_password": True,
+        "supports_rate_limit_response": True,
+        "chat_mode": 2,
+    }
+
+
+def logon_sent(machine_id: str) -> CMsgClientLogon:
+    """
+    Log on from a computer, and read what was sent.
+
+    :param machine_id: The computer's machine ID.
+    :return: The logon.
+    """
+    servers = FakeCM(welcoming(answering(OURS)))
+    polled(servers, logon=Logon(LOGON.steamid, LOGON.refresh_token, machine_id))
+    return CMsgClientLogon.FromString(servers.received[1].body)
+
+
+def test_the_machine_id_is_sent_as_three_hashes() -> None:
+    """The machine ID takes the form Steam's client gives its own, and only hashes of it leave."""
+    sent = logon_sent("a").machine_id
+
+    hashed = rb"\x01%s\x00([0-9a-f]{40})\x00"
+    form = b"".join(hashed % name for name in (b"BB3", b"FF2", b"3B3"))
+    found = re.fullmatch(rb"\x00MessageObject\x00" + form + rb"\x08\x08", sent)
+    assert found is not None
+    assert found.groups() == tuple(
+        hashlib.sha1(name + b"a", usedforsecurity=False).hexdigest().encode()
+        for name in (b"BB3", b"FF2", b"3B3")
+    )
+
+
+def test_the_logon_id_is_stable_and_our_own() -> None:
+    """One computer keeps its logon ID, another has another, and neither is ArchiSteamFarm's."""
+    ids = [logon_sent(name).obfuscated_private_ip.v4 for name in ("a", "a", "b")]
+
+    assert ids[0] == ids[1] != ids[2]
+    assert not {0, 1242} & set(ids)  # unset, and ArchiSteamFarm's
+
+
+def test_calls_after_a_logon_are_the_accounts() -> None:
+    """A logged-on client's calls go by another number, and name the account and the session."""
+    servers = FakeCM(welcoming(answering(OURS)))
+
+    polled(servers, logon=LOGON)
+
+    call = servers.received[2]
+    assert call.number == 151
+    assert (call.header.steamid, call.header.client_sessionid) == (LOGON.steamid, SESSION)
+    assert call.header.target_job_name == f"{METHOD}#1"
+
+
+def test_leaving_logs_off_then_closes() -> None:
+    """A logged-on client logs off before it closes, and sends nothing Steam's friends see."""
+    servers = FakeCM(welcoming(answering(OURS)))
+
+    polled(servers, logon=LOGON)
+
+    assert servers.numbers == [9805, 5514, 151, 706]
+    off = servers.received[3]
+    assert (off.header.steamid, off.header.client_sessionid) == (LOGON.steamid, SESSION)
+    assert servers.open == 0
+
+
+def test_a_refused_logon_says_its_result() -> None:
+    """A logon Steam refuses ends the call at once, with the result and without a connection."""
+    servers = FakeCM(welcoming(answering(OURS), eresult=5))
+
+    with pytest.raises(LogonRefusedError) as caught:
+        polled(servers, logon=LOGON)
+
+    assert caught.value.eresult == 5
+    assert str(caught.value) == "Steam refused the logon (EResult 5)"
+    assert isinstance(caught.value, FetchError)
+    assert servers.numbers == [9805, 5514]
+    assert servers.open == 0
+
+
+def test_a_call_after_a_refused_logon_logs_on_again() -> None:
+    """A refused logon leaves nothing behind that a later call would take for a session."""
+    servers = FakeCM(welcoming(answering(OURS), eresult=84), welcoming(answering(OURS), eresult=1))
+
+    async def twice() -> Reply[PollAnswer]:
+        async with SteamClient(servers.transport(), LOGON) as client:
+            with pytest.raises(LogonRefusedError):
+                await poll(client)
+            return await poll(client)
+
+    assert asyncio.run(twice()).body == OURS
+    assert servers.numbers == [9805, 5514, 9805, 5514, 151, 706]
+
+
+@pytest.mark.parametrize("eresult", [48, 20])
+def test_a_logon_told_to_go_elsewhere_does(eresult: int) -> None:
+    """A server too busy for a logon is left for another, ten seconds after it was asked."""
+    clock = FakeClock()
+    servers = FakeCM(welcoming(sending(), eresult=eresult), welcoming(answering(OURS)))
+
+    assert polled(servers, servers.transport(clock), LOGON).body == OURS
+    assert len(set(servers.dialled)) == 2
+    assert clock.sleeps == [10.0]
+
+
+def test_a_session_steam_ends_is_begun_again() -> None:
+    """A client Steam logs off, as when another logs on with its ID, logs on anew for its call."""
+    over = packed(757, CMsgClientLoggedOff(eresult=34))
+    servers = FakeCM(welcoming(sending(over)), welcoming(answering(OURS)))
+
+    assert polled(servers, logon=LOGON).body == OURS
+
+    assert servers.numbers == [9805, 5514, 151, 706, 9805, 5514, 151, 706]
+    assert servers.received[4].header == CMsgProtoBufHeader()  # it knows no session yet
+    with pytest.raises(RequestFailedError) as caught:
+        polled(FakeCM(welcoming(sending(over))), logon=LOGON)
+    assert caught.value.reason == "logged off, EResult 34"
+
+
+def test_a_logged_on_client_keeps_its_session_alive() -> None:
+    """Between calls, a logged-on client sends the heartbeat the server asked for."""
+    servers = FakeCM(welcoming(answering(OURS), heartbeat=1))
+
+    async def wait() -> int:
+        async with SteamClient(servers.transport(), LOGON) as client:
+            await poll(client)
+            await asyncio.sleep(1.2)
+        await asyncio.sleep(0)
+        return len(asyncio.all_tasks())
+
+    assert asyncio.run(wait()) == 1  # its own: the heartbeat's ended with the client
+
+    assert servers.numbers == [9805, 5514, 151, 703, 706]
+    beat = servers.received[3]
+    assert (beat.header.steamid, beat.header.client_sessionid) == (LOGON.steamid, SESSION)
+
+
+def test_no_heartbeat_is_sent_unasked() -> None:
+    """A server that names no interval gets no heartbeat, rather than one after the other."""
+    servers = FakeCM(welcoming(answering(OURS), heartbeat=0))
+
+    async def wait() -> None:
+        async with SteamClient(servers.transport(), LOGON) as client:
+            await poll(client)
+            await asyncio.sleep(0.05)
+
+    asyncio.run(wait())
+
+    assert 703 not in servers.numbers
+
+
+def test_a_heartbeat_ends_quietly_with_its_connection(caplog: pytest.LogCaptureFixture) -> None:
+    """A connection lost between two heartbeats is found by the next call, not by an error."""
+    servers = FakeCM(welcoming(answering(OURS), heartbeat=1))
+
+    async def lose() -> None:
+        async with SteamClient(servers.transport(), LOGON) as client:
+            await poll(client)
+            for socket in servers.sockets:
+                await socket.close()
+            await asyncio.sleep(1.2)
+            await poll(client)
+
+    asyncio.run(lose())
+    gc.collect()  # what a task nobody awaited raised is logged when the task goes
+
+    assert servers.numbers == [9805, 5514, 151, 9805, 5514, 151, 706]
+    assert "never retrieved" not in caplog.text
+
+
+def test_a_logon_cut_short_leaves_no_connection() -> None:
+    """A call cancelled while it logs on leaves no half-open session for the next one."""
+    servers = FakeCM(sending(), welcoming(answering(OURS)))
+
+    async def cut() -> Reply[PollAnswer]:
+        async with SteamClient(servers.transport(), LOGON) as client:
+            with pytest.raises(TimeoutError):
+                async with asyncio.timeout(0.05):
+                    await poll(client)
+            assert servers.open == 0
+            return await poll(client)
+
+    assert asyncio.run(cut()).body == OURS
+
+
+@pytest.mark.parametrize(
+    ("system", "version", "expected"),
+    [
+        ("win32", "26300", 20),
+        ("win32", "22000", 20),
+        ("win32", "19045", 16),
+        ("darwin", "12.7", -77),
+        ("darwin", "15.2", -71),
+        ("darwin", "26.0", -69),
+        ("darwin", "99.0", -102),
+        ("linux", "5.15.0-91-generic", -186),
+        ("linux", "6.8.0", -184),
+        ("linux", "7.1-rc2", -183),
+        ("linux", "99.1", -203),
+        ("freebsd14", "14.2-RELEASE", -1),
+    ],
+)
+def test_os_type_of_each_system(
+    monkeypatch: pytest.MonkeyPatch, system: str, version: str, expected: int
+) -> None:
+    """Each system has the number SteamKit gives it, or its family's when its version is new."""
+    monkeypatch.setattr(sys, "platform", system)
+    monkeypatch.setattr(platform, "release", lambda: version)
+    monkeypatch.setattr(platform, "mac_ver", lambda: (version, ("", "", ""), ""))
+    if system == "win32":
+        build = SimpleNamespace(build=int(version))
+        monkeypatch.setattr(sys, "getwindowsversion", lambda: build, raising=False)
+
+    assert os_type() == expected
+
+
 @settings(deadline=None)
 @given(secret=SECRETS)
 def test_nothing_a_call_carries_ever_shows(secret: str) -> None:
-    """No log line, error or repr holds what a call sent or what its answer brought."""
+    """No log line, error or repr holds what a logon or a call sent, or what an answer brought."""
     answer = PollAnswer(refresh_token=secret)
-    shown = []
-    for reaction in (
-        answering(answer),
-        answering(answer, eresult=48),
-        answering(b"\xff\xff" + secret.encode()),
-        sending(None),
-    ):
+    logon = Logon(LOGON.steamid, secret, f"machine-{secret}")
 
-        async def run(servers: FakeCM) -> None:
-            async with SteamClient(servers.transport()) as client:
-                logging.getLogger(__name__).info("%r", await poll(client, secret.encode()))
+    async def run(servers: FakeCM) -> None:
+        logging.getLogger(__name__).info("%r", logon)
+        async with SteamClient(servers.transport(), logon) as client:
+            logging.getLogger(__name__).info("%r", await poll(client, secret.encode()))
 
-        shown.append(everything_shown(run(FakeCM(reaction))))
+    shown = [
+        everything_shown(run(FakeCM(reaction)))
+        for reaction in (
+            welcoming(answering(answer)),
+            welcoming(answering(answer), eresult=5),
+            welcoming(answering(answer, eresult=48)),
+            welcoming(answering(b"\xff\xff" + secret.encode())),
+            welcoming(sending(None)),
+        )
+    ]
 
     assert "Reply(eresult=1)" in shown[0]
-    assert all("after 3 attempts" in text for text in shown[1:])
+    assert "refused the logon" in shown[1]
+    assert all("after 3 attempts" in text for text in shown[2:])
     assert secret not in "".join(shown)
