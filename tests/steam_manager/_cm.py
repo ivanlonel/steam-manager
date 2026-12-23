@@ -183,7 +183,9 @@ class _MemorySocket:
         await asyncio.sleep(0)
         if self._closed:
             raise ConnectionClosedError(None, None)
-        for frame in self._servers.react(self._reaction, message):
+        # In a thread, as a server runs elsewhere: some reactions wait for the client's own loop.
+        answers = self._servers.react(self._reaction, message)
+        for frame in await asyncio.to_thread(lambda: list(answers)):
             self._waiting.put_nowait(frame)
 
     async def recv(self, decode: Literal[False]) -> bytes:
