@@ -435,7 +435,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         :param wanted: Its number.
         :param job: The call it answers, or ``None`` for a message that answers none.
         :return: Its header and body.
-        :raise _LostError: When Steam ends the session instead.
+        :raise _LostError: When Steam ends the session instead, or says that the server is failing.
         """
         while True:
             for kind, header, body in _unpacked(await socket.recv(decode=False)):
@@ -445,6 +445,10 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
                     raise _LostError(message)
                 if kind == wanted and job in {None, header.jobid_target}:
                     return header, body
+                if kind == _Kind.LOGON_ANSWER:  # to nobody's logon: the server is failing
+                    failing = CMsgClientLogonResponse.FromString(body)
+                    message = f"EResult {failing.eresult}"
+                    raise _LostError(message)
 
     async def _connect(self) -> Socket:
         """
