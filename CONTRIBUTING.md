@@ -35,6 +35,7 @@ prek only checks tracked files, so `git add` new files first. The hook configura
 - **Type checking**: [`mypy`](https://mypy-lang.org/) in strict mode and [`ty`](https://docs.astral.sh/ty/). Everything is annotated, tests included.
 - **Docstrings**: Sphinx style, without `:type:` or `:rtype:` fields.
 - **Dependencies**: [`deptry`](https://deptry.com/) fails on an unused or undeclared one.
+- **Generated code**: `just protos` writes `src/steam_manager/steam/_client_pb2.py` and its `.pyi` from `_client.proto`. Commit all three together, and never edit the written ones.
 
 The detailed rules are in [`CLAUDE.md`](https://github.com/ivanlonel/steam-manager/blob/main/CLAUDE.md), and the project's vocabulary is in [`GLOSSARY.md`](https://github.com/ivanlonel/steam-manager/blob/main/GLOSSARY.md).
 

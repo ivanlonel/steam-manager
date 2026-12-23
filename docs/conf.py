@@ -38,6 +38,10 @@ nitpicky: Final[bool] = True
 # which only its own documentation resolves.
 nitpick_ignore_regex: Final[list[tuple[str, str]]] = [
     ("py:class", r"httpx2\..*"),
+    # Protobuf publishes no inventory either.
+    ("py:class", r"google\.protobuf\..*"),
+    # A class's own type parameter, which the type of one of its attributes can name.
+    ("py:class", r"[A-Z]"),
     # FastAPI and Starlette document themselves with MkDocs, which publishes no inventory.
     ("py:(class|exc)", r"(fastapi|starlette)\..*"),
     ("py:class", r"_(orm|schema)\..*"),
