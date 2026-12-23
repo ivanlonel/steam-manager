@@ -339,6 +339,8 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   say what that leaves at Steam, and the next try finds nothing to name.
 - In the browser, that line is lost too when the first sign-in fails and `web` restarts before the next.
   Saying it beside the QR code, as the command does, would lose nothing and remember nothing.
+- On Linux 5.4 and 5.10, a logon gives Steam's number for any 5.x kernel, where Steam has one for each and
+  SteamKit sends it.
 
 ### Cloud copies, part 3
 
