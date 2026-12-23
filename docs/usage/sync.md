@@ -69,17 +69,20 @@ The first signed-in sync takes much longer than the ones before it: the library'
 apps are account apps too, so it asks their players and full entries, about 6,000 more apps for
 a large library.
 
-A sync that runs `wishlist`, `ignored`, `library` or `applied-tags` first renews the profile's sign-in. When the
-sign-in no longer works (it expired, or was ended at Steam, or a pasted token's day is over), the
-steps that need none still run, and the summary ends with why:
+A sync that runs `wishlist`, `ignored`, `library` or `applied-tags` first renews the profile's
+sign-in: it logs on to Steam for a token that reads the account for a day, or takes the one an
+earlier sync kept, once Steam says that it still serves. When the sign-in no longer works (it
+expired, or was ended at Steam, or a pasted token's day is over, or an earlier version made it),
+the steps that need none still run, and the summary ends with why:
 
 ```text
 Sign-in: Steam no longer accepts this sign-in, which expired or was revoked; run steam-manager signin.
 ```
 
 and the sync exits 1, so a scheduled sync shows it. The library and the ignored apps stay as the
-last sync loaded them. When Steam doesn't answer the renewal at all, the summary names the
-request that failed instead, and the sync also exits 1; the next sync tries again. A credential
+last sync loaded them. When Steam doesn't answer the renewal at all, the summary names the request
+that failed instead, or says `Steam refused the logon (EResult 84)` when Steam refuses for now,
+here after too many attempts, and the sync also exits 1; the next sync tries again. A credential
 store that failed is named the same way, without the advice to sign in. If it failed to keep a
 sign-in Steam had just extended, the summary says whether that sign-in was ended at Steam: sign in
 again once the store works.
@@ -254,14 +257,17 @@ tracking statuses, custom lists and write log aren't Steam's, and a rebuild keep
 
 ## What leaves your computer
 
-Only requests: to `store.steampowered.com`, `api.steampowered.com` and `steamcommunity.com`;
-when the profile turned it on, to `api.augmentedsteam.com`; when it turned IsThereAnyDeal on and
-keeps a key, to `api.isthereanydeal.com`; and when it keeps a Twitch app, to `id.twitch.tv` and
-`api.igdb.com`. None carries a password, and no cookie a server set is kept. The Twitch app's
-secret goes to Twitch's token request alone, in its body; IGDB gets appids, the client ID and the
-token. IsThereAnyDeal gets the account apps' appids and the home country, with the key in a
-header. Signed in, the requests that read the account carry its
-access token, to Steam alone: the store's userdata page in its login cookie, the others as a
+Only requests: to `store.steampowered.com`, `api.steampowered.com` and `steamcommunity.com`; signed
+in, to one of the client servers Steam lists, over an encrypted connection; when the profile turned
+it on, to `api.augmentedsteam.com`; when it turned IsThereAnyDeal on and keeps a key, to
+`api.isthereanydeal.com`; and when it keeps a Twitch app, to `id.twitch.tv` and `api.igdb.com`.
+None carries a password (only `signin --password` sends one, encrypted by Steam's key), and no
+cookie a server set is kept. The Twitch app's secret goes to Twitch's token request alone, in its
+body; IGDB gets appids, the client ID and the token. IsThereAnyDeal gets the account apps' appids
+and the home country, with the key in a header. Signed in, the sign-in's token goes to that client
+server alone, with hashes of the profile's machine ID, the kind of system, such as Windows 11, and
+`steam-manager` as the computer's name. The requests that read the account carry the access token
+it answers, to Steam alone: the store's userdata page in its login cookie, the others as a
 parameter. The profile's files stay in its folder; an export is written only where you ask.
 
 [Commands](../reference/generated/commands.rst) lists every command and its options.

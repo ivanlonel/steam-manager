@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Signing in: `signin`, and the browser, sign a profile in as a Steam client, over the protocol Steam's own client speaks, instead of as the Steam Mobile App. A sign-in an earlier version made is no longer used, and a sync that needs one ends with code 1 until you run `steam-manager signin` again. That forgets the earlier sign-in without ending it at Steam, so remove the earlier steam-manager from the account's authorized devices there, as the command says. A pasted token still serves.
+- Signed in, the token a sync gets to read the account is kept in the system's credential store for the day it lasts, so that a day's syncs and Steam writes log on to Steam once.
 - Reports: `genres` is a JSON array of the names, as every other list is, instead of the names joined by a comma and a space. A filter written for the old text, such as one a preset or a bookmarked address keeps, no longer matches: choose the genre in the header filter again.
 - Reports: `v_games` lists every app the store described, also those without review totals that are on none of the account's lists.
 - `export --preset` takes a column the preset names in any case, as the report spells it, and each column once. A preset none of whose columns the report still has is refused, rather than exporting every column. `export` with an unknown table and a preset names the table, not the preset.
@@ -28,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A sign-in that Steam refuses only for now, as after too many attempts, is no longer taken for one that is over: `signout` keeps it instead of forgetting it, and a sync gives Steam's reason instead of asking to sign in again.
 - Web interface: a Profile page left open while `web` restarts no longer keeps a dead QR code: each server numbers its codes from the moment it starts. A page still showing a code hides it, and says why, once another tab begins a sign-in by password.
 - Web interface: a Profile page left open on an account removed and added again no longer says that the removed profile's sign-in was kept.
 - Web interface: a grid shows the columns a preset edited by hand names in other capitals, instead of calling them gone, as `export --preset` now does.
