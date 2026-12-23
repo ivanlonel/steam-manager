@@ -26,6 +26,7 @@ from steam_manager.steam._client_pb2 import (
     CMsgClientHello,
     CMsgClientLoggedOff,
     CMsgClientLogon,
+    CMsgClientLogonResponse,
     CMsgMulti,
     CMsgProtoBufHeader,
 )
@@ -210,6 +211,10 @@ GONE: Final[dict[str, tuple[Reaction | type[OSError], str]]] = {
     "failing": (
         sending(struct.pack("<I", 751) + b"\x24\x02\x00" + bytes(33)),
         "a failing server",
+    ),
+    "failing, in protobuf": (
+        sending(packed(751, CMsgClientLogonResponse(eresult=20))),
+        "EResult 20",
     ),
     "empty": (sending(b""), UNREADABLE),
     "short": (sending(b"\x93\x00\x00\x80\xff"), UNREADABLE),
