@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from websockets.asyncio.client import ClientConnection
 from websockets.asyncio.server import serve
 
 from steam_manager.transport import (
@@ -1231,6 +1232,19 @@ def test_a_large_message_arrives() -> None:
     message = b"x" * (2 * 1024 * 1024)
 
     assert asyncio.run(echoed(message)) == message
+
+
+def test_a_socket_sends_no_pings() -> None:
+    """Steam's client servers have a heartbeat of their own, so websockets' own pings are off."""
+
+    async def interval() -> float | None:
+        async with serving(echo) as url:
+            socket = await connected(url)
+            await socket.close()
+        assert isinstance(socket, ClientConnection)
+        return socket.ping_interval
+
+    assert asyncio.run(interval()) is None
 
 
 def test_the_handshake_names_no_client() -> None:
