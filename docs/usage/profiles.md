@@ -68,9 +68,9 @@ hours to fetch again, and its database holds your tracking statuses, custom list
 ([Changing your lists on Steam](steam-writes.md#the-write-log)), which nothing can fetch again, a
 script must confirm with `--yes`: without a terminal to ask on, the command refuses. When another program holds one
 of the profile's files, nothing changes and the command says what to close. Otherwise a
-signed-in profile is signed out, its sign-in ended at Steam, and its machine ID, Twitch app, IsThereAnyDeal key,
-Notion token and Google service account's key are forgotten; when either fails, the profile is kept and the command says
-why. The web interface adds and removes profiles too
+signed-in profile is signed out, its sign-in ended at Steam, and all that the system's credential
+store keeps for the profile is forgotten, its keys and tokens included; when either fails, the
+profile is kept and the command says why. The web interface adds and removes profiles too
 ([Profiles](web.md#profiles)).
 
 ## The settings file
