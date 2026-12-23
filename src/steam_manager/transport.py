@@ -1,19 +1,29 @@
-"""Send the application's HTTP requests: paced per host, retried, and never showing a secret."""
+"""Reach the network for the application: paced, retried, and never showing a secret."""
 
 import asyncio
+import contextlib
 import email.utils
 import http.cookiejar
 import logging
 import time
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 import httpx2
+from websockets.asyncio.client import connect
+from websockets.exceptions import WebSocketException
 
 from steam_manager import __version__
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+    from collections.abc import (
+        AsyncGenerator,
+        Awaitable,
+        Callable,
+        Collection,
+        Mapping,
+        Sequence,
+    )
 
 TIMEOUT_SECONDS: Final = 120.0
 """
@@ -45,6 +55,10 @@ An answer from any host, whatever its status, starts the count over.
 """
 EVERY_HOST: Final = "every host"
 """:attr:`FailureStreakError.host` when several hosts gave no answer: the network is down."""
+MAX_MESSAGE_BYTES: Final = 64 * 1024 * 1024
+"""The longest WebSocket message taken: Steam sends an account's whole licence list as one."""
+CLOSE_SECONDS: Final = 2.0
+"""How long a WebSocket being closed waits for the server's side of it."""
 
 _LOGGER: Final = logging.getLogger(__name__)
 
@@ -137,6 +151,47 @@ class FailureStreakError(FetchError):
         """Why the last one failed, as :attr:`RequestFailedError.reason`."""
 
 
+class Socket(Protocol):
+    """An open WebSocket that carries bytes, as far as the application uses one."""
+
+    async def send(self, message: bytes, /) -> None:
+        """
+        Send one message.
+
+        :param message: The message.
+        """
+
+    async def recv(self, decode: Literal[False]) -> bytes:
+        """
+        Wait for the next message. Cancelling it loses none.
+
+        :param decode: Always ``False``: the message comes as bytes.
+        :return: The message.
+        """
+
+    async def close(self) -> None:
+        """Close the socket, whatever its state."""
+
+
+async def open_socket(url: str) -> Socket:
+    """
+    Open a WebSocket whose handshake names neither the application nor the library.
+
+    It sends no pings either: Steam's client servers have a heartbeat of their own.
+
+    :param url: The server's URL.
+    :return: The open socket.
+    """
+    return await connect(
+        url,
+        compression=None,
+        user_agent_header=None,
+        ping_interval=None,
+        close_timeout=CLOSE_SECONDS,
+        max_size=MAX_MESSAGE_BYTES,
+    )
+
+
 def endpoint_of(url: httpx2.URL) -> str:
     """
     Name a URL the way errors and logs show it: scheme, host and path only.
@@ -150,14 +205,14 @@ def endpoint_of(url: httpx2.URL) -> str:
 
 class Transport:  # pylint: disable=too-many-instance-attributes  # its client, clock and hosts
     """
-    Every HTTP request the application sends goes through one of these.
+    Every HTTP request the application sends, and every WebSocket it opens, goes through one.
 
     A transport belongs to the event loop it first runs in, as its locks do. A host it stops is
     refused for the rest of its life, and so is every host once it stops them all: build one per
     run, never one for a long-lived process.
 
-    Making one sets the ``httpx2`` and ``httpcore2`` loggers to ``WARNING``, for the whole process:
-    below it, they log what may hold a secret.
+    Making one sets the ``httpx2``, ``httpcore2`` and ``websockets`` loggers to ``WARNING``, for
+    the whole process: below it, they log what may hold a secret.
     """
 
     def __init__(
@@ -166,6 +221,7 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         *,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        dial: Callable[[str], Awaitable[Socket]] = open_socket,
     ) -> None:
         """
         Wrap *client*.
@@ -173,15 +229,17 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         :param client: Sends the requests; :func:`make_client` builds the real one.
         :param clock: A monotonic clock, in seconds.
         :param sleep: Waits the given number of seconds.
+        :param dial: Opens a WebSocket, given its URL.
         """
-        # httpx2 logs every URL at INFO, query string included, and httpcore2 logs response
-        # headers (Set-Cookie among them) at DEBUG. This class logs its own redacted lines.
-        # Idempotent: every Transport sets the same levels.
-        for name in ("httpx2", "httpcore2"):
+        # httpx2 logs every URL at INFO, query string included; at DEBUG, httpcore2 logs response
+        # headers (Set-Cookie among them) and websockets every message. This class logs its own
+        # redacted lines. Idempotent: every Transport sets the same levels.
+        for name in ("httpx2", "httpcore2", "websockets"):
             logging.getLogger(name).setLevel(logging.WARNING)
         self._client = client
         self._clock = clock
         self._sleep = sleep
+        self._dial = dial
         self.retries: int = MAX_RETRIES
         """The retries after a request's first attempt: fewer where a person waits for it."""
         self._locks: dict[str, asyncio.Lock] = {}
@@ -311,6 +369,37 @@ class Transport:  # pylint: disable=too-many-instance-attributes  # its client, 
         """
         request = self._client.build_request("PATCH", url, content=content, headers=headers)
         return await self._request(request, allow=allow, check=check, interval=interval)
+
+    async def dial(self, url: str) -> Socket:
+        """
+        Open a WebSocket, once: whoever asks decides whether to try again, and where.
+
+        :param url: The server's URL.
+        :return: The open socket.
+        :raise RequestFailedError: When it can't be opened.
+        """
+        # The cause never leaves this method: its message can hold the full URL.
+        try:
+            return await self._dial(url)
+        except (WebSocketException, OSError) as error:
+            method, reason = "CONNECT", type(error).__name__
+        endpoint = endpoint_of(httpx2.URL(url))
+        raise RequestFailedError(method, endpoint, status=None, reason=reason, attempts=1)
+
+    @contextlib.asynccontextmanager
+    async def paced(self, name: str, interval: float) -> AsyncGenerator[None]:
+        """
+        Wait for one's turn, for what isn't an HTTP request, such as a call over a WebSocket.
+
+        :param name: What the turns are of.
+        :param interval: The seconds to leave after the previous turn by that name ended.
+        :yield: Once they have passed; the turn ends with the block.
+        """
+        await self._pace(name, interval)
+        try:
+            yield
+        finally:
+            self._last_ended[name] = self._clock()
 
     async def _request(  # pylint: disable=too-many-locals  # its options, then what a failure counts
         self,

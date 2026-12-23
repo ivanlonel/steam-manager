@@ -1947,9 +1947,9 @@ The builder's calls, where the owner set no value:
 - **WebSockets** (the Steam client sign-in, part A; builder's calls, 2026-12-23): the transport opens them
   too, for Steam's client servers. One that can't be opened fails as a request that got no answer does,
   naming the endpoint and the kind of error, never the error's own text.
-- **Steam's client servers** (the same): `ISteamDirectory/GetCMListForConnect` lists them without a key.
-  One of the 20 least loaded is taken at random, over `wss://<endpoint>/cmsocket/`, and asked one call at a
-  time, each after its interval. A server that can't be reached, closes the connection, stays silent for
+- **Steam's client servers** (the same): `ISteamDirectory/GetCMListForConnect` lists the least loaded
+  without a key. One is taken at random, over `wss://<endpoint>/cmsocket/`, and asked one call at a time,
+  each after its interval. A server that can't be reached, closes the connection, stays silent for
   10 s, sends what can't be read, or answers EResult 48 (TryAnotherCM) or 20 (ServiceUnavailable) is left
   for another and the call is made again: at most three servers a call, two for the browser's sign-in
   requests, which are retried once. A connection is opened when first needed and serves until it is closed

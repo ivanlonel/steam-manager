@@ -1872,6 +1872,7 @@ dependencies = [
     { name = "rich" },
     { name = "segno" },
     { name = "sqlalchemy" },
+    { name = "websockets" },
 ]
 
 [package.optional-dependencies]
@@ -1976,6 +1977,7 @@ requires-dist = [
     { name = "segno", specifier = "~=1.6.6" },
     { name = "sqlalchemy", specifier = "~=2.1.10" },
     { name = "uvicorn", marker = "extra == 'web'", specifier = "~=0.58.0" },
+    { name = "websockets", specifier = "~=17.4" },
     { name = "xlsxwriter", marker = "extra == 'excel'", specifier = "~=3.3.7" },
 ]
 provides-extras = ["excel", "parquet", "web"]
