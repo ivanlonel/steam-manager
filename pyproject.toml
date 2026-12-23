@@ -29,6 +29,7 @@ dependencies = [
   "cyclopts~=5.8.1",
   "httpx2~=2.18.1",
   "keyring~=25.7.0",
+  "protobuf~=7.37.1",
   "pydantic~=2.14.4",
   "rich~=15.0.0",
   "segno~=1.6.6",
@@ -73,6 +74,7 @@ test = [
 type = [
   "mypy[faster-cache]~=2.5.0",
   "ty~=1.5.0",
+  "types-protobuf~=7.37.0.20261218",
 ]
 doc = [
   "fastapi~=0.168.3",
@@ -124,6 +126,7 @@ ignore = "J004,J018"
 [tool.ruff]
 required-version = ">=0.17"
 line-length = 99
+extend-exclude = [ "*_pb2.py", "*_pb2.pyi" ]  # written by `just protos`
 format.docstring-code-line-length = 99
 format.docstring-code-format = true
 lint.select = [ "ALL" ]
@@ -183,6 +186,7 @@ messages_control.disable = [
 ]
 ignore-paths = [
   ".*/__pycache__/.*",
+  ".*_pb2.pyi?$",      # written by `just protos`
   "^[.].*/.*",         # Can't use \. because pylint reads backslashes as folder separators
   "^build/.*",
   "^dist/.*",
@@ -205,6 +209,7 @@ default.extend-words.IIF = "IIF"  # SQLite's conditional function, which the not
 default.extend-words.unvailable = "unvailable"
 default.extend-words.rtime = "rtime"
 default.extend-words.packageid = "packageid"
+default.extend-words.obfustucated = "obfustucated"
 default.extend-words.browseable = "browseable"
 default.extend-words.Dota = "Dota"  # the game
 # Recorded answers hold store text in many languages, not this project's prose.
@@ -242,8 +247,12 @@ strict_equality_for_none = true
 show_error_context = true
 show_column_numbers = true
 warn_unused_configs = true
-# The export's extras ship no types; only export.py's two writers call them.
-overrides = [ { module = [ "pyarrow", "pyarrow.*", "xlsxwriter", "xlsxwriter.*" ], ignore_missing_imports = true } ]
+overrides = [
+  # The export's extras ship no types; only export.py's two writers call them.
+  { module = [ "pyarrow", "pyarrow.*", "xlsxwriter", "xlsxwriter.*" ], ignore_missing_imports = true },
+  # `just protos` writes it, and protoc leaves its `Mapping`s without arguments.
+  { module = [ "steam_manager.steam._client_pb2" ], disallow_any_generics = false },
+]
 no_implicit_reexport = true
 
 [tool.pyright]

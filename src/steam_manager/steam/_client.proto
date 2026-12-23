@@ -1,0 +1,158 @@
+// What steam-manager and Steam's client servers say to each other: the few messages it uses.
+//
+// Names and numbers are upstream's: https://github.com/SteamDatabase/Protobufs (the Unlicense), at
+// 2cb9b7829025ea08c0ed99e285c7b69a9dfa85bf. Three things differ, none of them on the wire:
+//
+// - Only the messages and fields used are here.
+// - Enum fields are int32: proto2 hides an enum value it doesn't know, which an error is to name.
+// - The package keeps these names apart from another program's in the same process.
+//
+// After a change, run `just protos` and commit the files it writes beside this one.
+
+syntax = "proto2";
+
+package steam_manager.steam;
+
+// steammessages_base.proto
+
+message CMsgProtoBufHeader {
+  optional fixed64 steamid = 1;
+  optional int32 client_sessionid = 2;
+  optional fixed64 jobid_source = 10 [default = 18446744073709551615];
+  optional fixed64 jobid_target = 11 [default = 18446744073709551615];
+  optional string target_job_name = 12;
+  optional int32 eresult = 13 [default = 2];
+}
+
+message CMsgMulti {
+  optional uint32 size_unzipped = 1;
+  optional bytes message_body = 2;
+}
+
+message CMsgIPAddress {
+  optional fixed32 v4 = 1;
+}
+
+// steammessages_clientserver_login.proto
+
+message CMsgClientHello {
+  optional uint32 protocol_version = 1;
+}
+
+message CMsgClientHeartBeat {}
+
+message CMsgClientLogon {
+  optional uint32 protocol_version = 1;
+  optional uint32 deprecated_obfustucated_private_ip = 2;
+  optional uint32 client_package_version = 5;
+  optional string client_language = 6;
+  optional uint32 client_os_type = 7;
+  optional bool should_remember_password = 8 [default = false];
+  optional CMsgIPAddress obfuscated_private_ip = 11;
+  optional bytes machine_id = 30;
+  optional uint32 chat_mode = 33 [default = 0];
+  optional string machine_name = 96;
+  optional bool supports_rate_limit_response = 102;
+  optional string access_token = 108;
+}
+
+message CMsgClientLogonResponse {
+  optional int32 eresult = 1 [default = 2];
+  optional int32 legacy_out_of_game_heartbeat_seconds = 2;
+  optional int32 heartbeat_seconds = 3;
+}
+
+message CMsgClientLogOff {}
+
+message CMsgClientLoggedOff {
+  optional int32 eresult = 1 [default = 2];
+}
+
+// steammessages_auth.steamclient.proto
+
+message CAuthentication_GetPasswordRSAPublicKey_Request {
+  optional string account_name = 1;
+}
+
+message CAuthentication_GetPasswordRSAPublicKey_Response {
+  optional string publickey_mod = 1;
+  optional string publickey_exp = 2;
+  optional uint64 timestamp = 3;
+}
+
+message CAuthentication_DeviceDetails {
+  optional string device_friendly_name = 1;
+  optional int32 platform_type = 2; // EAuthTokenPlatformType
+  optional int32 os_type = 3; // EOSType
+}
+
+message CAuthentication_BeginAuthSessionViaQR_Request {
+  optional CAuthentication_DeviceDetails device_details = 3;
+  optional string website_id = 4 [default = "Unknown"];
+}
+
+message CAuthentication_AllowedConfirmation {
+  optional int32 confirmation_type = 1; // EAuthSessionGuardType
+}
+
+message CAuthentication_BeginAuthSessionViaQR_Response {
+  optional uint64 client_id = 1;
+  optional string challenge_url = 2;
+  optional bytes request_id = 3;
+  optional float interval = 4;
+}
+
+message CAuthentication_BeginAuthSessionViaCredentials_Request {
+  optional string account_name = 2;
+  optional string encrypted_password = 3;
+  optional uint64 encryption_timestamp = 4;
+  optional int32 persistence = 7 [default = 1]; // ESessionPersistence
+  optional string website_id = 8 [default = "Unknown"];
+  optional CAuthentication_DeviceDetails device_details = 9;
+}
+
+message CAuthentication_BeginAuthSessionViaCredentials_Response {
+  optional uint64 client_id = 1;
+  optional bytes request_id = 2;
+  optional float interval = 3;
+  repeated CAuthentication_AllowedConfirmation allowed_confirmations = 4;
+  optional uint64 steamid = 5;
+}
+
+message CAuthentication_PollAuthSessionStatus_Request {
+  optional uint64 client_id = 1;
+  optional bytes request_id = 2;
+}
+
+message CAuthentication_PollAuthSessionStatus_Response {
+  optional uint64 new_client_id = 1;
+  optional string new_challenge_url = 2;
+  optional string refresh_token = 3;
+}
+
+message CAuthentication_UpdateAuthSessionWithSteamGuardCode_Request {
+  optional uint64 client_id = 1;
+  optional fixed64 steamid = 2;
+  optional string code = 3;
+  optional int32 code_type = 4; // EAuthSessionGuardType
+}
+
+message CAuthentication_UpdateAuthSessionWithSteamGuardCode_Response {}
+
+message CAuthentication_AccessToken_GenerateForApp_Request {
+  optional string refresh_token = 1;
+  optional fixed64 steamid = 2;
+  optional int32 renewal_type = 3; // ETokenRenewalType
+}
+
+message CAuthentication_AccessToken_GenerateForApp_Response {
+  optional string access_token = 1;
+  optional string refresh_token = 2;
+}
+
+message CAuthentication_Token_Revoke_Request {
+  optional string token = 1;
+  optional int32 revoke_action = 2 [default = 1]; // EAuthTokenRevokeAction
+}
+
+message CAuthentication_Token_Revoke_Response {}

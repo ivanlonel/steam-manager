@@ -10,7 +10,7 @@ indent_style = space
 insert_final_newline = true
 trim_trailing_whitespace = true
 
-[*.{css,html,js,json,jsonc,toml,yaml,yml}]
+[*.{css,html,js,json,jsonc,proto,toml,yaml,yml}]
 indent_size = 2
 
 # Biome's formatter wraps code at 99 columns but leaves comments as they are.
