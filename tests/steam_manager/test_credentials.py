@@ -436,35 +436,52 @@ def test_every_logon_names_the_account_and_the_cell_id_steam_last_gave() -> None
     assert store.entries[CELL_SERVICE, str(STEAMID)] == "4"  # an answer without one leaves it
 
 
-class NoTokenStore(MemoryStore):
-    """A store that refuses access tokens, as Windows' does one longer than it holds."""
+class RefusingStore(MemoryStore):
+    """A store that refuses one service's entries, as Windows' does one longer than it holds."""
+
+    def __init__(self, refused: str) -> None:
+        """
+        Make an empty store.
+
+        :param refused: The service.
+        """
+        super().__init__()
+        self._refused = refused
 
     @override
     def set_password(self, service: str, username: str, password: str) -> None:
         """
-        Write an entry, unless it is an access token.
+        Write an entry, unless it is the refused service's.
 
         :param service: The service it belongs to.
         :param username: The user it belongs to.
         :param password: Its secret.
-        :raise RuntimeError: For an access token.
+        :raise RuntimeError: For the refused service.
         """
-        if service == ACCESS_SERVICE:
+        if service == self._refused:
             raise RuntimeError
         super().set_password(service, username, password)
 
 
-def test_an_access_token_the_store_refuses_leaves_the_cell_id_kept() -> None:
-    """Every command then logs on again, each time with the cell ID Steam last gave."""
+@pytest.mark.parametrize(
+    ("refused", "named"),
+    [(ACCESS_SERVICE, [(NAME, 0), (NAME, 31)]), (CELL_SERVICE, [(NAME, 0)])],
+    ids=["access token", "cell ID"],
+)
+def test_an_entry_the_store_refuses_leaves_the_other_kept(
+    refused: str, named: list[tuple[str, int]]
+) -> None:
+    """Losing the access token costs each command a logon; losing the cell ID costs none."""
     auth = Auth()
     auth.cell_id = 31
-    store = NoTokenStore()
+    store = RefusingStore(refused)
     remember(store, STEAMID, KEPT)
 
     for _ in range(2):
-        asyncio.run(access_token(fake_transport(FakeSteam(auth=auth)), store, STEAMID, now=NOW))
+        transport = fake_transport(FakeSteam(auth=auth, token=ACCESS))
+        asyncio.run(access_token(transport, store, STEAMID, now=EVENING))
 
-    assert auth.named == [(NAME, 0), (NAME, 31)]
+    assert auth.named == named
 
 
 @pytest.mark.parametrize("entry", ["", "not a number", "-1", str(2**32)])
@@ -547,23 +564,27 @@ def unwritable(raised: type[Exception] = RuntimeError) -> FailingWrites:
     return store
 
 
+@pytest.mark.parametrize("given", [None, TOKEN], ids=["no refresh token", "the same one"])
 def test_a_store_that_cannot_keep_the_token_still_serves(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, given: str | None
 ) -> None:
     """Most renewals leave the refresh token as it is, so a failed write costs one more logon."""
+    auth = Auth()
+    auth.replacement = given
     store = unwritable()
 
     token = asyncio.run(
-        access_token(fake_transport(FakeSteam(auth=Auth())), store, STEAMID, now=NOW)
+        access_token(fake_transport(FakeSteam(auth=auth)), store, STEAMID, now=NOW)
     )
 
     assert token == ACCESS
+    assert not auth.revoked
     assert recall(store, STEAMID) == KEPT
-    (record,) = caplog.records
-    assert record.getMessage() == (
-        "the access token can't be kept, so the next command logs on to Steam again: the "
-        "system's credential store failed (RuntimeError)"
-    )
+    failed = "the system's credential store failed (RuntimeError)"
+    assert caplog.messages == [
+        f"the access token can't be kept, so the next command logs on to Steam again: {failed}",
+        f"the cell ID can't be kept, so the next logon names an earlier one: {failed}",
+    ]
 
 
 @pytest.mark.parametrize(

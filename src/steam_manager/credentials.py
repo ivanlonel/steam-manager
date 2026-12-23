@@ -649,9 +649,9 @@ def check_token(token: str, steamid: int, *, now: datetime) -> None:
 
 def _keep_renewal(store: Credentials, steamid: int, renewal: Renewal, sign_in: SignIn) -> None:
     """
-    Keep a renewal's cell ID, for the next logon, and its access token, for the day it lasts.
+    Keep a renewal's access token, for the day it lasts, and its cell ID, for the next logon.
 
-    An access token not kept serves its run alone.
+    The run goes on without one the store refuses, and the other is kept all the same.
 
     :param store: The credential store.
     :param steamid: The profile's SteamID64.
@@ -659,16 +659,23 @@ def _keep_renewal(store: Credentials, steamid: int, renewal: Renewal, sign_in: S
     :param sign_in: The sign-in it renewed. Once the store holds another, or none, a command
         signed the profile in again, or out, and nothing is kept.
     """
-    cell_id, token = str(renewal.cell_id), renewal.access_token
-    try:
-        if recall(store, steamid) == sign_in:
-            # The cell ID first: Windows' store can refuse a long token, not a number.
-            _using(lambda: store.set_password(CELL_SERVICE, str(steamid), cell_id), _CELL_ID)
-            _using(lambda: store.set_password(ACCESS_SERVICE, str(steamid), token), _ACCESS)
-    except CredentialStoreError as error:
-        _LOGGER.warning(
-            "the access token can't be kept, so the next command logs on to Steam again: %s", error
-        )
+    for service, entry, loss in (
+        (
+            ACCESS_SERVICE,
+            renewal.access_token,
+            "the access token can't be kept, so the next command logs on to Steam again",
+        ),
+        (
+            CELL_SERVICE,
+            str(renewal.cell_id),
+            "the cell ID can't be kept, so the next logon names an earlier one",
+        ),
+    ):
+        try:
+            if recall(store, steamid) == sign_in:
+                _using(partial(store.set_password, service, str(steamid), entry))
+        except CredentialStoreError as error:
+            _LOGGER.warning("%s: %s", loss, error)
 
 
 async def _kept_access(
