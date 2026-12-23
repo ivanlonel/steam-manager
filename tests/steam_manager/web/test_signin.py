@@ -1,5 +1,8 @@
 """Tests for signing a profile in and out from its Profile page."""
 
+# pylint: disable=too-many-lines  # tests mirror src one module to one, and web/signin.py is one
+
+import time
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final, override
 
@@ -65,6 +68,118 @@ def earlier(store: MemoryStore, audience: tuple[str, ...] = CLIENT) -> SignIn:
     )
     remember(store, STEAMID, kept)
     return kept
+
+
+def hung_up(steam: FakeSteam) -> None:
+    """
+    Wait until no connection to Steam's client servers is open.
+
+    :param steam: The fake Steam.
+    """
+    deadline = time.monotonic() + 10
+    while steam.servers.open:
+        assert time.monotonic() < deadline, "the connection stayed open"
+        time.sleep(0.01)
+
+
+@pytest.fixture(name="brief")
+def brief_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Close a connection to Steam as soon as nothing is asked through it, not after a minute.
+
+    :param monkeypatch: Changes how long it stays open.
+    """
+    monkeypatch.setattr("steam_manager.web.signin._IDLE_SECONDS", 0.0)
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [("signin/qr", {})],
+        [
+            ("signin/password", {"account_name": "gaben", "password": "pw"}),
+            ("signin/code", {"code": "BCDFG"}),
+        ],
+    ],
+    ids=["qr", "password"],
+)
+def test_polls_share_one_connection(
+    tmp_path: Path, store: MemoryStore, steps: list[tuple[str, dict[str, str]]]
+) -> None:
+    """A sign-in asks Steam all it asks through one connection, which a stopped server closes."""
+    auth = Auth(
+        ("pending", "pending", "approved"), account=STEAMID, confirmations=[Guard.DEVICE_CODE]
+    )
+    steam = FakeSteam(auth=auth)
+    with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
+        for path, body in steps:
+            sent(client, path, body)
+        polls = [sent(client, "signin/poll").json()["state"] for _ in range(3)]
+        held = steam.servers.open
+
+    assert polls == ["waiting", "waiting", "signed-in"]
+    assert len(steam.servers.dialled) == 1
+    assert (held, steam.servers.open) == (1, 0)
+
+
+@pytest.mark.usefixtures("brief")
+def test_a_sign_in_nobody_polls_closes_its_connection(tmp_path: Path, store: MemoryStore) -> None:
+    """A page left or closed leaves no connection open for long, though its sign-in still waits."""
+    steam = FakeSteam(auth=Auth(account=STEAMID))
+    with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
+        sent(client, "signin/qr")
+        hung_up(steam)
+        code = client.get(f"/p/{STEAMID}/signin/qr.svg")
+
+    assert len(steam.servers.dialled) == 1
+    assert code.status_code == 200
+
+
+def test_a_poll_keeps_the_connection_open_for_longer(
+    tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each question starts the minute anew: a sign-in still polled never loses its connection."""
+    monkeypatch.setattr("steam_manager.web.signin._IDLE_SECONDS", 0.2)
+    steam = FakeSteam(auth=Auth(("pending",), account=STEAMID))
+    with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
+        sent(client, "signin/qr")
+        monkeypatch.setattr("steam_manager.web.signin._IDLE_SECONDS", 60.0)
+        sent(client, "signin/poll")
+        time.sleep(0.4)
+        held = steam.servers.open
+
+    assert held == 1
+
+
+@pytest.mark.usefixtures("brief")
+def test_a_poll_after_that_connects_again(tmp_path: Path, store: MemoryStore) -> None:
+    """A page that comes back, as from the phone's app, goes on with the same sign-in."""
+    auth = Auth(("approved",), account=STEAMID)
+    steam = FakeSteam(auth=auth)
+    with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
+        sent(client, "signin/qr")
+        hung_up(steam)
+        polled = sent(client, "signin/poll").json()
+
+    assert polled == {"state": "signed-in", "message": SIGNED_IN}
+    assert auth.polled == [FIRST_CLIENT]
+    assert len(steam.servers.dialled) == 2
+
+
+@pytest.mark.usefixtures("brief")
+def test_a_long_outage_never_ends_a_sign_in(tmp_path: Path, store: MemoryStore) -> None:
+    """However many polls find Steam failing in a row, the sign-in waits, and one can end it."""
+    steam = FakeSteam(auth=Auth(("approved",), account=STEAMID))
+    with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
+        sent(client, "signin/qr")
+        hung_up(steam)
+        steam.fail = lambda _request: 503
+        outage = [sent(client, "signin/poll").json() for _ in range(12)]
+        steam.fail = lambda _request: None
+        polled = sent(client, "signin/poll").json()
+
+    assert outage == [{"state": "waiting", "qr": FIRST_QR}] * 12
+    assert polled["state"] == "signed-in"
 
 
 def test_qr_sign_in_keeps_the_approved_sign_in(tmp_path: Path, store: MemoryStore) -> None:
@@ -604,11 +719,13 @@ def test_an_approval_after_cancel_that_cant_be_ended_says_how(
     assert recall(store, STEAMID) is None
 
 
+@pytest.mark.usefixtures("brief")
 def test_a_poll_steam_refuses_ends_the_sign_in(tmp_path: Path, store: MemoryStore) -> None:
     """Asked again for its servers, Steam would refuse a 403 the same way: the sign-in is over."""
     steam = FakeSteam(auth=Auth(account=STEAMID))
     with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
         sent(client, "signin/qr")
+        hung_up(steam)
         steam.fail = lambda _request: 403
         refused = sent(client, "signin/poll")
         again = sent(client, "signin/poll")
@@ -639,22 +756,6 @@ def test_a_poll_steam_doesnt_answer_goes_on_waiting(tmp_path: Path, store: Memor
         {"state": "signed-in", "message": SIGNED_IN},
     ]
     assert len(down) == 2
-
-
-def test_a_poll_while_steam_lists_no_servers_goes_on_waiting(
-    tmp_path: Path, store: MemoryStore
-) -> None:
-    """A server error where Steam lists its servers is an outage too: the page asks again."""
-    steam = FakeSteam(auth=Auth(("approved",), account=STEAMID))
-    with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
-        sent(client, "signin/qr")
-        steam.fail = lambda _request: 503
-        outage = sent(client, "signin/poll").json()
-        steam.fail = lambda _request: None
-        polled = sent(client, "signin/poll").json()
-
-    assert outage == {"state": "waiting", "qr": FIRST_QR}
-    assert polled["state"] == "signed-in"
 
 
 @pytest.mark.parametrize(
