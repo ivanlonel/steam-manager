@@ -737,7 +737,7 @@ The builder's calls for part 4 (2026-12-14):
   `{"state": "waiting", "password": true}` while a password sign-in waits, which another tab may
   have begun: a tab still showing a QR code hides it, says so and polls on (cloud copies, part 1),
   `{"state": "signed-in", "message"}` once the account that approved proves the profile's and
-  the sign-in is kept, the message adding what forgetting an earlier version's sign-in says, or `{"state": "cancelled"}` when a cancel dropped it meanwhile, as a
+  the sign-in is kept, the first one's message adding what forgetting an earlier version's sign-in says, or `{"state": "cancelled"}` when a cancel dropped it meanwhile, as a
   beginning does when the cancel came before Steam answered it: a password's then ends no sign-in
   (milestone 4, part 3). Removing the profile forgets its sign-in, waiting or kept, so a tab left
   open on it hears of none (cloud copies, part 1). Each of these

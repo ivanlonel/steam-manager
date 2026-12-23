@@ -92,8 +92,20 @@ class _Beginning:
     """A sign-in asked of Steam, which hasn't answered yet: Cancel can drop it already."""
 
 
+@dataclass(frozen=True, slots=True)
 class _Kept:
     """The last sign-in was approved and kept, as every other tab that asks is told."""
+
+    message: str
+    """What the page says."""
+
+    def told(self) -> JSONResponse:
+        """
+        Tell a page that the sign-in was approved and kept, by its own poll or another tab's.
+
+        :return: ``signed-in`` with the message.
+        """
+        return JSONResponse({"state": "signed-in", "message": self.message})
 
 
 class _Password(BaseModel):
@@ -259,8 +271,8 @@ class _SignIns:  # pylint: disable=too-many-instance-attributes  # what the rout
         self._runs = runs
         self._lines = lines
         self._pending: dict[int, _Pending | _Beginning | _Kept] = {}
-        # What a sign-in says once kept, for a profile whose earlier version's sign-in was
-        # forgotten: a first try that fails mustn't lose it.
+        # What the next sign-in kept says, for a profile whose earlier version's sign-in was
+        # forgotten: a first try that fails mustn't lose it, nor a later sign-in repeat it.
         self._said: dict[int, str] = {}
         # No number twice, so a tab never takes a new code for its own, nor one a server gave
         # before a restart. ponytail: one number per Steam answer, so a later start in milliseconds
@@ -305,7 +317,7 @@ class _SignIns:  # pylint: disable=too-many-instance-attributes  # what the rout
         """
         sign_in = self._pending.get(steamid)
         if isinstance(sign_in, _Kept):
-            return self._signed_in(steamid)
+            return sign_in.told()
         if not isinstance(sign_in, _Pending):
             message = f"no sign-in is going on for {steamid}"
             return JSONResponse({"error": message}, status_code=409)
@@ -334,16 +346,6 @@ class _SignIns:  # pylint: disable=too-many-instance-attributes  # what the rout
         if not isinstance(sign_in.challenge, PasswordChallenge) or sign_in.guard is None:
             return JSONResponse({"error": "this sign-in asks for no code"}, status_code=409)
         return sign_in, sign_in.challenge, sign_in.guard
-
-    def _signed_in(self, steamid: int) -> JSONResponse:
-        """
-        Tell a page that the sign-in was approved and kept, by its own poll or another tab's.
-
-        :param steamid: The profile's SteamID64.
-        :return: ``signed-in`` with the message.
-        """
-        message = self._said.get(steamid, SIGNED_IN)
-        return JSONResponse({"state": "signed-in", "message": message})
 
     async def _end_previous(self, steamid: int) -> None:
         """
@@ -496,8 +498,8 @@ class _SignIns:  # pylint: disable=too-many-instance-attributes  # what the rout
                 return refused(error)
             if not kept:
                 return JSONResponse({"state": "cancelled"})
-            self._set(steamid, _Kept())
-            return self._signed_in(steamid)
+            self._set(steamid, done := _Kept(self._said.pop(steamid, SIGNED_IN)))
+            return done.told()
 
     def _approval(
         self, steamid: int, challenge: QrChallenge | PasswordChallenge
@@ -610,7 +612,7 @@ class _SignIns:  # pylint: disable=too-many-instance-attributes  # what the rout
             except _FAILURES as error:
                 return refused(error)  # nothing changed: a sign-in that waits goes on waiting
             self._set(steamid, None)  # replaced, so a later approval mustn't undo it
-            return JSONResponse({"message": self._said.get(steamid, SIGNED_IN)})
+            return JSONResponse({"message": self._said.pop(steamid, SIGNED_IN)})
 
     def cancel(self, steamid: int) -> Response:
         """
@@ -624,8 +626,8 @@ class _SignIns:  # pylint: disable=too-many-instance-attributes  # what the rout
         """
         served_profile(self._served, steamid)
         with self._lock:
-            if isinstance(self._pending.get(steamid), _Kept):
-                return self._signed_in(steamid)
+            if isinstance(kept := self._pending.get(steamid), _Kept):
+                return kept.told()
             self._pending.pop(steamid, None)
         return Response(status_code=204)
 

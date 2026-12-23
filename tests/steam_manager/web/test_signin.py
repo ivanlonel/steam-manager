@@ -309,14 +309,27 @@ def test_a_sign_in_over_an_old_one_says_what_is_left(tmp_path: Path, store: Memo
     assert (auth.logons, auth.revoked) == ([], [])
 
 
+def test_what_an_old_sign_in_left_is_said_once(tmp_path: Path, store: MemoryStore) -> None:
+    """A later sign-in doesn't repeat it: the steam-manager Steam lists by then is the new one."""
+    earlier(store, MOBILE)
+    auth = Auth(["approved"], account=STEAMID)
+    said = []
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
+        for _ in range(2):
+            sent(client, "signin/qr")
+            said.append(sent(client, "signin/poll").json()["message"])
+
+    assert said == [f"{SIGNED_IN} {LEFT_BEHIND}", SIGNED_IN]
+
+
 def test_a_token_over_an_old_sign_in_says_what_is_left(tmp_path: Path, store: MemoryStore) -> None:
-    """A pasted token replaces an earlier version's sign-in unsent, and the page says so too."""
+    """A pasted token replaces an earlier version's sign-in unsent, and the page says so, once."""
     earlier(store, MOBILE)
     token = fake_token(STEAMID, NOON + timedelta(hours=1))
     with serving(web_profile(tmp_path), tmp_path, store) as client:
-        answer = sent(client, "signin/token", {"token": token})
+        said = [sent(client, "signin/token", {"token": token}).json() for _ in range(2)]
 
-    assert answer.json() == {"message": f"{SIGNED_IN} {LEFT_BEHIND}"}
+    assert said == [{"message": f"{SIGNED_IN} {LEFT_BEHIND}"}, {"message": SIGNED_IN}]
 
 
 def test_password_with_a_code(tmp_path: Path, store: MemoryStore) -> None:
