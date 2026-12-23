@@ -39,7 +39,7 @@ comes before part 4 of the cloud copies. Licenses, PICS and library collections 
 - **Numbers** (`enums_clientserver.proto`): Multi 1, ServiceMethodResponse 147, ServiceMethodCallFromClient 151,
   ClientHeartBeat 703, ClientLogOff 706, ClientLogOnResponse 751, ClientLoggedOff 757, ClientLogon 5514,
   ServiceMethodCallFromClientNonAuthed 9804, ClientHello 9805.
-- **First message:** `ClientHello` with `protocol_version` 65580. A method is called by `target_job_name`, such as
+- **First message:** `ClientHello` with `protocol_version` 65581. A method is called by `target_job_name`, such as
   `Authentication.BeginAuthSessionViaQR#1`, with a `jobid_source` that its answer gives back as `jobid_target`.
 - **Logon:** `CMsgClientLogon.access_token` takes the refresh token, and the header the account's SteamID. SteamKit also sends
   the logon ID (twice, once in a deprecated field), `client_package_version` 1771, `should_remember_password`,

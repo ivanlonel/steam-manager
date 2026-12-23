@@ -54,7 +54,7 @@ __all__ = [
 
 DEVICE_NAME: Final = "steam-manager"
 """The name this program gives itself at Steam."""
-PROTOCOL_VERSION: Final = 65580
+PROTOCOL_VERSION: Final = 65581
 """The version of the protocol spoken, the one SteamKit speaks."""
 PATIENCE_SECONDS: Final = 10.0
 """How long a server may take to answer before another is asked."""
@@ -500,7 +500,9 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         if answer.eresult != _OK:
             raise LogonRefusedError(answer.eresult)
         self._session = CMsgProtoBufHeader(
-            steamid=header.steamid, client_sessionid=header.client_sessionid
+            # The header leaves the account out at times, as node-steam-user found.
+            steamid=header.steamid or logon.steamid,
+            client_sessionid=header.client_sessionid,
         )
         _LOGGER.debug("logged on")
         if answer.heartbeat_seconds > 0:  # without it, a heartbeat would follow the other at once
