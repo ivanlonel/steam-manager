@@ -287,6 +287,8 @@ testpaths = [
 ]
 
 [tool.coverage]
+# Written by protoc, with lines that only a protobuf without its C library runs.
+run.omit = [ "*/_client_pb2.py" ]
 run.branch = true
 run.relative_files = true
 report.fail_under = 90
