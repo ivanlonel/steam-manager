@@ -128,6 +128,17 @@ def test_one_of_the_listed_servers_is_dialled() -> None:
     assert servers.open == 0
 
 
+def test_the_server_is_taken_at_random() -> None:
+    """Connections spread over the servers Steam lists, as its own clients' do."""
+    each = [FakeCM(answering(OURS)) for _ in range(20)]
+
+    for servers in each:
+        polled(servers)
+
+    # The same one of seven all 20 times would be a chance in 10^16.
+    assert len({servers.dialled[0] for servers in each}) > 1
+
+
 def test_answers_to_other_jobs_are_passed_over() -> None:
     """Whatever else a server sends, and another call's answer, isn't taken for this one's."""
 
