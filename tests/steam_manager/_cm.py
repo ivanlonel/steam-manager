@@ -35,6 +35,8 @@ CALLS: Final = frozenset({151, 9804})
 """The numbers of a method call: a logged-on client's, and any other's."""
 SESSION: Final = 4321
 """The session number each logon gets."""
+ACCOUNT: Final = 76561197960287930
+"""The account a server says is logged on, unless a test names another."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,26 +120,19 @@ def sending(*frames: bytes | None) -> Reaction:
 
 
 def welcomed(
-    received: Received,
-    *,
-    eresult: int = 1,
-    heartbeat: int = 0,
-    named: bool = True,
-    cell_id: int = 0,
+    *, account: int | None, eresult: int = 1, heartbeat: int = 0, cell_id: int = 0
 ) -> bytes:
     """
     Pack a logon's answer, among others as a server sends it.
 
-    :param received: The logon.
+    :param account: The account it names, whose the logon's token is; ``None`` for none, as
+        Steam's at times does.
     :param eresult: Its result.
     :param heartbeat: The seconds between two heartbeats the server asks for; 0 for none.
-    :param named: Whether the answer names the account, which Steam's at times doesn't.
     :param cell_id: The cell ID it gives; 0 for none.
     :return: The frame.
     """
-    header = CMsgProtoBufHeader(client_sessionid=SESSION)
-    if named:
-        header.steamid = received.header.steamid
+    header = CMsgProtoBufHeader(steamid=account, client_sessionid=SESSION)
     answer = CMsgClientLogonResponse(
         eresult=eresult, heartbeat_seconds=heartbeat, cell_id=cell_id or None
     )
@@ -147,18 +142,18 @@ def welcomed(
 def welcoming(
     reaction: Reaction,
     *,
+    account: int | None = ACCOUNT,
     eresult: int = 1,
     heartbeat: int = 0,
-    named: bool = True,
     cell_id: int = 0,
 ) -> Reaction:
     """
     Answer a logon, then react to what follows.
 
     :param reaction: How the server reacts to anything else.
+    :param account: The account the answer names; ``None`` for none, as Steam's at times does.
     :param eresult: The logon's result.
     :param heartbeat: The seconds between two heartbeats the server asks for; 0 for none.
-    :param named: Whether the answer names the account, which Steam's at times doesn't.
     :param cell_id: The cell ID the answer gives; 0 for none.
     :return: The reaction.
     """
@@ -166,9 +161,7 @@ def welcoming(
     def react(received: Received) -> Iterable[bytes | None]:
         if received.number != LOGON:
             return reaction(received)
-        return [
-            welcomed(received, eresult=eresult, heartbeat=heartbeat, named=named, cell_id=cell_id)
-        ]
+        return [welcomed(account=account, eresult=eresult, heartbeat=heartbeat, cell_id=cell_id)]
 
     return react
 

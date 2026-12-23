@@ -86,6 +86,8 @@ _MACOS: Final = {
 """Each macOS's number among Steam's ``EOSType``, by its major version."""
 _LINUX: Final = {"5": -186, "6": -184, "7": -183}
 """Each Linux kernel's number among Steam's ``EOSType``, by its major version."""
+_NO_ACCOUNT: Final = 0x0110_0001_0000_0000
+"""The SteamID64 of no account, which the header of ArchiSteamFarm's logons names."""
 _CALL: Final = "CALL"
 """What a failed call's error says where a failed request's names its HTTP method."""
 _PROTOBUF: Final = 0x8000_0000
@@ -510,7 +512,8 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         :param logon: The account.
         :raise LogonRefusedError: When Steam refuses.
         """
-        asking = CMsgProtoBufHeader(steamid=logon.steamid, client_sessionid=0)
+        # The name and the token, in the body, say whose logon it is.
+        asking = CMsgProtoBufHeader(steamid=_NO_ACCOUNT, client_sessionid=0)
         await socket.send(_packed(_Kind.LOGON, _logon_message(logon), asking))
         header, body = await self._wait(socket, _Kind.LOGON_ANSWER)
         answer = CMsgClientLogonResponse.FromString(body)

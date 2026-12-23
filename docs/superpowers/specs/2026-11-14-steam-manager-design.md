@@ -336,7 +336,8 @@ what only that can show.
   tokens.
 - **Logon:** a sign-in is renewed and ended over a connection its account is logged on to. The
   logon holds the fields ArchiSteamFarm's does, no more and no fewer (the owner, 2026-12-23; read
-  that day in its 7.0.0.12 and in SteamKit, which writes them). Among them are the refresh token,
+  that day in its 7.0.0.12 and in SteamKit, which writes them). As in ArchiSteamFarm's, its header
+  names no account (SteamID 76561197960265728): the body says whose it is. There are the refresh token,
   as its `access_token`; the `account_name` the approval gave, without which nothing logs on; and
   the `cell_id` Steam answered the last logon with, 0 before any. An approval that gives no name is
   refused, since not even its end could be asked for:

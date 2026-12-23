@@ -35,6 +35,7 @@ from steam_manager.steam.client import Logon, LogonRefusedError, SteamClient, os
 from steam_manager.transport import FetchError, RequestFailedError
 from tests._fakes import FakeClock
 from tests.steam_manager._cm import (
+    ACCOUNT,
     SESSION,
     FakeCM,
     answering,
@@ -57,9 +58,7 @@ OURS: Final = PollAnswer(new_challenge_url="ours")
 """The answer a call is after."""
 
 
-LOGON: Final = Logon(
-    76561197960287930, "a refresh token", "this computer", "an account's name", cell_id=31
-)
+LOGON: Final = Logon(ACCOUNT, "a refresh token", "this computer", "an account's name", cell_id=31)
 """An account to log on."""
 
 
@@ -406,14 +405,14 @@ def test_calls_over_a_real_socket() -> None:
 
 
 def test_a_logon_sends_what_steam_clients_send() -> None:
-    """A logon holds the fields ArchiSteamFarm's does, no more and no fewer."""
+    """A logon holds the fields ArchiSteamFarm's does, and its header names no account either."""
     servers = FakeCM(welcoming(answering(OURS)))
 
     assert polled(servers, logon=LOGON).body == OURS
 
     logon = servers.received[1]
     assert logon.number == 5514
-    assert logon.header == CMsgProtoBufHeader(steamid=LOGON.steamid, client_sessionid=0)
+    assert logon.header == CMsgProtoBufHeader(steamid=76561197960265728, client_sessionid=0)
     sent = CMsgClientLogon.FromString(logon.body)
     logon_id = sent.obfuscated_private_ip
     assert {field.name: value for field, value in sent.ListFields()} == {
@@ -527,7 +526,7 @@ def test_calls_after_a_logon_are_the_accounts() -> None:
 
 def test_a_logon_answer_that_names_no_account_is_for_ours() -> None:
     """An answer that leaves out the account, as Steam's at times do, is the one logged on's."""
-    servers = FakeCM(welcoming(answering(OURS), named=False))
+    servers = FakeCM(welcoming(answering(OURS), account=None))
 
     polled(servers, logon=LOGON)
 
