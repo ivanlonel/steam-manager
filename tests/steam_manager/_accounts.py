@@ -1,25 +1,29 @@
 """The accounts, sign-ins and contexts the tests share, the command line's and the server's."""
 
-import json
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from itertools import count
 from typing import TYPE_CHECKING, Final
-from urllib.parse import parse_qsl
 
-import httpx2
 from keyring.backends.fail import Keyring as NoStore
 
 from steam_manager.actions.context import Context
 from steam_manager.profiles import Settings, create_profile
-from tests.steam_manager._steam import fake_transport, recorded
-from tests.steam_manager._tokens import MODULUS, fake_token
+from steam_manager.steam import _client_pb2 as pb
+from tests.steam_manager._cm import CALLS, LOGON, reply, welcomed
+from tests.steam_manager._steam import fake_transport
+from tests.steam_manager._tokens import CLIENT, MODULUS, fake_token
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Sequence
     from pathlib import Path
 
+    import httpx2
+    from google.protobuf.message import Message
+
     from steam_manager.credentials import Credentials
     from steam_manager.transport import Transport
+    from tests.steam_manager._cm import Received
 
 NOW: Final = datetime(2026, 11, 28, 12, tzinfo=UTC)
 """The time the commands run at."""
@@ -29,129 +33,197 @@ OTHER: Final = 76561197960287931
 """Another account's SteamID64."""
 NO_STORE: Final = NoStore()  # type: ignore[no-untyped-call]  # keyring leaves __init__ bare
 """What ``keyring.get_keyring()`` gives on a system without a credential store."""
-ACCESS: Final = fake_token(GABEN, NOW + timedelta(days=1), audience=("web", "mobile"))
+ACCESS: Final = fake_token(GABEN, NOW + timedelta(days=1), audience=("client", "web"))
 """The access token every renewal gives."""
-REPLACEMENT: Final = fake_token(
-    GABEN, NOW + timedelta(days=400), audience=("web", "renew", "derive", "mobile")
-)
+REPLACEMENT: Final = fake_token(GABEN, NOW + timedelta(days=400), audience=CLIENT)
 """A refresh token to put in an :class:`Auth`'s :attr:`~Auth.replacement`."""
-KEY: Final = f"{MODULUS:x}"
-"""The modulus of the RSA key a password sign-in is given, in hexadecimal."""
+FIRST_CLIENT: Final = 1000000000000000001
+"""The client id of the first QR code an :class:`Auth` gives; the others count up from there."""
+CODE_URL: Final = "https://s.team/q/1/{}"
+"""What a QR code holds, given its client id."""
 
 
 class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one answer
-    """Answers Steam's sign-in methods as the spike recorded them, as FakeSteam's ``fail``."""
+    """Answers logons and sign-ins as Steam's client servers do, as FakeSteam's ``auth``."""
 
     def __init__(
         self,
-        polls: Sequence[str] = ("poll_pending", "poll_approved"),
+        polls: Sequence[str] = ("pending", "approved"),
         *,
         account: int = GABEN,
-        confirmations: Sequence[int] | None = None,
+        confirmations: Sequence[int] = (3, 4),
     ) -> None:
         """
         Script the sign-in.
 
-        :param polls: The recorded answer to each poll, under ``signin/``, the last repeated;
-            ``expired`` for a sign-in Steam ended, ``interrupt`` for a Ctrl-C.
+        :param polls: The answer to each poll, the last repeated: ``pending``, ``approved``,
+            ``renewed`` for a new QR code, ``expired`` for a sign-in Steam ended, or
+            ``interrupt`` for a Ctrl-C.
         :param account: The account that approves, or whose account name is typed.
-        :param confirmations: The Steam Guard confirmations a password sign-in is offered; the
-            recorded ones when ``None``.
+        :param confirmations: The Steam Guard confirmations a password sign-in is offered.
         """
         self.polls = list(polls)
         """The answers to the polls still to come."""
         self.account = account
         """The account that approves, or whose account name is typed."""
         self.confirmations = confirmations
-        """The Steam Guard confirmations a password sign-in is offered, or the recorded ones."""
-        self.begin_eresult = "1"
-        """The ``x-eresult`` a password sign-in's beginning gets: 5 for a wrong password."""
+        """The Steam Guard confirmations a password sign-in is offered."""
+        self.begin_eresult = 1
+        """The result a sign-in's beginning gets: 5 for a wrong password."""
         self.code = "BCDFG"
         """The right Steam Guard code; any other gets 88."""
         self.codes: list[str] = []
         """Each Steam Guard code sent, in order."""
-        self.refresh = fake_token(
-            account,
-            NOW + timedelta(days=200),
-            audience=("web", "renew", "derive", "mobile"),
-        )
+        self.refresh = fake_token(account, NOW + timedelta(days=200), audience=CLIENT)
         """The refresh token an approval gives."""
         self.replacement: str | None = None
-        """The refresh token a renewal that lets Steam replace it gives; no recording has one."""
-        self.polled: list[str] = []
+        """The refresh token a renewal that lets Steam replace it gives."""
+        self.polled: list[int] = []
         """The client id of each poll, in order."""
+        self._clients = count(FIRST_CLIENT)
+        self.logon_eresult = 1
+        """The result a logon gets."""
+        self.logons: list[tuple[int, str]] = []
+        """Each logon's account and refresh token, in order."""
         self.revoked: list[str] = []
         """Each token revoked, in order."""
-        self.revocation = "1"
-        """The ``x-eresult`` a revocation gets."""
+        self.revocation = 1
+        """The result a revocation gets."""
 
-    def __call__(self, request: httpx2.Request) -> httpx2.Response | None:
+    def __call__(self, received: Received) -> list[bytes]:
         """
-        Answer a sign-in request, and leave any other to FakeSteam.
+        Answer a logon or a sign-in's call; any other message gets nothing back.
 
-        :param request: The request.
-        :return: The answer, or ``None`` for a request that isn't a sign-in's.
+        :param received: What a client sent.
+        :return: The answer.
         :raise KeyboardInterrupt: When the poll answering is ``interrupt``.
         """
-        interface, method = request.url.path.split("/")[1:3]
-        if interface != "IAuthenticationService":
-            return None
-        sent = dict(request.url.params) | dict(parse_qsl(request.content.decode()))
-        posted = json.loads(sent["input_json"]) if "input_json" in sent else sent
-        eresult, name = (
-            "1",
-            {
-                "BeginAuthSessionViaQR": "begin_qr",
-                "GenerateAccessTokenForApp": "renewal",
-                "RevokeToken": "refused",
-                "GetPasswordRSAPublicKey": "rsa_key",
-            }.get(method, ""),
+        if received.number == LOGON:
+            token = pb.CMsgClientLogon.FromString(received.body).access_token
+            self.logons.append((received.header.steamid, token))
+            return [welcomed(received, eresult=self.logon_eresult)]
+        if received.number not in CALLS:
+            return []
+        answers: dict[str, Callable[[bytes], tuple[Message, int]]] = {
+            "BeginAuthSessionViaQR": self._begin_qr,
+            "GetPasswordRSAPublicKey": self._key,
+            "BeginAuthSessionViaCredentials": self._begin_password,
+            "UpdateAuthSessionWithSteamGuardCode": self._take_code,
+            "PollAuthSessionStatus": self._poll,
+        }
+        if received.number == 151:  # a logged-on client's: Steam refuses these to any other
+            answers = {"GenerateAccessTokenForApp": self._renew, "RevokeToken": self._revoke}
+        method = received.header.target_job_name.removeprefix("Authentication.").removesuffix("#1")
+        return [reply(received, *answers[method](received.body))]
+
+    def _begin_qr(self, _sent: bytes) -> tuple[Message, int]:
+        """
+        Begin a QR sign-in.
+
+        :param _sent: The request.
+        :return: A new code, and :attr:`begin_eresult`.
+        """
+        client = next(self._clients)
+        begun = pb.CAuthentication_BeginAuthSessionViaQR_Response(
+            client_id=client,
+            challenge_url=CODE_URL.format(client),
+            request_id=b"sign-in-request",
+            interval=5.0,
         )
-        if method == "BeginAuthSessionViaCredentials":
-            return self._begun()
-        if method == "UpdateAuthSessionWithSteamGuardCode":
-            self.codes.append(posted["code"])
-            eresult, name = (
-                ("1", "code_accepted") if posted["code"] == self.code else ("88", "code_refused")
-            )
-        if method == "PollAuthSessionStatus":
-            self.polled.append(posted["client_id"])
-            name = self.polls.pop(0) if len(self.polls) > 1 else self.polls[0]
-            if name == "interrupt":
-                raise KeyboardInterrupt
-            if name == "expired":
-                eresult, name = "9", "refused"
-        if method == "RevokeToken":
-            self.revoked.append(posted["token"])
-            eresult = self.revocation
-        text = json.dumps(recorded(f"signin/{name}.json"))
-        text = text.replace("REFRESH_TOKEN", self.refresh).replace("ACCESS_TOKEN", ACCESS)
-        text = text.replace("MODULUS", KEY)
-        if self.replacement is not None and posted.get("renewal_type") == 1:
-            answer = {"access_token": ACCESS, "refresh_token": self.replacement}
-            text = json.dumps({"response": answer})
-        return httpx2.Response(200, text=text, headers={"x-eresult": eresult})
+        return begun, self.begin_eresult
 
-    def _begun(self) -> httpx2.Response:
+    @staticmethod
+    def _key(_sent: bytes) -> tuple[Message, int]:
         """
-        Answer the beginning of a password sign-in.
+        Give the key a password goes encrypted by.
 
-        :return: The recorded answer, naming :attr:`account` and offering
-            :attr:`confirmations`, or a refusal with :attr:`begin_eresult`.
+        :param _sent: The request.
+        :return: The test key, and 1.
         """
-        headers = {"x-eresult": self.begin_eresult}
-        if self.begin_eresult != "1":
-            return httpx2.Response(
-                200, json=recorded("signin/begin_refused.json"), headers=headers
+        key = pb.CAuthentication_GetPasswordRSAPublicKey_Response(
+            publickey_mod=f"{MODULUS:x}", publickey_exp="010001", timestamp=438355200000
+        )
+        return key, 1
+
+    def _begin_password(self, _sent: bytes) -> tuple[Message, int]:
+        """
+        Begin a password sign-in.
+
+        :param _sent: The request.
+        :return: What it waits for, or nothing when :attr:`begin_eresult` refuses it; and that.
+        """
+        begun = pb.CAuthentication_BeginAuthSessionViaCredentials_Response()
+        if self.begin_eresult == 1:
+            begun = pb.CAuthentication_BeginAuthSessionViaCredentials_Response(
+                client_id=1000000000000000003,
+                request_id=b"password-request",
+                interval=5.0,
+                allowed_confirmations=[
+                    pb.CAuthentication_AllowedConfirmation(confirmation_type=confirmation)
+                    for confirmation in self.confirmations
+                ],
+                steamid=self.account,
             )
-        answer = recorded("signin/begin_password.json")
-        assert answer is not None
-        answer["response"]["steamid"] = str(self.account)
-        if self.confirmations is not None:
-            answer["response"]["allowed_confirmations"] = [
-                {"confirmation_type": confirmation} for confirmation in self.confirmations
-            ]
-        return httpx2.Response(200, json=answer, headers=headers)
+        return begun, self.begin_eresult
+
+    def _take_code(self, sent: bytes) -> tuple[Message, int]:
+        """
+        Take a Steam Guard code.
+
+        :param sent: The request.
+        :return: An empty answer, and 1 for the right code or 88 for a wrong one.
+        """
+        code = pb.CAuthentication_UpdateAuthSessionWithSteamGuardCode_Request.FromString(sent).code
+        self.codes.append(code)
+        answer = pb.CAuthentication_UpdateAuthSessionWithSteamGuardCode_Response()
+        return answer, 1 if code == self.code else 88
+
+    def _poll(self, sent: bytes) -> tuple[Message, int]:
+        """
+        Answer a poll with the next of :attr:`polls`.
+
+        :param sent: The request.
+        :return: What it brings, and 1; or nothing, and 9 for a sign-in Steam ended.
+        :raise KeyboardInterrupt: For ``interrupt``.
+        """
+        asked = pb.CAuthentication_PollAuthSessionStatus_Request.FromString(sent).client_id
+        self.polled.append(asked)
+        brings = self.polls.pop(0) if len(self.polls) > 1 else self.polls[0]
+        if brings == "interrupt":
+            raise KeyboardInterrupt
+        answer = pb.CAuthentication_PollAuthSessionStatus_Response()
+        if brings == "approved":
+            answer.refresh_token = self.refresh
+        elif brings == "renewed":
+            answer.new_client_id = next(self._clients)
+            answer.new_challenge_url = CODE_URL.format(answer.new_client_id)
+        else:
+            assert brings in {"pending", "expired"}
+        return answer, 9 if brings == "expired" else 1
+
+    def _renew(self, sent: bytes) -> tuple[Message, int]:
+        """
+        Renew a sign-in.
+
+        :param sent: The request.
+        :return: :data:`ACCESS`, with :attr:`replacement` when the request lets Steam replace the
+            refresh token; and 1.
+        """
+        asked = pb.CAuthentication_AccessToken_GenerateForApp_Request.FromString(sent)
+        answer = pb.CAuthentication_AccessToken_GenerateForApp_Response(access_token=ACCESS)
+        if self.replacement is not None and asked.renewal_type == 1:
+            answer.refresh_token = self.replacement
+        return answer, 1
+
+    def _revoke(self, sent: bytes) -> tuple[Message, int]:
+        """
+        End a sign-in.
+
+        :param sent: The request.
+        :return: An empty answer, and :attr:`revocation`.
+        """
+        self.revoked.append(pb.CAuthentication_Token_Revoke_Request.FromString(sent).token)
+        return pb.CAuthentication_Token_Revoke_Response(), self.revocation
 
 
 def fake_context(

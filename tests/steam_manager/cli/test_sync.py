@@ -18,6 +18,7 @@ from steam_manager.cli.output import PlainProgress
 from steam_manager.credentials import (
     IGDB_SERVICE,
     ITAD_SERVICE,
+    MACHINE_SERVICE,
     SERVICE,
     SignIn,
     remember,
@@ -42,7 +43,7 @@ from tests.steam_manager._accounts import (
 )
 from tests.steam_manager._kaggle import write_notebook
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad, sold
-from tests.steam_manager._tokens import fake_token
+from tests.steam_manager._tokens import MOBILE, fake_token
 from tests.steam_manager.cli.conftest import itad_on
 from tests.steam_manager.loader._archive import put, recorded
 
@@ -380,7 +381,7 @@ def test_the_renewal_shows_as_a_part(
     auth = Auth()
     remember(store, GABEN, SignIn(auth.refresh, renewable=True))
 
-    assert run("sync", "library", steam=FakeSteam(fail=auth, token=ACCESS)) == 0
+    assert run("sync", "library", steam=FakeSteam(auth=auth, token=ACCESS)) == 0
 
     assert "sign-in: done" in capsys.readouterr().err.splitlines()
 
@@ -423,11 +424,12 @@ def test_a_signed_in_profile_syncs_its_library(
     add_profile(home)
     auth = Auth()
     remember(store, GABEN, SignIn(auth.refresh, renewable=True))
-    steam = FakeSteam(fail=auth, token=ACCESS)
+    steam = FakeSteam(auth=auth, token=ACCESS)
 
     assert run("sync", "ignored", "library", steam=steam) == 0
 
-    assert {"GenerateAccessTokenForApp", "userdata", "GetOwnedGames"} <= set(steam.methods())
+    assert auth.logons == [(GABEN, auth.refresh)]
+    assert {"userdata", "GetOwnedGames"} <= set(steam.methods())
     assert "Sign-in" not in capsys.readouterr().out
 
 
@@ -454,20 +456,17 @@ def test_a_renewal_steam_doesnt_answer_still_syncs_the_public_steps(
     """Steam failing to renew the sign-in is the sign-in's failure: public steps run, exit 1."""
     add_profile(home)
     remember(store, GABEN, SignIn(Auth().refresh, renewable=True))
-
-    def unavailable(request: httpx2.Request) -> int | None:
-        return 503 if request.url.path.endswith("/GenerateAccessTokenForApp/v1/") else None
-
-    steam = FakeSteam(fail=unavailable)
+    steam = FakeSteam(auth=lambda _received: [None])
 
     assert run("sync", "wishlist", "library", steam=steam) == 1
 
     assert "GetWishlist" in steam.methods()
     output = capsys.readouterr()
     assert "sign-in: failed" in output.err.splitlines()
-    last = output.out.splitlines()[-1]
-    assert last.startswith("Sign-in: POST ")
-    assert "GenerateAccessTokenForApp" in last
+    assert output.out.splitlines()[-1] == (
+        "Sign-in: CALL Authentication.GenerateAccessTokenForApp failed: "
+        "ConnectionClosedError after 3 attempts."
+    )
 
 
 def test_a_replacement_the_store_cant_keep_still_syncs_the_public_steps(
@@ -479,7 +478,8 @@ def test_a_replacement_the_store_cant_keep_still_syncs_the_public_steps(
     auth.replacement = REPLACEMENT
     store = FailingWrites()
     store.entries[SERVICE, str(GABEN)] = json.dumps({"token": auth.refresh, "renewable": True})
-    steam = FakeSteam(fail=auth, token=ACCESS)
+    store.entries[MACHINE_SERVICE, str(GABEN)] = "this computer"
+    steam = FakeSteam(auth=auth, token=ACCESS)
 
     assert run("sync", "wishlist", "library", steam=steam, credentials=store) == 1
 
@@ -580,21 +580,51 @@ def test_a_failed_store_doesnt_advise_signin(
 def test_an_expired_sign_in_says_to_sign_in_once(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A sign-in Steam no longer renews says to sign in again, once."""
+    """A sign-in Steam no longer logs on says to sign in again, once."""
     add_profile(home)
-    remember(store, GABEN, SignIn(Auth().refresh, renewable=True))
+    auth = Auth()
+    auth.logon_eresult = 5
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
 
-    def refused(request: httpx2.Request) -> httpx2.Response | None:
-        if request.url.path.endswith("/GenerateAccessTokenForApp/v1/"):
-            return httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "8"})
-        return None
-
-    assert run("sync", "wishlist", steam=FakeSteam(fail=refused)) == 1
+    assert run("sync", "wishlist", steam=FakeSteam(auth=auth)) == 1
 
     assert capsys.readouterr().out.splitlines()[-1] == (
         "Sign-in: Steam no longer accepts this sign-in, which expired or was revoked; "
         "run steam-manager signin."
     )
+
+
+def test_an_old_sign_in_says_to_sign_in_again(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A sync after an upgrade reads the public steps, sends the old sign-in nowhere, and says."""
+    add_profile(home)
+    old = fake_token(GABEN, NOW + timedelta(days=200), audience=MOBILE)
+    remember(store, GABEN, SignIn(old, renewable=True))
+    steam = FakeSteam()
+
+    assert run("sync", "wishlist", steam=steam) == 1
+
+    assert steam.methods() == ["GetWishlist"]
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Sign-in: the sign-in kept is an earlier version's, which steam-manager no longer uses; "
+        "run steam-manager signin."
+    )
+
+
+def test_a_logon_refused_for_now_doesnt_advise_signin(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refusal that isn't the sign-in's fault, such as too many logons, says only that."""
+    add_profile(home)
+    auth = Auth()
+    auth.logon_eresult = 84
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+
+    assert run("sync", "wishlist", steam=FakeSteam(auth=auth)) == 1
+
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last == "Sign-in: Steam refused the logon (EResult 84)."
 
 
 TWITCH: Final = TwitchApp("secret-id", "secret-client")
@@ -700,7 +730,7 @@ def test_igdb_named_is_checked_before_the_sign_in_renews(
     """A signed-in profile naming igdb without a Twitch app sends nothing, not even a renewal."""
     add_profile(home)
     remember(store, GABEN, SignIn(Auth().refresh, renewable=True))
-    steam = FakeSteam(fail=Auth())
+    steam = FakeSteam(auth=Auth())
 
     assert run("sync", "wishlist", "igdb", steam=steam) == 1
 

@@ -1,6 +1,7 @@
 """Tests for what the commands and the server say about a profile."""
 
 import asyncio
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -14,13 +15,14 @@ from steam_manager.actions.profiles import (
     invalid,
     itad_line,
     remove_profile,
+    sign_in_line,
 )
+from steam_manager.actions.signin import LEFT_BEHIND
 from steam_manager.credentials import (
     SignIn,
+    machine_id,
     recall,
-    recall_google_key,
     recall_itad_key,
-    recall_notion_token,
     recall_twitch_app,
     remember,
     remember_google_key,
@@ -32,9 +34,10 @@ from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
 from steam_manager.profiles import SETTINGS_FILE, Settings, read_settings
 from steam_manager.steam.community import INDIVIDUAL_BASE
-from tests.steam_manager._accounts import GABEN, Auth, fake_context
+from tests.steam_manager._accounts import GABEN, NOW, Auth, fake_context
 from tests.steam_manager._accounts import add_profile as profile_for_gaben
 from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager._tokens import CLIENT, MOBILE, fake_token
 from tests.steam_manager.cloud._google import KEY
 from tests.steam_manager.test_credentials import LockedStore
 
@@ -47,6 +50,23 @@ def test_itad_line_gives_no_command_advice(store: MemoryStore) -> None:
     settings = Settings(steamid=GABEN, home_country="BR", itad=True)
 
     assert itad_line(store, settings) == NO_ITAD_KEY == "IsThereAnyDeal: on, but no key is kept"
+
+
+@pytest.mark.parametrize(
+    ("audience", "line"),
+    [
+        (CLIENT, "Signed in: until 2027-06-16 12:00 UTC"),
+        (MOBILE, "Signed in: no, an earlier version's sign-in is no longer used: sign in again"),
+    ],
+)
+def test_sign_in_line_tells_an_old_sign_in(
+    store: MemoryStore, audience: tuple[str, ...], line: str
+) -> None:
+    """An earlier version's sign-in is no sign-in, however long its token would last."""
+    token = fake_token(GABEN, NOW + timedelta(days=200), audience=audience)
+    remember(store, GABEN, SignIn(token, renewable=True))
+
+    assert sign_in_line(store, GABEN, NOW) == line
 
 
 def test_invalid_names_each_setting() -> None:
@@ -74,8 +94,8 @@ def test_add_profile_twice_says_it_exists(home: Path, store: MemoryStore) -> Non
     assert read_settings(folder) == settings.model_copy(update={"steamid": GABEN})
 
 
-def test_remove_profile_signs_out_forgets_and_deletes(home: Path, store: MemoryStore) -> None:
-    """Removing signs the profile out at Steam, forgets its keys, then deletes its folder."""
+def test_removing_a_profile_forgets_everything(home: Path, store: MemoryStore) -> None:
+    """Removing signs the profile out at Steam, forgets all the store holds, deletes its folder."""
     folder = profile_for_gaben(home)
     auth = Auth()
     remember(store, GABEN, SignIn(auth.refresh, renewable=True))
@@ -83,16 +103,28 @@ def test_remove_profile_signs_out_forgets_and_deletes(home: Path, store: MemoryS
     remember_itad_key(store, GABEN, ItadKey("secret-itad"))
     remember_notion_token(store, GABEN, "secret-notion")
     remember_google_key(store, GABEN, KEY)
+    machine_id(store, GABEN)
 
-    asyncio.run(remove_profile(fake_context(home, FakeSteam(fail=auth), store), folder))
+    said = asyncio.run(remove_profile(fake_context(home, FakeSteam(auth=auth), store), folder))
 
-    assert recall_notion_token(store, GABEN) is None
-    assert recall_google_key(store, GABEN) is None
+    assert said == f"Removed {folder}."
     assert not any(home.iterdir())
     assert auth.revoked == [auth.refresh]
-    assert recall(store, GABEN) is None
-    assert recall_twitch_app(store, GABEN) is None
-    assert recall_itad_key(store, GABEN) is None
+    assert not store.entries
+
+
+def test_removing_a_profile_says_what_an_old_sign_in_leaves(
+    home: Path, store: MemoryStore
+) -> None:
+    """A removal can't end an earlier version's sign-in at Steam, and says so."""
+    folder = profile_for_gaben(home)
+    old = fake_token(GABEN, NOW + timedelta(days=200), audience=MOBILE)
+    remember(store, GABEN, SignIn(old, renewable=True))
+
+    said = asyncio.run(remove_profile(fake_context(home, FakeSteam(), store), folder))
+
+    assert said == f"Removed {folder}. {LEFT_BEHIND}"
+    assert not store.entries
 
 
 def test_a_held_folder_keeps_the_profile(
@@ -112,7 +144,7 @@ def test_a_held_folder_keeps_the_profile(
     monkeypatch.setattr(Path, "rename", in_use)
 
     with pytest.raises(ProfileChangeError) as caught:
-        asyncio.run(remove_profile(fake_context(home, FakeSteam(fail=auth), store), folder))
+        asyncio.run(remove_profile(fake_context(home, FakeSteam(auth=auth), store), folder))
 
     assert str(caught.value) == (
         f"can't remove {folder}: The process cannot access the file; close what has its files open"

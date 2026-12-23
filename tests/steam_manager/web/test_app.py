@@ -70,6 +70,7 @@ if TYPE_CHECKING:
 
     from steam_manager.db.reports.scores import Report
     from steam_manager.web.common import WebProfile
+    from tests.steam_manager._cm import Received
 
 STATUSES: Final = ["backlog", "playing", "played", "dropped", "on-hold"]
 """The tracking statuses a profile starts with, in order."""
@@ -1819,13 +1820,13 @@ def test_a_steam_write_waits_for_the_sign_in_to_change(tmp_path: Path) -> None:
     clients: list[TestClient] = []
     starts: list[httpx2.Response] = []
 
-    def racing(request: httpx2.Request) -> httpx2.Response | None:
-        if "RevokeToken" in request.url.path and not starts:
+    def racing(received: Received) -> list[bytes]:
+        if "RevokeToken" in received.header.target_job_name and not starts:
             asked = {"action": "follow", "appids": [620], "apply": True}
             starts.append(sent(clients[0], "steam", asked))
-        return auth(request)
+        return auth(received)
 
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=racing)) as client:
         clients.append(client)
         sent(client, "signout")
 
@@ -3028,14 +3029,14 @@ def test_a_ranking_refused_while_the_sign_in_changes_isnt_kept(tmp_path: Path) -
     clients: list[TestClient] = []
     starts: list[int] = []
 
-    def racing(request: httpx2.Request) -> httpx2.Response | None:
-        if "RevokeToken" in request.url.path and not starts:
+    def racing(received: Received) -> list[bytes]:
+        if "RevokeToken" in received.header.target_job_name and not starts:
             asked = {"order": "appid", "keep": "", "appids": [620]}
             starts.append(sent(clients[0], "ranking", asked).status_code)
-        return auth(request)
+        return auth(received)
 
     profile = web_profile(tmp_path)
-    with serving(profile, tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(profile, tmp_path, store, FakeSteam(auth=racing)) as client:
         clients.append(client)
         sent(client, "signout")
 

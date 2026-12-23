@@ -31,7 +31,7 @@ def test_a_run_of_chosen_apps_asks_them_alone(
     auth = Auth()
     if signed_in:
         remember(store, GABEN, SignIn(auth.refresh, renewable=True))
-    steam = FakeSteam(fail=auth, token=ACCESS, wishlist=[400], followed=[])
+    steam = FakeSteam(auth=auth, token=ACCESS, wishlist=[400], followed=[])
     context = fake_context(home, steam, store)
 
     for _ in range(2):

@@ -29,6 +29,7 @@ from steam_manager.transport import (
     FailureStreakError,
     FetchError,
     RequestFailedError,
+    Socket,
     ThrottledError,
     Transport,
     endpoint_of,
@@ -1193,6 +1194,17 @@ async def echo(connection: ServerConnection) -> None:
         await connection.send(message)
 
 
+async def connected(url: str) -> Socket:
+    """
+    Open a socket as the application does, with the transport's own way of reaching a server.
+
+    :param url: The server's URL.
+    :return: The socket.
+    """
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer(200)))
+    return await Transport(client).dial(url)
+
+
 async def echoed(message: bytes, tls: ssl.SSLContext | None = None) -> bytes:
     """
     Send a message to a server that sends it back, over a socket the transport opens.
@@ -1202,7 +1214,7 @@ async def echoed(message: bytes, tls: ssl.SSLContext | None = None) -> bytes:
     :return: What came back.
     """
     async with serving(echo, tls=tls) as url:
-        socket = await transport_for(answer(200), FakeClock()).dial(url)
+        socket = await connected(url)
         await socket.send(message)
         received = await socket.recv(decode=False)
         await socket.close()
@@ -1232,7 +1244,7 @@ def test_the_handshake_names_no_client() -> None:
 
     async def opened() -> None:
         async with serving(handler) as url:
-            socket = await transport_for(answer(200), FakeClock()).dial(url)
+            socket = await connected(url)
             await socket.close()
 
     asyncio.run(opened())
@@ -1252,7 +1264,7 @@ def test_a_refused_handshake_fails_naming_the_endpoint() -> None:
     async def refused() -> str:
         async with serving(echo, refuse=HTTPStatus.SERVICE_UNAVAILABLE) as url:
             with pytest.raises(RequestFailedError) as caught:
-                await transport_for(answer(200), FakeClock()).dial(url)
+                await connected(url)
         assert caught.value.status is None
         return str(caught.value).replace(url, "<url>")
 
@@ -1273,7 +1285,7 @@ def test_a_socket_never_follows_a_redirect() -> None:
             serving(echo, refuse=HTTPStatus.FOUND, location=other) as url,
         ):
             with pytest.raises(RequestFailedError) as caught:
-                await transport_for(answer(200), FakeClock()).dial(url)
+                await connected(url)
         return caught.value.reason
 
     assert asyncio.run(redirected()) == "InvalidStatus"
@@ -1301,9 +1313,8 @@ def test_a_socket_takes_the_proxy_https_requests_take(
             port = proxy.sockets[0].getsockname()[1]
             monkeypatch.setenv("SOCKS_PROXY", "http://127.0.0.1:1")
             monkeypatch.setenv(variable, f"{scheme}127.0.0.1:{port}")
-            transport = transport_for(answer(200), FakeClock())
             with pytest.raises(RequestFailedError) as caught:
-                await transport.dial("wss://cm.example:27020/cmsocket/")
+                await connected("wss://cm.example:27020/cmsocket/")
         return caught.value.reason
 
     assert asyncio.run(dialled()) == "InvalidProxyStatus"

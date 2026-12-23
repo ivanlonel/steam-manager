@@ -6,12 +6,21 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from steam_manager.actions.signin import confirmations, pasted_token, sign_out
-from steam_manager.credentials import SignIn, recall, remember
+from steam_manager.actions.signin import (
+    LEFT_BEHIND,
+    confirmations,
+    owned,
+    pasted_token,
+    ready,
+    sign_out,
+)
+from steam_manager.credentials import CredentialStoreError, SignIn, machine_id, recall, remember
+from steam_manager.steam.client import Logon
 from steam_manager.steam.signin import Guard, PasswordChallenge, SignInError
-from tests.steam_manager._accounts import GABEN, NOW, Auth, fake_context
-from tests.steam_manager._steam import FakeSteam
-from tests.steam_manager._tokens import fake_token
+from tests._fakes import FailingWrites
+from tests.steam_manager._accounts import GABEN, NOW, OTHER, Auth, fake_context
+from tests.steam_manager._steam import FakeSteam, fake_transport
+from tests.steam_manager._tokens import MOBILE, fake_token
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -25,11 +34,49 @@ def test_sign_out_revokes_then_forgets(home: Path, store: MemoryStore) -> None:
     auth = Auth()
     remember(store, GABEN, SignIn(auth.refresh, renewable=True))
 
-    signed_in = asyncio.run(sign_out(fake_context(home, FakeSteam(fail=auth), store), GABEN))
+    said = asyncio.run(sign_out(fake_context(home, FakeSteam(auth=auth), store), GABEN))
 
-    assert signed_in
+    assert said == "Signed out."
+    assert auth.logons == [(GABEN, auth.refresh)]
     assert auth.revoked == [auth.refresh]
     assert recall(store, GABEN) is None
+
+
+def test_an_old_sign_in_is_forgotten_and_steam_not_told(home: Path, store: MemoryStore) -> None:
+    """An earlier version's sign-in is never sent to Steam, so what is left there is said."""
+    old = fake_token(GABEN, NOW + timedelta(days=200), audience=MOBILE)
+    remember(store, GABEN, SignIn(old, renewable=True))
+    steam = FakeSteam()
+
+    said = asyncio.run(sign_out(fake_context(home, steam, store), GABEN))
+
+    assert said == LEFT_BEHIND
+    assert "authorized devices" in said
+    assert not steam.asked
+    assert recall(store, GABEN) is None
+
+
+def test_ready_gives_the_machine_id(store: MemoryStore) -> None:
+    """A store that can keep a sign-in gives the machine ID its logons will name."""
+    assert ready(store, GABEN) == machine_id(store, GABEN)
+
+
+def test_a_store_that_cant_write_isnt_ready() -> None:
+    """A store that reads but can't write is found out before a sign-in begins, not after."""
+    with pytest.raises(CredentialStoreError):
+        ready(FailingWrites(), GABEN)
+
+
+def test_another_accounts_sign_in_is_ended_as_its_own() -> None:
+    """What another account approved is ended with that account logged on, not the profile's."""
+    auth = Auth(account=OTHER)
+    transport = fake_transport(FakeSteam(auth=auth))
+
+    with pytest.raises(SignInError, match="nothing was kept"):
+        asyncio.run(owned(transport, Logon(GABEN, auth.refresh, "this computer")))
+
+    assert auth.logons == [(OTHER, auth.refresh)]
+    assert auth.revoked == [auth.refresh]
 
 
 def test_a_pasted_token_is_only_forgotten(home: Path, store: MemoryStore) -> None:
@@ -37,7 +84,9 @@ def test_a_pasted_token_is_only_forgotten(home: Path, store: MemoryStore) -> Non
     remember(store, GABEN, SignIn(fake_token(GABEN, NOW + timedelta(hours=1)), renewable=False))
     steam = FakeSteam()
 
-    assert asyncio.run(sign_out(fake_context(home, steam, store), GABEN))
+    said = asyncio.run(sign_out(fake_context(home, steam, store), GABEN))
+
+    assert said == "Signed out."
     assert steam.methods() == []
     assert recall(store, GABEN) is None
 
@@ -46,7 +95,7 @@ def test_sign_out_without_a_sign_in_says_so(home: Path, store: MemoryStore) -> N
     """With nothing kept, nothing is asked and the answer says it wasn't signed in."""
     steam = FakeSteam()
 
-    assert not asyncio.run(sign_out(fake_context(home, steam, store), GABEN))
+    assert asyncio.run(sign_out(fake_context(home, steam, store), GABEN)) == "Not signed in."
     assert steam.methods() == []
 
 
@@ -59,8 +108,8 @@ def challenge_for(steamid: int, guards: Sequence[int]) -> PasswordChallenge:
     :return: The challenge.
     """
     return PasswordChallenge(
-        client_id="1",
-        request_id="secret-request",
+        client_id=1,
+        request_id=b"secret-request",
         interval=5,
         steamid=steamid,
         guards=frozenset(guards),

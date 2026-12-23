@@ -1,8 +1,9 @@
 """Keep a profile's sign-in and keys in the system's credential store, and nowhere else."""
 
 import json
+import secrets
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -12,6 +13,7 @@ from pydantic import ValidationError
 from steam_manager.cloud.google import ServiceKey
 from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
+from steam_manager.steam.client import Logon
 from steam_manager.steam.signin import SignInError, renew_access, revoke, token_claims
 from steam_manager.transport import FetchError
 
@@ -26,6 +28,7 @@ __all__ = [
     "GOOGLE_SERVICE",
     "IGDB_SERVICE",
     "ITAD_SERVICE",
+    "MACHINE_SERVICE",
     "NOTION_SERVICE",
     "SERVICE",
     "CredentialStoreError",
@@ -41,9 +44,11 @@ __all__ = [
     "forget",
     "forget_google_key",
     "forget_itad_key",
+    "forget_machine_id",
     "forget_notion_token",
     "forget_twitch_app",
     "keep",
+    "machine_id",
     "recall",
     "recall_google_key",
     "recall_itad_key",
@@ -58,6 +63,8 @@ __all__ = [
 
 SERVICE: Final = "steam-manager"
 """The service every sign-in belongs to; its user name is the profile's SteamID64."""
+MACHINE_SERVICE: Final = "steam-manager-machine"
+"""The service every machine ID belongs to; its user name is the profile's SteamID64."""
 IGDB_SERVICE: Final = "steam-manager-igdb"
 """The service every Twitch app belongs to; its user name is the profile's SteamID64."""
 ITAD_SERVICE: Final = "steam-manager-itad"
@@ -66,6 +73,7 @@ NOTION_SERVICE: Final = "steam-manager-notion"
 """The service every Notion token belongs to; its user name is the profile's SteamID64."""
 GOOGLE_SERVICE: Final = "steam-manager-google"
 """The service each service account's key belongs to, in parts named ``<SteamID64>:<number>``."""
+_MACHINE_ID: Final = "a machine ID"
 _TWITCH_APP: Final = "a Twitch app"
 _ITAD_KEY: Final = "an IsThereAnyDeal key"
 _NOTION: Final = "a Notion token"
@@ -176,6 +184,20 @@ class SignIn:
     renewable: bool
     """Whether the token is a refresh token, which buys access tokens until it expires."""
 
+    @property
+    def old(self) -> bool:
+        """
+        Whether an earlier version made it, as the mobile app, or it isn't a token at all.
+
+        Such a sign-in is never sent to Steam again.
+        """
+        if not self.renewable:
+            return False
+        try:
+            return "client" not in token_claims(self.token).audience
+        except SignInError:
+            return True
+
 
 def _using[T](attempt: Callable[[], T], keeps: str = "a sign-in") -> T:
     """
@@ -264,6 +286,37 @@ def forget(store: Credentials, steamid: int) -> bool:
     :raise CredentialStoreError: When the store is missing or failed.
     """
     return _forget(store, SERVICE, steamid, "a sign-in")
+
+
+def machine_id(store: Credentials, steamid: int) -> str:
+    """
+    Read what tells this computer apart from the account's others at Steam, or make it once.
+
+    It outlives a sign-out: the next sign-in is from the same computer.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: The machine ID, 32 random characters.
+    :raise CredentialStoreError: When the store is missing or failed, such as at keeping a new one.
+    """
+    kept = _using(lambda: store.get_password(MACHINE_SERVICE, str(steamid)), _MACHINE_ID)
+    if kept:
+        return kept
+    made = secrets.token_hex(16)
+    _using(lambda: store.set_password(MACHINE_SERVICE, str(steamid), made), _MACHINE_ID)
+    return made
+
+
+def forget_machine_id(store: Credentials, steamid: int) -> bool:
+    """
+    Forget a profile's machine ID, as its removal does.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: Whether it had one.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    return _forget(store, MACHINE_SERVICE, steamid, _MACHINE_ID)
 
 
 def remember_twitch_app(store: Credentials, steamid: int, app: TwitchApp) -> None:
@@ -473,18 +526,16 @@ def forget_google_key(store: Credentials, steamid: int) -> bool:
 async def keep(
     transport: Transport,
     store: Credentials,
-    steamid: int,
-    refresh_token: str,
+    logon: Logon,
     *,
     replaces: SignIn | None = None,
 ) -> bool:
     """
     Keep a refresh token Steam just gave, or end it at Steam when it can't be kept.
 
-    :param transport: Sends the revocation.
+    :param transport: Reaches Steam, for the revocation.
     :param store: The credential store.
-    :param steamid: The profile's SteamID64.
-    :param refresh_token: The refresh token.
+    :param logon: The profile's account, with the refresh token.
     :param replaces: The sign-in it replaces, if any. Once the store holds another, or none, a
         command signed the profile in again, or out, and the refresh token is ended.
     :return: Whether it was kept.
@@ -494,13 +545,13 @@ async def keep(
     failure: CredentialStoreError | None = None
     try:
         # ponytail: no lock, so a command that writes between this read and the write is undone.
-        if replaces is None or recall(store, steamid) == replaces:
-            remember(store, steamid, SignIn(refresh_token, renewable=True))
+        if replaces is None or recall(store, logon.steamid) == replaces:
+            remember(store, logon.steamid, SignIn(logon.refresh_token, renewable=True))
             return True
     except CredentialStoreError as error:
         failure = error
     try:
-        await revoke(transport, refresh_token=refresh_token, steamid=steamid)
+        await revoke(transport, logon)
     except SignInError, FetchError:
         message = (
             f"{failure or 'the profile was signed out, or in again, meanwhile'}; ending the "
@@ -544,9 +595,10 @@ async def access_token(
     Get an access token for a profile's sync, from its sign-in.
 
     A sign-in that renews lets Steam replace its refresh token, and keeps the new one: without
-    it, the sign-in would end about seven months after it was made.
+    it, the sign-in would end about seven months after it was made. One an earlier version made
+    is never used: nothing is sent.
 
-    :param transport: Sends the renewal, when the sign-in renews.
+    :param transport: Reaches Steam for the renewal, when the sign-in renews.
     :param store: The credential store.
     :param steamid: The profile's SteamID64.
     :param now: The current time, in UTC.
@@ -554,15 +606,23 @@ async def access_token(
     :return: The access token, or ``None`` when the profile isn't signed in.
     :raise CredentialStoreError: When the store is missing or failed, such as at keeping a new
         refresh token, which is then ended at Steam.
-    :raise SignInError: When Steam no longer accepts the sign-in, or a pasted token can't serve.
+    :raise SignInError: When Steam no longer accepts the sign-in, or an earlier version made it,
+        or a pasted token can't serve.
+    :raise FetchError: When Steam doesn't answer, or refuses for now; the sign-in is kept.
     """
     while (sign_in := recall(store, steamid)) is not None and sign_in.renewable:
-        with renewing():
-            renewal = await renew_access(
-                transport, refresh_token=sign_in.token, steamid=steamid, replace=True
+        if sign_in.old:
+            message = (
+                "the sign-in kept is an earlier version's, which steam-manager no longer uses"
             )
+            raise SignInError(message)
+        logon = Logon(steamid, sign_in.token, machine_id(store, steamid))
+        with renewing():
+            renewal = await renew_access(transport, logon, replace=True)
             new = renewal.refresh_token
-            if new is None or await keep(transport, store, steamid, new, replaces=sign_in):
+            if new is None or await keep(
+                transport, store, replace(logon, refresh_token=new), replaces=sign_in
+            ):
                 return renewal.access_token
         # Another command signed the profile out, or in again, meanwhile: look again.
     if sign_in is None:

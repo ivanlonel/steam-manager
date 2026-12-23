@@ -1,6 +1,6 @@
 """The ``signin`` and ``signout`` commands: keep a profile's sign-in, and end it."""
 
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Final
 
 import segno
@@ -11,24 +11,20 @@ from rich.text import Text
 from steam_manager.actions.signin import (
     APPROVE,
     CODE,
+    LEFT_BEHIND,
     OR_APPROVED,
     SCAN,
     SIGNED_IN,
     confirmations,
     owned,
     pasted_token,
+    ready,
     sign_out,
 )
 from steam_manager.cli.common import fail, typed
-from steam_manager.credentials import (
-    CredentialStoreError,
-    DamagedSignInError,
-    SignIn,
-    keep,
-    recall,
-    remember,
-)
+from steam_manager.credentials import CredentialStoreError, SignIn, keep, remember
 from steam_manager.profiles import read_settings
+from steam_manager.steam.client import Logon, SteamClient
 from steam_manager.steam.signin import (
     SignInError,
     begin_password,
@@ -45,7 +41,6 @@ if TYPE_CHECKING:
     from cyclopts import App
 
     from steam_manager.actions.context import Context
-    from steam_manager.transport import Transport
 
 __all__ = ["code_display", "code_lines", "register"]
 
@@ -113,28 +108,41 @@ def code_display(console: Console) -> Generator[Callable[[str], None]]:
     yield show
 
 
-async def _scanned(transport: Transport, steamid: int, console: Console) -> str:
+async def _end_previous(context: Context, steamid: int) -> None:
+    """
+    End the sign-in a new one replaces, so that none is left working out of reach.
+
+    :param context: What the command runs with.
+    :param steamid: The profile's SteamID64.
+    :raise SignInError: When Steam didn't revoke it.
+    :raise FetchError: When Steam can't be reached.
+    :raise CredentialStoreError: When the store fails.
+    """
+    if (said := await sign_out(context, steamid)) == LEFT_BEHIND:
+        print(said)
+
+
+async def _scanned(client: SteamClient, console: Console) -> str:
     """
     Sign in by a QR code the account's owner scans and approves, waiting until they do.
 
-    :param transport: Talks to Steam.
-    :param steamid: The profile's SteamID64.
+    :param client: Talks to Steam.
     :param console: Where the code shows.
     :return: The refresh token.
-    :raise SignInError: When Steam ended the sign-in, or another account approved it.
+    :raise SignInError: When Steam ended the sign-in.
     """
-    challenge = await begin_qr(transport)
+    challenge = await begin_qr(client)
     print(SCAN)
     with code_display(console) as show:
         show(challenge.url)
         refresh = None
         while refresh is None:
-            approval = await poll_qr(transport, challenge)
+            approval = await poll_qr(client, challenge)
             refresh = approval.refresh_token
             if approval.challenge is not None:
                 challenge = approval.challenge
                 show(challenge.url)
-    return await owned(transport, refresh, steamid)
+    return refresh
 
 
 def _asked(prompt: str, what: str, *, empty: bool = False) -> str:
@@ -154,7 +162,7 @@ def _asked(prompt: str, what: str, *, empty: bool = False) -> str:
     return answer
 
 
-async def _typed(context: Context, transport: Transport, steamid: int) -> str:
+async def _typed(context: Context, client: SteamClient, steamid: int) -> str:
     """
     Sign in by account name and password, waiting until Steam Guard confirms it.
 
@@ -162,7 +170,7 @@ async def _typed(context: Context, transport: Transport, steamid: int) -> str:
     confirmation this can give, so a mistyped password keeps it.
 
     :param context: What the command runs with.
-    :param transport: Talks to Steam.
+    :param client: Talks to Steam.
     :param steamid: The profile's SteamID64.
     :return: The refresh token.
     :raise SignInError: When nothing was typed, Steam refused the sign-in or a code, the name is
@@ -174,23 +182,23 @@ async def _typed(context: Context, transport: Transport, steamid: int) -> str:
     if not (password := context.read_secret("Password: ")):
         message = "no password was given"
         raise SignInError(message)
-    challenge = await begin_password(transport, account_name=name, password=password)
+    challenge = await begin_password(client, account_name=name, password=password)
     guard, approval = confirmations(challenge, steamid)
-    await sign_out(context, steamid)  # none left working out of reach
+    await _end_previous(context, steamid)
     if guard is not None:
         # Offered an approval too, the app asks for it while this asks for the code (seen on
         # 2026-12-07): Enter once it is given waits for it.
         prompt = f"{CODE[guard]}{OR_APPROVED[approval] if approval is not None else ''}: "
         while code := _asked(prompt, "code", empty=approval is not None).upper():
-            if await submit_code(transport, challenge, code, guard):
+            if await submit_code(client, challenge, code, guard):
                 break
             print("Steam refused that code; try again.")
     elif approval is not None:
         print(APPROVE[approval])
     refresh = None
     while refresh is None:
-        refresh = await poll_password(transport, challenge)
-    return await owned(transport, refresh, steamid)
+        refresh = await poll_password(client, challenge)
+    return refresh
 
 
 class _Account:
@@ -227,31 +235,29 @@ class _Account:
         """
         if token and password:
             return fail("--token and --password can't be used together")
-        steamid = read_settings(self._context.profile(profile)).steamid
-        store = self._context.credentials()
+        context = self._context
+        steamid = read_settings(context.profile(profile)).steamid
+        store = context.credentials()
         try:
-            # A store that can't keep the sign-in fails before it begins; a damaged entry is
-            # replaced.
-            with suppress(DamagedSignInError):
-                recall(store, steamid)
+            machine = ready(store, steamid)
             if token:
-                pasted = pasted_token(
-                    self._context.read_secret(PROMPT), steamid, now=self._context.now()
-                )
-                await sign_out(self._context, steamid)  # none left working out of reach
+                pasted = pasted_token(context.read_secret(PROMPT), steamid, now=context.now())
+                await _end_previous(context, steamid)
                 remember(store, steamid, SignIn(pasted, renewable=False))
-            elif password:
-                async with self._context.connect() as transport:
-                    # ponytail: sign_out opens a second client meanwhile; pass this transport in
-                    # if pacing the two ever matters.
-                    refresh = await _typed(self._context, transport, steamid)
-                    await keep(transport, store, steamid, refresh)
             else:
-                await sign_out(self._context, steamid)  # none left working out of reach
-                console = Console(_environ=self._context.environ)
-                async with self._context.connect() as transport:
-                    refresh = await _scanned(transport, steamid, console)
-                    await keep(transport, store, steamid, refresh)
+                if not password:
+                    await _end_previous(context, steamid)
+                async with context.connect() as transport:
+                    # ponytail: sign_out opens a second transport meanwhile; pass this one in if
+                    # pacing the two ever matters.
+                    async with SteamClient(transport) as client:
+                        if password:
+                            refresh = await _typed(context, client, steamid)
+                        else:
+                            refresh = await _scanned(client, Console(_environ=context.environ))
+                    logon = Logon(steamid, refresh, machine)
+                    await owned(transport, logon)
+                    await keep(transport, store, logon)
         except (CredentialStoreError, SignInError, FetchError) as error:
             return fail(str(error))
         print(SIGNED_IN)
@@ -266,10 +272,10 @@ class _Account:
         """
         steamid = read_settings(self._context.profile(profile)).steamid
         try:
-            signed_in = await sign_out(self._context, steamid)
+            said = await sign_out(self._context, steamid)
         except (CredentialStoreError, SignInError, FetchError) as error:
             return fail(str(error))
-        print("Signed out." if signed_in else "Not signed in.")
+        print(said)
         return 0
 
 

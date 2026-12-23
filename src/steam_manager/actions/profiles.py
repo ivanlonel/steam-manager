@@ -5,12 +5,13 @@ import shutil
 from typing import TYPE_CHECKING, Final
 lazy from pathlib import Path  # the docs read the annotations
 
-from steam_manager.actions.signin import sign_out
+from steam_manager.actions.signin import LEFT_BEHIND, sign_out
 from steam_manager.credentials import (
     CredentialStoreError,
     NoCredentialStoreError,
     forget_google_key,
     forget_itad_key,
+    forget_machine_id,
     forget_notion_token,
     forget_twitch_app,
     recall,
@@ -82,6 +83,8 @@ def sign_in_line(store: Credentials, steamid: int, now: datetime) -> str:
         expires = token_claims(sign_in.token).expires
     except SignInError as error:
         return f"Signed in: unknown, {error}"
+    if sign_in.old:
+        return "Signed in: no, an earlier version's sign-in is no longer used: sign in again"
     if not sign_in.renewable and expires <= now:
         return f"Signed in: no, the pasted token expired at {expires:%Y-%m-%d %H:%M} UTC"
     return f"Signed in: until {expires:%Y-%m-%d %H:%M} UTC"
@@ -181,12 +184,13 @@ def google_line(store: Credentials, steamid: int) -> str:
     return f"Google Sheets: the key of {key.client_email} is kept"
 
 
-async def remove_profile(context: Context, folder: Path) -> None:
+async def remove_profile(context: Context, folder: Path) -> str:
     """
     Remove a profile: sign it out, forget its keys and tokens, delete its folder.
 
     :param context: What the command or the server runs with.
     :param folder: The profile's folder.
+    :return: What to say: that it was removed, and what an earlier version's sign-in leaves.
     :raise ProfileChangeError: When another program holds the folder's files, or the sign-out or
         the credential store fails; the profile is kept, signed in and with its keys in the first
         case.
@@ -201,8 +205,11 @@ async def remove_profile(context: Context, folder: Path) -> None:
         reason = error.strerror or error
         message = f"can't remove {folder}: {reason}; close what has its files open"
         raise ProfileChangeError(message) from error
+    said = f"Removed {folder}."
     try:
-        await sign_out(context, steamid)
+        if await sign_out(context, steamid) == LEFT_BEHIND:
+            said += f" {LEFT_BEHIND}"
+        forget_machine_id(context.credentials(), steamid)
         forget_twitch_app(context.credentials(), steamid)
         forget_itad_key(context.credentials(), steamid)
         forget_notion_token(context.credentials(), steamid)
@@ -214,3 +221,4 @@ async def remove_profile(context: Context, folder: Path) -> None:
         message = f"{error}; {folder} was kept"
         raise ProfileChangeError(message) from error
     await asyncio.to_thread(shutil.rmtree, doomed)
+    return said

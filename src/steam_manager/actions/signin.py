@@ -1,9 +1,12 @@
 """Signing a profile in and out, for the commands and the server."""
 
+from contextlib import suppress
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 from urllib.parse import unquote
 
-from steam_manager.credentials import DamagedSignInError, check_token, forget, recall
+from steam_manager.credentials import DamagedSignInError, check_token, forget, machine_id, recall
+from steam_manager.steam.client import Logon
 from steam_manager.steam.signin import Guard, SignInError, revoke, token_claims
 from steam_manager.transport import FetchError
 
@@ -11,12 +14,14 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from steam_manager.actions.context import Context
+    from steam_manager.credentials import Credentials
     from steam_manager.steam.signin import PasswordChallenge
     from steam_manager.transport import Transport
 
 __all__ = [
     "APPROVE",
     "CODE",
+    "LEFT_BEHIND",
     "OR_APPROVED",
     "SCAN",
     "SIGNED_IN",
@@ -24,6 +29,7 @@ __all__ = [
     "discard",
     "owned",
     "pasted_token",
+    "ready",
     "sign_out",
 ]
 
@@ -48,32 +54,61 @@ APPROVE: Final = {
 """What a password sign-in says when Steam Guard takes an approval instead of a code."""
 SIGNED_IN: Final = "Signed in; the sign-in is kept in the system's credential store."
 """What a sign-in says once it is kept."""
+SIGNED_OUT: Final = "Signed out."
+"""What a sign-out says once the sign-in is forgotten."""
+LEFT_BEHIND: Final = (
+    "Forgot an earlier version's sign-in, which Steam still accepts: remove that steam-manager "
+    "from the account's authorized devices on Steam."
+)
+"""What forgetting a sign-in an earlier version made says: only its owner can end it."""
 
 
-async def sign_out(context: Context, steamid: int) -> bool:
+def ready(store: Credentials, steamid: int) -> str:
+    """
+    Check the credential store can keep a sign-in, before one begins.
+
+    A damaged sign-in passes: the new one replaces it.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: The machine ID, which the sign-in's logons name.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    with suppress(DamagedSignInError):
+        recall(store, steamid)
+    return machine_id(store, steamid)
+
+
+async def sign_out(context: Context, steamid: int) -> str:
     """
     End a profile's sign-in at Steam, then forget it.
 
-    A pasted token is only forgotten: it can't be revoked from here, and expires within a day.
+    Three kinds are only forgotten: a pasted token, which can't be revoked from here and expires
+    within a day; a damaged sign-in; and an earlier version's, which is never sent to Steam.
 
     :param context: What the command or the server runs with.
     :param steamid: The profile's SteamID64.
-    :return: Whether it was signed in; a damaged sign-in, which can't be revoked, is forgotten.
+    :return: What to say: that it signed out, that nobody was signed in, or :data:`LEFT_BEHIND`.
     :raise CredentialStoreError: When the store is missing or failed.
     :raise SignInError: When Steam didn't revoke the sign-in, which is then kept.
-    :raise FetchError: When Steam can't be reached.
+    :raise FetchError: When Steam can't be reached, or refuses for now.
     """
     store = context.credentials()
     try:
         sign_in = recall(store, steamid)
     except DamagedSignInError:
-        return forget(store, steamid)
+        forget(store, steamid)
+        return SIGNED_OUT
     if sign_in is None:
-        return False
+        return "Not signed in."
+    if sign_in.old:
+        forget(store, steamid)
+        return LEFT_BEHIND
     if sign_in.renewable:
+        logon = Logon(steamid, sign_in.token, machine_id(store, steamid))
         async with context.connect() as transport:
             try:
-                await revoke(transport, refresh_token=sign_in.token, steamid=steamid)
+                await revoke(transport, logon)
             except SignInError as error:
                 message = (
                     f"{error}, so it is still kept: try again, or remove steam-manager from the "
@@ -81,7 +116,7 @@ async def sign_out(context: Context, steamid: int) -> bool:
                 )
                 raise SignInError(message) from error
     forget(store, steamid)
-    return True
+    return SIGNED_OUT
 
 
 def confirmations(challenge: PasswordChallenge, steamid: int) -> tuple[Guard | None, Guard | None]:
@@ -132,18 +167,17 @@ def pasted_token(text: str, steamid: int, *, now: datetime) -> str:
     return token
 
 
-async def discard(transport: Transport, refresh: str, steamid: int, *, why: str) -> None:
+async def discard(transport: Transport, logon: Logon, *, why: str) -> None:
     """
     End at Steam a new sign-in that isn't kept.
 
     :param transport: Talks to Steam.
-    :param refresh: The sign-in's refresh token.
-    :param steamid: Its account's SteamID64.
+    :param logon: The sign-in.
     :param why: Why it isn't kept, beginning the error.
     :raise SignInError: When Steam didn't end it, or didn't answer; it says how to end it.
     """
     try:
-        await revoke(transport, refresh_token=refresh, steamid=steamid)
+        await revoke(transport, logon)
     except (SignInError, FetchError) as error:
         message = (
             f"{why}, and ending its sign-in failed ({error}): remove steam-manager from "
@@ -152,21 +186,18 @@ async def discard(transport: Transport, refresh: str, steamid: int, *, why: str)
         raise SignInError(message) from error
 
 
-async def owned(transport: Transport, refresh: str, steamid: int) -> str:
+async def owned(transport: Transport, logon: Logon) -> None:
     """
     Check that a new sign-in is the profile's account's, ending it at Steam when it isn't.
 
     :param transport: Talks to Steam.
-    :param refresh: The new sign-in's refresh token.
-    :param steamid: The profile's SteamID64.
-    :return: The refresh token, the profile's account's.
+    :param logon: The new sign-in, taken for the profile's account's.
     :raise SignInError: When another account approved: its sign-in is ended, or the error says
         how to end it.
     """
-    owner = token_claims(refresh).steamid
-    if owner != steamid:
-        wrong = f"the account that approved is {owner}, not this profile's {steamid}"
-        await discard(transport, refresh, owner, why=wrong)
+    owner = token_claims(logon.refresh_token).steamid
+    if owner != logon.steamid:
+        wrong = f"the account that approved is {owner}, not this profile's {logon.steamid}"
+        await discard(transport, replace(logon, steamid=owner), why=wrong)
         message = f"{wrong}: nothing was kept"
         raise SignInError(message)
-    return refresh

@@ -6,19 +6,18 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
-from steam_manager.steam.webapi import WEB_API, call, has_response
+from steam_manager.steam import _client_pb2 as pb
+from steam_manager.steam.client import DEVICE_NAME, LogonRefusedError, SteamClient, os_type
+from steam_manager.transport import RequestFailedError
 
 if TYPE_CHECKING:
-    import httpx2
-
+    from steam_manager.steam.client import Logon
     from steam_manager.transport import Transport
 
 __all__ = [
-    "DEVICE_NAME",
     "INTERVAL",
-    "MOBILE_APP",
     "Approval",
     "Claims",
     "Guard",
@@ -36,27 +35,29 @@ __all__ = [
     "token_claims",
 ]
 
-DEVICE_NAME: Final = "steam-manager"
-"""The name Steam shows for the sign-in among the account's authorized devices."""
-MOBILE_APP: Final = 3
-"""``EAuthTokenPlatformType`` of the mobile app: since 2025-04-30 the only kind of sign-in Steam
-renews over HTTPS."""
 INTERVAL: Final = 1.0
-"""The seconds to leave between sign-in requests other than polls."""
-AUTH: Final = "IAuthenticationService"
-"""The Web API interface of sign-in."""
-OK: Final = "1"
-"""The ``x-eresult`` header of an answer Steam carried out; any other is a refusal."""
-ACCEPTED_CODES: Final = frozenset({OK, "29"})
-"""The ``x-eresult`` of a code Steam took. 29 (DuplicateRequest) is what the spike's right code
-got, the mobile app having seen the sign-in, and the poll then approved it."""
-WRONG_CODES: Final = frozenset({"65", "88"})
-"""The ``x-eresult`` of a wrong email code (65) or mobile app code (88); another may follow."""
+"""The least seconds to leave between two sign-in calls; polls leave what Steam asks for."""
+AUTH: Final = "Authentication"
+"""The service of the methods that sign in, renew a sign-in and end it."""
+WEBSITE: Final = "Client"
+"""What a sign-in is for, as SteamKit's Steam client says it."""
+OK: Final = 1
+"""The result (``EResult``) of a call Steam carried out; any other is a refusal."""
+ACCEPTED_CODES: Final = frozenset({OK, 29})
+"""The results of a code Steam took. 29 (DuplicateRequest) is what the spike's right code got, the
+mobile app having seen the sign-in, and the poll then approved it."""
+WRONG_CODES: Final = frozenset({65, 88})
+"""The results of a wrong email code (65) or mobile app code (88); another may follow."""
+OVER: Final = frozenset({5, 15, 26, 27, 121})
+"""The results that say a sign-in is over: InvalidPassword, AccessDenied, Revoked, Expired and
+InvalidSignature. ArchiSteamFarm drops its own on the first two and Expired."""
+_THROTTLED: Final = 84
+"""The result (RateLimitExceeded) of too many sign-in attempts."""
 _REFUSALS: Final = {
-    "5": "Steam refused the account name or password",
-    "84": "Steam refused: too many sign-in attempts from this address; try again later",
+    5: "Steam refused the account name or password",
+    _THROTTLED: "Steam refused: too many sign-in attempts from this address; try again later",
 }
-"""What a refused password sign-in says, by its ``x-eresult``."""
+"""What a refused sign-in says, by its result."""
 
 
 class SignInError(Exception):
@@ -82,9 +83,9 @@ class Guard(IntEnum):
 class QrChallenge:
     """A sign-in waiting for the mobile app to scan its code and approve it."""
 
-    client_id: str
+    client_id: int
     """Which sign-in a poll asks about; it changes whenever Steam renews the code."""
-    request_id: str = field(repr=False)
+    request_id: bytes = field(repr=False)
     """Proves a poll comes from whoever began the sign-in, so it is hidden like a token."""
     url: str
     """What the QR code holds."""
@@ -96,9 +97,9 @@ class QrChallenge:
 class PasswordChallenge:
     """A password sign-in Steam began, waiting for Steam Guard to confirm it."""
 
-    client_id: str
+    client_id: int
     """Which sign-in a code or a poll is about."""
-    request_id: str = field(repr=False)
+    request_id: bytes = field(repr=False)
     """Proves a poll comes from whoever began the sign-in, so it is hidden like a token."""
     interval: float
     """The seconds Steam asks to leave between polls."""
@@ -136,90 +137,101 @@ class Claims:
     """The SteamID64 of the account it belongs to."""
     expires: datetime
     """When it stops working, in UTC."""
+    audience: frozenset[str]
+    """What it is good for: a Steam client's sign-in holds ``client``."""
 
 
-def _carried_out(response: httpx2.Response) -> bool:
+def _device() -> pb.CAuthentication_DeviceDetails:
     """
-    Tell whether Steam carried out a sign-in request.
+    Describe this program the way the account's authorized devices list it: a Steam client.
 
-    :param response: Steam's answer, with a ``response`` object.
-    :return: Whether its ``x-eresult`` is 1.
+    :return: The description.
     """
-    eresult: str | None = response.headers.get("x-eresult")
-    return eresult == OK
+    return pb.CAuthentication_DeviceDetails(
+        device_friendly_name=DEVICE_NAME,
+        platform_type=1,  # EAuthTokenPlatformType: SteamClient
+        os_type=os_type(),
+    )
 
 
-async def begin_qr(transport: Transport) -> QrChallenge:
+def _refused(eresult: int) -> SignInError:
+    """
+    Say why Steam refused to begin a sign-in, by its result alone.
+
+    :param eresult: Steam's result.
+    :return: The error, which never quotes what was typed.
+    """
+    return SignInError(
+        f"{_REFUSALS.get(eresult, 'Steam refused the sign-in')} (EResult {eresult})"
+    )
+
+
+async def begin_qr(client: SteamClient) -> QrChallenge:
     """
     Begin a sign-in that the Steam mobile app approves by scanning a QR code.
 
-    :param transport: Sends the request.
+    :param client: A connection nobody is logged on.
     :return: The challenge to show and poll.
+    :raise SignInError: When Steam refuses, as it does an address that tried too often.
     """
-    response = await call(
-        transport,
-        AUTH,
-        "BeginAuthSessionViaQR",
+    reply = await client.call(
+        f"{AUTH}.BeginAuthSessionViaQR",
+        pb.CAuthentication_BeginAuthSessionViaQR_Request(
+            device_details=_device(), website_id=WEBSITE
+        ),
+        pb.CAuthentication_BeginAuthSessionViaQR_Response,
         interval=INTERVAL,
-        post=True,
-        input_json={"device_friendly_name": DEVICE_NAME, "platform_type": MOBILE_APP},
     )
-    body = response.json()["response"]
-    return QrChallenge(
-        client_id=str(body["client_id"]),
-        request_id=body["request_id"],
-        url=body["challenge_url"],
-        interval=float(body["interval"]),
-    )
+    if reply.eresult != OK:
+        raise _refused(reply.eresult)
+    begun = reply.body
+    return QrChallenge(begun.client_id, begun.request_id, begun.challenge_url, begun.interval)
 
 
 async def _poll(
-    transport: Transport, client_id: str, request_id: str, interval: float
-) -> dict[str, Any]:
+    client: SteamClient, challenge: QrChallenge | PasswordChallenge
+) -> pb.CAuthentication_PollAuthSessionStatus_Response:
     """
-    Ask once, after the interval, whether a sign-in was approved.
+    Ask once, after the challenge's interval, whether a sign-in was approved.
 
-    :param transport: Sends the request.
-    :param client_id: Which sign-in.
-    :param request_id: Proves the poll comes from whoever began it.
-    :param interval: The seconds to leave after the previous request.
-    :return: Steam's ``response`` object.
+    :param client: The connection.
+    :param challenge: The sign-in.
+    :return: What Steam answered.
     :raise SignInError: When Steam ended the sign-in: declined, or not approved in time.
     """
-    response = await call(
-        transport,
-        AUTH,
-        "PollAuthSessionStatus",
-        interval=interval,
-        post=True,
-        input_json={"client_id": client_id, "request_id": request_id},
+    reply = await client.call(
+        f"{AUTH}.PollAuthSessionStatus",
+        pb.CAuthentication_PollAuthSessionStatus_Request(
+            client_id=challenge.client_id, request_id=challenge.request_id
+        ),
+        pb.CAuthentication_PollAuthSessionStatus_Response,
+        interval=max(challenge.interval, INTERVAL),
     )
-    if not _carried_out(response):
+    if reply.eresult != OK:
         message = "the sign-in wasn't approved in time"
         raise SignInError(message)
-    body: dict[str, Any] = response.json()["response"]
-    return body
+    return reply.body
 
 
-async def poll_qr(transport: Transport, challenge: QrChallenge) -> Approval:
+async def poll_qr(client: SteamClient, challenge: QrChallenge) -> Approval:
     """
     Ask once, after the challenge's interval, whether the sign-in was approved.
 
-    :param transport: Sends the request.
+    :param client: The connection.
     :param challenge: The sign-in, as begun or as last renewed.
     :return: What the poll brought.
     :raise SignInError: When Steam ended the sign-in: declined, or not approved in time.
     """
-    body = await _poll(transport, challenge.client_id, challenge.request_id, challenge.interval)
+    brought = await _poll(client, challenge)
     renewed = None
-    if "new_challenge_url" in body:
+    if brought.new_challenge_url:
         renewed = QrChallenge(
-            client_id=str(body["new_client_id"]),
+            client_id=brought.new_client_id,
             request_id=challenge.request_id,
-            url=body["new_challenge_url"],
+            url=brought.new_challenge_url,
             interval=challenge.interval,
         )
-    return Approval(refresh_token=body.get("refresh_token"), challenge=renewed)
+    return Approval(refresh_token=brought.refresh_token or None, challenge=renewed)
 
 
 def _encrypted(password: str, modulus: str, exponent: str) -> str:
@@ -245,185 +257,178 @@ def _encrypted(password: str, modulus: str, exponent: str) -> str:
     return base64.b64encode(pow(block, int(exponent, 16), key).to_bytes(size)).decode()
 
 
-def _refused(response: httpx2.Response) -> SignInError:
-    """
-    Say why Steam refused a password sign-in, by its result alone.
-
-    :param response: Steam's refusal.
-    :return: The error, which never quotes what was typed.
-    """
-    eresult = response.headers.get("x-eresult")
-    return SignInError(
-        f"{_REFUSALS.get(eresult or '', 'Steam refused the sign-in')} (EResult {eresult})"
-    )
-
-
 async def begin_password(
-    transport: Transport, *, account_name: str, password: str
+    client: SteamClient, *, account_name: str, password: str
 ) -> PasswordChallenge:
     """
-    Begin a sign-in by account name and password, as the mobile app's, for Steam Guard to confirm.
+    Begin a sign-in by account name and password, for Steam Guard to confirm.
 
-    :param transport: Sends the requests.
+    When Steam's answer is lost, the retry begins a second sign-in, the one that goes on: the
+    first is never approved, and lapses.
+
+    :param client: A connection nobody is logged on.
     :param account_name: The name the account signs in with.
     :param password: Its password, sent only encrypted by Steam's key.
     :return: The sign-in, waiting for its confirmation.
     :raise SignInError: When Steam refuses the account name, the password or the sign-in, or
         the password is longer than Steam's key can carry; then nothing but the key is asked.
     """
-    key = await call(
-        transport,
-        AUTH,
-        "GetPasswordRSAPublicKey",
+    key = await client.call(
+        f"{AUTH}.GetPasswordRSAPublicKey",
+        pb.CAuthentication_GetPasswordRSAPublicKey_Request(account_name=account_name),
+        pb.CAuthentication_GetPasswordRSAPublicKey_Response,
         interval=INTERVAL,
-        input_json={"account_name": account_name},
     )
-    if not _carried_out(key):
-        raise _refused(key)
-    rsa = key.json()["response"]
-    # Plain form fields, not input_json: the one form the spike of 2026-12-06 saw begin a sign-in.
-    response = await transport.post(
-        f"{WEB_API}/{AUTH}/BeginAuthSessionViaCredentials/v1/",
-        interval=INTERVAL,
-        data={
-            "device_friendly_name": DEVICE_NAME,
-            "platform_type": str(MOBILE_APP),
-            "account_name": account_name,
-            "encrypted_password": _encrypted(password, rsa["publickey_mod"], rsa["publickey_exp"]),
-            "encryption_timestamp": str(rsa["timestamp"]),
-            "remember_login": "true",
-            "persistence": "1",  # ESessionPersistence: persistent
-            "website_id": "Mobile",
-        },
-        check=has_response,
-    )
-    if not _carried_out(response):
-        raise _refused(response)
-    body = response.json()["response"]
-    return PasswordChallenge(
-        client_id=str(body["client_id"]),
-        request_id=body["request_id"],
-        interval=float(body["interval"]),
-        steamid=int(body["steamid"]),
-        guards=frozenset(
-            int(allowed["confirmation_type"]) for allowed in body.get("allowed_confirmations", [])
+    if key.eresult != OK:
+        raise _refused(key.eresult)
+    reply = await client.call(
+        f"{AUTH}.BeginAuthSessionViaCredentials",
+        pb.CAuthentication_BeginAuthSessionViaCredentials_Request(
+            account_name=account_name,
+            encrypted_password=_encrypted(
+                password, key.body.publickey_mod, key.body.publickey_exp
+            ),
+            encryption_timestamp=key.body.timestamp,
+            persistence=1,  # ESessionPersistence: persistent
+            website_id=WEBSITE,
+            device_details=_device(),
         ),
+        pb.CAuthentication_BeginAuthSessionViaCredentials_Response,
+        interval=INTERVAL,
+    )
+    if reply.eresult != OK:
+        raise _refused(reply.eresult)
+    begun = reply.body
+    return PasswordChallenge(
+        client_id=begun.client_id,
+        request_id=begun.request_id,
+        interval=begun.interval,
+        steamid=begun.steamid,
+        guards=frozenset(allowed.confirmation_type for allowed in begun.allowed_confirmations),
     )
 
 
 async def submit_code(
-    transport: Transport, challenge: PasswordChallenge, code: str, guard: Guard
+    client: SteamClient, challenge: PasswordChallenge, code: str, guard: Guard
 ) -> bool:
     """
     Send a Steam Guard code that confirms a password sign-in.
 
-    :param transport: Sends the request.
+    :param client: The connection.
     :param challenge: The sign-in.
     :param code: The code, as the email or the mobile app gave it.
     :param guard: Which of the two gave it.
     :return: Whether Steam took it; after a wrong one, the sign-in waits for another.
     :raise SignInError: When Steam refuses it otherwise, such as for a sign-in it ended.
     """
-    response = await call(
-        transport,
-        AUTH,
-        "UpdateAuthSessionWithSteamGuardCode",
+    reply = await client.call(
+        f"{AUTH}.UpdateAuthSessionWithSteamGuardCode",
+        pb.CAuthentication_UpdateAuthSessionWithSteamGuardCode_Request(
+            client_id=challenge.client_id,
+            steamid=challenge.steamid,
+            code=code,
+            code_type=int(guard),
+        ),
+        pb.CAuthentication_UpdateAuthSessionWithSteamGuardCode_Response,
         interval=INTERVAL,
-        post=True,
-        input_json={
-            "client_id": challenge.client_id,
-            "steamid": str(challenge.steamid),
-            "code": code,
-            "code_type": int(guard),
-        },
     )
-    eresult = response.headers.get("x-eresult")
-    if eresult in WRONG_CODES:
+    if reply.eresult in WRONG_CODES:
         return False
-    if eresult in ACCEPTED_CODES:
+    if reply.eresult in ACCEPTED_CODES:
         return True
-    refusal = _REFUSALS["84"] if eresult == "84" else "Steam refused the code"
-    message = f"{refusal} (EResult {eresult})"
+    refusal = _REFUSALS[_THROTTLED] if reply.eresult == _THROTTLED else "Steam refused the code"
+    message = f"{refusal} (EResult {reply.eresult})"
     raise SignInError(message)
 
 
-async def poll_password(transport: Transport, challenge: PasswordChallenge) -> str | None:
+async def poll_password(client: SteamClient, challenge: PasswordChallenge) -> str | None:
     """
     Ask once, after the challenge's interval, whether Steam Guard confirmed a password sign-in.
 
-    :param transport: Sends the request.
+    :param client: The connection.
     :param challenge: The sign-in.
     :return: The refresh token, or ``None`` while it waits.
     :raise SignInError: When Steam ended the sign-in: declined, or not confirmed in time.
     """
-    body = await _poll(transport, challenge.client_id, challenge.request_id, challenge.interval)
-    token: str | None = body.get("refresh_token")
-    return token
+    return (await _poll(client, challenge)).refresh_token or None
 
 
-async def renew_access(
-    transport: Transport, *, refresh_token: str, steamid: int, replace: bool = False
-) -> Renewal:
+async def renew_access(transport: Transport, logon: Logon, *, replace: bool = False) -> Renewal:
     """
     Get a new access token with a refresh token, and let Steam replace that one if asked to.
 
-    Steam decides when it does. The refresh token sent then stops working, as
-    DoctorMcKay/node-steam-session found, so the new one must be kept.
+    Steam renews a client's sign-in only over a connection it logged on. It decides when to
+    replace the refresh token. The one sent then stops working, as DoctorMcKay/node-steam-session
+    found, so the new one must be kept. When the answer that holds it is lost, Steam can refuse
+    the old one the retry logs on with; giving up would lose the sign-in too.
 
-    :param transport: Sends the request.
-    :param refresh_token: The sign-in's refresh token.
-    :param steamid: The account it belongs to.
+    :param transport: Reaches Steam.
+    :param logon: The sign-in, on this computer.
     :param replace: Whether Steam may replace the refresh token; else it stays as it is.
     :return: The access token, and the new refresh token when Steam gave one.
-    :raise SignInError: When Steam refuses the refresh token: it expired or was revoked.
+    :raise SignInError: When Steam no longer accepts the sign-in: it expired or was revoked.
+    :raise LogonRefusedError: When Steam refuses to log on for another reason, such as too many
+        attempts. The sign-in may still be good.
+    :raise RequestFailedError: When Steam doesn't answer, or refuses the renewal for another
+        reason.
     """
-    response = await call(
-        transport,
-        AUTH,
-        "GenerateAccessTokenForApp",
-        interval=INTERVAL,
-        post=True,
-        input_json={
-            "refresh_token": refresh_token,
-            "steamid": str(steamid),
-            "renewal_type": int(replace),  # ETokenRenewalType: 0 none, 1 allow
-        },
-    )
-    body = response.json()["response"]
-    token: str | None = body.get("access_token")
-    if not _carried_out(response) or token is None:
-        message = "Steam no longer accepts this sign-in, which expired or was revoked"
-        raise SignInError(message)
-    return Renewal(token, body.get("refresh_token") or None)
+    method = f"{AUTH}.GenerateAccessTokenForApp"
+    over = "Steam no longer accepts this sign-in, which expired or was revoked"
+    try:
+        async with SteamClient(transport, logon) as client:
+            reply = await client.call(
+                method,
+                pb.CAuthentication_AccessToken_GenerateForApp_Request(
+                    refresh_token=logon.refresh_token,
+                    steamid=logon.steamid,
+                    renewal_type=int(replace),  # ETokenRenewalType: 0 none, 1 allow
+                ),
+                pb.CAuthentication_AccessToken_GenerateForApp_Response,
+                interval=INTERVAL,
+            )
+    except LogonRefusedError as error:
+        if error.eresult in OVER:
+            raise SignInError(over) from None
+        raise
+    if reply.eresult in OVER:
+        raise SignInError(over)
+    if not reply.body.access_token:
+        reason = "no access token" if reply.eresult == OK else f"EResult {reply.eresult}"
+        raise RequestFailedError(
+            method="CALL", endpoint=method, status=None, reason=reason, attempts=1
+        )
+    return Renewal(reply.body.access_token, reply.body.refresh_token or None)
 
 
-async def revoke(transport: Transport, *, refresh_token: str, steamid: int) -> None:
+async def revoke(transport: Transport, logon: Logon) -> None:
     """
     End a sign-in at Steam, so its refresh token renews nothing any more.
 
-    A sign-in Steam no longer renews is over already, and is left as it is.
+    A sign-in Steam no longer accepts is over already, and is left as it is. So is one whose
+    session Steam ends before it answers: the next logon finds the sign-in over.
 
-    :param transport: Sends the requests.
-    :param refresh_token: The sign-in's refresh token.
-    :param steamid: The account it belongs to.
-    :raise SignInError: When Steam doesn't revoke a sign-in it still renews.
+    :param transport: Reaches Steam.
+    :param logon: The sign-in, on this computer.
+    :raise SignInError: When Steam doesn't revoke a sign-in it still accepts.
+    :raise LogonRefusedError: When Steam refuses to log on for another reason, such as too many
+        attempts.
     """
     try:
-        renewal = await renew_access(transport, refresh_token=refresh_token, steamid=steamid)
-    except SignInError:
-        return  # Steam accepts it no more: there is nothing left to revoke
-    # RevokeRefreshToken would want the token's numeric id, which its jti isn't (EResult 8).
-    response = await call(
-        transport,
-        AUTH,
-        "RevokeToken",
-        interval=INTERVAL,
-        post=True,
-        params={"access_token": renewal.access_token},
-        input_json={"token": refresh_token, "revoke_action": 1},  # 1: permanently
-    )
-    if not _carried_out(response):
-        message = f"Steam didn't revoke the sign-in (EResult {response.headers.get('x-eresult')})"
+        async with SteamClient(transport, logon) as client:
+            reply = await client.call(
+                f"{AUTH}.RevokeToken",
+                pb.CAuthentication_Token_Revoke_Request(
+                    token=logon.refresh_token, revoke_action=1
+                ),  # EAuthTokenRevokeAction: permanent
+                pb.CAuthentication_Token_Revoke_Response,
+                interval=INTERVAL,
+            )
+    except LogonRefusedError as error:
+        if error.eresult in OVER:
+            return  # Steam accepts it no more: there is nothing left to revoke
+        raise
+    if reply.eresult != OK:
+        message = f"Steam didn't revoke the sign-in (EResult {reply.eresult})"
         raise SignInError(message)
 
 
@@ -441,6 +446,7 @@ def token_claims(token: str) -> Claims:
         return Claims(
             steamid=int(claims["sub"]),
             expires=datetime.fromtimestamp(claims["exp"], UTC),
+            audience=frozenset(claims.get("aud", ())),
         )
     except ValueError, KeyError, TypeError, OverflowError, OSError:
         # The cause is dropped: its message could quote the text, which may be a token.

@@ -152,10 +152,9 @@ class _Profiles:
             print(f"Kept {folder}.")
             return 0
         try:
-            await remove_profile(self._context, folder)
+            print(await remove_profile(self._context, folder))
         except ProfileChangeError as error:
             return fail(str(error))
-        print(f"Removed {folder}.")
         return 0
 
 

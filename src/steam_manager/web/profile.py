@@ -294,13 +294,13 @@ def _changing(
                 # Its files let go of first: on Windows the server's own connections hold them.
                 profile.close()
                 try:
-                    asyncio.run(remove_profile(context, profile.folder))
+                    said = asyncio.run(remove_profile(context, profile.folder))
                 except ProfileChangeError as error:
                     served[steamid] = profile  # its engines connect again as they are used
                     return refused(error)
                 runs.forget(steamid)
                 forget_sign_in(steamid)
-        return JSONResponse({"go": "/profiles", "message": f"Removed {profile.folder}."})
+        return JSONResponse({"go": "/profiles", "message": said})
 
 
 def _checked_key(

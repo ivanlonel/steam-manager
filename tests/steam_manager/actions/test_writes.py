@@ -81,7 +81,7 @@ def test_run_write_renews_the_sign_in_then_tells_what_it_did(
     """The apps come first, then what fetching the list found, as a sync tells it."""
     auth = Auth()
     remember(store, GABEN, SignIn(auth.refresh, renewable=True))
-    steam = FakeSteam(fail=auth, token=ACCESS, wishlist=[])
+    steam = FakeSteam(auth=auth, token=ACCESS, wishlist=[])
     progress = Recorder()
 
     outcome = ran(home, store, steam, progress)
@@ -150,24 +150,14 @@ def test_a_match_without_a_sign_in_is_named_as_one(home: Path, store: MemoryStor
     assert outcome.notes == ["error: category match needs a sign-in: run steam-manager signin"]
 
 
-def refused(request: httpx2.Request) -> httpx2.Response | None:
-    """
-    Refuse to renew a sign-in, as Steam does for one that was revoked.
-
-    :param request: The request.
-    :return: The refusal, or ``None`` for another request.
-    """
-    if "GenerateAccessTokenForApp" not in request.url.path:
-        return None
-    return httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "8"})
-
-
 def test_run_write_says_to_sign_in_again_when_steam_ended_the_sign_in(
     home: Path, store: MemoryStore
 ) -> None:
-    """A sign-in Steam refuses to renew sends nothing, and is told to sign in again."""
-    remember(store, GABEN, SignIn(Auth().refresh, renewable=True))
-    steam = FakeSteam(fail=refused, wishlist=[])
+    """A sign-in Steam refuses to log on writes nothing, and is told to sign in again."""
+    auth = Auth()
+    auth.logon_eresult = 26
+    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    steam = FakeSteam(auth=auth, wishlist=[])
 
     outcome = ran(home, store, steam)
 

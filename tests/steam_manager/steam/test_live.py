@@ -2,7 +2,8 @@
 Live checks of every Steam endpoint against the real Steam: run with ``pytest -m live``.
 
 They never run in CI. Each test module mirrors one source module, except this one: these checks
-span store.py, reviews.py, community.py and client.py, and what they share is the network.
+span store.py, reviews.py, community.py, client.py and signin.py, and what they share is the
+network.
 """
 
 import asyncio
@@ -13,12 +14,7 @@ lazy from collections.abc import Awaitable, Callable
 import pytest
 
 from steam_manager.loader import LISTED_TYPES
-from steam_manager.steam._client_pb2 import (
-    CAuthentication_BeginAuthSessionViaQR_Request,
-    CAuthentication_BeginAuthSessionViaQR_Response,
-    CAuthentication_DeviceDetails,
-)
-from steam_manager.steam.client import DEVICE_NAME, Reply, SteamClient, os_type
+from steam_manager.steam.client import SteamClient
 from steam_manager.steam.community import followed_apps, resolve_steamid, wishlist
 from steam_manager.steam.models.account import FollowedAppsAnswer, WishlistAnswer
 from steam_manager.steam.models.base import unknown_fields
@@ -30,6 +26,7 @@ from steam_manager.steam.models.reviews import (
 )
 from steam_manager.steam.models.store_item import StoreItem
 from steam_manager.steam.reviews import exact_review_answers, review_histogram
+from steam_manager.steam.signin import QrChallenge, begin_qr
 from steam_manager.steam.store import (
     QUERY_INTERVAL,
     current_players,
@@ -193,23 +190,14 @@ def test_the_listing_type_filters_match_the_type_codes() -> None:
 
 def test_a_client_server_begins_a_sign_in() -> None:
     """A client server answers a call that needs no account: a QR sign-in nobody will approve."""
-    request = CAuthentication_BeginAuthSessionViaQR_Request(
-        device_details=CAuthentication_DeviceDetails(
-            device_friendly_name=DEVICE_NAME, platform_type=1, os_type=os_type()
-        ),
-        website_id="Client",
-    )
-    answer = CAuthentication_BeginAuthSessionViaQR_Response
 
-    async def begin(transport: Transport) -> Reply[CAuthentication_BeginAuthSessionViaQR_Response]:
-        method = "Authentication.BeginAuthSessionViaQR"
+    async def begin(transport: Transport) -> QrChallenge:
         async with SteamClient(transport) as client:
-            return await client.call(method, request, answer, interval=1.0)
+            return await begin_qr(client)
 
-    reply = live(begin)
+    challenge = live(begin)
 
-    assert reply.eresult == 1
-    assert reply.body.challenge_url.startswith("https://s.team/q/1/")
-    assert reply.body.client_id
-    assert reply.body.request_id
-    assert reply.body.interval > 0
+    assert challenge.url.startswith("https://s.team/q/1/")
+    assert challenge.client_id
+    assert challenge.request_id
+    assert challenge.interval > 0
