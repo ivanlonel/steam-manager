@@ -2,7 +2,7 @@
 Live checks of every Steam endpoint against the real Steam: run with ``pytest -m live``.
 
 They never run in CI. Each test module mirrors one source module, except this one: these checks
-span store.py, reviews.py and community.py, and what they share is the network.
+span store.py, reviews.py, community.py and client.py, and what they share is the network.
 """
 
 import asyncio
@@ -13,6 +13,12 @@ lazy from collections.abc import Awaitable, Callable
 import pytest
 
 from steam_manager.loader import LISTED_TYPES
+from steam_manager.steam._client_pb2 import (
+    CAuthentication_BeginAuthSessionViaQR_Request,
+    CAuthentication_BeginAuthSessionViaQR_Response,
+    CAuthentication_DeviceDetails,
+)
+from steam_manager.steam.client import DEVICE_NAME, Reply, SteamClient, os_type
 from steam_manager.steam.community import followed_apps, resolve_steamid, wishlist
 from steam_manager.steam.models.account import FollowedAppsAnswer, WishlistAnswer
 from steam_manager.steam.models.base import unknown_fields
@@ -183,3 +189,27 @@ def test_the_listing_type_filters_match_the_type_codes() -> None:
 
     assert found == {"include_games": {0}, "include_mods": {2}, "include_software": {6}}
     assert set().union(*found.values()) == LISTED_TYPES
+
+
+def test_a_client_server_begins_a_sign_in() -> None:
+    """A client server answers a call that needs no account: a QR sign-in nobody will approve."""
+    request = CAuthentication_BeginAuthSessionViaQR_Request(
+        device_details=CAuthentication_DeviceDetails(
+            device_friendly_name=DEVICE_NAME, platform_type=1, os_type=os_type()
+        ),
+        website_id="Client",
+    )
+    answer = CAuthentication_BeginAuthSessionViaQR_Response
+
+    async def begin(transport: Transport) -> Reply[CAuthentication_BeginAuthSessionViaQR_Response]:
+        method = "Authentication.BeginAuthSessionViaQR"
+        async with SteamClient(transport) as client:
+            return await client.call(method, request, answer, interval=1.0)
+
+    reply = live(begin)
+
+    assert reply.eresult == 1
+    assert reply.body.challenge_url.startswith("https://s.team/q/1/")
+    assert reply.body.client_id
+    assert reply.body.request_id
+    assert reply.body.interval > 0
