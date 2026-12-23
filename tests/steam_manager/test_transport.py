@@ -3,17 +3,20 @@
 # pylint: disable=too-many-lines  # tests mirror src one module to one, and transport.py is one
 
 import asyncio
+import contextlib
 import logging
 import string
 import traceback
-from typing import Final, override
+from http import HTTPStatus
+from typing import TYPE_CHECKING, Final, Never, override
 from urllib.parse import parse_qs, quote, quote_plus
-lazy from collections.abc import Callable, Coroutine, Sequence
+lazy from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 
 import httpx2
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from websockets.asyncio.server import serve
 
 from steam_manager.transport import (
     FailureStreakError,
@@ -25,6 +28,10 @@ from steam_manager.transport import (
     make_client,
 )
 from tests._fakes import FakeClock, Step, answer, answers, recorder, transport_for
+
+if TYPE_CHECKING:
+    from websockets.asyncio.server import ServerConnection
+    from websockets.http11 import Request, Response
 
 URL = "https://api.steampowered.com/IStoreQueryService/Query/v1/"
 """An endpoint on Steam's Web API host."""
@@ -1132,3 +1139,155 @@ def test_make_client_keeps_no_cookie() -> None:
 
     assert not client.cookies
     asyncio.run(client.aclose())
+
+
+@contextlib.asynccontextmanager
+async def serving(
+    handler: Callable[[ServerConnection], Coroutine[None, None, None]],
+    *,
+    refuse: HTTPStatus | None = None,
+) -> AsyncGenerator[str]:
+    """
+    Serve WebSockets on this computer.
+
+    :param handler: Talks to each client that connects.
+    :param refuse: The status that refuses every handshake, or ``None`` to accept them.
+    :yield: The server's URL.
+    """
+
+    def respond(connection: ServerConnection, _request: Request) -> Response | None:
+        return None if refuse is None else connection.respond(refuse, "")
+
+    async with serve(handler, "127.0.0.1", 0, process_request=respond, max_size=None) as server:
+        (listening,) = server.sockets
+        port = listening.getsockname()[1]
+        yield f"ws://127.0.0.1:{port}/cmsocket/"
+
+
+async def echo(connection: ServerConnection) -> None:
+    """
+    Send every message back.
+
+    :param connection: The client.
+    """
+    async for message in connection:
+        await connection.send(message)
+
+
+async def echoed(message: bytes) -> bytes:
+    """
+    Send a message to a server that sends it back, over a socket the transport opens.
+
+    :param message: The message.
+    :return: What came back.
+    """
+    async with serving(echo) as url:
+        socket = await transport_for(answer(200), FakeClock()).dial(url)
+        await socket.send(message)
+        received = await socket.recv(decode=False)
+        await socket.close()
+    return received
+
+
+def test_a_socket_carries_bytes_both_ways() -> None:
+    """What goes into a socket arrives, and what the server sends comes out, byte for byte."""
+    assert asyncio.run(echoed(b"\x00\xff hello")) == b"\x00\xff hello"
+
+
+def test_a_large_message_arrives() -> None:
+    """A message over a megabyte arrives, as the ones that follow a big account's logon do."""
+    message = b"x" * (2 * 1024 * 1024)
+
+    assert asyncio.run(echoed(message)) == message
+
+
+def test_the_handshake_names_no_client() -> None:
+    """A handshake says neither which library nor which application opens the socket."""
+    seen: list[dict[str, str]] = []
+
+    async def handler(connection: ServerConnection) -> None:
+        await asyncio.sleep(0)
+        assert connection.request is not None
+        seen.append({name.lower(): value for name, value in connection.request.headers.items()})
+
+    async def opened() -> None:
+        async with serving(handler) as url:
+            socket = await transport_for(answer(200), FakeClock()).dial(url)
+            await socket.close()
+
+    asyncio.run(opened())
+
+    assert seen[0].keys() == {
+        "host",
+        "upgrade",
+        "connection",
+        "sec-websocket-key",
+        "sec-websocket-version",
+    }
+
+
+def test_a_refused_handshake_fails_naming_the_endpoint() -> None:
+    """A server that answers the handshake with an error fails like a request with no answer."""
+
+    async def refused() -> str:
+        async with serving(echo, refuse=HTTPStatus.SERVICE_UNAVAILABLE) as url:
+            with pytest.raises(RequestFailedError) as caught:
+                await transport_for(answer(200), FakeClock()).dial(url)
+        assert caught.value.status is None
+        return str(caught.value).replace(url, "<url>")
+
+    assert asyncio.run(refused()) == "CONNECT <url> failed: InvalidStatus after 1 attempt"
+
+
+def test_a_socket_that_cannot_open_never_shows_the_query_string() -> None:
+    """Neither the error nor its traceback holds the URL's query string or the network's words."""
+
+    async def dial(url: str) -> Never:
+        await asyncio.sleep(0)
+        message = f"can't reach {url}"
+        raise OSError(message)
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer(200)))
+    transport = Transport(client, dial=dial)
+    query = "?token=secret-1"
+
+    with pytest.raises(RequestFailedError) as caught:
+        asyncio.run(transport.dial(f"wss://cm.example:27020/cmsocket/{query}"))
+
+    shown = "".join(traceback.format_exception(caught.value))
+    assert str(caught.value) == (
+        "CONNECT wss://cm.example:27020/cmsocket/ failed: OSError after 1 attempt"
+    )
+    assert query not in shown
+    assert "OSError: can't reach" not in shown
+
+
+def test_what_a_socket_carries_is_never_logged(caplog: pytest.LogCaptureFixture) -> None:
+    """With every logger wide open, no line holds what went through a socket."""
+    caplog.set_level(logging.DEBUG)
+
+    asyncio.run(echoed(b"secret-frame"))
+
+    assert "secret-frame" not in caplog.text
+
+
+def test_paced_blocks_leave_the_interval_between_them() -> None:
+    """A paced block starts once its interval has passed since the last one by its name ended."""
+    clock = FakeClock()
+    transport = transport_for(answer(200), clock)
+    begun: list[float] = []
+
+    async def blocks() -> None:
+        for name, interval in (("servers", 5.0), ("servers", 5.0), ("other", 5.0)):
+            async with transport.paced(name, interval):
+                begun.append(clock.now)
+                clock.now += 2.0
+        with contextlib.suppress(ValueError):
+            async with transport.paced("servers", 1.0):
+                raise ValueError
+        async with transport.paced("servers", 1.0):
+            begun.append(clock.now)
+
+    asyncio.run(blocks())
+
+    assert begun == pytest.approx([0.0, 7.0, 9.0, 12.0])
