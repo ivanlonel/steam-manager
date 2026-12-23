@@ -12,6 +12,10 @@ Q: Final = 2**607 - 1
 """Another Mersenne prime, the test key's other factor."""
 MODULUS: Final = P * Q
 """The test key's modulus, standing in for Steam's: two known primes need no RSA library."""
+CLIENT: Final = ("client", "web", "renew", "derive")
+"""The audience of a Steam client's refresh token."""
+MOBILE: Final = ("web", "renew", "derive", "mobile")
+"""The audience of the refresh token an earlier version's sign-in gave, as the mobile app."""
 
 
 def _part(value: object) -> str:

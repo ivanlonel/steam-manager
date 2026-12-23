@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
     from steam_manager.transport import Socket
 
+LOGON: Final = 5514
+"""The number of a logon."""
 PROTOBUF: Final = 0x8000_0000
 """The bit of a message's number that says its header and body are protobuf."""
 CALLS: Final = frozenset({151, 9804})
@@ -115,6 +117,25 @@ def sending(*frames: bytes | None) -> Reaction:
     return lambda received: frames if received.number in CALLS else ()
 
 
+def welcomed(
+    received: Received, *, eresult: int = 1, heartbeat: int = 0, named: bool = True
+) -> bytes:
+    """
+    Pack a logon's answer, among others as a server sends it.
+
+    :param received: The logon.
+    :param eresult: Its result.
+    :param heartbeat: The seconds between two heartbeats the server asks for; 0 for none.
+    :param named: Whether the answer names the account, which Steam's at times doesn't.
+    :return: The frame.
+    """
+    header = CMsgProtoBufHeader(client_sessionid=SESSION)
+    if named:
+        header.steamid = received.header.steamid
+    answer = CMsgClientLogonResponse(eresult=eresult, heartbeat_seconds=heartbeat)
+    return bundled(packed(751, answer, header), packed(780, b"the account's licenses"))
+
+
 def welcoming(
     reaction: Reaction, *, eresult: int = 1, heartbeat: int = 0, named: bool = True
 ) -> Reaction:
@@ -129,13 +150,9 @@ def welcoming(
     """
 
     def react(received: Received) -> Iterable[bytes | None]:
-        if received.number != 5514:
+        if received.number != LOGON:
             return reaction(received)
-        header = CMsgProtoBufHeader(client_sessionid=SESSION)
-        if named:
-            header.steamid = received.header.steamid
-        answer = CMsgClientLogonResponse(eresult=eresult, heartbeat_seconds=heartbeat)
-        return [bundled(packed(751, answer, header), packed(780, b"the account's licenses"))]
+        return [welcomed(received, eresult=eresult, heartbeat=heartbeat, named=named)]
 
     return react
 
@@ -220,6 +237,15 @@ class FakeCM:
         """The number of every message the clients sent, in order."""
         return [received.number for received in self.received]
 
+    @property
+    def calls(self) -> list[tuple[str, bytes]]:
+        """Each method the clients called, such as ``A.B#1``, and what it was sent, in order."""
+        return [
+            (received.header.target_job_name, received.body)
+            for received in self.received
+            if received.number in CALLS
+        ]
+
     def react(self, reaction: Reaction, frame: bytes) -> Iterator[bytes | None]:
         """
         Keep a message a client sent, and answer it.
@@ -261,9 +287,21 @@ class FakeCM:
         self.sockets.append(socket)
         return socket
 
-    def handler(self, request: httpx2.Request) -> httpx2.Response:
+    def listing(self) -> dict[str, object]:
         """
         List the servers, as Steam's Web API does.
+
+        :return: The list's JSON.
+        """
+        servers = [
+            {"endpoint": f"cm{number}.example:27020", "type": "websockets", "wtd_load": 1.5}
+            for number in range(self._listed)
+        ]
+        return {"response": {"serverlist": servers, "success": True}}
+
+    def handler(self, request: httpx2.Request) -> httpx2.Response:
+        """
+        Answer the one request a client makes over HTTPS: for the list of servers.
 
         :param request: The request.
         :return: The list.
@@ -275,11 +313,7 @@ class FakeCM:
             "realm": "steamglobal",
             "maxcount": "20",
         }
-        servers = [
-            {"endpoint": f"cm{number}.example:27020", "type": "websockets", "wtd_load": 1.5}
-            for number in range(self._listed)
-        ]
-        return httpx2.Response(200, json={"response": {"serverlist": servers, "success": True}})
+        return httpx2.Response(200, json=self.listing())
 
     def transport(
         self,

@@ -1,12 +1,12 @@
 """Stand-ins for the network, the clock and the credential store, shared by the tests."""
 
 from typing import NoReturn, override
-lazy from collections.abc import Callable, Coroutine, Sequence
+lazy from collections.abc import Awaitable, Callable, Coroutine, Sequence
 
 import httpx2
 import keyring.errors
 
-from steam_manager.transport import Transport
+from steam_manager.transport import Socket, Transport
 
 
 class FakeClock:
@@ -37,22 +37,35 @@ class FakeClock:
         self.now += seconds
 
 
+async def no_dial(_url: str) -> NoReturn:
+    """
+    Fail the test: only one that scripts Steam's client servers connects to them.
+
+    :param _url: The server's URL.
+    :raise AssertionError: Always.
+    """
+    message = "no connection to Steam's client servers was expected"
+    raise AssertionError(message)
+
+
 def transport_for(
     handler: (
         Callable[[httpx2.Request], httpx2.Response]
         | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
     ),
     clock: FakeClock,
+    dial: Callable[[str], Awaitable[Socket]] = no_dial,
 ) -> Transport:
     """
     Build a transport whose answers come from *handler* and whose time comes from *clock*.
 
     :param handler: Answers each request the transport sends, at once or awaited.
     :param clock: The clock and sleep the transport uses.
+    :param dial: Reaches Steam's client servers, which fails the test unless it is given.
     :return: A transport that never touches the network.
     """
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
-    return Transport(client, clock=clock, sleep=clock.sleep)
+    return Transport(client, clock=clock, sleep=clock.sleep, dial=dial)
 
 
 def answer(status: int) -> Callable[[httpx2.Request], httpx2.Response]:

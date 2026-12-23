@@ -10,6 +10,7 @@ import keyring.errors
 import pytest
 
 from steam_manager.actions.context import ProfileChoiceError
+from steam_manager.actions.signin import LEFT_BEHIND
 from steam_manager.credentials import (
     GOOGLE_SERVICE,
     IGDB_SERVICE,
@@ -33,7 +34,7 @@ from steam_manager.profiles import SETTINGS_FILE
 from tests._fakes import LockedServiceStore, MemoryStore
 from tests.steam_manager._accounts import GABEN, NO_STORE, NOW, OTHER, Auth, add_profile
 from tests.steam_manager._steam import FakeSteam
-from tests.steam_manager._tokens import fake_token
+from tests.steam_manager._tokens import MOBILE, fake_token
 from tests.steam_manager.cli.conftest import Terminal, itad_on
 from tests.steam_manager.cloud._google import EMAIL, KEY
 
@@ -459,10 +460,23 @@ def test_profile_remove_signs_out(run: Run, home: Path, store: MemoryStore) -> N
     auth = Auth()
     remember(store, GABEN, SignIn(auth.refresh, renewable=True))
 
-    assert run("profile", "remove", "--yes", steam=FakeSteam(fail=auth)) == 0
+    assert run("profile", "remove", "--yes", steam=FakeSteam(auth=auth)) == 0
 
     assert recall(store, GABEN) is None
     assert auth.revoked == [auth.refresh]
+
+
+def test_profile_remove_says_what_an_old_sign_in_leaves(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An earlier version's sign-in goes with its profile, and its owner told where to end it."""
+    folder = add_profile(home)
+    old = fake_token(GABEN, NOW + timedelta(days=200), audience=MOBILE)
+    remember(store, GABEN, SignIn(old, renewable=True))
+
+    assert run("profile", "remove", "--yes") == 0
+
+    assert capsys.readouterr().out == f"Removed {folder}. {LEFT_BEHIND}\n"
 
 
 def test_profile_remove_without_a_credential_store_still_removes(run: Run, home: Path) -> None:
@@ -532,7 +546,7 @@ def test_profile_remove_keeps_the_profile_when_forgetting_fails_after_the_signou
     auth = Auth()
     remember(store, GABEN, SignIn(auth.refresh, renewable=True))
 
-    assert run("profile", "remove", "--yes", steam=FakeSteam(fail=auth), credentials=store) == 1
+    assert run("profile", "remove", "--yes", steam=FakeSteam(auth=auth), credentials=store) == 1
 
     assert folder.exists()
     assert auth.revoked == [auth.refresh]
@@ -548,10 +562,10 @@ def test_profile_remove_keeps_a_profile_steam_didnt_sign_out(
     """A sign-in Steam didn't revoke keeps its profile, so sign-out can be tried again."""
     folder = add_profile(home)
     auth = Auth()
-    auth.revocation = "2"
+    auth.revocation = 2
     remember(store, GABEN, SignIn(auth.refresh, renewable=True))
 
-    assert run("profile", "remove", "--yes", steam=FakeSteam(fail=auth)) == 1
+    assert run("profile", "remove", "--yes", steam=FakeSteam(auth=auth)) == 1
 
     assert folder.exists()
     assert "didn't revoke" in capsys.readouterr().err

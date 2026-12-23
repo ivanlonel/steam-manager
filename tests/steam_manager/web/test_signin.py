@@ -3,17 +3,17 @@
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final, override
 
-import httpx2
 import pytest
 
-from steam_manager.actions.signin import APPROVE, CODE, SCAN, SIGNED_IN
+from steam_manager.actions.signin import APPROVE, CODE, LEFT_BEHIND, SCAN, SIGNED_IN
 from steam_manager.credentials import SignIn, recall, remember
 from steam_manager.steam.signin import Guard
 from steam_manager.web.common import changing_profile
 from steam_manager.web.signin import signin_routes
-from tests.steam_manager._accounts import Auth
+from tests.steam_manager._accounts import FIRST_CLIENT, Auth
+from tests.steam_manager._cm import reply
 from tests.steam_manager._steam import FakeSteam
-from tests.steam_manager._tokens import fake_token
+from tests.steam_manager._tokens import CLIENT, MOBILE, fake_token
 from tests.steam_manager.test_credentials import LockedStore
 from tests.steam_manager.web.conftest import (
     NOON,
@@ -26,6 +26,7 @@ from tests.steam_manager.web.conftest import (
 
 if TYPE_CHECKING:
     import threading
+    from collections.abc import Iterable
     from contextlib import AbstractContextManager
     from pathlib import Path
 
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 
     from steam_manager.web.syncs import Runs
     from tests._fakes import MemoryStore
+    from tests.steam_manager._cm import Received
 
 RUNNING: Final = (
     f"a sync or a Steam write is running for {STEAMID}: wait for it to end, or stop it"
@@ -46,21 +48,20 @@ CHANGING: Final = f"{STEAMID}'s sign-in or profile is changing: try again once t
 """What a sync's start says while the profile's sign-in or the profile changes."""
 BUSY: Final = {"error": f"the sign-in of {STEAMID} is changing: try again in a moment"}
 """What another change of the sign-in, or a removal, says meanwhile."""
-FIRST_CLIENT: Final = "1000000000000000001"
-"""The client id the recorded QR beginning gives."""
 FIRST_QR: Final = int(NOON.timestamp() * 1000)
 """The number of the first QR code a server started at :data:`NOON` gives: its start, in ms."""
 
 
-def old_sign_in(store: MemoryStore) -> SignIn:
+def earlier(store: MemoryStore, audience: tuple[str, ...] = CLIENT) -> SignIn:
     """
     Keep a sign-in the profile had before.
 
     :param store: The credential store.
+    :param audience: What its token is for; :data:`MOBILE` for one an earlier version made.
     :return: The sign-in.
     """
     kept = SignIn(
-        fake_token(STEAMID, NOON + timedelta(days=100), audience=("web", "renew")), renewable=True
+        fake_token(STEAMID, NOON + timedelta(days=100), audience=audience), renewable=True
     )
     remember(store, STEAMID, kept)
     return kept
@@ -68,9 +69,9 @@ def old_sign_in(store: MemoryStore) -> SignIn:
 
 def test_qr_sign_in_keeps_the_approved_sign_in(tmp_path: Path, store: MemoryStore) -> None:
     """The old sign-in ends, the code is served unstored, and the approved sign-in is kept."""
-    old = old_sign_in(store)
+    old = earlier(store)
     auth = Auth(account=STEAMID)
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         begun = sent(client, "signin/qr")
         revoked = list(auth.revoked)
         code = client.get(f"/p/{STEAMID}/signin/qr.svg")
@@ -93,8 +94,8 @@ def test_qr_sign_in_keeps_the_approved_sign_in(tmp_path: Path, store: MemoryStor
 
 def test_a_renewed_qr_code_is_served(tmp_path: Path, store: MemoryStore) -> None:
     """A code Steam renews replaces the one served, and later polls ask about its client id."""
-    auth = Auth(("poll_new_url", "poll_approved"), account=STEAMID)
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    auth = Auth(("renewed", "approved"), account=STEAMID)
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         sent(client, "signin/qr")
         first = client.get(f"/p/{STEAMID}/signin/qr.svg").text
         renewed = sent(client, "signin/poll").json()
@@ -104,13 +105,13 @@ def test_a_renewed_qr_code_is_served(tmp_path: Path, store: MemoryStore) -> None
     assert renewed == {"state": "waiting", "qr": FIRST_QR + 1}
     assert first != second
     assert approved["state"] == "signed-in"
-    assert auth.polled == [FIRST_CLIENT, "1000000000000000002"]
+    assert auth.polled == [FIRST_CLIENT, FIRST_CLIENT + 1]
 
 
 def test_every_tab_hears_of_a_renewed_qr_code(tmp_path: Path, store: MemoryStore) -> None:
     """Whichever tab's poll got it, the next one's says which code waits, and so does a new one."""
-    auth = Auth(("poll_new_url", "poll_pending"), account=STEAMID)
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    auth = Auth(("renewed", "pending"), account=STEAMID)
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         sent(client, "signin/qr")
         polls = [sent(client, "signin/poll").json() for _ in range(2)]
         again = sent(client, "signin/qr").json()
@@ -123,13 +124,13 @@ def test_every_tab_hears_of_a_renewed_qr_code(tmp_path: Path, store: MemoryStore
 def test_qr_numbers_go_on_past_a_restart(tmp_path: Path, store: MemoryStore) -> None:
     """A server started later never gives a QR code a number the one before it gave."""
     profile = web_profile(tmp_path)
-    renewing = Auth(("poll_new_url", "poll_pending"), account=STEAMID)
-    with serving(profile, tmp_path, store, FakeSteam(fail=renewing)) as client:
+    renewing = Auth(("renewed", "pending"), account=STEAMID)
+    with serving(profile, tmp_path, store, FakeSteam(auth=renewing)) as client:
         first = sent(client, "signin/qr").json()["qr"]
         renewed = sent(client, "signin/poll").json()["qr"]
     later_start = NOON + timedelta(seconds=1)
     with serving(
-        profile, tmp_path, store, FakeSteam(fail=Auth(account=STEAMID)), now=later_start
+        profile, tmp_path, store, FakeSteam(auth=Auth(account=STEAMID)), now=later_start
     ) as client:
         later = sent(client, "signin/qr").json()["qr"]
 
@@ -138,8 +139,8 @@ def test_qr_numbers_go_on_past_a_restart(tmp_path: Path, store: MemoryStore) -> 
 
 def test_a_password_sign_in_tells_polls_so(tmp_path: Path, store: MemoryStore) -> None:
     """A tab still showing a QR code hears that a password sign-in replaced it."""
-    auth = Auth(("poll_pending",), account=STEAMID, confirmations=[Guard.NONE])
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    auth = Auth(("pending",), account=STEAMID, confirmations=[Guard.NONE])
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         sent(client, "signin/qr")
         sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
         polled = sent(client, "signin/poll").json()
@@ -149,8 +150,8 @@ def test_a_password_sign_in_tells_polls_so(tmp_path: Path, store: MemoryStore) -
 
 def test_qr_approved_by_another_account_keeps_nothing(tmp_path: Path, store: MemoryStore) -> None:
     """Another account's approval is ended at Steam, nothing is kept, and the sign-in is over."""
-    auth = Auth(("poll_approved",), account=STEAMID + 1)
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    auth = Auth(("approved",), account=STEAMID + 1)
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         sent(client, "signin/qr")
         refused = sent(client, "signin/poll")
         again = sent(client, "signin/poll")
@@ -168,31 +169,46 @@ def test_qr_approved_by_another_account_keeps_nothing(tmp_path: Path, store: Mem
 def test_a_second_qr_beginning_replaces_the_first(tmp_path: Path, store: MemoryStore) -> None:
     """Begun twice, as from two tabs, the newest sign-in is the one polled."""
     auth = Auth(account=STEAMID)
-    begun: list[int] = []
-
-    def numbered(request: httpx2.Request) -> httpx2.Response | None:
-        answer = auth(request)
-        if answer is None or not request.url.path.startswith("/IAuthenticationService/BeginAuth"):
-            return answer
-        begun.append(len(begun) + 1)
-        body = answer.json()
-        body["response"]["client_id"] = str(begun[-1])
-        return httpx2.Response(200, json=body, headers=answer.headers)
-
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=numbered)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         sent(client, "signin/qr")
         sent(client, "signin/qr")
         sent(client, "signin/poll")
 
-    assert begun == [1, 2]
-    assert auth.polled == ["2"]
+    assert auth.polled == [FIRST_CLIENT + 1]
+
+
+def test_a_sign_in_over_an_old_one_says_what_is_left(tmp_path: Path, store: MemoryStore) -> None:
+    """The page tells where to end an earlier version's sign-in, even after a try that failed."""
+    earlier(store, MOBILE)
+    auth = Auth(("expired", "approved"), account=STEAMID)
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
+        sent(client, "signin/qr")
+        failed = sent(client, "signin/poll")
+        sent(client, "signin/qr")
+        polled = sent(client, "signin/poll").json()
+        cancelled = sent(client, "signin/cancel").json()  # another tab's
+
+    told = {"state": "signed-in", "message": f"{SIGNED_IN} {LEFT_BEHIND}"}
+    assert failed.status_code == 400
+    assert (polled, cancelled) == (told, told)
+    assert (auth.logons, auth.revoked) == ([], [])
+
+
+def test_a_token_over_an_old_sign_in_says_what_is_left(tmp_path: Path, store: MemoryStore) -> None:
+    """A pasted token replaces an earlier version's sign-in unsent, and the page says so too."""
+    earlier(store, MOBILE)
+    token = fake_token(STEAMID, NOON + timedelta(hours=1))
+    with serving(web_profile(tmp_path), tmp_path, store) as client:
+        answer = sent(client, "signin/token", {"token": token})
+
+    assert answer.json() == {"message": f"{SIGNED_IN} {LEFT_BEHIND}"}
 
 
 def test_password_with_a_code(tmp_path: Path, store: MemoryStore) -> None:
     """A code Steam refuses can be typed again; the right one, then a poll, signs in."""
-    old = old_sign_in(store)
-    auth = Auth(("poll_approved",), account=STEAMID, confirmations=[Guard.DEVICE_CODE])
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    old = earlier(store)
+    auth = Auth(("approved",), account=STEAMID, confirmations=[Guard.DEVICE_CODE])
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         begun = sent(client, "signin/password", {"account_name": " gaben ", "password": "pw"})
         revoked = list(auth.revoked)
         wrong = sent(client, "signin/code", {"code": "xxxxx"})
@@ -222,9 +238,9 @@ def test_a_password_steam_approves_says_where(tmp_path: Path, store: MemoryStore
     bare = Auth(account=STEAMID, confirmations=[Guard.NONE])
     body = {"account_name": "gaben", "password": "pw"}
     profile = web_profile(tmp_path)
-    with serving(profile, tmp_path, store, FakeSteam(fail=approve)) as client:
+    with serving(profile, tmp_path, store, FakeSteam(auth=approve)) as client:
         approving = sent(client, "signin/password", body).json()
-    with serving(profile, tmp_path, store, FakeSteam(fail=bare)) as client:
+    with serving(profile, tmp_path, store, FakeSteam(auth=bare)) as client:
         waiting = sent(client, "signin/password", body).json()
 
     assert approving == {
@@ -237,10 +253,10 @@ def test_a_password_steam_approves_says_where(tmp_path: Path, store: MemoryStore
 
 def test_a_wrong_password_keeps_the_sign_in_it_had(tmp_path: Path, store: MemoryStore) -> None:
     """Steam refusing the password leaves the profile's sign-in as it was."""
-    old = old_sign_in(store)
+    old = earlier(store)
     auth = Auth(account=STEAMID)
-    auth.begin_eresult = "5"
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    auth.begin_eresult = 5
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         answer = sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
 
     assert answer.status_code == 400
@@ -250,9 +266,9 @@ def test_a_wrong_password_keeps_the_sign_in_it_had(tmp_path: Path, store: Memory
 
 def test_another_accounts_name_keeps_nothing(tmp_path: Path, store: MemoryStore) -> None:
     """An account name that is another account's is refused, and no sign-in waits."""
-    old = old_sign_in(store)
+    old = earlier(store)
     auth = Auth(account=STEAMID + 1)
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         answer = sent(client, "signin/password", {"account_name": "other", "password": "pw"})
         polled = sent(client, "signin/poll")
 
@@ -266,10 +282,10 @@ def test_another_accounts_name_keeps_nothing(tmp_path: Path, store: MemoryStore)
 
 def test_pasted_token(tmp_path: Path, store: MemoryStore) -> None:
     """A cookie pasted from the browser is kept, not renewable, in place of the old sign-in."""
-    old = old_sign_in(store)
+    old = earlier(store)
     auth = Auth(account=STEAMID)
     token = fake_token(STEAMID, NOON + timedelta(hours=1))
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         answer = sent(client, "signin/token", {"token": f"{STEAMID}%7C%7C{token}"})
 
     assert answer.json() == {"message": SIGNED_IN}
@@ -279,7 +295,7 @@ def test_pasted_token(tmp_path: Path, store: MemoryStore) -> None:
 
 def test_an_expired_token_is_refused(tmp_path: Path, store: MemoryStore) -> None:
     """An expired token says when it expired, and the old sign-in stays."""
-    old = old_sign_in(store)
+    old = earlier(store)
     token = fake_token(STEAMID, NOON - timedelta(hours=1))
     with serving(web_profile(tmp_path), tmp_path, store) as client:
         answer = sent(client, "signin/token", {"token": token})
@@ -291,9 +307,9 @@ def test_an_expired_token_is_refused(tmp_path: Path, store: MemoryStore) -> None
 
 def test_sign_out(tmp_path: Path, store: MemoryStore) -> None:
     """Signing out ends the sign-in at Steam; a second time there is none."""
-    old = old_sign_in(store)
+    old = earlier(store)
     auth = Auth(account=STEAMID)
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         answers = [sent(client, "signout").json() for _ in range(2)]
 
     assert answers == [{"message": "Signed out."}, {"message": "Not signed in."}]
@@ -333,7 +349,7 @@ def test_no_password_code_or_token_in_any_answer(tmp_path: Path, store: MemorySt
     """No answer or page repeats a password, a code or a token sent, nor a body it can't read."""
     auth = Auth(account=STEAMID, confirmations=[Guard.EMAIL_CODE])
     auth.code = "secret-right"
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         answers = [
             sent(client, "signin/password", {"account_name": "gaben", "password": "secret-pw"}),
             sent(client, "signin/code", {"code": "secret-code"}),
@@ -360,8 +376,8 @@ def test_what_a_sign_in_cant_use_is_refused_before_steam(
     tmp_path: Path, store: MemoryStore
 ) -> None:
     """An empty name or code asks Steam nothing; a code for a QR sign-in has nowhere to go."""
-    auth = Auth(("poll_approved",), account=STEAMID, confirmations=[Guard.EMAIL_CODE])
-    steam = FakeSteam(fail=auth)
+    auth = Auth(("approved",), account=STEAMID, confirmations=[Guard.EMAIL_CODE])
+    steam = FakeSteam(auth=auth)
     with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
         nameless = sent(client, "signin/password", {"account_name": " ", "password": "pw"})
         asked = steam.methods()
@@ -408,7 +424,7 @@ def test_profile_page_offers_each_sign_in(client: TestClient) -> None:
 def test_a_refused_token_leaves_a_waiting_sign_in(tmp_path: Path, store: MemoryStore) -> None:
     """A token that can't be kept changes nothing: a QR sign-in begun before still waits."""
     auth = Auth(account=STEAMID)
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         sent(client, "signin/qr")
         refused = sent(client, "signin/token", {"token": "garbage"})
         polled = sent(client, "signin/poll").json()
@@ -420,7 +436,7 @@ def test_a_refused_token_leaves_a_waiting_sign_in(tmp_path: Path, store: MemoryS
 def test_a_store_that_fails_refuses_a_sign_in_and_a_sign_out(tmp_path: Path) -> None:
     """A credential store that can't be read keeps a sign-in from beginning, and a sign-out."""
     store = LockedStore()
-    steam = FakeSteam(fail=Auth(account=STEAMID))
+    steam = FakeSteam(auth=Auth(account=STEAMID))
     with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
         answers = [sent(client, path) for path in ("signin/qr", "signout")]
 
@@ -435,12 +451,12 @@ def test_a_code_steam_refuses_otherwise_ends_the_sign_in(
     """A code Steam refuses for another reason than being wrong ends the sign-in, saying why."""
     auth = Auth(account=STEAMID, confirmations=[Guard.EMAIL_CODE])
 
-    def ended(request: httpx2.Request) -> httpx2.Response | None:
-        if request.url.path.startswith("/IAuthenticationService/UpdateAuthSessionWithSteamGuard"):
-            return httpx2.Response(200, json={"response": {}}, headers={"x-eresult": "9"})
-        return auth(request)
+    def ended(received: Received) -> list[bytes]:
+        if "UpdateAuthSessionWithSteamGuard" in received.header.target_job_name:
+            return [reply(received, b"", 9)]
+        return auth(received)
 
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=ended)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=ended)) as client:
         sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
         code = sent(client, "signin/code", {"code": "BCDFG"})
         polled = sent(client, "signin/poll")
@@ -457,32 +473,33 @@ def test_a_code_steam_doesnt_answer_can_be_sent_again(tmp_path: Path, store: Mem
     auth = Auth(account=STEAMID, confirmations=[Guard.EMAIL_CODE])
     down: list[str] = []
 
-    def outage(request: httpx2.Request) -> int | httpx2.Response | None:
-        if "UpdateAuthSessionWithSteamGuard" in request.url.path and len(down) < 2:
-            down.append(request.url.path)
-            return 503
-        return auth(request)
+    def outage(received: Received) -> Iterable[bytes | None]:
+        method = received.header.target_job_name
+        if "UpdateAuthSessionWithSteamGuard" in method and len(down) < 2:
+            down.append(method)
+            return [None]
+        return auth(received)
 
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=outage)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=outage)) as client:
         sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
         codes = [sent(client, "signin/code", {"code": "BCDFG"}) for _ in range(2)]
 
     assert [code.status_code for code in codes] == [400, 204]
-    assert "failed: HTTP 503 after 2 attempts" in codes[0].json()["error"]
+    assert "failed: ConnectionClosedError after 2 attempts" in codes[0].json()["error"]
 
 
 def test_a_beginning_during_a_poll_is_refused(tmp_path: Path, store: MemoryStore) -> None:
     """Another tab can't begin again while Steam answers a poll, whose sign-in goes on."""
-    auth = Auth(("poll_new_url", "poll_pending"), account=STEAMID)
+    auth = Auth(("renewed", "pending"), account=STEAMID)
     clients: list[TestClient] = []
     begun_again: list[Response] = []
 
-    def racing(request: httpx2.Request) -> httpx2.Response | None:
-        if request.url.path.startswith("/IAuthenticationService/PollAuth") and not begun_again:
+    def racing(received: Received) -> list[bytes]:
+        if "PollAuth" in received.header.target_job_name and not begun_again:
             begun_again.append(sent(clients[0], "signin/qr"))
-        return auth(request)
+        return auth(received)
 
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=racing)) as client:
         clients.append(client)
         sent(client, "signin/qr")
         renewed = sent(client, "signin/poll").json()
@@ -490,7 +507,7 @@ def test_a_beginning_during_a_poll_is_refused(tmp_path: Path, store: MemoryStore
 
     assert [(answer.status_code, answer.json()) for answer in begun_again] == [(409, BUSY)]
     assert renewed == {"state": "waiting", "qr": FIRST_QR + 1}
-    assert auth.polled == [FIRST_CLIENT, "1000000000000000002"]
+    assert auth.polled == [FIRST_CLIENT, FIRST_CLIENT + 1]
 
 
 @pytest.mark.parametrize(
@@ -508,21 +525,21 @@ def test_every_route_that_changes_a_sign_in_refuses_while_another_holds_it(
     tmp_path: Path, store: MemoryStore, path: str, body: dict[str, str]
 ) -> None:
     """While a sign-out ends the sign-in at Steam, any other change of it is refused, undone."""
-    old = old_sign_in(store)
+    old = earlier(store)
     auth = Auth(account=STEAMID)
     clients: list[TestClient] = []
     answers: list[tuple[int, object]] = []
     kept: list[SignIn | None] = []
 
-    def racing(request: httpx2.Request) -> httpx2.Response | None:
-        if "RevokeToken" in request.url.path and not answers:
+    def racing(received: Received) -> list[bytes]:
+        if "RevokeToken" in received.header.target_job_name and not answers:
             answers.append((0, None))  # marked first: a change let through comes here too
             answer = sent(clients[0], path, body)
             answers[0] = (answer.status_code, answer.json())
             kept.append(recall(store, STEAMID))
-        return auth(request)
+        return auth(received)
 
-    steam = FakeSteam(fail=racing)
+    steam = FakeSteam(auth=racing)
     with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
         clients.append(client)
         signed_out = sent(client, "signout")
@@ -535,16 +552,16 @@ def test_every_route_that_changes_a_sign_in_refuses_while_another_holds_it(
 
 def test_an_approval_after_cancel_is_ended_at_steam(tmp_path: Path, store: MemoryStore) -> None:
     """Cancelled while Steam answers a poll with the approval, the sign-in is ended, not kept."""
-    auth = Auth(("poll_approved",), account=STEAMID)
+    auth = Auth(("approved",), account=STEAMID)
     clients: list[TestClient] = []
     cancelled: list[int] = []
 
-    def racing(request: httpx2.Request) -> httpx2.Response | None:
-        if request.url.path.startswith("/IAuthenticationService/PollAuth"):
+    def racing(received: Received) -> list[bytes]:
+        if "PollAuth" in received.header.target_job_name:
             cancelled.append(sent(clients[0], "signin/cancel").status_code)
-        return auth(request)
+        return auth(received)
 
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=racing)) as client:
         clients.append(client)
         sent(client, "signin/qr")
         polled = sent(client, "signin/poll")
@@ -555,23 +572,23 @@ def test_an_approval_after_cancel_is_ended_at_steam(tmp_path: Path, store: Memor
     assert (polled.status_code, polled.json()) == (200, {"state": "cancelled"})
 
 
-@pytest.mark.parametrize("refused", [403, None])
+@pytest.mark.parametrize("answered", [True, False])
 def test_an_approval_after_cancel_that_cant_be_ended_says_how(
-    tmp_path: Path, store: MemoryStore, refused: int | None
+    tmp_path: Path, store: MemoryStore, *, answered: bool
 ) -> None:
     """A cancelled sign-in Steam approved but wouldn't end is named, with how to end it."""
-    auth = Auth(("poll_approved",), account=STEAMID)
-    auth.revocation = "2"
+    auth = Auth(("approved",), account=STEAMID)
+    auth.revocation = 2
     clients: list[TestClient] = []
 
-    def racing(request: httpx2.Request) -> int | httpx2.Response | None:
-        if request.url.path.startswith("/IAuthenticationService/PollAuth"):
+    def racing(received: Received) -> Iterable[bytes | None]:
+        if "PollAuth" in received.header.target_job_name:
             sent(clients[0], "signin/cancel")
-        if refused is not None and "RevokeToken" in request.url.path:
-            return refused
-        return auth(request)
+        if "RevokeToken" in received.header.target_job_name and not answered:
+            return [None]
+        return auth(received)
 
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=racing)) as client:
         clients.append(client)
         sent(client, "signin/qr")
         polled = sent(client, "signin/poll")
@@ -588,14 +605,11 @@ def test_an_approval_after_cancel_that_cant_be_ended_says_how(
 
 
 def test_a_poll_steam_refuses_ends_the_sign_in(tmp_path: Path, store: MemoryStore) -> None:
-    """Asked again, Steam would refuse a 403 the same way, so the sign-in is over."""
-    auth = Auth(account=STEAMID)
-
-    def refusing(request: httpx2.Request) -> int | httpx2.Response | None:
-        return 403 if "PollAuth" in request.url.path else auth(request)
-
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=refusing)) as client:
+    """Asked again for its servers, Steam would refuse a 403 the same way: the sign-in is over."""
+    steam = FakeSteam(auth=Auth(account=STEAMID))
+    with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
         sent(client, "signin/qr")
+        steam.fail = lambda _request: 403
         refused = sent(client, "signin/poll")
         again = sent(client, "signin/poll")
 
@@ -604,24 +618,19 @@ def test_a_poll_steam_refuses_ends_the_sign_in(tmp_path: Path, store: MemoryStor
     assert (again.status_code, again.json()) == (409, NOTHING)
 
 
-@pytest.mark.parametrize("failure", [503, None])
-def test_a_poll_steam_doesnt_answer_goes_on_waiting(
-    tmp_path: Path, store: MemoryStore, failure: int | None
-) -> None:
+def test_a_poll_steam_doesnt_answer_goes_on_waiting(tmp_path: Path, store: MemoryStore) -> None:
     """A poll gives up after one retry, not minutes of them, and the sign-in still waits."""
-    auth = Auth(("poll_approved",), account=STEAMID)
+    auth = Auth(("approved",), account=STEAMID)
     down: list[str] = []
 
-    def outage(request: httpx2.Request) -> int | httpx2.Response | None:
-        if "PollAuth" in request.url.path and len(down) < 2:
-            down.append(request.url.path)
-            if failure is None:
-                message = "a simulated network error"
-                raise httpx2.ConnectError(message, request=request)
-            return failure
-        return auth(request)
+    def outage(received: Received) -> Iterable[bytes | None]:
+        method = received.header.target_job_name
+        if "PollAuth" in method and len(down) < 2:
+            down.append(method)
+            return [None]
+        return auth(received)
 
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=outage)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=outage)) as client:
         sent(client, "signin/qr")
         polls = [sent(client, "signin/poll").json() for _ in range(2)]
 
@@ -632,22 +641,38 @@ def test_a_poll_steam_doesnt_answer_goes_on_waiting(
     assert len(down) == 2
 
 
+def test_a_poll_while_steam_lists_no_servers_goes_on_waiting(
+    tmp_path: Path, store: MemoryStore
+) -> None:
+    """A server error where Steam lists its servers is an outage too: the page asks again."""
+    steam = FakeSteam(auth=Auth(("approved",), account=STEAMID))
+    with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
+        sent(client, "signin/qr")
+        steam.fail = lambda _request: 503
+        outage = sent(client, "signin/poll").json()
+        steam.fail = lambda _request: None
+        polled = sent(client, "signin/poll").json()
+
+    assert outage == {"state": "waiting", "qr": FIRST_QR}
+    assert polled["state"] == "signed-in"
+
+
 @pytest.mark.parametrize(
-    ("answered", "status"), [("expired", 400), ("poll_new_url", 200), ("poll_pending", 200)]
+    ("answered", "status"), [("expired", 400), ("renewed", 200), ("pending", 200)]
 )
 def test_a_poll_answered_after_cancel_brings_nothing_back(
     tmp_path: Path, store: MemoryStore, answered: str, status: int
 ) -> None:
     """Cancelled while Steam answers a poll, a sign-in stays gone, whatever Steam answers."""
-    auth = Auth((answered, "poll_pending"), account=STEAMID)
+    auth = Auth((answered, "pending"), account=STEAMID)
     clients: list[TestClient] = []
 
-    def racing(request: httpx2.Request) -> httpx2.Response | None:
-        if request.url.path.startswith("/IAuthenticationService/PollAuth"):
+    def racing(received: Received) -> list[bytes]:
+        if "PollAuth" in received.header.target_job_name:
             sent(clients[0], "signin/cancel")
-        return auth(request)
+        return auth(received)
 
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=racing)) as client:
         clients.append(client)
         sent(client, "signin/qr")
         polled = sent(client, "signin/poll")
@@ -660,16 +685,16 @@ def test_a_poll_answered_after_cancel_brings_nothing_back(
 
 def test_two_tabs_polls_leave_each_other_waiting(tmp_path: Path, store: MemoryStore) -> None:
     """A poll sent while another tab's goes on answers that the sign-in waits, as it does."""
-    auth = Auth(("poll_approved",), account=STEAMID)
+    auth = Auth(("approved",), account=STEAMID)
     clients: list[TestClient] = []
     other: list[Response] = []
 
-    def racing(request: httpx2.Request) -> httpx2.Response | None:
-        if request.url.path.startswith("/IAuthenticationService/PollAuth"):
+    def racing(received: Received) -> list[bytes]:
+        if "PollAuth" in received.header.target_job_name:
             other.append(sent(clients[0], "signin/poll"))
-        return auth(request)
+        return auth(received)
 
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=racing)) as client:
         clients.append(client)
         sent(client, "signin/qr")
         polled = sent(client, "signin/poll").json()
@@ -692,12 +717,12 @@ def test_a_sign_in_cancelled_while_it_begins_doesnt_wait(
     clients: list[TestClient] = []
     cancelled: list[int] = []
 
-    def racing(request: httpx2.Request) -> httpx2.Response | None:
-        if request.url.path.startswith("/IAuthenticationService/BeginAuth"):
+    def racing(received: Received) -> list[bytes]:
+        if "BeginAuth" in received.header.target_job_name:
             cancelled.append(sent(clients[0], "signin/cancel").status_code)
-        return auth(request)
+        return auth(received)
 
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=racing)) as client:
         clients.append(client)
         begun = sent(client, path, body)
         code = client.get(f"/p/{STEAMID}/signin/qr.svg")
@@ -718,12 +743,12 @@ def test_a_password_sign_in_cancelled_while_it_begins_keeps_the_one_before(
     remember(store, STEAMID, kept)
     clients: list[TestClient] = []
 
-    def racing(request: httpx2.Request) -> httpx2.Response | None:
-        if request.url.path.startswith("/IAuthenticationService/BeginAuth"):
+    def racing(received: Received) -> list[bytes]:
+        if "BeginAuth" in received.header.target_job_name:
             sent(clients[0], "signin/cancel")
-        return auth(request)
+        return auth(received)
 
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=racing)) as client:
         clients.append(client)
         begun = sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
 
@@ -745,7 +770,7 @@ def test_a_profile_removed_before_its_sign_in_changes_keeps_no_token(
 
     monkeypatch.setattr("steam_manager.web.signin.changing_profile", paused)
     token = fake_token(STEAMID, NOON + timedelta(hours=1))
-    steam = FakeSteam(fail=Auth(account=STEAMID))
+    steam = FakeSteam(auth=Auth(account=STEAMID))
     with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
         clients.append(client)
         answer = sent(client, "signin/token", {"token": token})
@@ -820,10 +845,10 @@ def test_every_write_of_a_waiting_sign_in_holds_the_lock(
         fields["_pending"] = checked[-1]
 
     monkeypatch.setattr("steam_manager.web.signin._SignIns.__init__", init)
-    polls = ("poll_new_url", "poll_approved")
+    polls = ("renewed", "approved")
     auth = Auth(polls, account=STEAMID, confirmations=[Guard.DEVICE_CODE])
     token = fake_token(STEAMID, NOON + timedelta(hours=1))
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         statuses = [
             sent(client, path, body).status_code
             for path, body in (
@@ -846,7 +871,7 @@ def test_every_write_of_a_waiting_sign_in_holds_the_lock(
 def test_cancel_drops_the_waiting_sign_in(tmp_path: Path, store: MemoryStore) -> None:
     """A cancelled sign-in no longer waits: a poll after it says none goes on."""
     with serving(
-        web_profile(tmp_path), tmp_path, store, FakeSteam(fail=Auth(account=STEAMID))
+        web_profile(tmp_path), tmp_path, store, FakeSteam(auth=Auth(account=STEAMID))
     ) as client:
         sent(client, "signin/qr")
         cancelled = sent(client, "signin/cancel")
@@ -858,8 +883,8 @@ def test_cancel_drops_the_waiting_sign_in(tmp_path: Path, store: MemoryStore) ->
 
 def test_every_tab_learns_of_an_approval(tmp_path: Path, store: MemoryStore) -> None:
     """A tab that cancels or polls shows the profile signed in, as it is; signed out, none does."""
-    auth = Auth(("poll_approved",), account=STEAMID)
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    auth = Auth(("approved",), account=STEAMID)
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         sent(client, "signin/qr")
         sent(client, "signin/poll")  # another tab's, which keeps the approval
         cancels = [sent(client, "signin/cancel") for _ in range(2)]  # two more tabs'
@@ -877,17 +902,17 @@ def test_every_tab_learns_of_an_approval(tmp_path: Path, store: MemoryStore) -> 
 
 def test_a_sync_waits_for_a_sign_out(tmp_path: Path, store: MemoryStore) -> None:
     """A sync started while a sign-out ends the sign-in at Steam is refused, saying why."""
-    old_sign_in(store)
+    earlier(store)
     auth = Auth(account=STEAMID)
     clients: list[TestClient] = []
     starts: list[Response] = []
 
-    def racing(request: httpx2.Request) -> httpx2.Response | None:
-        if "RevokeToken" in request.url.path and not starts:
+    def racing(received: Received) -> list[bytes]:
+        if "RevokeToken" in received.header.target_job_name and not starts:
             starts.append(sent(clients[0], "sync/run", {"steps": ["lookups"]}))
-        return auth(request)
+        return auth(received)
 
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=racing)) as client:
         clients.append(client)
         signed_out = sent(client, "signout")
 
@@ -898,7 +923,7 @@ def test_a_sync_waits_for_a_sign_out(tmp_path: Path, store: MemoryStore) -> None
 def test_password_with_a_code_or_an_approval(tmp_path: Path, store: MemoryStore) -> None:
     """Offered a code and an approval, the page asks for the code and says where to approve."""
     auth = Auth(account=STEAMID, confirmations=[Guard.DEVICE_CODE, Guard.DEVICE_CONFIRMATION])
-    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(fail=auth)) as client:
+    with serving(web_profile(tmp_path), tmp_path, store, FakeSteam(auth=auth)) as client:
         begun = sent(client, "signin/password", {"account_name": "gaben", "password": "pw"})
 
     assert begun.json() == {
@@ -911,7 +936,7 @@ def test_password_with_a_code_or_an_approval(tmp_path: Path, store: MemoryStore)
 
 def test_an_empty_password_is_refused(tmp_path: Path, store: MemoryStore) -> None:
     """A password sign-in with no password is refused before Steam is asked."""
-    steam = FakeSteam(fail=Auth(account=STEAMID))
+    steam = FakeSteam(auth=Auth(account=STEAMID))
     with serving(web_profile(tmp_path), tmp_path, store, steam) as client:
         answer = sent(client, "signin/password", {"account_name": "gaben", "password": ""})
 

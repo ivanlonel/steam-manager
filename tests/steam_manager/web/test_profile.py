@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.schema import CreateView
 
+from steam_manager.actions.signin import LEFT_BEHIND
 from steam_manager.answers import Kind
 from steam_manager.credentials import (
     SignIn,
@@ -39,9 +40,10 @@ from steam_manager.profiles import (
 from steam_manager.web.app import make_web_app
 from steam_manager.web.common import WebProfile, changing_profile
 from tests._fakes import MemoryStore
-from tests.steam_manager._accounts import GABEN, NO_STORE, Auth
+from tests.steam_manager._accounts import GABEN, NO_STORE, NOW, Auth
 from tests.steam_manager._locks import write_locked
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad
+from tests.steam_manager._tokens import MOBILE, fake_token
 from tests.steam_manager.web.conftest import (
     LOCAL,
     STEAMID,
@@ -62,6 +64,7 @@ if TYPE_CHECKING:
     from fastapi.responses import JSONResponse
 
     from steam_manager.web.syncs import Runs
+    from tests.steam_manager._cm import Received
 
 
 SAVED: Final = "Saved the settings."
@@ -523,12 +526,12 @@ def test_a_key_waits_for_a_sign_in_beginning(
     clients: list[TestClient] = []
     answers: list[int] = []
 
-    def racing(request: httpx2.Request) -> httpx2.Response | None:
+    def racing(received: Received) -> list[bytes]:
         if not answers:
             answers.append(sent(clients[0], path, body).status_code)
-        return auth(request)
+        return auth(received)
 
-    with serving(profile, tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(profile, tmp_path, store, FakeSteam(auth=racing)) as client:
         clients.append(client)
         begun = sent(client, "signin/qr")
 
@@ -721,7 +724,7 @@ def test_remove_stops_serving_and_deletes(
     remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
     remember_twitch_app(store, STEAMID, TwitchApp(CLIENT_ID, UNSEEN))
     remember_itad_key(store, STEAMID, ItadKey(KEY))
-    with serving(profile, tmp_path, store, FakeSteam(fail=auth)) as client:
+    with serving(profile, tmp_path, store, FakeSteam(auth=auth)) as client:
         answer = removed(client)
         grid = client.get(f"/p/{STEAMID}/grid/v_games")
         index = client.get("/").text
@@ -734,6 +737,19 @@ def test_remove_stops_serving_and_deletes(
     assert recall(store, STEAMID) is None
     assert recall_twitch_app(store, STEAMID) is None
     assert recall_itad_key(store, STEAMID) is None
+
+
+def test_remove_says_what_an_old_sign_in_leaves(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> None:
+    """An earlier version's sign-in goes with its profile, and the page says where to end it."""
+    old = fake_token(STEAMID, NOW + timedelta(days=200), audience=MOBILE)
+    remember(store, STEAMID, SignIn(old, renewable=True))
+    with serving(profile, tmp_path, store) as client:
+        answer = removed(client)
+
+    said = f"Removed {profile.folder}. {LEFT_BEHIND}"
+    assert answer == (200, {"go": "/profiles", "message": said})
 
 
 def test_remove_while_its_sync_runs_answers_409(tmp_path: Path) -> None:
@@ -785,7 +801,7 @@ def test_a_removed_profile_forgets_its_sign_in(
     profile: WebProfile, tmp_path: Path, store: MemoryStore
 ) -> None:
     """A tab left open on an account removed and added again isn't told its sign-in was kept."""
-    with serving(profile, tmp_path, store, FakeSteam(fail=Auth(account=STEAMID))) as client:
+    with serving(profile, tmp_path, store, FakeSteam(auth=Auth(account=STEAMID))) as client:
         sent(client, "signin/qr")
         polls = [sent(client, "signin/poll").json()["state"] for _ in range(2)]
         assert removed(client)[0] == 200
@@ -880,16 +896,16 @@ def during_revoke_fixture(
         remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
         clients: list[TestClient] = []
 
-        def racing(request: httpx2.Request) -> httpx2.Response | None:
-            if "RevokeToken" in request.url.path:
+        def racing(received: Received) -> list[bytes]:
+            if "RevokeToken" in received.header.target_job_name:
                 actor = threading.Thread(target=act, args=(clients[0],))
                 actor.start()
                 actor.join(2)  # done by then, unless it waits for the removal
                 waited.append(actor)
-            return auth(request)
+            return auth(received)
 
         waited: list[threading.Thread] = []
-        with serving(profile, tmp_path, store, FakeSteam(fail=racing)) as client:
+        with serving(profile, tmp_path, store, FakeSteam(auth=racing)) as client:
             clients.append(client)
             assert added(client, str(GABEN))[0] == 200
             answer = removed(client)
