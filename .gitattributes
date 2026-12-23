@@ -1,4 +1,6 @@
 # Keep LF line endings everywhere, including Windows checkouts.
 * text=auto eol=lf
+# What `just protos` writes from _client.proto.
+src/steam_manager/steam/_client_pb2.py* linguist-generated
 # Tabulator's release files, kept byte for byte; their diffs are minified noise.
 src/steam_manager/web/static/vendor/** -text -diff linguist-vendored

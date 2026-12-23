@@ -30,6 +30,12 @@ lock:
 hooks:
     uv run prek install --overwrite
 
+# Write the client protocol's Python module from _client.proto. Its protoc, 35.1, must be no newer
+# than the protobuf in pyproject.toml, or the module refuses to load.
+[group("setup")]
+protos:
+    uv run --isolated --no-project --with grpcio-tools==1.86.1 python -m grpc_tools.protoc --proto_path=src --python_out=src --pyi_out=src src/steam_manager/steam/_client.proto
+
 # Remove build, test and cache artifacts (keeps the virtual environment)
 [group("setup")]
 clean:

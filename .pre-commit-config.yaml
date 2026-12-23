@@ -8,8 +8,9 @@ default_install_hook_types:
 default_language_version:
   python: python3.15
 
-# Vendored release files are kept byte for byte, so no hook may check or change them.
-exclude: ^src/steam_manager/web/static/vendor/
+# Vendored release files are kept byte for byte, and `just protos` writes the _pb2 ones, so no hook
+# may check or change them.
+exclude: ^src/steam_manager/(web/static/vendor/|steam/_client_pb2\.pyi?$)
 
 repos:
   - repo: meta
