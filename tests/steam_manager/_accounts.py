@@ -11,6 +11,7 @@ from steam_manager.actions.context import Context
 from steam_manager.credentials import SignIn
 from steam_manager.profiles import Settings, create_profile
 from steam_manager.steam import _client_pb2 as pb
+from steam_manager.steam.signin import token_claims
 from tests.steam_manager._cm import CALLS, LOGON, reply, welcomed
 from tests.steam_manager._steam import fake_transport
 from tests.steam_manager._tokens import CLIENT, MODULUS, fake_token
@@ -112,9 +113,10 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         """
         if received.number == LOGON:
             logon = pb.CMsgClientLogon.FromString(received.body)
-            self.logons.append((received.header.steamid, logon.access_token))
+            self.logons.append((token_claims(logon.access_token).steamid, logon.access_token))
             self.named.append((logon.account_name, logon.cell_id))
-            return [welcomed(received, eresult=self.logon_eresult, cell_id=self.cell_id)]
+            # It names no account, as Steam's at times: the calls then show whose we take it for.
+            return [welcomed(account=None, eresult=self.logon_eresult, cell_id=self.cell_id)]
         if received.number not in CALLS:
             return []
         answers: dict[str, Callable[[bytes], tuple[Message, int]]] = {
@@ -125,6 +127,7 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
             "PollAuthSessionStatus": self._poll,
         }
         if received.number == 151:  # a logged-on client's: Steam refuses these to any other
+            assert received.header.steamid in {account for account, _ in self.logons}
             answers = {"GenerateAccessTokenForApp": self._renew, "RevokeToken": self._revoke}
         method = received.header.target_job_name.removeprefix("Authentication.").removesuffix("#1")
         return [reply(received, *answers[method](received.body))]

@@ -278,7 +278,8 @@ with no other tool signing the account in, then one wishlist change and its undo
 passes; and part 4 of the cloud copies can go ahead meanwhile, as it needs nothing from Steam. Licenses,
 PICS and library collections stay in milestone 5. Its plan is `2026-12-23-steam-client-signin.md`. The
 same day, before the live check, the owner had each logon hold every field ArchiSteamFarm's does: #126
-left out the account's name, the cell ID and three more.
+left out the account's name, the cell ID and three more, and named the account in the logon's header,
+which ArchiSteamFarm doesn't.
 
 ## How a stage runs
 
