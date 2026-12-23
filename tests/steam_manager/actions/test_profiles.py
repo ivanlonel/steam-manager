@@ -19,6 +19,7 @@ from steam_manager.actions.profiles import (
 )
 from steam_manager.actions.signin import LEFT_BEHIND
 from steam_manager.credentials import (
+    ACCESS_SERVICE,
     SignIn,
     machine_id,
     recall,
@@ -104,6 +105,7 @@ def test_removing_a_profile_forgets_everything(home: Path, store: MemoryStore) -
     remember_notion_token(store, GABEN, "secret-notion")
     remember_google_key(store, GABEN, KEY)
     machine_id(store, GABEN)
+    store.entries[ACCESS_SERVICE, str(GABEN)] = "secret-access"
 
     said = asyncio.run(remove_profile(fake_context(home, FakeSteam(auth=auth), store), folder))
 
