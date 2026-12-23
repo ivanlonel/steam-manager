@@ -20,6 +20,7 @@ from steam_manager.actions.profiles import (
 from steam_manager.actions.signin import LEFT_BEHIND
 from steam_manager.credentials import (
     ACCESS_SERVICE,
+    CELL_SERVICE,
     SignIn,
     machine_id,
     recall,
@@ -65,7 +66,7 @@ def test_sign_in_line_tells_an_old_sign_in(
 ) -> None:
     """An earlier version's sign-in is no sign-in, however long its token would last."""
     token = fake_token(GABEN, NOW + timedelta(days=200), audience=audience)
-    remember(store, GABEN, SignIn(token, renewable=True))
+    remember(store, GABEN, SignIn(token, renewable=True, account_name="secret-name"))
 
     assert sign_in_line(store, GABEN, NOW) == line
 
@@ -99,13 +100,14 @@ def test_removing_a_profile_forgets_everything(home: Path, store: MemoryStore) -
     """Removing signs the profile out at Steam, forgets all the store holds, deletes its folder."""
     folder = profile_for_gaben(home)
     auth = Auth()
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
     remember_twitch_app(store, GABEN, TwitchApp("secret-id", "secret-client"))
     remember_itad_key(store, GABEN, ItadKey("secret-itad"))
     remember_notion_token(store, GABEN, "secret-notion")
     remember_google_key(store, GABEN, KEY)
     machine_id(store, GABEN)
     store.entries[ACCESS_SERVICE, str(GABEN)] = "secret-access"
+    store.entries[CELL_SERVICE, str(GABEN)] = "31"
 
     said = asyncio.run(remove_profile(fake_context(home, FakeSteam(auth=auth), store), folder))
 
@@ -135,7 +137,7 @@ def test_a_held_folder_keeps_the_profile(
     """A folder another program holds stays whole, signed in, with its keys; the error says why."""
     folder = profile_for_gaben(home)
     auth = Auth()
-    sign_in = SignIn(auth.refresh, renewable=True)
+    sign_in = auth.sign_in
     remember(store, GABEN, sign_in)
     remember_twitch_app(store, GABEN, TwitchApp("secret-id", "secret-client"))
     remember_itad_key(store, GABEN, ItadKey("secret-itad"))

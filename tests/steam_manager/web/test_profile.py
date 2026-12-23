@@ -721,7 +721,7 @@ def test_remove_stops_serving_and_deletes(
 ) -> None:
     """A removed profile is signed out, its keys forgotten, its folder deleted, and not served."""
     auth = Auth(account=STEAMID)
-    remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+    remember(store, STEAMID, auth.sign_in)
     remember_twitch_app(store, STEAMID, TwitchApp(CLIENT_ID, UNSEEN))
     remember_itad_key(store, STEAMID, ItadKey(KEY))
     with serving(profile, tmp_path, store, FakeSteam(auth=auth)) as client:
@@ -893,7 +893,7 @@ def during_revoke_fixture(
 
     def remove(act: Callable[[TestClient], None]) -> tuple[int, int]:
         auth = Auth(account=STEAMID)
-        remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+        remember(store, STEAMID, auth.sign_in)
         clients: list[TestClient] = []
 
         def racing(received: Received) -> list[bytes]:

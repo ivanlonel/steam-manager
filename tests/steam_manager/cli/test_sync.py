@@ -379,7 +379,7 @@ def test_the_renewal_shows_as_a_part(
     """Renewing the sign-in, a request of its own, shows as a part."""
     add_profile(home)
     auth = Auth()
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
 
     assert run("sync", "library", steam=FakeSteam(auth=auth, token=ACCESS)) == 0
 
@@ -423,7 +423,7 @@ def test_a_signed_in_profile_syncs_its_library(
     """A sync renews the profile's sign-in, then runs the steps that need it."""
     add_profile(home)
     auth = Auth()
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
     steam = FakeSteam(auth=auth, token=ACCESS)
 
     assert run("sync", "ignored", "library", steam=steam) == 0
@@ -455,7 +455,7 @@ def test_a_renewal_steam_doesnt_answer_still_syncs_the_public_steps(
 ) -> None:
     """Steam failing to renew the sign-in is the sign-in's failure: public steps run, exit 1."""
     add_profile(home)
-    remember(store, GABEN, SignIn(Auth().refresh, renewable=True))
+    remember(store, GABEN, Auth().sign_in)
     steam = FakeSteam(auth=lambda _received: [None])
 
     assert run("sync", "wishlist", "library", steam=steam) == 1
@@ -477,7 +477,9 @@ def test_a_replacement_the_store_cant_keep_still_syncs_the_public_steps(
     auth = Auth()
     auth.replacement = REPLACEMENT
     store = FailingWrites()
-    store.entries[SERVICE, str(GABEN)] = json.dumps({"token": auth.refresh, "renewable": True})
+    store.entries[SERVICE, str(GABEN)] = json.dumps(
+        {"token": auth.refresh, "renewable": True, "account_name": auth.account_name}
+    )
     store.entries[MACHINE_SERVICE, str(GABEN)] = "this computer"
     steam = FakeSteam(auth=auth, token=ACCESS)
 
@@ -584,7 +586,7 @@ def test_an_expired_sign_in_says_to_sign_in_once(
     add_profile(home)
     auth = Auth()
     auth.logon_eresult = 5
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
 
     assert run("sync", "wishlist", steam=FakeSteam(auth=auth)) == 1
 
@@ -619,7 +621,7 @@ def test_a_logon_refused_for_now_doesnt_advise_signin(
     add_profile(home)
     auth = Auth()
     auth.logon_eresult = 84
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
 
     assert run("sync", "wishlist", steam=FakeSteam(auth=auth)) == 1
 
@@ -729,7 +731,7 @@ def test_igdb_named_is_checked_before_the_sign_in_renews(
 ) -> None:
     """A signed-in profile naming igdb without a Twitch app sends nothing, not even a renewal."""
     add_profile(home)
-    remember(store, GABEN, SignIn(Auth().refresh, renewable=True))
+    remember(store, GABEN, Auth().sign_in)
     steam = FakeSteam(auth=Auth())
 
     assert run("sync", "wishlist", "igdb", steam=steam) == 1

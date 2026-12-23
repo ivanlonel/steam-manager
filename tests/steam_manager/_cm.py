@@ -118,7 +118,12 @@ def sending(*frames: bytes | None) -> Reaction:
 
 
 def welcomed(
-    received: Received, *, eresult: int = 1, heartbeat: int = 0, named: bool = True
+    received: Received,
+    *,
+    eresult: int = 1,
+    heartbeat: int = 0,
+    named: bool = True,
+    cell_id: int = 0,
 ) -> bytes:
     """
     Pack a logon's answer, among others as a server sends it.
@@ -127,17 +132,25 @@ def welcomed(
     :param eresult: Its result.
     :param heartbeat: The seconds between two heartbeats the server asks for; 0 for none.
     :param named: Whether the answer names the account, which Steam's at times doesn't.
+    :param cell_id: The cell ID it gives; 0 for none.
     :return: The frame.
     """
     header = CMsgProtoBufHeader(client_sessionid=SESSION)
     if named:
         header.steamid = received.header.steamid
-    answer = CMsgClientLogonResponse(eresult=eresult, heartbeat_seconds=heartbeat)
+    answer = CMsgClientLogonResponse(
+        eresult=eresult, heartbeat_seconds=heartbeat, cell_id=cell_id or None
+    )
     return bundled(packed(751, answer, header), packed(780, b"the account's licenses"))
 
 
 def welcoming(
-    reaction: Reaction, *, eresult: int = 1, heartbeat: int = 0, named: bool = True
+    reaction: Reaction,
+    *,
+    eresult: int = 1,
+    heartbeat: int = 0,
+    named: bool = True,
+    cell_id: int = 0,
 ) -> Reaction:
     """
     Answer a logon, then react to what follows.
@@ -146,13 +159,16 @@ def welcoming(
     :param eresult: The logon's result.
     :param heartbeat: The seconds between two heartbeats the server asks for; 0 for none.
     :param named: Whether the answer names the account, which Steam's at times doesn't.
+    :param cell_id: The cell ID the answer gives; 0 for none.
     :return: The reaction.
     """
 
     def react(received: Received) -> Iterable[bytes | None]:
         if received.number != LOGON:
             return reaction(received)
-        return [welcomed(received, eresult=eresult, heartbeat=heartbeat, named=named)]
+        return [
+            welcomed(received, eresult=eresult, heartbeat=heartbeat, named=named, cell_id=cell_id)
+        ]
 
     return react
 
@@ -227,6 +243,8 @@ class FakeCM:
         self._listed = listed
         self.received: list[Received] = []
         """Every message the clients sent, in order."""
+        self.cells: list[str] = []
+        """The cell ID each request for the list of servers named, in order."""
         self.dialled: list[str] = []
         """The URL of each connection asked for, in order."""
         self.open: int = 0
@@ -309,12 +327,9 @@ class FakeCM:
         :return: The list.
         """
         assert request.url.path == "/ISteamDirectory/GetCMListForConnect/v1/"
-        assert dict(request.url.params) == {
-            "cellid": "0",
-            "cmtype": "websockets",
-            "realm": "steamglobal",
-            "maxcount": "20",
-        }
+        params = dict(request.url.params)
+        self.cells.append(params.pop("cellid"))
+        assert params == {"cmtype": "websockets", "realm": "steamglobal", "maxcount": "20"}
         return httpx2.Response(200, json=self.listing())
 
     def transport(

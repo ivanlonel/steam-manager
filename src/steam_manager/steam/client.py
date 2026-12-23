@@ -11,7 +11,7 @@ import secrets
 import struct
 import sys
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import IntEnum
 from typing import TYPE_CHECKING, Final, Self
 
@@ -139,6 +139,10 @@ class Logon:
     """Its sign-in's refresh token."""
     machine_id: str = field(repr=False)
     """What tells this computer from the account's others: any text, the same at every logon."""
+    account_name: str = field(repr=False)
+    """The name the account signs in with, as Steam gave it."""
+    cell_id: int = 0
+    """Steam's number for the area this computer connects from, as it last gave it; 0 before."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,10 +173,10 @@ def os_type() -> int:
 
 def _logon_message(logon: Logon) -> CMsgClientLogon:
     """
-    Write a logon the way SteamKit does, which ArchiSteamFarm logs on with.
+    Write a logon that holds the fields ArchiSteamFarm's does, which SteamKit writes.
 
     :param logon: The account.
-    :return: The message, which holds its refresh token.
+    :return: The message, which holds its refresh token and its name.
     """
     # The Steam client sends three hashes of the computer's parts, in a binary KeyValues object.
     machine = logon.machine_id.encode()
@@ -187,16 +191,21 @@ def _logon_message(logon: Logon) -> CMsgClientLogon:
     return CMsgClientLogon(
         protocol_version=PROTOCOL_VERSION,
         deprecated_obfustucated_private_ip=logon_id,
+        cell_id=logon.cell_id,
         client_package_version=1771,
         client_language="english",
         client_os_type=os_type() % 2**32,
         should_remember_password=True,
         obfuscated_private_ip=CMsgIPAddress(v4=logon_id),
         machine_id=b"\x00MessageObject\x00" + hashes + b"\x08\x08",
+        ui_mode=0,  # EUIMode: VGUI, ArchiSteamFarm's default
         chat_mode=2,  # the new chat, whose messages come only when asked for
+        account_name=logon.account_name,
+        steam2_ticket_request=False,
         machine_name=DEVICE_NAME,
         supports_rate_limit_response=True,
         access_token=logon.refresh_token,
+        gaming_device_type=1,  # EGamingDeviceType: StandardPC, its default too
     )
 
 
@@ -321,6 +330,11 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         self._beating: asyncio.Task[None] | None = None
         self._turn = asyncio.Lock()
         self._closed = False
+
+    @property
+    def cell_id(self) -> int:
+        """The cell ID the next logon names: Steam's last answer, else the account's own."""
+        return self._logon.cell_id if self._logon else 0
 
     async def __aenter__(self) -> Self:
         """
@@ -503,6 +517,8 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         _check_here(answer.eresult)
         if answer.eresult != _OK:
             raise LogonRefusedError(answer.eresult)
+        if answer.cell_id:  # an answer without one leaves the last
+            self._logon = replace(logon, cell_id=answer.cell_id)
         self._session = CMsgProtoBufHeader(
             # The header leaves the account out at times, as node-steam-user found.
             steamid=header.steamid or logon.steamid,
@@ -527,7 +543,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
             "GetCMListForConnect",
             interval=LIST_INTERVAL,
             params={
-                "cellid": "0",
+                "cellid": str(self.cell_id),
                 "cmtype": "websockets",
                 "realm": "steamglobal",
                 "maxcount": "20",

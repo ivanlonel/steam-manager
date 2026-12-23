@@ -289,7 +289,7 @@ def test_profile_show_says_whether_signed_in(
     auth = Auth()
 
     run("profile", "show")
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
     run("profile", "show")
     run("profile", "show", credentials=NO_STORE)
 
@@ -458,7 +458,7 @@ def test_profile_remove_signs_out(run: Run, home: Path, store: MemoryStore) -> N
     """A removed profile's sign-in is revoked at Steam and forgotten, not left behind."""
     add_profile(home)
     auth = Auth()
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
 
     assert run("profile", "remove", "--yes", steam=FakeSteam(auth=auth)) == 0
 
@@ -544,7 +544,7 @@ def test_profile_remove_keeps_the_profile_when_forgetting_fails_after_the_signou
     folder = add_profile(home)
     store = LockedServiceStore(locked)
     auth = Auth()
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
 
     assert run("profile", "remove", "--yes", steam=FakeSteam(auth=auth), credentials=store) == 1
 
@@ -563,7 +563,7 @@ def test_profile_remove_keeps_a_profile_steam_didnt_sign_out(
     folder = add_profile(home)
     auth = Auth()
     auth.revocation = 2
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
 
     assert run("profile", "remove", "--yes", steam=FakeSteam(auth=auth)) == 1
 

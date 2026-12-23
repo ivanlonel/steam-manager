@@ -35,6 +35,11 @@ Random characters a profile keeps in the system's credential store, by which Ste
 from the account's others.
 _Avoid_: Hardware ID, device ID, machine token (that is Steam Guard's)
 
+**Cell ID**:
+Steam's number for the area a computer connects from, which Steam gives at each logon and the next one
+sends back.
+_Avoid_: Region, location, cell (alone: that is a grid's or a sheet's)
+
 **Notion token**:
 The token of an internal connection a user creates in their Notion workspace (which Notion used to
 call an integration), or a personal access token of theirs, which a profile keeps in the system's

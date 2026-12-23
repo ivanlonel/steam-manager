@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Final
 from keyring.backends.fail import Keyring as NoStore
 
 from steam_manager.actions.context import Context
+from steam_manager.credentials import SignIn
 from steam_manager.profiles import Settings, create_profile
 from steam_manager.steam import _client_pb2 as pb
 from tests.steam_manager._cm import CALLS, LOGON, reply, welcomed
@@ -76,6 +77,8 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         """Each Steam Guard code sent, in order."""
         self.refresh = fake_token(account, NOW + timedelta(days=200), audience=CLIENT)
         """The refresh token an approval gives."""
+        self.account_name = "secret-name"
+        """The name the account signs in with, which an approval gives too."""
         self.replacement: str | None = None
         """The refresh token a renewal that lets Steam replace it gives."""
         self.polled: list[int] = []
@@ -85,10 +88,19 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         """The result a logon gets."""
         self.logons: list[tuple[int, str]] = []
         """Each logon's account and refresh token, in order."""
+        self.cell_id = 0
+        """The cell ID a logon is answered with; 0 for none."""
+        self.named: list[tuple[str, int]] = []
+        """The account name and the cell ID each logon names, in order."""
         self.revoked: list[str] = []
         """Each token revoked, in order."""
         self.revocation = 1
         """The result a revocation gets."""
+
+    @property
+    def sign_in(self) -> SignIn:
+        """What a profile keeps of the sign-in an approval gives."""
+        return SignIn(self.refresh, renewable=True, account_name=self.account_name)
 
     def __call__(self, received: Received) -> list[bytes]:
         """
@@ -99,9 +111,10 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         :raise KeyboardInterrupt: When the poll answering is ``interrupt``.
         """
         if received.number == LOGON:
-            token = pb.CMsgClientLogon.FromString(received.body).access_token
-            self.logons.append((received.header.steamid, token))
-            return [welcomed(received, eresult=self.logon_eresult)]
+            logon = pb.CMsgClientLogon.FromString(received.body)
+            self.logons.append((received.header.steamid, logon.access_token))
+            self.named.append((logon.account_name, logon.cell_id))
+            return [welcomed(received, eresult=self.logon_eresult, cell_id=self.cell_id)]
         if received.number not in CALLS:
             return []
         answers: dict[str, Callable[[bytes], tuple[Message, int]]] = {
@@ -194,6 +207,7 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         answer = pb.CAuthentication_PollAuthSessionStatus_Response()
         if brings == "approved":
             answer.refresh_token = self.refresh
+            answer.account_name = self.account_name
         elif brings == "renewed":
             answer.new_client_id = next(self._clients)
             answer.new_challenge_url = CODE_URL.format(answer.new_client_id)

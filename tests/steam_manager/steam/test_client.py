@@ -9,6 +9,7 @@ import platform
 import re
 import struct
 import sys
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Final
 lazy from collections.abc import Iterable, Iterator
@@ -56,7 +57,9 @@ OURS: Final = PollAnswer(new_challenge_url="ours")
 """The answer a call is after."""
 
 
-LOGON: Final = Logon(76561197960287930, "a refresh token", "this computer")
+LOGON: Final = Logon(
+    76561197960287930, "a refresh token", "this computer", "an account's name", cell_id=31
+)
 """An account to log on."""
 
 
@@ -403,7 +406,7 @@ def test_calls_over_a_real_socket() -> None:
 
 
 def test_a_logon_sends_what_steam_clients_send() -> None:
-    """A logon says what SteamKit's says: the account, its refresh token, and this program."""
+    """A logon holds the fields ArchiSteamFarm's does, no more and no fewer."""
     servers = FakeCM(welcoming(answering(OURS)))
 
     assert polled(servers, logon=LOGON).body == OURS
@@ -426,7 +429,54 @@ def test_a_logon_sends_what_steam_clients_send() -> None:
         "should_remember_password": True,
         "supports_rate_limit_response": True,
         "chat_mode": 2,
+        "account_name": "an account's name",
+        "cell_id": 31,
+        "ui_mode": 0,
+        "gaming_device_type": 1,
+        "steam2_ticket_request": False,
     }
+
+
+def logons_sent(servers: FakeCM) -> list[CMsgClientLogon]:
+    """
+    Read the logons the servers got.
+
+    :param servers: The servers.
+    :return: Each logon, in order.
+    """
+    return [
+        CMsgClientLogon.FromString(received.body)
+        for received in servers.received
+        if received.number == 5514
+    ]
+
+
+def test_a_logon_names_the_cell_id_steam_last_answered() -> None:
+    """Each logon names the cell ID the last was answered with, the first naming 0."""
+    servers = FakeCM(
+        welcoming(sending(None), cell_id=31),
+        welcoming(sending(None)),  # an answer without one leaves the last
+        welcoming(answering(OURS), cell_id=4),
+    )
+
+    async def run() -> int:
+        async with SteamClient(servers.transport(), replace(LOGON, cell_id=0)) as client:
+            await poll(client)
+            return client.cell_id
+
+    assert asyncio.run(run()) == 4
+    assert [sent.cell_id for sent in logons_sent(servers)] == [0, 31, 31]
+    assert SteamClient(servers.transport()).cell_id == 0  # nobody is logged on
+
+
+def test_the_servers_are_listed_for_the_cell_id_the_logon_names() -> None:
+    """Steam lists the servers near the cell ID a logon names, and near 0 when nobody logs on."""
+    servers = FakeCM(welcoming(answering(OURS)))
+
+    polled(servers, logon=LOGON)
+    polled(servers)
+
+    assert servers.cells == ["31", "0"]
 
 
 def logon_sent(machine_id: str) -> CMsgClientLogon:
@@ -437,7 +487,7 @@ def logon_sent(machine_id: str) -> CMsgClientLogon:
     :return: The logon.
     """
     servers = FakeCM(welcoming(answering(OURS)))
-    polled(servers, logon=Logon(LOGON.steamid, LOGON.refresh_token, machine_id))
+    polled(servers, logon=replace(LOGON, machine_id=machine_id))
     return CMsgClientLogon.FromString(servers.received[1].body)
 
 
@@ -660,7 +710,7 @@ def test_os_type_of_each_system(
 def test_nothing_a_call_carries_ever_shows(secret: str) -> None:
     """No log line, error or repr holds what a logon or a call sent, or what an answer brought."""
     answer = PollAnswer(refresh_token=secret)
-    logon = Logon(LOGON.steamid, secret, f"machine-{secret}")
+    logon = Logon(LOGON.steamid, secret, f"machine-{secret}", f"name-{secret}")
 
     async def run(servers: FakeCM) -> None:
         logging.getLogger(__name__).info("%r", logon)

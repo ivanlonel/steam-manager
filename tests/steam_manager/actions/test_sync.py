@@ -10,7 +10,7 @@ from sqlalchemy.exc import DatabaseError
 from steam_manager.actions.context import reported
 from steam_manager.actions.sync import run_full_catalog, run_sync
 from steam_manager.cli.output import PlainProgress
-from steam_manager.credentials import SignIn, remember
+from steam_manager.credentials import remember
 from steam_manager.profiles import DATABASE_FILE
 from steam_manager.sync import Step
 from tests.steam_manager._accounts import ACCESS, GABEN, Auth, add_profile, fake_context
@@ -30,7 +30,7 @@ def test_a_run_of_chosen_apps_asks_them_alone(
     folder = add_profile(home)
     auth = Auth()
     if signed_in:
-        remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+        remember(store, GABEN, auth.sign_in)
     steam = FakeSteam(auth=auth, token=ACCESS, wishlist=[400], followed=[])
     context = fake_context(home, steam, store)
 

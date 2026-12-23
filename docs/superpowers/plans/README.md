@@ -268,7 +268,7 @@ The owner's order (2026-12-23), ahead of part 4 of the cloud copies:
 | Part | Stage                                                                              | Pull request |
 | ---: | ---------------------------------------------------------------------------------- | ------------ |
 |    A | The connection to Steam's client servers, which nothing uses yet                   | #125         |
-|    B | The sign-in over it, the machine ID and the kept access token, the old sign-in out | #126         |
+|    B | The sign-in over it, the machine ID and the kept access token, the old sign-in out | #126, #127   |
 |    C | The live check, only when the owner says go, then the release                      |              |
 
 The owner's decisions of 2026-12-23: a profile signs in as a Steam client, as ArchiSteamFarm does, no
@@ -276,7 +276,9 @@ longer as the mobile app; an old sign-in is never used again, and the commands s
 live check is one sign-in on one machine, reads first, then at most one signed-in sync a day for a week,
 with no other tool signing the account in, then one wishlist change and its undo; no release before it
 passes; and part 4 of the cloud copies can go ahead meanwhile, as it needs nothing from Steam. Licenses,
-PICS and library collections stay in milestone 5. Its plan is `2026-12-23-steam-client-signin.md`.
+PICS and library collections stay in milestone 5. Its plan is `2026-12-23-steam-client-signin.md`. The
+same day, before the live check, the owner had each logon hold every field ArchiSteamFarm's does: #126
+left out the account's name, the cell ID and three more.
 
 ## How a stage runs
 

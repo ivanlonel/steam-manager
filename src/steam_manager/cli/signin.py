@@ -26,6 +26,7 @@ from steam_manager.credentials import CredentialStoreError, SignIn, keep, rememb
 from steam_manager.profiles import read_settings
 from steam_manager.steam.client import Logon, SteamClient
 from steam_manager.steam.signin import (
+    Approval,
     SignInError,
     begin_password,
     begin_qr,
@@ -121,27 +122,26 @@ async def _end_previous(context: Context, steamid: int) -> None:
         print(said)
 
 
-async def _scanned(client: SteamClient, console: Console) -> str:
+async def _scanned(client: SteamClient, console: Console) -> Approval:
     """
     Sign in by a QR code the account's owner scans and approves, waiting until they do.
 
     :param client: Talks to Steam.
     :param console: Where the code shows.
-    :return: The refresh token.
+    :return: What the approval gives.
     :raise SignInError: When Steam ended the sign-in.
     """
     challenge = await begin_qr(client)
     print(SCAN)
     with code_display(console) as show:
         show(challenge.url)
-        refresh = None
-        while refresh is None:
+        approval = Approval()
+        while not approval.refresh_token:
             approval = await poll_qr(client, challenge)
-            refresh = approval.refresh_token
             if approval.challenge is not None:
                 challenge = approval.challenge
                 show(challenge.url)
-    return refresh
+    return approval
 
 
 def _asked(prompt: str, what: str, *, empty: bool = False) -> str:
@@ -161,7 +161,7 @@ def _asked(prompt: str, what: str, *, empty: bool = False) -> str:
     return answer
 
 
-async def _typed(context: Context, client: SteamClient, steamid: int) -> str:
+async def _typed(context: Context, client: SteamClient, steamid: int) -> Approval:
     """
     Sign in by account name and password, waiting until Steam Guard confirms it.
 
@@ -171,7 +171,7 @@ async def _typed(context: Context, client: SteamClient, steamid: int) -> str:
     :param context: What the command runs with.
     :param client: Talks to Steam.
     :param steamid: The profile's SteamID64.
-    :return: The refresh token.
+    :return: What the approval gives.
     :raise SignInError: When nothing was typed, Steam refused the sign-in or a code, the name is
         another account's, or Steam asks for a confirmation this can't give, or none.
     :raise FetchError: When Steam can't be reached.
@@ -194,10 +194,10 @@ async def _typed(context: Context, client: SteamClient, steamid: int) -> str:
             print("Steam refused that code; try again.")
     elif approval is not None:
         print(APPROVE[approval])
-    refresh = None
-    while refresh is None:
-        refresh = await poll_password(client, challenge)
-    return refresh
+    brought = Approval()
+    while not brought.refresh_token:
+        brought = await poll_password(client, challenge)
+    return brought
 
 
 class _Account:
@@ -251,10 +251,10 @@ class _Account:
                     # pacing the two ever matters.
                     async with SteamClient(transport) as client:
                         if password:
-                            refresh = await _typed(context, client, steamid)
+                            approval = await _typed(context, client, steamid)
                         else:
-                            refresh = await _scanned(client, Console(_environ=context.environ))
-                    logon = Logon(steamid, refresh, machine)
+                            approval = await _scanned(client, Console(_environ=context.environ))
+                    logon = Logon(steamid, approval.refresh_token, machine, approval.account_name)
                     await owned(transport, logon)
                     await keep(transport, store, logon)
         except (CredentialStoreError, SignInError, FetchError) as error:

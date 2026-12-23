@@ -44,21 +44,27 @@ message CMsgClientHeartBeat {}
 message CMsgClientLogon {
   optional uint32 protocol_version = 1;
   optional uint32 deprecated_obfustucated_private_ip = 2;
+  optional uint32 cell_id = 3;
   optional uint32 client_package_version = 5;
   optional string client_language = 6;
   optional uint32 client_os_type = 7;
   optional bool should_remember_password = 8 [default = false];
   optional CMsgIPAddress obfuscated_private_ip = 11;
   optional bytes machine_id = 30;
+  optional uint32 ui_mode = 32 [default = 0]; // EUIMode
   optional uint32 chat_mode = 33 [default = 0];
+  optional string account_name = 50;
+  optional bool steam2_ticket_request = 88;
   optional string machine_name = 96;
   optional bool supports_rate_limit_response = 102;
   optional string access_token = 108;
+  optional uint32 gaming_device_type = 111; // EGamingDeviceType
 }
 
 message CMsgClientLogonResponse {
   optional int32 eresult = 1 [default = 2];
   optional int32 heartbeat_seconds = 3;
+  optional uint32 cell_id = 7;
 }
 
 message CMsgClientLogOff {}
@@ -127,6 +133,7 @@ message CAuthentication_PollAuthSessionStatus_Response {
   optional uint64 new_client_id = 1;
   optional string new_challenge_url = 2;
   optional string refresh_token = 3;
+  optional string account_name = 6;
 }
 
 message CAuthentication_UpdateAuthSessionWithSteamGuardCode_Request {

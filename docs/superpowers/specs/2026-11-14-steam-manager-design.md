@@ -320,8 +320,8 @@ what only that can show.
   `challenge_url`, `request_id` and `interval` (5 s). `PollAuthSessionStatus` (`client_id` and
   `request_id`) is asked every interval. While nobody has approved, it answers only
   `had_remote_interaction`. About every 20 s it adds a `new_challenge_url` and a `new_client_id`,
-  which later polls send. Once approved, it answers `refresh_token`, `access_token` and
-  `account_name`, of which only the first is used.
+  which later polls send. Once approved, it answers `refresh_token`, `account_name` and
+  `access_token`, of which the last isn't used.
 - **Password sign-in** (milestone 2, part 2; checked on 2026-12-06): `GetPasswordRSAPublicKey`
   (`account_name`) answers `publickey_mod`, `publickey_exp` (hexadecimal) and `timestamp`. The
   password goes encrypted by that key, padded by PKCS #1 v1.5, in base64.
@@ -335,8 +335,15 @@ what only that can show.
   (DuplicateRequest), the mobile app having seen the sign-in; the QR sign-in's poll then gave the
   tokens.
 - **Logon:** a sign-in is renewed and ended over a connection its account is logged on to. The
-  logon carries the refresh token, as its `access_token`, and what SteamKit's carries, with
-  `steam-manager` as its `machine_name`. Its `machine_id` is three hashes of the profile's
+  logon holds the fields ArchiSteamFarm's does, no more and no fewer (the owner, 2026-12-23; read
+  that day in its 7.0.0.12 and in SteamKit, which writes them). Among them are the refresh token,
+  as its `access_token`; the `account_name` the approval gave, without which nothing logs on; and
+  the `cell_id` Steam answered the last logon with, 0 before any. An approval that gives no name is
+  refused, since not even its end could be asked for:
+  `Steam approved the sign-in without naming its account, so it can't be used: remove steam-manager from the account's authorized devices on Steam`. The other fields are
+  ArchiSteamFarm's defaults, such as `ui_mode` 0 and `gaming_device_type` 1, but for
+  `client_language`, always `english`, and for what tells this program apart. That is
+  `steam-manager` as its `machine_name`, and a `machine_id` of three hashes of the profile's
   **machine ID** (*Keeping it* below), in the form node-steam-user gives one made up. Its logon ID
   is the machine ID's CRC-32: Steam ends an account's session when another logs on with the same
   logon ID, and neither the Steam client nor ArchiSteamFarm has this one. The sign-in is over when
@@ -367,12 +374,15 @@ what only that can show.
   `steamLoginSecure=<steamid>%7C%7C<access token>`. A refused token gets a 401 from the Web API,
   but a 200 with empty lists from the userdata. This was seen with the mobile app's tokens; that a
   client's reads each of them is *to check*, and one it can't read stops the stage for a decision.
-- **Keeping it** (builder's calls, 2026-12-01 and 2026-12-23): up to three entries per profile in
+- **Keeping it** (builder's calls, 2026-12-01 and 2026-12-23): up to four entries per profile in
   the credential store, whose user name is the SteamID64. Nothing else is written anywhere, and no
   token, machine ID or account name is printed. A credential store's own error message is never
   shown, only its kind, since it could quote what it was given.
-  - Service `steam-manager`, the sign-in: `{"token": …, "renewable": true|false}`, the refresh
-    token of a QR or password sign-in, or a pasted token, which serves until it expires.
+  - Service `steam-manager`, the sign-in:
+    `{"token": …, "renewable": true|false, "account_name": …}`, the refresh token of a QR or
+    password sign-in and the name its approval gave, for its logons; or a pasted token, with an
+    empty name, which serves until it expires. An entry without a name reads as one with an empty
+    name: earlier versions kept none.
   - Service `steam-manager-access`, the access token the last renewal gave, so that a day's runs
     log on once. It serves while it lasts six more hours, longer than any signed-in part of a sync,
     and while Steam takes it: one small request asks first (`GetPrivateAppList`), so a sign-in
@@ -382,6 +392,10 @@ what only that can show.
   - Service `steam-manager-machine`, the machine ID: 32 random characters, made once, before the
     first sign-in begins, by which Steam tells this computer from the account's others. It stays
     after a sign-out, as the computer does, and goes with `profile remove`.
+  - Service `steam-manager-cell`, the **cell ID**: Steam's number for the area this computer
+    connects from, as the last renewal's logon was answered. The next logon names it, and so does
+    the request for the servers it can go to. It stays and goes as the machine ID does. An entry
+    that can't be a cell ID counts as 0.
 - **Renewing it:** a run that needs the sign-in takes the kept access token, or logs on and renews
   one from the refresh token; the rest of this document calls both renewing the sign-in. A renewal
   lets Steam replace the refresh token, and the run keeps the new one before it goes on (part 1c),
@@ -392,8 +406,8 @@ what only that can show.
   rare: a command that writes in it is undone. Two syncs renewing at once can also leave a token
   that Steam has replaced since, and the next sync then says to sign in again.
 - **An earlier version's sign-in** (the owner, 2026-12-23) is one whose refresh token isn't a
-  client's, or can't be read. It is never used again, and nothing is sent to Steam with it, not
-  even to end it. A run that needs a sign-in says
+  client's, or can't be read, or is kept without its account's name. It is never used again, and
+  nothing is sent to Steam with it, not even to end it. A run that needs a sign-in says
   `the sign-in kept is an earlier version's, which steam-manager no longer uses` and to run
   `signin`. `signin`, `signout` and `profile remove` forget it, and say
   `Forgot an earlier version's sign-in, which Steam still accepts: remove that steam-manager from the account's authorized devices on Steam.`
@@ -1972,11 +1986,12 @@ The builder's calls, where the owner set no value:
   naming the endpoint and the kind of error, never the error's own text. It takes the proxy and the
   certificates HTTPS requests take, and never follows a redirect either.
 - **Steam's client servers** (the same): `ISteamDirectory/GetCMListForConnect` lists the least loaded
-  without a key. One is taken at random, over `wss://<endpoint>/cmsocket/`, and asked one call at a time,
-  each after its interval. A server that can't be reached, closes the connection, stays silent for
-  10 s, sends what can't be read, or answers EResult 48 (TryAnotherCM) or 20 (ServiceUnavailable) is left
-  for another and the call is made again: at most three servers a call, two for the browser's sign-in
-  requests, which are retried once. A connection is opened when first needed and serves until it is closed
+  without a key, for the cell ID the logon names, or for 0 when a call needs no account. One is taken
+  at random, over `wss://<endpoint>/cmsocket/`, and asked one call at a time, each after its interval. A
+  server that can't be reached, closes the connection, stays silent for 10 s, sends what can't be read,
+  or answers EResult 48 (TryAnotherCM) or 20 (ServiceUnavailable) is left for another and the call is
+  made again: at most three servers a call, two for the browser's sign-in requests, which are retried
+  once. A connection is opened when first needed and serves until it is closed
   or lost. Closing it is final: the calls under way fail, so none begins a session nobody would end.
   Logged on, it sends the heartbeat Steam asks for, and logs off before it closes. Two logons are at
   least 10 s apart, as ArchiSteamFarm's are. It sends nothing else: no online status and no game.

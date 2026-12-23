@@ -80,7 +80,7 @@ def test_run_write_renews_the_sign_in_then_tells_what_it_did(
 ) -> None:
     """The apps come first, then what fetching the list found, as a sync tells it."""
     auth = Auth()
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
     steam = FakeSteam(auth=auth, token=ACCESS, wishlist=[])
     progress = Recorder()
 
@@ -156,7 +156,7 @@ def test_run_write_says_to_sign_in_again_when_steam_ended_the_sign_in(
     """A sign-in Steam refuses to log on writes nothing, and is told to sign in again."""
     auth = Auth()
     auth.logon_eresult = 26
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
     steam = FakeSteam(auth=auth, wishlist=[])
 
     outcome = ran(home, store, steam)
