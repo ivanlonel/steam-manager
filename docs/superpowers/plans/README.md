@@ -324,6 +324,21 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
+### Steam client sign-in, part B
+
+- `Forgot an earlier version's sign-in, which Steam still accepts: …` is also said of one that expired,
+  was removed at Steam or can't be read. "which Steam may still accept" would always be true.
+- `Steam refused the logon (EResult 84)` gives a sync's reader no next step, where a sign-in refused with
+  the same result says to try again later.
+- `profile remove --help`, the Profile page and `docs/usage/web.md` leave the machine ID out of what a
+  removal forgets; `docs/usage/profiles.md` names it.
+- `access_token`'s docstring says that a sign-in never renewed ends after about seven months. That was the
+  mobile app's; how long a client's lasts, the live check shows.
+- A removal that forgets an earlier version's sign-in and then fails, as at a locked credential store, doesn't
+  say what that leaves at Steam, and the next try finds nothing to name.
+- In the browser, that line is lost too when the first sign-in fails and `web` restarts before the next.
+  Saying it beside the QR code, as the command does, would lose nothing and remember nothing.
+
 ### Cloud copies, part 3
 
 PR A (#117):

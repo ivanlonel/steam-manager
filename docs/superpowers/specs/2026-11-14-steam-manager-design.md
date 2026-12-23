@@ -343,8 +343,9 @@ what only that can show.
   Steam refuses the logon, or the renewal, with 5 (InvalidPassword), 15 (AccessDenied), 26
   (Revoked), 27 (Expired) or 121 (InvalidSignature). Any other refusal, such as 84
   (RateLimitExceeded), is an error that keeps it: `Steam refused the logon (EResult <n>)`.
-- **Tokens** are JWTs. A client's refresh token has `client` in its audience; the mobile app's had
-  web, renew, derive and mobile, and lasted about 210 days. How long a client's lasts is *to
+- **Tokens** are JWTs. A client's refresh token has `client` in its audience, says
+  node-steam-session's documentation; the mobile app's had
+  web, renew, derive and mobile, and lasted about 210 days. That audience, and how long a client's lasts, are *to
   check*. An access token lasts a day. `GenerateAccessTokenForApp` (`refresh_token`, `steamid`,
   `renewal_type`) answers a new one, and since 2025-04-30 a client gets it only over a connection
   it is logged on to (DoctorMcKay/node-steam-session).
