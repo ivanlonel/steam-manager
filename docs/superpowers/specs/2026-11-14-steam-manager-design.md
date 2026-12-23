@@ -797,8 +797,9 @@ The builder's calls for part 4 (2026-12-14):
   `can't open the new profile: <reason>` (milestone 3, part 5).
 - Removing (`POST /p/<steamid>/remove`) runs `profile remove`'s work after the page asks
   `Remove <folder>, its archive, its database and its tracking statuses, custom lists and write log?`:
-  it signs out, forgets both keys and deletes the folder, forgets the profile's last run, then
-  answers `{"go": "/profiles", "message": "Removed <folder>."}`, the command's line. The server
+  it signs out, forgets all the credential store keeps for the profile and deletes the folder,
+  forgets the profile's last run, then answers
+  `{"go": "/profiles", "message": "Removed <folder>."}`, the command's line. The server
   first stops serving the profile, under the settings' lock, so a save under way ends first and one
   sent later finds no profile (404); Steam's answer to the sign-out keeps no other profile's save
   waiting (milestone 4, part 1). It then closes its connections, which on Windows would hold its
@@ -1535,8 +1536,7 @@ The builder's calls:
   command exits 1, saying so and pointing at the account's
   authorized devices: a working sign-in never ends up out of reach, but for the rare losses of a
   replaced token that *Keeping it* and *Transport* name. `profile remove` signs out first,
-  forgets the profile's Twitch app (milestone 2, part 4) and IsThereAnyDeal key (part 5) in the
-  same step, and keeps the profile
+  forgets all the credential store keeps for the profile in the same step, and keeps the profile
   when either fails, except on a system with no credential store. `profile show`
   ends with `Signed in: until <UTC time>`, `Signed in: no`, `Signed in: no, the pasted token expired at <UTC time>`, `Signed in: no, an earlier version's sign-in is no longer used: sign in again`, or `Signed in: unknown, <why>` when the store failed. Just before that line, it says
   `IGDB: on`, `IGDB: off` or `IGDB: unknown, <why>` (milestone 2, part 4), then

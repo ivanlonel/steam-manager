@@ -370,11 +370,10 @@ it changes what `profile add` set and keeps the keys:
   error asking for one.
 
 - **Remove** removes the profile as `steam-manager profile remove` does, after asking: it signs
-  the profile out, forgets its Twitch app, IsThereAnyDeal key, Notion token and Google service account's key, and
-  deletes its folder, archive,
-  database, tracking statuses, custom lists and write log included. When another program holds one of its
-  files, the profile is kept, served as before, still signed in and with its keys, and the page
-  says what to close. Once removed, **Profiles** opens and says which folder went. While the
+  the profile out, forgets all that the system's credential store keeps for it, its keys and tokens
+  included, and deletes its folder, archive, database, tracking statuses, custom lists and write log
+  included. When another program holds one of its files, the profile is kept, served as before, still
+  signed in and with its keys, and the page says what to close. Once removed, **Profiles** opens and says which folder went. While the
   profile's sync runs, it is refused: wait for the run to end, or stop it.
 
 A key or secret goes to the credential store alone: no answer or page shows it once sent. A sync that runs meanwhile goes on with the keys and settings it

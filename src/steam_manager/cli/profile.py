@@ -130,8 +130,8 @@ class _Profiles:
         """
         Remove a profile, its archive and its database, the user's own data in it.
 
-        It signs the profile out first, and forgets its Twitch app, its IsThereAnyDeal key, its
-        Notion token and its Google service account's key.
+        It signs the profile out first, and forgets all that the system's credential store keeps
+        for it, its keys and tokens included.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :param yes: Remove it without asking.

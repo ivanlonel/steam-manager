@@ -332,8 +332,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   was removed at Steam or can't be read. "which Steam may still accept" would always be true.
 - `Steam refused the logon (EResult 84)` gives a sync's reader no next step, where a sign-in refused with
   the same result says to try again later.
-- `profile remove --help`, the Profile page and `docs/usage/web.md` leave the machine ID out of what a
-  removal forgets; `docs/usage/profiles.md` names it.
 - `access_token`'s docstring says that a sign-in never renewed ends after about seven months. That was the
   mobile app's; how long a client's lasts, the live check shows.
 - A removal that forgets an earlier version's sign-in and then fails, as at a locked credential store, doesn't
