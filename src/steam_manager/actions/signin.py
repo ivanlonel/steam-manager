@@ -5,8 +5,14 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 from urllib.parse import unquote
 
-from steam_manager.credentials import DamagedSignInError, check_token, forget, machine_id, recall
-from steam_manager.steam.client import Logon
+from steam_manager.credentials import (
+    DamagedSignInError,
+    check_token,
+    forget,
+    kept_logon,
+    machine_id,
+    recall,
+)
 from steam_manager.steam.signin import Guard, SignInError, revoke, token_claims
 from steam_manager.transport import FetchError
 
@@ -15,6 +21,7 @@ if TYPE_CHECKING:
 
     from steam_manager.actions.context import Context
     from steam_manager.credentials import Credentials
+    from steam_manager.steam.client import Logon
     from steam_manager.steam.signin import PasswordChallenge
     from steam_manager.transport import Transport
 
@@ -105,7 +112,7 @@ async def sign_out(context: Context, steamid: int) -> str:
         forget(store, steamid)
         return LEFT_BEHIND
     if sign_in.renewable:
-        logon = Logon(steamid, sign_in.token, machine_id(store, steamid))
+        logon = kept_logon(store, steamid, sign_in)
         async with context.connect() as transport:
             try:
                 await revoke(transport, logon)

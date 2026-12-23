@@ -18,7 +18,7 @@ from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
 from steam_manager.steam.account import private_apps
 from steam_manager.steam.client import Logon
-from steam_manager.steam.signin import SignInError, renew_access, revoke, token_claims
+from steam_manager.steam.signin import Renewal, SignInError, renew_access, revoke, token_claims
 from steam_manager.transport import FetchError, RequestFailedError
 
 if TYPE_CHECKING:
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ACCESS_SERVICE",
+    "CELL_SERVICE",
     "GOOGLE_SERVICE",
     "IGDB_SERVICE",
     "ITAD_SERVICE",
@@ -53,6 +54,7 @@ __all__ = [
     "forget_notion_token",
     "forget_twitch_app",
     "keep",
+    "kept_logon",
     "machine_id",
     "recall",
     "recall_google_key",
@@ -70,6 +72,8 @@ SERVICE: Final = "steam-manager"
 """The service every sign-in belongs to; its user name is the profile's SteamID64."""
 MACHINE_SERVICE: Final = "steam-manager-machine"
 """The service every machine ID belongs to; its user name is the profile's SteamID64."""
+CELL_SERVICE: Final = "steam-manager-cell"
+"""The service every cell ID belongs to; its user name is the profile's SteamID64."""
 ACCESS_SERVICE: Final = "steam-manager-access"
 """The service every kept access token belongs to; its user name is the profile's SteamID64."""
 IGDB_SERVICE: Final = "steam-manager-igdb"
@@ -82,6 +86,7 @@ GOOGLE_SERVICE: Final = "steam-manager-google"
 """The service each service account's key belongs to, in parts named ``<SteamID64>:<number>``."""
 _ACCESS: Final = "an access token"
 _MACHINE_ID: Final = "a machine ID"
+_CELL_ID: Final = "a cell ID"
 _TWITCH_APP: Final = "a Twitch app"
 _ITAD_KEY: Final = "an IsThereAnyDeal key"
 _NOTION: Final = "a Notion token"
@@ -195,18 +200,21 @@ class SignIn:
     """A refresh token from a QR or password sign-in, or a pasted access token."""
     renewable: bool
     """Whether the token is a refresh token, which buys access tokens until it expires."""
+    account_name: str = field(default="", repr=False)
+    """The name the account signs in with, which its logons send; empty for a pasted token."""
 
     @property
     def old(self) -> bool:
         """
         Whether an earlier version made it, as the mobile app, or it isn't a token at all.
 
-        Such a sign-in is never sent to Steam again.
+        One without the account's name is an earlier version's too. Such a sign-in is never sent
+        to Steam again.
         """
         if not self.renewable:
             return False
         try:
-            return "client" not in token_claims(self.token).audience
+            return not self.account_name or "client" not in token_claims(self.token).audience
         except SignInError:
             return True
 
@@ -262,7 +270,13 @@ def remember(store: Credentials, steamid: int, sign_in: SignIn) -> None:
     :raise CredentialStoreError: When the store is missing or failed.
     """
     _forget(store, ACCESS_SERVICE, steamid, "a sign-in")
-    entry = json.dumps({"token": sign_in.token, "renewable": sign_in.renewable})
+    entry = json.dumps(
+        {
+            "token": sign_in.token,
+            "renewable": sign_in.renewable,
+            "account_name": sign_in.account_name,
+        }
+    )
     _using(lambda: store.set_password(SERVICE, str(steamid), entry))
 
 
@@ -282,11 +296,14 @@ def recall(store: Credentials, steamid: int) -> SignIn | None:
     try:
         kept = json.loads(entry)
         token, renewable = kept["token"], kept["renewable"]
+        account_name = kept.get("account_name", "")  # an earlier version kept none
     except ValueError, TypeError, KeyError:
         raise DamagedSignInError(steamid) from None
     if not (isinstance(token, str) and isinstance(renewable, bool)):
         raise DamagedSignInError(steamid)
-    return SignIn(token, renewable=renewable)
+    if not isinstance(account_name, str):
+        raise DamagedSignInError(steamid)
+    return SignIn(token, renewable=renewable, account_name=account_name)
 
 
 def forget(store: Credentials, steamid: int) -> bool:
@@ -323,14 +340,46 @@ def machine_id(store: Credentials, steamid: int) -> str:
 
 def forget_machine_id(store: Credentials, steamid: int) -> bool:
     """
-    Forget a profile's machine ID, as its removal does.
+    Forget a profile's machine ID, and the cell ID kept beside it, as its removal does.
 
     :param store: The credential store.
     :param steamid: The profile's SteamID64.
-    :return: Whether it had one.
+    :return: Whether it had a machine ID.
     :raise CredentialStoreError: When the store is missing or failed.
     """
+    _forget(store, CELL_SERVICE, steamid, _CELL_ID)
     return _forget(store, MACHINE_SERVICE, steamid, _MACHINE_ID)
+
+
+def _cell_id(store: Credentials, steamid: int) -> int:
+    """
+    Read the cell ID Steam last gave a profile's logon.
+
+    :param store: The credential store.
+    :param steamid: The profile's SteamID64.
+    :return: The cell ID; 0 before Steam gave one, or when the entry isn't one a logon can name.
+    """
+    kept = _using(lambda: store.get_password(CELL_SERVICE, str(steamid)), _CELL_ID) or ""
+    return int(kept) if kept.isdecimal() and int(kept) < 2**32 else 0  # a uint32
+
+
+def kept_logon(store: Credentials, steamid: int, sign_in: SignIn) -> Logon:
+    """
+    Make the logon of a profile's sign-in, from this computer as Steam last saw it.
+
+    :param store: The credential store, which keeps the machine ID and the cell ID.
+    :param steamid: The profile's SteamID64.
+    :param sign_in: The profile's sign-in.
+    :return: The logon.
+    :raise CredentialStoreError: When the store is missing or failed.
+    """
+    return Logon(
+        steamid,
+        sign_in.token,
+        machine_id(store, steamid),
+        sign_in.account_name,
+        _cell_id(store, steamid),
+    )
 
 
 def remember_twitch_app(store: Credentials, steamid: int, app: TwitchApp) -> None:
@@ -560,7 +609,8 @@ async def keep(
     try:
         # ponytail: no lock, so a command that writes between this read and the write is undone.
         if replaces is None or recall(store, logon.steamid) == replaces:
-            remember(store, logon.steamid, SignIn(logon.refresh_token, renewable=True))
+            sign_in = SignIn(logon.refresh_token, renewable=True, account_name=logon.account_name)
+            remember(store, logon.steamid, sign_in)
             return True
     except CredentialStoreError as error:
         failure = error
@@ -597,18 +647,23 @@ def check_token(token: str, steamid: int, *, now: datetime) -> None:
         raise SignInError(message)
 
 
-def _keep_access(store: Credentials, steamid: int, token: str, sign_in: SignIn) -> None:
+def _keep_renewal(store: Credentials, steamid: int, renewal: Renewal, sign_in: SignIn) -> None:
     """
-    Keep the access token a renewal gave, for the day it lasts. One not kept serves its run alone.
+    Keep a renewal's cell ID, for the next logon, and its access token, for the day it lasts.
+
+    An access token not kept serves its run alone.
 
     :param store: The credential store.
     :param steamid: The profile's SteamID64.
-    :param token: The access token.
-    :param sign_in: The sign-in that gave it. Once the store holds another, or none, a command
-        signed the profile in again, or out, and the token isn't kept.
+    :param renewal: The renewal.
+    :param sign_in: The sign-in it renewed. Once the store holds another, or none, a command
+        signed the profile in again, or out, and nothing is kept.
     """
+    cell_id, token = str(renewal.cell_id), renewal.access_token
     try:
         if recall(store, steamid) == sign_in:
+            # The cell ID first: Windows' store can refuse a long token, not a number.
+            _using(lambda: store.set_password(CELL_SERVICE, str(steamid), cell_id), _CELL_ID)
             _using(lambda: store.set_password(ACCESS_SERVICE, str(steamid), token), _ACCESS)
     except CredentialStoreError as error:
         _LOGGER.warning(
@@ -681,15 +736,13 @@ async def access_token(
         kept = await _kept_access(transport, store, steamid, now=now)
         if kept is not None:
             return kept
-        logon = Logon(steamid, sign_in.token, machine_id(store, steamid))
+        logon = kept_logon(store, steamid, sign_in)
         with renewing():
             renewal = await renew_access(transport, logon, replace=True)
-            new = renewal.refresh_token
-            if new is None or await keep(
-                transport, store, replace(logon, refresh_token=new), replaces=sign_in
-            ):
-                current = SignIn(new or sign_in.token, renewable=True)
-                _keep_access(store, steamid, renewal.access_token, current)
+            new = renewal.refresh_token or sign_in.token
+            logon = replace(logon, refresh_token=new, cell_id=renewal.cell_id)
+            if new == sign_in.token or await keep(transport, store, logon, replaces=sign_in):
+                _keep_renewal(store, steamid, renewal, replace(sign_in, token=new))
                 return renewal.access_token
         # Another command signed the profile out, or in again, meanwhile: look again.
     if sign_in is None:

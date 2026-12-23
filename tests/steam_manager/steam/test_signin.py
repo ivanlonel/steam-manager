@@ -48,7 +48,9 @@ REPLACEMENT: Final = fake_token(
 """The refresh token Steam puts in the place of :data:`REFRESH`."""
 ACCESS: Final = fake_token(STEAMID, datetime(2026, 12, 2, tzinfo=UTC), audience=("client", "web"))
 """An access token."""
-LOGON: Final = Logon(STEAMID, REFRESH, "this computer")
+NAME: Final = "secret-name"
+"""The name the account signs in with."""
+LOGON: Final = Logon(STEAMID, REFRESH, "this computer", NAME)
 """The sign-in to renew or end, on this computer."""
 CHALLENGE: Final = QrChallenge(
     client_id=1000000000000000001,
@@ -91,7 +93,9 @@ BEGUN_PASSWORD: Final = pb.CAuthentication_BeginAuthSessionViaCredentials_Respon
     steamid=STEAMID,
 )
 """How Steam begins a password sign-in."""
-APPROVED: Final = pb.CAuthentication_PollAuthSessionStatus_Response(refresh_token=REFRESH)
+APPROVED: Final = pb.CAuthentication_PollAuthSessionStatus_Response(
+    refresh_token=REFRESH, account_name=NAME
+)
 """What a poll brings once the sign-in is approved."""
 RENEWED: Final = pb.CAuthentication_AccessToken_GenerateForApp_Response(access_token=ACCESS)
 """What a renewal brings."""
@@ -336,14 +340,15 @@ def test_another_refusal_of_a_code_raises(eresult: int) -> None:
         submitted(eresult)
 
 
-def test_poll_password_returns_the_refresh_token_once_approved() -> None:
-    """Polls ask about the password sign-in, bringing nothing, then the refresh token."""
+def test_poll_password_returns_the_refresh_token_and_the_name_once_approved() -> None:
+    """Polls ask about the password sign-in, bringing nothing, then what its approval gives."""
     servers = FakeCM(replying((b"", 1), (APPROVED, 1)))
 
-    async def poll_twice(client: SteamClient) -> list[str | None]:
+    async def poll_twice(client: SteamClient) -> list[Approval]:
         return [await poll_password(client, PASSWORD_CHALLENGE) for _ in range(2)]
 
-    assert signing_in(servers, poll_twice) == [None, REFRESH]
+    approved = Approval(refresh_token=REFRESH, account_name=NAME)
+    assert signing_in(servers, poll_twice) == [Approval(), approved]
     name, body = servers.calls[0]
     assert name == "Authentication.PollAuthSessionStatus#1"
     kind = pb.CAuthentication_PollAuthSessionStatus_Request
@@ -434,14 +439,14 @@ def test_poll_returns_the_new_code_when_steam_renews_it() -> None:
         url="https://s.team/q/1/1000000000000000002",
         interval=5.0,
     )
-    assert approval.refresh_token is None
+    assert not approval.refresh_token
 
 
-def test_poll_returns_the_refresh_token_once_approved() -> None:
-    """An approved sign-in gives the refresh token."""
+def test_poll_returns_the_refresh_token_and_the_name_once_approved() -> None:
+    """An approved sign-in gives the refresh token, and the name its account signs in with."""
     approval = signing_in(FakeCM(answering(APPROVED)), lambda client: poll_qr(client, CHALLENGE))
 
-    assert approval == Approval(refresh_token=REFRESH)
+    assert approval == Approval(refresh_token=REFRESH, account_name=NAME)
 
 
 def test_poll_raises_when_the_session_is_over() -> None:
@@ -478,6 +483,15 @@ def test_renew_access_returns_the_refresh_token_that_replaces_it() -> None:
     assert renewal == Renewal(ACCESS, REPLACEMENT)
     kind = pb.CAuthentication_AccessToken_GenerateForApp_Request
     assert kind.FromString(servers.calls[0][1]).renewal_type == 1
+
+
+def test_renew_access_returns_the_cell_id_its_logon_was_answered_with() -> None:
+    """A renewal says which cell ID Steam gave, for the next logon to name."""
+    servers = FakeCM(welcoming(answering(RENEWED), cell_id=31))
+
+    renewal = asyncio.run(renew_access(servers.transport(), LOGON))
+
+    assert renewal == Renewal(ACCESS, cell_id=31)
 
 
 def test_a_replacement_steam_doesnt_give_is_none() -> None:
@@ -606,14 +620,37 @@ def test_text_that_isnt_a_token_raises_without_echoing_it(text: str) -> None:
     assert "secret" not in str(caught.value)
 
 
-def test_repr_never_shows_a_token() -> None:
-    """A token or a request id, which polls for one, never shows in a repr."""
+@pytest.mark.parametrize(
+    "poll",
+    [
+        lambda client: poll_qr(client, CHALLENGE),
+        lambda client: poll_password(client, PASSWORD_CHALLENGE),
+    ],
+    ids=["qr", "password"],
+)
+def test_an_approval_that_names_no_account_is_refused(
+    poll: Callable[[SteamClient], Awaitable[Approval]],
+) -> None:
+    """Every logon names its account: without the name, a sign-in is neither used nor ended."""
+    nameless = pb.CAuthentication_PollAuthSessionStatus_Response(refresh_token=REFRESH)
+
+    with pytest.raises(SignInError) as caught:
+        signing_in(FakeCM(answering(nameless)), poll)
+
+    assert str(caught.value) == (
+        "Steam approved the sign-in without naming its account, so it can't be used: remove "
+        "steam-manager from the account's authorized devices on Steam"
+    )
+
+
+def test_repr_never_shows_a_token_or_a_name() -> None:
+    """A token, a request id, which polls for one, or an account's name never shows in a repr."""
     shown = (
-        repr(Approval(refresh_token=REFRESH))
+        repr(Approval(refresh_token=REFRESH, account_name=NAME))
         + repr(CHALLENGE)
         + repr(Renewal(ACCESS, REPLACEMENT))
         + repr(PASSWORD_CHALLENGE)
     )
 
-    assert not [token for token in (REFRESH, ACCESS, REPLACEMENT) if token in shown]
+    assert not [secret for secret in (REFRESH, ACCESS, REPLACEMENT, NAME) if secret in shown]
     assert "request'" not in shown

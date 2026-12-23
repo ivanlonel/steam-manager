@@ -111,10 +111,12 @@ class PasswordChallenge:
 
 @dataclass(frozen=True, slots=True)
 class Approval:
-    """What one poll brought: nothing yet, a renewed code, or the refresh token."""
+    """What one poll brought: nothing yet, a renewed code, or what an approval gives."""
 
-    refresh_token: str | None = field(default=None, repr=False)
-    """The refresh token, once the sign-in is approved."""
+    refresh_token: str = field(default="", repr=False)
+    """The refresh token, once the sign-in is approved; empty until then."""
+    account_name: str = field(default="", repr=False)
+    """The name the account signs in with, which comes with the refresh token."""
     challenge: QrChallenge | None = None
     """The challenge to show and poll from now on, when Steam renewed the code."""
 
@@ -127,6 +129,8 @@ class Renewal:
     """The access token, which lasts a day."""
     refresh_token: str | None = field(default=None, repr=False)
     """The refresh token that replaces the one sent, when Steam gave one."""
+    cell_id: int = 0
+    """The cell ID its logon was answered with, for the next one to name."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,7 +201,8 @@ async def _poll(
     :param client: The connection.
     :param challenge: The sign-in.
     :return: What Steam answered.
-    :raise SignInError: When Steam ended the sign-in: declined, or not approved in time.
+    :raise SignInError: When Steam ended the sign-in: declined, or not approved in time; or when
+        it doesn't name the account that approved.
     """
     reply = await client.call(
         f"{AUTH}.PollAuthSessionStatus",
@@ -210,6 +215,13 @@ async def _poll(
     if reply.eresult != OK:
         message = "the sign-in wasn't approved in time"
         raise SignInError(message)
+    if reply.body.refresh_token and not reply.body.account_name:
+        # Every logon names its account, the one that would end this sign-in too.
+        message = (
+            "Steam approved the sign-in without naming its account, so it can't be used: remove "
+            "steam-manager from the account's authorized devices on Steam"
+        )
+        raise SignInError(message)
     return reply.body
 
 
@@ -220,7 +232,8 @@ async def poll_qr(client: SteamClient, challenge: QrChallenge) -> Approval:
     :param client: The connection.
     :param challenge: The sign-in, as begun or as last renewed.
     :return: What the poll brought.
-    :raise SignInError: When Steam ended the sign-in: declined, or not approved in time.
+    :raise SignInError: When Steam ended the sign-in: declined, or not approved in time; or when
+        it doesn't name the account that approved.
     """
     brought = await _poll(client, challenge)
     renewed = None
@@ -231,7 +244,11 @@ async def poll_qr(client: SteamClient, challenge: QrChallenge) -> Approval:
             url=brought.new_challenge_url,
             interval=challenge.interval,
         )
-    return Approval(refresh_token=brought.refresh_token or None, challenge=renewed)
+    return Approval(
+        refresh_token=brought.refresh_token,
+        account_name=brought.account_name,
+        challenge=renewed,
+    )
 
 
 def _encrypted(password: str, modulus: str, exponent: str) -> str:
@@ -341,16 +358,18 @@ async def submit_code(
     raise SignInError(message)
 
 
-async def poll_password(client: SteamClient, challenge: PasswordChallenge) -> str | None:
+async def poll_password(client: SteamClient, challenge: PasswordChallenge) -> Approval:
     """
     Ask once, after the challenge's interval, whether Steam Guard confirmed a password sign-in.
 
     :param client: The connection.
     :param challenge: The sign-in.
-    :return: The refresh token, or ``None`` while it waits.
-    :raise SignInError: When Steam ended the sign-in: declined, or not confirmed in time.
+    :return: What the poll brought.
+    :raise SignInError: When Steam ended the sign-in: declined, or not confirmed in time; or when
+        it doesn't name the account.
     """
-    return (await _poll(client, challenge)).refresh_token or None
+    brought = await _poll(client, challenge)
+    return Approval(refresh_token=brought.refresh_token, account_name=brought.account_name)
 
 
 async def renew_access(transport: Transport, logon: Logon, *, replace: bool = False) -> Renewal:
@@ -365,7 +384,7 @@ async def renew_access(transport: Transport, logon: Logon, *, replace: bool = Fa
     :param transport: Reaches Steam.
     :param logon: The sign-in, on this computer.
     :param replace: Whether Steam may replace the refresh token; else it stays as it is.
-    :return: The access token, and the new refresh token when Steam gave one.
+    :return: The access token, the new refresh token when Steam gave one, and the cell ID.
     :raise SignInError: When Steam no longer accepts the sign-in: it expired or was revoked.
     :raise LogonRefusedError: When Steam refuses to log on for another reason, such as too many
         attempts. The sign-in may still be good.
@@ -397,7 +416,7 @@ async def renew_access(transport: Transport, logon: Logon, *, replace: bool = Fa
         raise RequestFailedError(
             method="CALL", endpoint=method, status=None, reason=reason, attempts=1
         )
-    return Renewal(reply.body.access_token, reply.body.refresh_token or None)
+    return Renewal(reply.body.access_token, reply.body.refresh_token or None, client.cell_id)
 
 
 async def revoke(transport: Transport, logon: Logon) -> None:

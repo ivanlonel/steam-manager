@@ -71,10 +71,10 @@ Steam takes the approval: in the app, or by the link in an email. An account Ste
 confirms only by an approval is told where to approve, and the command waits for it.
 
 This sign-in renews itself as a QR code's does, and Steam lists **steam-manager** among the
-account's authorized devices. The name and the password are never kept, and never arguments of
-the command. The name must be the profile's account: another one is refused before any code is
-asked. The profile's earlier sign-in ends once Steam accepts the password, so a mistyped password
-leaves it as it was, and so does a Steam Guard confirmation steam-manager can't give.
+account's authorized devices. The password is never kept, and neither it nor the name is ever an
+argument of the command. The name must be the profile's account: another one is refused before any
+code is asked. The profile's earlier sign-in ends once Steam accepts the password, so a mistyped
+password leaves it as it was, and so does a Steam Guard confirmation steam-manager can't give.
 
 ## By pasting a token
 
@@ -125,14 +125,19 @@ hand, is reported as `the sign-in kept for <steamid> is damaged: run steam-manag
 
 ## What is kept
 
-The credential store holds up to three entries for a profile's sign-in, each under its SteamID64:
+The credential store holds up to four entries for a profile's sign-in, each under its SteamID64:
 
-- `steam-manager`: the sign-in, until it is replaced or signed out.
+- `steam-manager`: the sign-in, until it is replaced or signed out, and with it the name the account
+  signs in with. Steam gives that name once a sign-in is approved, and each logon sends it back;
+  steam-manager never shows it.
 - `steam-manager-access`: the token that reads the account, kept for the day it lasts so that a
   day's syncs log on to Steam once. It goes with the sign-in.
 - `steam-manager-machine`: the **machine ID**, random characters by which Steam tells this computer
   from the account's others. It stays after a sign-out, so that signing in again is the same
   computer's, and `profile remove` forgets it.
+- `steam-manager-cell`: the **cell ID**, Steam's number for the area this computer connects from.
+  Steam gives it at each logon, and the next one sends it back. It stays and goes as the machine ID
+  does.
 
 ## Without a credential store
 

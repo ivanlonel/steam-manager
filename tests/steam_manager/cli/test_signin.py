@@ -39,8 +39,12 @@ URL: Final = CODE_URL.format(FIRST_CLIENT)
 """What a QR sign-in's first code holds."""
 RENEWED: Final = CODE_URL.format(FIRST_CLIENT + 1)
 """What the code Steam renews it to holds."""
-EARLIER: Final = fake_token(GABEN, NOW + timedelta(days=100), audience=CLIENT)
-"""The refresh token of the sign-in a profile had, when it has one."""
+EARLIER: Final = SignIn(
+    fake_token(GABEN, NOW + timedelta(days=100), audience=CLIENT),
+    renewable=True,
+    account_name="secret-name",
+)
+"""The sign-in a profile had, when it has one."""
 OLD: Final = fake_token(GABEN, NOW + timedelta(days=100), audience=MOBILE)
 """The refresh token of a sign-in an earlier version made."""
 SIGNED_IN: Final = "Signed in; the sign-in is kept in the system's credential store."
@@ -160,7 +164,7 @@ def test_a_renewed_code_is_printed_after_the_old_one_elsewhere() -> None:
 def test_signin_shows_a_qr_code_and_keeps_the_refresh_token(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The code is scanned and approved, and the refresh token is kept, renewable."""
+    """The code is scanned and approved; the refresh token and the account's name are kept."""
     add_profile(home)
     auth = Auth()
 
@@ -172,7 +176,7 @@ def test_signin_shows_a_qr_code_and_keeps_the_refresh_token(
     )
     assert all(line in out for line in code_lines(URL))
     assert out.endswith(f"{SIGNED_IN}\n")
-    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+    assert recall(store, GABEN) == auth.sign_in
 
 
 def test_signin_redraws_a_new_code(
@@ -193,12 +197,12 @@ def test_signin_again_ends_the_previous_sign_in(run: Run, home: Path, store: Mem
     """A new sign-in replaces the last one, revoked first, not left working unreachable."""
     add_profile(home)
     auth = Auth()
-    remember(store, GABEN, SignIn(EARLIER, renewable=True))
+    remember(store, GABEN, EARLIER)
 
     assert run("signin", steam=FakeSteam(auth=auth)) == 0
 
-    assert auth.revoked == [EARLIER]
-    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+    assert auth.revoked == [EARLIER.token]
+    assert recall(store, GABEN) == auth.sign_in
 
 
 def test_signin_says_that_the_previous_sign_in_is_the_one_kept(
@@ -208,7 +212,7 @@ def test_signin_says_that_the_previous_sign_in_is_the_one_kept(
     add_profile(home)
     auth = Auth()
     auth.logon_eresult = 84
-    remember(store, GABEN, SignIn(EARLIER, renewable=True))
+    remember(store, GABEN, EARLIER)
 
     assert run("signin", steam=FakeSteam(auth=auth)) == 1
 
@@ -216,7 +220,7 @@ def test_signin_says_that_the_previous_sign_in_is_the_one_kept(
         "error: Steam refused the logon (EResult 84), so the profile's sign-in is still kept: try "
         "again later, or remove steam-manager from the account's authorized devices on Steam\n"
     )
-    assert recall(store, GABEN) == SignIn(EARLIER, renewable=True)
+    assert recall(store, GABEN) == EARLIER
 
 
 @pytest.mark.parametrize("how", [(), ("--password",), ("--token",)])
@@ -264,7 +268,7 @@ def test_signin_token_keeps_a_sign_in_when_the_new_token_is_refused(
 ) -> None:
     """A mistyped token changes nothing: the old sign-in is ended only for a good one."""
     add_profile(home)
-    kept = SignIn(Auth().refresh, renewable=True)
+    kept = Auth().sign_in
     remember(store, GABEN, kept)
 
     assert run("signin", "--token", typed="secret-not-a-token") == 1
@@ -286,6 +290,7 @@ def test_signin_refuses_another_account(
         "nothing was kept\n"
     )
     assert recall(store, GABEN) is None
+    assert auth.named == [(auth.account_name, 0)]  # its own name, not the profile's
     assert auth.revoked == [auth.refresh]
 
 
@@ -446,10 +451,14 @@ def test_signin_password_keeps_the_refresh_token(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The account name, the password and the mobile app's code give a renewable sign-in."""
+    """
+    The account name, the password and the mobile app's code give a renewable sign-in.
+
+    It keeps the name as Steam gives it, not as it was typed.
+    """
     add_profile(home)
     auth = Auth()
-    typing(monkeypatch, "secret-name\nBCDFG\n")
+    typing(monkeypatch, "SECRET-NAME\nBCDFG\n")
 
     assert run("signin", "--password", steam=FakeSteam(auth=auth), typed=TYPED) == 0
 
@@ -457,7 +466,7 @@ def test_signin_password_keeps_the_refresh_token(
     assert out.startswith(f"Steam account name: {OR_APPROVED}")
     assert out.endswith(f"{SIGNED_IN}\n")
     assert auth.codes == ["BCDFG"]
-    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+    assert recall(store, GABEN) == auth.sign_in
 
 
 def test_signin_password_ends_the_earlier_sign_in_once_the_password_is_accepted(
@@ -466,16 +475,16 @@ def test_signin_password_ends_the_earlier_sign_in_once_the_password_is_accepted(
     """The profile's earlier sign-in is revoked after Steam accepts the password, not before."""
     add_profile(home)
     auth = Auth()
-    remember(store, GABEN, SignIn(EARLIER, renewable=True))
+    remember(store, GABEN, EARLIER)
     steam = FakeSteam(auth=auth)
     typing(monkeypatch, "secret-name\nBCDFG\n")
 
     assert run("signin", "--password", steam=steam, typed=TYPED) == 0
 
     methods = asked(steam)
-    assert auth.revoked == [EARLIER]
+    assert auth.revoked == [EARLIER.token]
     assert methods.index("BeginAuthSessionViaCredentials") < methods.index("RevokeToken")
-    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+    assert recall(store, GABEN) == auth.sign_in
 
 
 def test_a_refused_password_keeps_the_earlier_sign_in(
@@ -489,8 +498,7 @@ def test_a_refused_password_keeps_the_earlier_sign_in(
     add_profile(home)
     auth = Auth()
     auth.begin_eresult = 5
-    kept = SignIn(EARLIER, renewable=True)
-    remember(store, GABEN, kept)
+    remember(store, GABEN, EARLIER)
     typing(monkeypatch, "secret-name\nBCDFG\n")
 
     assert run("signin", "--password", steam=FakeSteam(auth=auth), typed=TYPED) == 1
@@ -498,7 +506,7 @@ def test_a_refused_password_keeps_the_earlier_sign_in(
     assert capsys.readouterr().err == (
         "error: Steam refused the account name or password (EResult 5)\n"
     )
-    assert recall(store, GABEN) == kept
+    assert recall(store, GABEN) == EARLIER
     assert (auth.codes, auth.revoked) == ([], [])
 
 
@@ -512,8 +520,7 @@ def test_another_accounts_name_is_refused_before_any_code(
     """The name of another account is refused before Steam Guard: no sign-in exists to end."""
     add_profile(home)
     auth = Auth(account=OTHER)
-    kept = SignIn(EARLIER, renewable=True)
-    remember(store, GABEN, kept)
+    remember(store, GABEN, EARLIER)
     typing(monkeypatch, "secret-name\nBCDFG\n")
 
     assert run("signin", "--password", steam=FakeSteam(auth=auth), typed=TYPED) == 1
@@ -522,7 +529,7 @@ def test_another_accounts_name_is_refused_before_any_code(
         f"error: the account name is account {OTHER}'s, not this profile's {GABEN}: "
         "nothing was kept\n"
     )
-    assert recall(store, GABEN) == kept
+    assert recall(store, GABEN) == EARLIER
     assert (auth.codes, auth.revoked) == ([], [])
 
 
@@ -542,7 +549,7 @@ def test_a_wrong_code_is_asked_for_again(
 
     assert auth.codes == ["WRONG", "BCDFG"]
     assert "Steam refused that code; try again.\n" in capsys.readouterr().out
-    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+    assert recall(store, GABEN) == auth.sign_in
 
 
 def test_no_code_ends_the_sign_in(
@@ -609,7 +616,7 @@ def test_enter_once_approved_in_the_app_waits_for_the_approval(
 
     assert OR_APPROVED in capsys.readouterr().out
     assert not auth.codes
-    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+    assert recall(store, GABEN) == auth.sign_in
 
 
 def test_a_code_prompt_says_where_an_approval_goes(
@@ -662,7 +669,7 @@ def test_an_approval_in_the_app_is_waited_for(
 
     assert "Approve the sign-in in the Steam Mobile App.\n" in capsys.readouterr().out
     assert not auth.codes
-    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+    assert recall(store, GABEN) == auth.sign_in
 
 
 def test_an_account_without_steam_guard_signs_in_at_once(
@@ -680,7 +687,7 @@ def test_an_account_without_steam_guard_signs_in_at_once(
     assert run("signin", "--password", steam=FakeSteam(auth=auth), typed=TYPED) == 0
 
     assert "Steam Guard" not in capsys.readouterr().out
-    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+    assert recall(store, GABEN) == auth.sign_in
 
 
 def test_no_confirmation_offered_says_so(
@@ -693,14 +700,14 @@ def test_no_confirmation_offered_says_so(
     """Steam offering no confirmation says so, and the earlier sign-in stays, neither ended."""
     add_profile(home)
     auth = Auth(confirmations=())
-    remember(store, GABEN, SignIn(EARLIER, renewable=True))
+    remember(store, GABEN, EARLIER)
     typing(monkeypatch, "secret-name\n")
 
     assert run("signin", "--password", steam=FakeSteam(auth=auth), typed=TYPED) == 1
 
     assert capsys.readouterr().err == "error: Steam offered no way to confirm the sign-in\n"
     assert not auth.revoked
-    assert recall(store, GABEN) == SignIn(EARLIER, renewable=True)
+    assert recall(store, GABEN) == EARLIER
 
 
 def test_the_earlier_sign_in_ends_before_the_first_code_is_asked(
@@ -709,7 +716,7 @@ def test_the_earlier_sign_in_ends_before_the_first_code_is_asked(
     """Once Steam accepts the password, the earlier sign-in ends before any code is asked for."""
     add_profile(home)
     auth = Auth()
-    remember(store, GABEN, SignIn(EARLIER, renewable=True))
+    remember(store, GABEN, EARLIER)
     answers = iter(["secret-name", "BCDFG"])
     revoked_by: list[list[str]] = []
 
@@ -721,7 +728,7 @@ def test_the_earlier_sign_in_ends_before_the_first_code_is_asked(
 
     assert run("signin", "--password", steam=FakeSteam(auth=auth), typed=TYPED) == 0
 
-    assert revoked_by == [[], [EARLIER]]
+    assert revoked_by == [[], [EARLIER.token]]
 
 
 def test_a_guard_it_cant_satisfy_is_named(
@@ -734,8 +741,7 @@ def test_a_guard_it_cant_satisfy_is_named(
     """A confirmation steam-manager can't give is named, and the earlier sign-in is kept."""
     add_profile(home)
     auth = Auth(confirmations=(6,))
-    kept = SignIn(EARLIER, renewable=True)
-    remember(store, GABEN, kept)
+    remember(store, GABEN, EARLIER)
     typing(monkeypatch, "secret-name\n")
 
     assert run("signin", "--password", steam=FakeSteam(auth=auth), typed=TYPED) == 1
@@ -743,7 +749,7 @@ def test_a_guard_it_cant_satisfy_is_named(
     assert capsys.readouterr().err == (
         "error: Steam asks for a confirmation steam-manager can't give (EAuthSessionGuardType 6)\n"
     )
-    assert recall(store, GABEN) == kept
+    assert recall(store, GABEN) == EARLIER
     assert not auth.revoked
 
 
@@ -794,7 +800,7 @@ def test_signout_forgets_and_revokes(
     """Signing out revokes the sign-in at Steam, then forgets it; twice is harmless."""
     add_profile(home)
     auth = Auth()
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
 
     assert run("signout", steam=FakeSteam(auth=auth)) == 0
     assert run("signout", steam=FakeSteam(auth=auth)) == 0
@@ -824,7 +830,7 @@ def test_signout_ends_the_token_a_sync_replaced(run: Run, home: Path, store: Mem
     add_profile(home)
     auth = Auth()
     auth.replacement = REPLACEMENT
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
 
     assert run("sync", "library", steam=FakeSteam(auth=auth, token=ACCESS)) == 0
     assert run("signout", steam=FakeSteam(auth=auth)) == 0
@@ -854,7 +860,7 @@ def test_signout_keeps_a_sign_in_steam_didnt_revoke(
     add_profile(home)
     auth = Auth()
     auth.revocation = 2
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
 
     assert run("signout", steam=FakeSteam(auth=auth)) == 1
 
@@ -863,7 +869,7 @@ def test_signout_keeps_a_sign_in_steam_didnt_revoke(
         "kept: try again later, or remove steam-manager from the account's authorized devices on "
         "Steam\n"
     )
-    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+    assert recall(store, GABEN) == auth.sign_in
 
 
 def test_signout_clears_a_damaged_sign_in(
@@ -889,7 +895,7 @@ def test_signin_replaces_a_damaged_sign_in(run: Run, home: Path, store: MemorySt
 
     assert run("signin", steam=FakeSteam(auth=auth)) == 0
 
-    assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
+    assert recall(store, GABEN) == auth.sign_in
 
 
 def test_another_account_whose_revocation_fails_is_named(
@@ -931,4 +937,5 @@ def test_a_store_that_fails_after_approval_ends_the_sign_in(
 
     error = f"error: the system's credential store failed (RuntimeError); {ending}\n"
     assert capsys.readouterr().err == error
+    assert auth.named == [(auth.account_name, 0)]
     assert auth.revoked == [auth.refresh]

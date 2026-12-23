@@ -1,8 +1,11 @@
 """Tests for keeping a profile's sign-in in the system's credential store."""
 
+# pylint: disable=too-many-lines  # tests mirror src one module to one, and credentials.py is one
+
 import asyncio
 import json
 import traceback
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, NoReturn, override
 
@@ -12,6 +15,7 @@ from keyring.backends.fail import Keyring as NoStore
 
 from steam_manager.credentials import (
     ACCESS_SERVICE,
+    CELL_SERVICE,
     GOOGLE_SERVICE,
     IGDB_SERVICE,
     ITAD_SERVICE,
@@ -72,6 +76,10 @@ TOKEN: Final = fake_token(STEAMID, NOW + timedelta(days=200), audience=CLIENT)
 """A token to keep."""
 NEWER: Final = fake_token(STEAMID, NOW + timedelta(days=210), audience=CLIENT)
 """The token of a sign-in made after :data:`TOKEN`'s."""
+NAME: Final = "secret-name"
+"""The name the profile's account signs in with."""
+KEPT: Final = SignIn(TOKEN, renewable=True, account_name=NAME)
+"""A sign-in to keep."""
 EVENING: Final = token_claims(ACCESS).expires - timedelta(hours=12)
 """Half a day after a renewal gave :data:`ACCESS`, which lasts a day."""
 
@@ -87,15 +95,24 @@ def no_requests(_request: httpx2.Request) -> NoReturn:
     raise AssertionError(message)
 
 
-def test_the_store_holds_the_token_and_whether_it_renews() -> None:
+def test_the_store_holds_the_token_whether_it_renews_and_the_name() -> None:
     """One entry per profile, under the application's name and the SteamID, as JSON."""
     store = MemoryStore()
 
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID, KEPT)
 
     entry = store.entries[SERVICE, str(STEAMID)]
     assert SERVICE == "steam-manager"
-    assert json.loads(entry) == {"token": TOKEN, "renewable": True}
+    assert json.loads(entry) == {"token": TOKEN, "renewable": True, "account_name": NAME}
+
+
+def test_a_pasted_token_kept_without_a_name_still_serves() -> None:
+    """An earlier version's entry has no account name, which a pasted token never needs."""
+    store = MemoryStore()
+    store.entries[SERVICE, str(STEAMID)] = json.dumps({"token": TOKEN, "renewable": False})
+    transport = transport_for(no_requests, FakeClock())
+
+    assert asyncio.run(access_token(transport, store, STEAMID, now=NOW)) == TOKEN
 
 
 def test_a_sign_in_is_kept_per_profile() -> None:
@@ -103,10 +120,10 @@ def test_a_sign_in_is_kept_per_profile() -> None:
     store = MemoryStore()
     other = fake_token(STEAMID + 1, NOW + timedelta(days=1))
 
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID, KEPT)
     remember(store, STEAMID + 1, SignIn(other, renewable=False))
 
-    assert recall(store, STEAMID) == SignIn(TOKEN, renewable=True)
+    assert recall(store, STEAMID) == KEPT
     assert recall(store, STEAMID + 1) == SignIn(other, renewable=False)
     assert recall(store, STEAMID + 2) is None
 
@@ -114,7 +131,7 @@ def test_a_sign_in_is_kept_per_profile() -> None:
 def test_forget_says_whether_there_was_one() -> None:
     """Forgetting removes the entry, and tells whether there was one to remove."""
     store = MemoryStore()
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID, KEPT)
 
     assert forget(store, STEAMID) is True
     assert forget(store, STEAMID) is False
@@ -129,6 +146,7 @@ def test_forget_says_whether_there_was_one() -> None:
         "{}",
         '{"token": 1, "renewable": true}',
         '{"token": "t", "renewable": "yes"}',
+        '{"token": "t", "renewable": true, "account_name": null}',
     ],
 )
 def test_a_damaged_entry_is_a_damaged_sign_in(entry: str) -> None:
@@ -162,9 +180,12 @@ def test_forget_clears_a_damaged_entry() -> None:
     assert recall(store, STEAMID) is None
 
 
-def test_the_sign_ins_repr_never_shows_its_token() -> None:
-    """A sign-in in a traceback or a log line shows whether it renews, never its token."""
-    assert TOKEN not in repr(SignIn(TOKEN, renewable=True))
+def test_the_sign_ins_repr_never_shows_its_token_or_its_name() -> None:
+    """A sign-in in a traceback or a log line shows whether it renews, and nothing else."""
+    shown = repr(KEPT)
+
+    assert TOKEN not in shown
+    assert NAME not in shown
 
 
 def test_no_credential_store_raises_credential_store_error() -> None:
@@ -174,7 +195,7 @@ def test_no_credential_store_raises_credential_store_error() -> None:
     )
 
     for attempt in (
-        lambda: remember(NO_STORE, STEAMID, SignIn(TOKEN, renewable=True)),
+        lambda: remember(NO_STORE, STEAMID, KEPT),
         lambda: recall(NO_STORE, STEAMID),
         lambda: forget(NO_STORE, STEAMID),
     ):
@@ -248,7 +269,7 @@ def test_a_renewable_sign_in_mints_an_access_token() -> None:
     """A sign-in's refresh token logs the profile on, which buys it an access token."""
     auth = Auth()
     store = MemoryStore()
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID, KEPT)
 
     token = asyncio.run(
         access_token(fake_transport(FakeSteam(auth=auth)), store, STEAMID, now=NOW)
@@ -262,11 +283,12 @@ def signed_in() -> MemoryStore:
     """
     Make the store of a profile that signed in, and synced since.
 
-    :return: The store, which holds the sign-in, the machine ID and the access token.
+    :return: The store, which holds the sign-in, the machine ID, the cell ID and the access token.
     """
     store = MemoryStore()
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID, KEPT)
     store.entries[MACHINE_SERVICE, str(STEAMID)] = "this computer"
+    store.entries[CELL_SERVICE, str(STEAMID)] = "31"
     store.entries[ACCESS_SERVICE, str(STEAMID)] = ACCESS
     return store
 
@@ -275,7 +297,7 @@ def test_a_kept_token_serves_without_a_logon() -> None:
     """What a renewal bought serves the day's other commands, once Steam says it still takes it."""
     auth = Auth()
     store = MemoryStore()
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID, KEPT)
     steam = FakeSteam(auth=auth, token=ACCESS)
 
     tokens = [
@@ -360,7 +382,7 @@ def test_signing_in_again_or_out_drops_the_kept_token() -> None:
     """A kept token goes with the sign-in that bought it, whatever takes that one's place."""
     again, out = signed_in(), signed_in()
 
-    remember(again, STEAMID, SignIn(NEWER, renewable=True))
+    remember(again, STEAMID, replace(KEPT, token=NEWER))
     forget(out, STEAMID)
 
     assert (ACCESS_SERVICE, str(STEAMID)) not in again.entries
@@ -371,7 +393,7 @@ def test_a_token_bought_while_signing_out_isnt_kept() -> None:
     """A profile signed out during a renewal keeps nothing of it, though the run goes on."""
     auth = Auth()
     store = MemoryStore()
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID, KEPT)
 
     def signed_out(received: Received) -> list[bytes]:
         forget(store, STEAMID)
@@ -387,7 +409,7 @@ def test_a_token_bought_while_signing_out_isnt_kept() -> None:
 def test_every_logon_is_from_the_same_computer() -> None:
     """Each logon names the profile's machine ID, so Steam sees one computer, not a new one."""
     store = MemoryStore()
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID, KEPT)
     steam = FakeSteam(auth=Auth())
 
     for days in range(2):
@@ -399,14 +421,78 @@ def test_every_logon_is_from_the_same_computer() -> None:
     assert len(set(sent)) == 1
 
 
+def test_every_logon_names_the_account_and_the_cell_id_steam_last_gave() -> None:
+    """The first logon names cell ID 0, and each later one what the last was answered with."""
+    auth = Auth()
+    store = MemoryStore()
+    remember(store, STEAMID, KEPT)
+
+    for auth.cell_id in (31, 4, 0):
+        steam = FakeSteam(auth=auth)
+        asyncio.run(access_token(fake_transport(steam), store, STEAMID, now=NOW))
+
+    assert auth.named == [(NAME, 0), (NAME, 31), (NAME, 4)]
+    assert CELL_SERVICE == "steam-manager-cell"
+    assert store.entries[CELL_SERVICE, str(STEAMID)] == "4"  # an answer without one leaves it
+
+
+class NoTokenStore(MemoryStore):
+    """A store that refuses access tokens, as Windows' does one longer than it holds."""
+
+    @override
+    def set_password(self, service: str, username: str, password: str) -> None:
+        """
+        Write an entry, unless it is an access token.
+
+        :param service: The service it belongs to.
+        :param username: The user it belongs to.
+        :param password: Its secret.
+        :raise RuntimeError: For an access token.
+        """
+        if service == ACCESS_SERVICE:
+            raise RuntimeError
+        super().set_password(service, username, password)
+
+
+def test_an_access_token_the_store_refuses_leaves_the_cell_id_kept() -> None:
+    """Every command then logs on again, each time with the cell ID Steam last gave."""
+    auth = Auth()
+    auth.cell_id = 31
+    store = NoTokenStore()
+    remember(store, STEAMID, KEPT)
+
+    for _ in range(2):
+        asyncio.run(access_token(fake_transport(FakeSteam(auth=auth)), store, STEAMID, now=NOW))
+
+    assert auth.named == [(NAME, 0), (NAME, 31)]
+
+
+@pytest.mark.parametrize("entry", ["", "not a number", "-1", str(2**32)])
+def test_a_cell_id_no_logon_can_name_counts_as_none(entry: str) -> None:
+    """A damaged cell ID gives way to 0, as before Steam gave any, and then to Steam's."""
+    auth = Auth()
+    auth.cell_id = 4
+    store = signed_in()
+    store.entries[CELL_SERVICE, str(STEAMID)] = entry
+
+    asyncio.run(access_token(fake_transport(FakeSteam(auth=auth)), store, STEAMID, now=NOW))
+
+    assert auth.named == [(NAME, 0)]
+    assert store.entries[CELL_SERVICE, str(STEAMID)] == "4"
+
+
 @pytest.mark.parametrize(
-    "token",
-    [fake_token(STEAMID, NOW + timedelta(days=200), audience=MOBILE), "secret-not-a-token"],
+    "old",
+    [
+        replace(KEPT, token=fake_token(STEAMID, NOW + timedelta(days=200), audience=MOBILE)),
+        SignIn("secret-not-a-token", renewable=True, account_name=NAME),
+        replace(KEPT, account_name=""),
+    ],
+    ids=["the mobile app's", "not a token", "no account name"],
 )
-def test_an_old_sign_in_sends_nothing(token: str) -> None:
+def test_an_old_sign_in_sends_nothing(old: SignIn) -> None:
     """A sign-in an earlier version made, or a text that isn't a token, never goes to Steam."""
     store = MemoryStore()
-    old = SignIn(token, renewable=True)
     remember(store, STEAMID, old)
     steam = FakeSteam()
 
@@ -423,27 +509,27 @@ def test_a_logon_refused_for_now_keeps_the_sign_in() -> None:
     auth = Auth()
     auth.logon_eresult = 84
     store = MemoryStore()
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID, KEPT)
 
     with pytest.raises(LogonRefusedError, match="EResult 84"):
         asyncio.run(access_token(fake_transport(FakeSteam(auth=auth)), store, STEAMID, now=NOW))
 
-    assert recall(store, STEAMID) == SignIn(TOKEN, renewable=True)
+    assert recall(store, STEAMID) == KEPT
 
 
 def test_a_refresh_token_steam_replaces_is_kept() -> None:
-    """A sync lets Steam replace the refresh token, and keeps the new one in its place."""
+    """A sync lets Steam replace the refresh token, and keeps the new one with the same name."""
     auth = Auth()
     auth.replacement = REPLACEMENT
     store = MemoryStore()
-    remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+    remember(store, STEAMID, auth.sign_in)
 
     token = asyncio.run(
         access_token(fake_transport(FakeSteam(auth=auth)), store, STEAMID, now=NOW)
     )
 
     assert token == ACCESS
-    assert recall(store, STEAMID) == SignIn(REPLACEMENT, renewable=True)
+    assert recall(store, STEAMID) == SignIn(REPLACEMENT, renewable=True, account_name=NAME)
     assert store.entries[ACCESS_SERVICE, str(STEAMID)] == ACCESS
 
 
@@ -455,7 +541,8 @@ def unwritable(raised: type[Exception] = RuntimeError) -> FailingWrites:
     :return: The store.
     """
     store = FailingWrites(raised)
-    store.entries[SERVICE, str(STEAMID)] = json.dumps({"token": TOKEN, "renewable": True})
+    entry = {"token": TOKEN, "renewable": True, "account_name": NAME}
+    store.entries[SERVICE, str(STEAMID)] = json.dumps(entry)
     store.entries[MACHINE_SERVICE, str(STEAMID)] = "this computer"
     return store
 
@@ -471,7 +558,7 @@ def test_a_store_that_cannot_keep_the_token_still_serves(
     )
 
     assert token == ACCESS
-    assert recall(store, STEAMID) == SignIn(TOKEN, renewable=True)
+    assert recall(store, STEAMID) == KEPT
     (record,) = caplog.records
     assert record.getMessage() == (
         "the access token can't be kept, so the next command logs on to Steam again: the "
@@ -497,6 +584,7 @@ def test_a_replacement_the_store_cant_keep_is_ended(revocation: int, ending: str
     auth = Auth()
     auth.replacement = REPLACEMENT
     auth.revocation = revocation
+    auth.cell_id = 31
     store = unwritable()
 
     with pytest.raises(CredentialStoreError) as caught:
@@ -507,6 +595,7 @@ def test_a_replacement_the_store_cant_keep_is_ended(revocation: int, ending: str
     assert caught.value.__suppress_context__
     assert auth.revoked == [REPLACEMENT]
     assert auth.logons == [(STEAMID, TOKEN), (STEAMID, REPLACEMENT)]
+    assert auth.named == [(NAME, 0), (NAME, 31)]
 
 
 def test_a_replacement_steam_doesnt_answer_to_end_is_to_be_removed_by_hand() -> None:
@@ -524,14 +613,14 @@ def test_a_replacement_steam_doesnt_answer_to_end_is_to_be_removed_by_hand() -> 
 
 
 @pytest.mark.parametrize(
-    "meanwhile", [None, SignIn(NEWER, renewable=True)], ids=["signed out", "signed in again"]
+    "meanwhile", [None, replace(KEPT, token=NEWER)], ids=["signed out", "signed in again"]
 )
 def test_signing_out_or_in_during_a_renewal_isnt_undone(meanwhile: SignIn | None) -> None:
     """A replacement of a sign-in no longer kept is ended; the store's own sign-in serves."""
     auth = Auth()
     auth.replacement = REPLACEMENT
     store = MemoryStore()
-    remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+    remember(store, STEAMID, auth.sign_in)
 
     def another_command_runs(received: Received) -> list[bytes]:
         answer = auth(received)
@@ -555,7 +644,7 @@ def test_a_replacement_signed_out_of_that_steam_doesnt_end_is_to_be_removed_by_h
     auth = Auth()
     auth.replacement = REPLACEMENT
     store = MemoryStore()
-    remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+    remember(store, STEAMID, auth.sign_in)
 
     def signed_out(received: Received) -> Iterable[bytes | None]:
         forget(store, STEAMID)
@@ -600,7 +689,7 @@ def test_a_replacement_is_ended_when_the_store_cant_be_read_again() -> None:
     auth = Auth()
     auth.replacement = REPLACEMENT
     store = ReadOnceStore()
-    remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+    remember(store, STEAMID, auth.sign_in)
 
     with pytest.raises(CredentialStoreError, match=r"; the sign-in was ended at Steam$"):
         asyncio.run(access_token(fake_transport(FakeSteam(auth=auth)), store, STEAMID, now=NOW))
@@ -670,23 +759,26 @@ def test_the_machine_id_is_made_once_per_profile() -> None:
     assert len({made, machine_id(store, STEAMID + 1), machine_id(MemoryStore(), STEAMID)}) == 3
 
 
-def test_the_machine_id_outlives_a_sign_out() -> None:
-    """Signing out and in again is the same computer's to Steam."""
-    store = MemoryStore()
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
-    made = machine_id(store, STEAMID)
+def test_the_machine_id_and_the_cell_id_outlive_a_sign_out() -> None:
+    """Signing out and in again is the same computer's to Steam, in the same place."""
+    store = signed_in()
 
     forget(store, STEAMID)
 
-    assert machine_id(store, STEAMID) == made
+    assert store.entries == {
+        (MACHINE_SERVICE, str(STEAMID)): "this computer",
+        (CELL_SERVICE, str(STEAMID)): "31",
+    }
 
 
 def test_a_forgotten_machine_id_is_made_anew() -> None:
-    """Forgetting a machine ID says whether there was one, and the next is another."""
+    """Forgetting a machine ID, with its cell ID, says whether there was one; the next is new."""
     store = MemoryStore()
     made = machine_id(store, STEAMID)
+    store.entries[CELL_SERVICE, str(STEAMID)] = "31"
 
     assert forget_machine_id(store, STEAMID) is True
+    assert not store.entries
     assert forget_machine_id(store, STEAMID) is False
     assert machine_id(store, STEAMID) != made
 
@@ -729,16 +821,16 @@ def test_forgetting_a_twitch_app_says_whether_there_was_one() -> None:
 def test_the_sign_in_and_the_twitch_app_never_touch_each_other() -> None:
     """Signing out keeps the Twitch app, and forgetting the Twitch app keeps the sign-in."""
     store = MemoryStore()
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID, KEPT)
     remember_twitch_app(store, STEAMID, TWITCH)
 
     forget(store, STEAMID)
     kept_app = recall_twitch_app(store, STEAMID)
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID, KEPT)
     forget_twitch_app(store, STEAMID)
 
     assert kept_app == TWITCH
-    assert recall(store, STEAMID) == SignIn(TOKEN, renewable=True)
+    assert recall(store, STEAMID) == KEPT
 
 
 @pytest.mark.parametrize(
@@ -808,14 +900,14 @@ def test_an_itad_key_is_kept_per_profile() -> None:
 def test_forgetting_an_itad_key_says_whether_there_was_one() -> None:
     """Forgetting removes the entry, and tells whether there was one, without the others'."""
     store = MemoryStore()
-    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    remember(store, STEAMID, KEPT)
     remember_twitch_app(store, STEAMID, TWITCH)
     remember_itad_key(store, STEAMID, ITAD_KEY)
 
     assert forget_itad_key(store, STEAMID) is True
     assert forget_itad_key(store, STEAMID) is False
     assert recall_itad_key(store, STEAMID) is None
-    assert recall(store, STEAMID) == SignIn(TOKEN, renewable=True)
+    assert recall(store, STEAMID) == KEPT
     assert recall_twitch_app(store, STEAMID) == TWITCH
 
 

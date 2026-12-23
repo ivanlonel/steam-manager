@@ -14,7 +14,14 @@ from steam_manager.actions.signin import (
     ready,
     sign_out,
 )
-from steam_manager.credentials import CredentialStoreError, SignIn, machine_id, recall, remember
+from steam_manager.credentials import (
+    CELL_SERVICE,
+    CredentialStoreError,
+    SignIn,
+    machine_id,
+    recall,
+    remember,
+)
 from steam_manager.steam.client import Logon
 from steam_manager.steam.signin import Guard, PasswordChallenge, SignInError
 from tests._fakes import FailingWrites
@@ -30,14 +37,16 @@ if TYPE_CHECKING:
 
 
 def test_sign_out_revokes_then_forgets(home: Path, store: MemoryStore) -> None:
-    """A renewable sign-in is revoked at Steam, then forgotten."""
+    """A renewable sign-in is revoked at Steam, by a logon like any other, then forgotten."""
     auth = Auth()
-    remember(store, GABEN, SignIn(auth.refresh, renewable=True))
+    remember(store, GABEN, auth.sign_in)
+    store.entries[CELL_SERVICE, str(GABEN)] = "31"
 
     said = asyncio.run(sign_out(fake_context(home, FakeSteam(auth=auth), store), GABEN))
 
     assert said == "Signed out."
     assert auth.logons == [(GABEN, auth.refresh)]
+    assert auth.named == [(auth.account_name, 31)]
     assert auth.revoked == [auth.refresh]
     assert recall(store, GABEN) is None
 
@@ -63,7 +72,7 @@ def test_a_sign_in_that_cant_be_ended_is_kept(
     auth.revocation = revocation
     auth.logon_eresult = logon or 1
     steam = FakeSteam(auth=auth if logon else lambda _received: [None])
-    kept = SignIn(auth.refresh, renewable=True)
+    kept = auth.sign_in
     remember(store, GABEN, kept)
 
     with pytest.raises(SignInError) as caught:
@@ -107,7 +116,9 @@ def test_another_accounts_sign_in_is_ended_as_its_own() -> None:
     transport = fake_transport(FakeSteam(auth=auth))
 
     with pytest.raises(SignInError, match="nothing was kept"):
-        asyncio.run(owned(transport, Logon(GABEN, auth.refresh, "this computer")))
+        asyncio.run(
+            owned(transport, Logon(GABEN, auth.refresh, "this computer", auth.account_name))
+        )
 
     assert auth.logons == [(OTHER, auth.refresh)]
     assert auth.revoked == [auth.refresh]

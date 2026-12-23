@@ -63,9 +63,8 @@ def earlier(store: MemoryStore, audience: tuple[str, ...] = CLIENT) -> SignIn:
     :param audience: What its token is for; :data:`MOBILE` for one an earlier version made.
     :return: The sign-in.
     """
-    kept = SignIn(
-        fake_token(STEAMID, NOON + timedelta(days=100), audience=audience), renewable=True
-    )
+    token = fake_token(STEAMID, NOON + timedelta(days=100), audience=audience)
+    kept = SignIn(token, renewable=True, account_name="gaben")
     remember(store, STEAMID, kept)
     return kept
 
@@ -203,7 +202,7 @@ def test_qr_sign_in_keeps_the_approved_sign_in(tmp_path: Path, store: MemoryStor
         {"state": "waiting", "qr": FIRST_QR},
         {"state": "signed-in", "message": SIGNED_IN},
     ]
-    assert recall(store, STEAMID) == SignIn(auth.refresh, renewable=True)
+    assert recall(store, STEAMID) == auth.sign_in
     assert after.status_code == 404
 
 
@@ -276,6 +275,7 @@ def test_qr_approved_by_another_account_keeps_nothing(tmp_path: Path, store: Mem
         "error": f"the account that approved is {STEAMID + 1}, not this profile's {STEAMID}: "
         "nothing was kept"
     }
+    assert auth.named == [(auth.account_name, 0)]  # its own name, not the profile's
     assert auth.revoked == [auth.refresh]
     assert recall(store, STEAMID) is None
     assert (again.status_code, again.json()) == (409, NOTHING)
@@ -357,7 +357,7 @@ def test_password_with_a_code(tmp_path: Path, store: MemoryStore) -> None:
     assert right.status_code == 204
     assert auth.codes == ["XXXXX", "BCDFG"]
     assert polled == {"state": "signed-in", "message": SIGNED_IN}
-    assert recall(store, STEAMID) == SignIn(auth.refresh, renewable=True)
+    assert recall(store, STEAMID) == auth.sign_in
 
 
 def test_a_password_steam_approves_says_where(tmp_path: Path, store: MemoryStore) -> None:
@@ -853,7 +853,7 @@ def test_a_password_sign_in_cancelled_while_it_begins_keeps_the_one_before(
 ) -> None:
     """Backing out before Steam answered leaves the profile signed in as it was."""
     auth = Auth(account=STEAMID)
-    kept = SignIn(auth.refresh, renewable=True)
+    kept = auth.sign_in
     remember(store, STEAMID, kept)
     clients: list[TestClient] = []
 
@@ -1010,7 +1010,7 @@ def test_every_tab_learns_of_an_approval(tmp_path: Path, store: MemoryStore) -> 
     told = (200, {"state": "signed-in", "message": SIGNED_IN})
     answers = [(answer.status_code, answer.json()) for answer in (*cancels, polled)]
     assert answers == [told, told, told]
-    assert kept == SignIn(auth.refresh, renewable=True)
+    assert kept == auth.sign_in
     assert [answer.status_code for answer in later] == [204, 409]
 
 

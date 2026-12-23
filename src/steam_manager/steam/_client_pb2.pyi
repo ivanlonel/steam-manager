@@ -47,40 +47,52 @@ class CMsgClientHeartBeat(_message.Message):
     def __init__(self) -> None: ...
 
 class CMsgClientLogon(_message.Message):
-    __slots__ = ("protocol_version", "deprecated_obfustucated_private_ip", "client_package_version", "client_language", "client_os_type", "should_remember_password", "obfuscated_private_ip", "machine_id", "chat_mode", "machine_name", "supports_rate_limit_response", "access_token")
+    __slots__ = ("protocol_version", "deprecated_obfustucated_private_ip", "cell_id", "client_package_version", "client_language", "client_os_type", "should_remember_password", "obfuscated_private_ip", "machine_id", "ui_mode", "chat_mode", "account_name", "steam2_ticket_request", "machine_name", "supports_rate_limit_response", "access_token", "gaming_device_type")
     PROTOCOL_VERSION_FIELD_NUMBER: _ClassVar[int]
     DEPRECATED_OBFUSTUCATED_PRIVATE_IP_FIELD_NUMBER: _ClassVar[int]
+    CELL_ID_FIELD_NUMBER: _ClassVar[int]
     CLIENT_PACKAGE_VERSION_FIELD_NUMBER: _ClassVar[int]
     CLIENT_LANGUAGE_FIELD_NUMBER: _ClassVar[int]
     CLIENT_OS_TYPE_FIELD_NUMBER: _ClassVar[int]
     SHOULD_REMEMBER_PASSWORD_FIELD_NUMBER: _ClassVar[int]
     OBFUSCATED_PRIVATE_IP_FIELD_NUMBER: _ClassVar[int]
     MACHINE_ID_FIELD_NUMBER: _ClassVar[int]
+    UI_MODE_FIELD_NUMBER: _ClassVar[int]
     CHAT_MODE_FIELD_NUMBER: _ClassVar[int]
+    ACCOUNT_NAME_FIELD_NUMBER: _ClassVar[int]
+    STEAM2_TICKET_REQUEST_FIELD_NUMBER: _ClassVar[int]
     MACHINE_NAME_FIELD_NUMBER: _ClassVar[int]
     SUPPORTS_RATE_LIMIT_RESPONSE_FIELD_NUMBER: _ClassVar[int]
     ACCESS_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    GAMING_DEVICE_TYPE_FIELD_NUMBER: _ClassVar[int]
     protocol_version: int
     deprecated_obfustucated_private_ip: int
+    cell_id: int
     client_package_version: int
     client_language: str
     client_os_type: int
     should_remember_password: bool
     obfuscated_private_ip: CMsgIPAddress
     machine_id: bytes
+    ui_mode: int
     chat_mode: int
+    account_name: str
+    steam2_ticket_request: bool
     machine_name: str
     supports_rate_limit_response: bool
     access_token: str
-    def __init__(self, protocol_version: _Optional[int] = ..., deprecated_obfustucated_private_ip: _Optional[int] = ..., client_package_version: _Optional[int] = ..., client_language: _Optional[str] = ..., client_os_type: _Optional[int] = ..., should_remember_password: _Optional[bool] = ..., obfuscated_private_ip: _Optional[_Union[CMsgIPAddress, _Mapping]] = ..., machine_id: _Optional[bytes] = ..., chat_mode: _Optional[int] = ..., machine_name: _Optional[str] = ..., supports_rate_limit_response: _Optional[bool] = ..., access_token: _Optional[str] = ...) -> None: ...
+    gaming_device_type: int
+    def __init__(self, protocol_version: _Optional[int] = ..., deprecated_obfustucated_private_ip: _Optional[int] = ..., cell_id: _Optional[int] = ..., client_package_version: _Optional[int] = ..., client_language: _Optional[str] = ..., client_os_type: _Optional[int] = ..., should_remember_password: _Optional[bool] = ..., obfuscated_private_ip: _Optional[_Union[CMsgIPAddress, _Mapping]] = ..., machine_id: _Optional[bytes] = ..., ui_mode: _Optional[int] = ..., chat_mode: _Optional[int] = ..., account_name: _Optional[str] = ..., steam2_ticket_request: _Optional[bool] = ..., machine_name: _Optional[str] = ..., supports_rate_limit_response: _Optional[bool] = ..., access_token: _Optional[str] = ..., gaming_device_type: _Optional[int] = ...) -> None: ...
 
 class CMsgClientLogonResponse(_message.Message):
-    __slots__ = ("eresult", "heartbeat_seconds")
+    __slots__ = ("eresult", "heartbeat_seconds", "cell_id")
     ERESULT_FIELD_NUMBER: _ClassVar[int]
     HEARTBEAT_SECONDS_FIELD_NUMBER: _ClassVar[int]
+    CELL_ID_FIELD_NUMBER: _ClassVar[int]
     eresult: int
     heartbeat_seconds: int
-    def __init__(self, eresult: _Optional[int] = ..., heartbeat_seconds: _Optional[int] = ...) -> None: ...
+    cell_id: int
+    def __init__(self, eresult: _Optional[int] = ..., heartbeat_seconds: _Optional[int] = ..., cell_id: _Optional[int] = ...) -> None: ...
 
 class CMsgClientLogOff(_message.Message):
     __slots__ = ()
@@ -183,14 +195,16 @@ class CAuthentication_PollAuthSessionStatus_Request(_message.Message):
     def __init__(self, client_id: _Optional[int] = ..., request_id: _Optional[bytes] = ...) -> None: ...
 
 class CAuthentication_PollAuthSessionStatus_Response(_message.Message):
-    __slots__ = ("new_client_id", "new_challenge_url", "refresh_token")
+    __slots__ = ("new_client_id", "new_challenge_url", "refresh_token", "account_name")
     NEW_CLIENT_ID_FIELD_NUMBER: _ClassVar[int]
     NEW_CHALLENGE_URL_FIELD_NUMBER: _ClassVar[int]
     REFRESH_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    ACCOUNT_NAME_FIELD_NUMBER: _ClassVar[int]
     new_client_id: int
     new_challenge_url: str
     refresh_token: str
-    def __init__(self, new_client_id: _Optional[int] = ..., new_challenge_url: _Optional[str] = ..., refresh_token: _Optional[str] = ...) -> None: ...
+    account_name: str
+    def __init__(self, new_client_id: _Optional[int] = ..., new_challenge_url: _Optional[str] = ..., refresh_token: _Optional[str] = ..., account_name: _Optional[str] = ...) -> None: ...
 
 class CAuthentication_UpdateAuthSessionWithSteamGuardCode_Request(_message.Message):
     __slots__ = ("client_id", "steamid", "code", "code_type")

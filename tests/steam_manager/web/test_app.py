@@ -1816,7 +1816,7 @@ def test_a_steam_write_without_a_sign_in_ends_as_the_command_does(client: TestCl
 def test_a_steam_write_waits_for_the_sign_in_to_change(tmp_path: Path) -> None:
     """While a sign-out ends the token at Steam, no write starts with it."""
     store, auth = MemoryStore(), Auth(account=STEAMID)
-    remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+    remember(store, STEAMID, auth.sign_in)
     clients: list[TestClient] = []
     starts: list[httpx2.Response] = []
 
@@ -3025,7 +3025,7 @@ def test_a_ranking_the_profile_cant_keep_isnt_sent(
 def test_a_ranking_refused_while_the_sign_in_changes_isnt_kept(tmp_path: Path) -> None:
     """The profile keeps a ranking only once its run starts, not one a 409 turned away."""
     store, auth = MemoryStore(), Auth(account=STEAMID)
-    remember(store, STEAMID, SignIn(auth.refresh, renewable=True))
+    remember(store, STEAMID, auth.sign_in)
     clients: list[TestClient] = []
     starts: list[int] = []
 

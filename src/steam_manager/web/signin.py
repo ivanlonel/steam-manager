@@ -30,6 +30,7 @@ from steam_manager.actions.signin import (
 from steam_manager.credentials import CredentialStoreError, SignIn, keep, remember
 from steam_manager.steam.client import Logon, SteamClient
 from steam_manager.steam.signin import (
+    Approval,
     Guard,
     PasswordChallenge,
     QrChallenge,
@@ -489,10 +490,10 @@ class _SignIns:  # pylint: disable=too-many-instance-attributes  # what the rout
                 return sign_in
 
             try:
-                refresh, renewed = self._approval(steamid, sign_in.challenge)
-                if refresh is None:
-                    return self._goes_on(steamid, sign_in, renewed)
-                kept = asyncio.run(self._keep(steamid, sign_in, refresh))
+                approval = self._approval(steamid, sign_in.challenge)
+                if not approval.refresh_token:
+                    return self._goes_on(steamid, sign_in, approval.challenge)
+                kept = asyncio.run(self._keep(steamid, sign_in, approval))
             except _FAILURES as error:
                 self._settle(steamid, sign_in, None)
                 return refused(error)
@@ -501,41 +502,37 @@ class _SignIns:  # pylint: disable=too-many-instance-attributes  # what the rout
             self._set(steamid, done := _Kept(self._said.pop(steamid, SIGNED_IN)))
             return done.told()
 
-    def _approval(
-        self, steamid: int, challenge: QrChallenge | PasswordChallenge
-    ) -> tuple[str | None, QrChallenge | None]:
+    def _approval(self, steamid: int, challenge: QrChallenge | PasswordChallenge) -> Approval:
         """
         Ask Steam once whether a sign-in was approved.
 
         :param steamid: The profile's SteamID64.
         :param challenge: The sign-in.
-        :return: Its refresh token, or ``None`` while it waits, also when Steam doesn't answer;
-            and the QR code Steam renewed, if it did.
+        :return: What the poll brought, which is nothing when Steam doesn't answer.
         :raise SignInError: When Steam ended it.
         :raise FetchError: When Steam refuses the question itself.
         """
         try:
             if isinstance(challenge, PasswordChallenge):
-                return self._lines.ask(steamid, partial(poll_password, challenge=challenge)), None
-            approval = self._lines.ask(steamid, partial(poll_qr, challenge=challenge))
+                return self._lines.ask(steamid, partial(poll_password, challenge=challenge))
+            return self._lines.ask(steamid, partial(poll_qr, challenge=challenge))
         except RequestFailedError as error:
             if error.status is None or httpx2.codes.is_server_error(error.status):
-                return None, None  # Steam is out of reach: the page asks again
+                return Approval()  # Steam is out of reach: the page asks again
             raise
-        return approval.refresh_token, approval.challenge
 
-    async def _keep(self, steamid: int, sign_in: _Pending, refresh: str) -> bool:
+    async def _keep(self, steamid: int, sign_in: _Pending, approval: Approval) -> bool:
         """
         Keep an approved sign-in, unless Cancel dropped it meanwhile: it is then ended at Steam.
 
         :param steamid: The profile's SteamID64.
         :param sign_in: The sign-in that waited.
-        :param refresh: Its refresh token.
+        :param approval: What its approval gave.
         :return: Whether it was kept.
         :raise SignInError: When another account approved it, or it couldn't be ended.
         :raise CredentialStoreError: When it can't be kept.
         """
-        logon = Logon(steamid, refresh, sign_in.machine)
+        logon = Logon(steamid, approval.refresh_token, sign_in.machine, approval.account_name)
         async with self._context.connect() as transport:
             await owned(transport, logon)
             if not self._settle(steamid, sign_in, None):
