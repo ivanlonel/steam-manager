@@ -36,8 +36,8 @@ from the account's others.
 _Avoid_: Hardware ID, device ID, machine token (that is Steam Guard's)
 
 **Cell ID**:
-Steam's number for the area a computer connects from, which Steam gives at each logon and the next one
-sends back.
+Steam's number for the area a computer connects from, which Steam answers a logon with. A profile
+keeps the one it got when its sign-in was last renewed, and its next logon sends it back.
 _Avoid_: Region, location, cell (alone: that is a grid's or a sheet's)
 
 **Notion token**:

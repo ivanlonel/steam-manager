@@ -267,8 +267,9 @@ body; IGDB gets appids, the client ID and the token. IsThereAnyDeal gets the acc
 and the home country, with the key in a header. Signed in, the sign-in's token goes to that client
 server alone, with the name the account signs in with, hashes of the profile's machine ID, the cell
 ID Steam last gave ([What is kept](signin.md#what-is-kept)), the kind of system, such as Windows 11,
-and `steam-manager` as the computer's name. The requests that read the account carry the access token
-it answers, to Steam alone: the store's userdata page in its login cookie, the others as a
-parameter. The profile's files stay in its folder; an export is written only where you ask.
+and `steam-manager` as the computer's name. The request to `api.steampowered.com` for the list of
+client servers carries the cell ID too. The requests that read the account carry the access token
+the client server answers, to Steam alone: the store's userdata page in its login cookie, the others
+as a parameter. The profile's files stay in its folder; an export is written only where you ask.
 
 [Commands](../reference/generated/commands.rst) lists every command and its options.
