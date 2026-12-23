@@ -216,7 +216,7 @@ async def remove_profile(context: Context, folder: Path) -> str:
         forget_google_key(context.credentials(), steamid)
     except NoCredentialStoreError:
         pass  # nowhere to keep a sign-in, a Twitch app or a key, so none to end
-    except (CredentialStoreError, SignInError, FetchError) as error:
+    except (CredentialStoreError, SignInError) as error:
         await asyncio.to_thread(doomed.rename, folder)
         message = f"{error}; {folder} was kept"
         raise ProfileChangeError(message) from error

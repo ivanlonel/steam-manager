@@ -90,8 +90,8 @@ async def sign_out(context: Context, steamid: int) -> str:
     :param steamid: The profile's SteamID64.
     :return: What to say: that it signed out, that nobody was signed in, or :data:`LEFT_BEHIND`.
     :raise CredentialStoreError: When the store is missing or failed.
-    :raise SignInError: When Steam didn't revoke the sign-in, which is then kept.
-    :raise FetchError: When Steam can't be reached, or refuses for now.
+    :raise SignInError: When Steam didn't revoke the sign-in, refuses for now or can't be reached:
+        the sign-in is then kept, and the error says so.
     """
     store = context.credentials()
     try:
@@ -109,10 +109,10 @@ async def sign_out(context: Context, steamid: int) -> str:
         async with context.connect() as transport:
             try:
                 await revoke(transport, logon)
-            except SignInError as error:
+            except (SignInError, FetchError) as error:
                 message = (
-                    f"{error}, so it is still kept: try again, or remove steam-manager from the "
-                    "account's authorized devices on Steam"
+                    f"{error}, so the profile's sign-in is still kept: try again later, or remove "
+                    "steam-manager from the account's authorized devices on Steam"
                 )
                 raise SignInError(message) from error
     forget(store, steamid)

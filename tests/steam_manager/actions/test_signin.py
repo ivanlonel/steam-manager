@@ -42,6 +42,40 @@ def test_sign_out_revokes_then_forgets(home: Path, store: MemoryStore) -> None:
     assert recall(store, GABEN) is None
 
 
+@pytest.mark.parametrize(
+    ("logon", "revocation", "why"),
+    [
+        (1, 2, "Steam didn't revoke the sign-in (EResult 2)"),
+        (84, 1, "Steam refused the logon (EResult 84)"),
+        (
+            None,
+            1,
+            "CALL Authentication.RevokeToken failed: ConnectionClosedError after 3 attempts",
+        ),
+    ],
+    ids=["refused", "refused for now", "no answer"],
+)
+def test_a_sign_in_that_cant_be_ended_is_kept(
+    home: Path, store: MemoryStore, logon: int | None, revocation: int, why: str
+) -> None:
+    """Whatever keeps Steam from ending a sign-in, it says that it is kept, and what to do."""
+    auth = Auth()
+    auth.revocation = revocation
+    auth.logon_eresult = logon or 1
+    steam = FakeSteam(auth=auth if logon else lambda _received: [None])
+    kept = SignIn(auth.refresh, renewable=True)
+    remember(store, GABEN, kept)
+
+    with pytest.raises(SignInError) as caught:
+        asyncio.run(sign_out(fake_context(home, steam, store), GABEN))
+
+    assert str(caught.value) == (
+        f"{why}, so the profile's sign-in is still kept: try again later, or remove "
+        "steam-manager from the account's authorized devices on Steam"
+    )
+    assert recall(store, GABEN) == kept
+
+
 def test_an_old_sign_in_is_forgotten_and_steam_not_told(home: Path, store: MemoryStore) -> None:
     """An earlier version's sign-in is never sent to Steam, so what is left there is said."""
     old = fake_token(GABEN, NOW + timedelta(days=200), audience=MOBILE)

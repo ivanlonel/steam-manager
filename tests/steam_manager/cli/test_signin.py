@@ -201,6 +201,24 @@ def test_signin_again_ends_the_previous_sign_in(run: Run, home: Path, store: Mem
     assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
 
 
+def test_signin_says_that_the_previous_sign_in_is_the_one_kept(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """When Steam won't end the previous sign-in now, it doesn't read as the new one refused."""
+    add_profile(home)
+    auth = Auth()
+    auth.logon_eresult = 84
+    remember(store, GABEN, SignIn(EARLIER, renewable=True))
+
+    assert run("signin", steam=FakeSteam(auth=auth)) == 1
+
+    assert capsys.readouterr().err == (
+        "error: Steam refused the logon (EResult 84), so the profile's sign-in is still kept: try "
+        "again later, or remove steam-manager from the account's authorized devices on Steam\n"
+    )
+    assert recall(store, GABEN) == SignIn(EARLIER, renewable=True)
+
+
 @pytest.mark.parametrize("how", [(), ("--password",), ("--token",)])
 def test_signin_over_an_old_sign_in_says_what_is_left(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # pytest passes them by name
     run: Run,
@@ -841,8 +859,9 @@ def test_signout_keeps_a_sign_in_steam_didnt_revoke(
     assert run("signout", steam=FakeSteam(auth=auth)) == 1
 
     assert capsys.readouterr().err == (
-        "error: Steam didn't revoke the sign-in (EResult 2), so it is still kept: try again, or "
-        "remove steam-manager from the account's authorized devices on Steam\n"
+        "error: Steam didn't revoke the sign-in (EResult 2), so the profile's sign-in is still "
+        "kept: try again later, or remove steam-manager from the account's authorized devices on "
+        "Steam\n"
     )
     assert recall(store, GABEN) == SignIn(auth.refresh, renewable=True)
 

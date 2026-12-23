@@ -111,8 +111,8 @@ steam-manager signout
 
 ends a QR or password sign-in at Steam and forgets it. A pasted token is only forgotten: it expires
 within the day. If Steam can't be reached, refuses for now or doesn't end the sign-in, it stays
-kept and the command says so; try again, or remove **steam-manager** from the account's authorized
-devices on Steam. `profile remove` signs a profile out before deleting it.
+kept and the command says so; try again later, or remove **steam-manager** from the account's
+authorized devices on Steam. `profile remove` signs a profile out before deleting it.
 
 `steam-manager profile show` ends with `Signed in: until …` and the time the sign-in expires, in
 UTC, or `Signed in: no`, or `Signed in: no, the pasted token expired at …`, or
