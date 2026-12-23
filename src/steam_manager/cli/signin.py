@@ -114,8 +114,7 @@ async def _end_previous(context: Context, steamid: int) -> None:
 
     :param context: What the command runs with.
     :param steamid: The profile's SteamID64.
-    :raise SignInError: When Steam didn't revoke it.
-    :raise FetchError: When Steam can't be reached.
+    :raise SignInError: When Steam didn't end it, or can't be asked to: it is then kept.
     :raise CredentialStoreError: When the store fails.
     """
     if (said := await sign_out(context, steamid)) == LEFT_BEHIND:
@@ -273,7 +272,7 @@ class _Account:
         steamid = read_settings(self._context.profile(profile)).steamid
         try:
             said = await sign_out(self._context, steamid)
-        except (CredentialStoreError, SignInError, FetchError) as error:
+        except (CredentialStoreError, SignInError) as error:
             return fail(str(error))
         print(said)
         return 0

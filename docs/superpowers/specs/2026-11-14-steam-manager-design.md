@@ -1516,7 +1516,8 @@ The builder's calls:
 - **`signout`** revokes a QR or password sign-in at Steam, then forgets it; a sign-in that is over
   is only forgotten, and so are a pasted token, which can't be revoked from here, and an earlier version's
   sign-in, which it names (*The account*). A
-  sign-in Steam didn't revoke stays kept, and the command exits 1 pointing at the account's
+  sign-in stays kept when Steam doesn't revoke it, refuses for now or can't be reached, and the
+  command exits 1, saying so and pointing at the account's
   authorized devices: a working sign-in never ends up out of reach, but for the rare losses of a
   replaced token that *Keeping it* and *Transport* name. `profile remove` signs out first,
   forgets the profile's Twitch app (milestone 2, part 4) and IsThereAnyDeal key (part 5) in the

@@ -350,8 +350,7 @@ class _SignIns:  # pylint: disable=too-many-instance-attributes  # what the rout
         End the sign-in a new one replaces, so that none is left working out of reach.
 
         :param steamid: The profile's SteamID64.
-        :raise SignInError: When Steam didn't revoke it.
-        :raise FetchError: When Steam can't be reached.
+        :raise SignInError: When Steam didn't end it, or can't be asked to: it is then kept.
         :raise CredentialStoreError: When the store fails.
         """
         if await sign_out(self._context, steamid) == LEFT_BEHIND:
