@@ -280,7 +280,8 @@ The builder's calls (2026-11-28):
     and the batches already archived stay (builder's calls; part 1b, 2026-12-02).
   - Answers are archived 1,000 at a time, then loaded. Importing the same files again replaces
     no answer.
-- **Steam client protocol** (milestone 5), implemented in-house.
+- **Steam client protocol**, implemented in-house: the sign-in first, ahead of milestone 5 (the owner,
+  2026-12-23), then licenses, PICS and library collections in milestone 5.
 - Steam Spy is never contacted. Delisted appids are known from: appids already seen (never
   forgotten), the account's lists, an imported Kaggle catalog, and later the PICS change feed.
 
@@ -1375,7 +1376,8 @@ Each starts with its own interview with the owner before any of its code.
    categories**, follow and ignore, and the tags the user applies. Each previews and changes nothing
    until confirmed ([Steam writes](#steam-writes-milestone-4)). [Presets](#presets) follow, before the next milestone.
    [Cloud copies](#cloud-copies) of the tracking statuses and custom lists come after them, still
-   before milestone 5 (the owner, 2026-12-17 and 2026-12-18).
+   before milestone 5 (the owner, 2026-12-17 and 2026-12-18). The sign-in as a Steam client, over the
+   client protocol, comes before their last part (the owner, 2026-12-23).
 1. Client protocol: licenses, PICS app and package info, PICS change feed, **library
    collections** (read-only).
 1. Extras: change feed, bundle advisor, local Steam client data, MCP server, scheduled sync and
@@ -1940,8 +1942,19 @@ The builder's calls, where the owner set no value:
 - A host that answers but keeps failing stalls its step until ten requests in a row have failed:
   with a plain 5xx, about 45 minutes of backoff (270 s a request); with a 5xx asking
   `Retry-After` 300, about 4.2 hours (1,500 s a request) (milestone 2, part 1b).
-- httpx2 and httpcore2 log below `WARNING` never reaches the log: they record full URLs and
-  response headers. The transport logs its own lines, naming the endpoint only.
+- What httpx2, httpcore2 and websockets log below `WARNING` never reaches the log: they record full
+  URLs, response headers and whole messages. The transport logs its own lines, naming the endpoint only.
+- **WebSockets** (the Steam client sign-in, part A; builder's calls, 2026-12-23): the transport opens them
+  too, for Steam's client servers. One that can't be opened fails as a request that got no answer does,
+  naming the endpoint and the kind of error, never the error's own text.
+- **Steam's client servers** (the same): `ISteamDirectory/GetCMListForConnect` lists them without a key.
+  One of the 20 least loaded is taken at random, over `wss://<endpoint>/cmsocket/`, and asked one call at a
+  time, each after its interval. A server that can't be reached, closes the connection, stays silent for
+  10 s, sends what can't be read, or answers EResult 48 (TryAnotherCM) or 20 (ServiceUnavailable) is left
+  for another and the call is made again: at most three servers a call, two for the browser's sign-in
+  requests, which are retried once. A connection is opened when first needed and serves until it is closed
+  or lost. Logged on, it sends the heartbeat Steam asks for, and logs off before it closes. It sends
+  nothing else: no online status and no game.
 
 ### Raw archive
 

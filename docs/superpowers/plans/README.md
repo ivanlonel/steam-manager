@@ -7,8 +7,9 @@ it is done, and v0.3.0 is its release. Milestone 4, Steam writes, began with its
 the owner on 2026-12-14, which set its parts below; it is done. Presets followed, ahead of
 milestone 5; they are done, and v0.4.0 is the release of both. Cloud copies of the tracking
 statuses and custom lists come next, still ahead of milestone 5 (the owner, 2026-12-18); their
-interview with the owner on 2026-12-18 set their parts below. Milestone 5 begins with its own
-interview with the owner.
+interview with the owner on 2026-12-18 set their parts below. The sign-in part of milestone 5 comes
+before their last part (the owner, 2026-12-23). The rest of milestone 5 begins with its own interview
+with the owner.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -258,7 +259,24 @@ taking a copy's sheet or else the spreadsheet; a Sheets copy holds at most 10,00
 does; and Sheets shows no images. Part 3 drew the `Adapter` protocol from the two adapters, made the
 engine write in batches (changes, then removals from the last row up, then additions), and knows a
 Sheets row by its place and a checksum of its app (ADR 0006). Its plan is
-`2026-12-20-cloud-part3-sheets.md`; part 4, the browser, is next.
+`2026-12-20-cloud-part3-sheets.md`; part 4, the browser, comes after the Steam client sign-in below.
+
+## Steam client sign-in
+
+The owner's order (2026-12-23), ahead of part 4 of the cloud copies:
+
+| Part | Stage                                                                              | Pull request |
+| ---: | ---------------------------------------------------------------------------------- | ------------ |
+|    A | The connection to Steam's client servers, which nothing uses yet                   |              |
+|    B | The sign-in over it, the machine ID and the kept access token, the old sign-in out |              |
+|    C | The live check, only when the owner says go, then the release                      |              |
+
+The owner's decisions of 2026-12-23: a profile signs in as a Steam client, as ArchiSteamFarm does, no
+longer as the mobile app; an old sign-in is never used again, and the commands say to run `signin`; the
+live check is one sign-in on one machine, reads first, then at most one signed-in sync a day for a week,
+with no other tool signing the account in, then one wishlist change and its undo; no release before it
+passes; and part 4 of the cloud copies can go ahead meanwhile, as it needs nothing from Steam. Licenses,
+PICS and library collections stay in milestone 5. Its plan is `2026-12-23-steam-client-signin.md`.
 
 ## How a stage runs
 
