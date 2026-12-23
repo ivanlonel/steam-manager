@@ -324,6 +324,15 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
+### Steam client sign-in, part A
+
+- `Transport.paced` leaves the interval between blocks one after another, not between blocks begun at
+  once: several `SteamClient`s on one transport would log on at the same instant. Nothing does that.
+- A server that answers a signed-out client with a `ClientLogOnResponse` in protobuf, as
+  node-steam-session says a failing one can, is left only once its 10 s are over, and the error says
+  `TimeoutError` instead of the result.
+- No test pins that the server is taken at random, nor that a socket sends no pings.
+
 ### Cloud copies, part 3
 
 PR A (#117):
