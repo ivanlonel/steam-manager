@@ -11,6 +11,7 @@ import pytest
 from keyring.backends.fail import Keyring as NoStore
 
 from steam_manager.credentials import (
+    ACCESS_SERVICE,
     GOOGLE_SERVICE,
     IGDB_SERVICE,
     ITAD_SERVICE,
@@ -46,7 +47,8 @@ from steam_manager.credentials import (
 from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
 from steam_manager.steam.client import LogonRefusedError
-from steam_manager.steam.signin import SignInError
+from steam_manager.steam.signin import SignInError, token_claims
+from steam_manager.transport import RequestFailedError
 from tests._fakes import FailingWrites, FakeClock, MemoryStore, transport_for
 from tests.steam_manager._accounts import ACCESS, REPLACEMENT, Auth
 from tests.steam_manager._steam import FakeSteam, fake_transport
@@ -70,6 +72,8 @@ TOKEN: Final = fake_token(STEAMID, NOW + timedelta(days=200), audience=CLIENT)
 """A token to keep."""
 NEWER: Final = fake_token(STEAMID, NOW + timedelta(days=210), audience=CLIENT)
 """The token of a sign-in made after :data:`TOKEN`'s."""
+EVENING: Final = token_claims(ACCESS).expires - timedelta(hours=12)
+"""Half a day after a renewal gave :data:`ACCESS`, which lasts a day."""
 
 
 def no_requests(_request: httpx2.Request) -> NoReturn:
@@ -254,14 +258,141 @@ def test_a_renewable_sign_in_mints_an_access_token() -> None:
     assert auth.logons == [(STEAMID, TOKEN)]
 
 
+def signed_in() -> MemoryStore:
+    """
+    Make the store of a profile that signed in, and synced since.
+
+    :return: The store, which holds the sign-in, the machine ID and the access token.
+    """
+    store = MemoryStore()
+    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    store.entries[MACHINE_SERVICE, str(STEAMID)] = "this computer"
+    store.entries[ACCESS_SERVICE, str(STEAMID)] = ACCESS
+    return store
+
+
+def test_a_kept_token_serves_without_a_logon() -> None:
+    """What a renewal bought serves the day's other commands, once Steam says it still takes it."""
+    auth = Auth()
+    store = MemoryStore()
+    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+    steam = FakeSteam(auth=auth, token=ACCESS)
+
+    tokens = [
+        asyncio.run(access_token(fake_transport(steam), store, STEAMID, now=EVENING))
+        for _ in range(3)
+    ]
+
+    assert tokens == [ACCESS] * 3
+    assert auth.logons == [(STEAMID, TOKEN)]
+    assert ACCESS_SERVICE == "steam-manager-access"
+    assert store.entries[ACCESS_SERVICE, str(STEAMID)] == ACCESS
+    asked = [path for path, _ in steam.asked if "ISteamDirectory" not in path]
+    assert asked == ["/IAccountPrivateAppsService/GetPrivateAppList/v1/"] * 2
+
+
+@pytest.mark.parametrize(
+    ("left", "logons"), [(timedelta(hours=6, seconds=1), 0), (timedelta(hours=6), 1)]
+)
+def test_a_token_near_its_end_is_renewed(left: timedelta, logons: int) -> None:
+    """A token serves only while it lasts longer than any run it could end in the middle of."""
+    auth = Auth()
+    now = token_claims(ACCESS).expires - left
+    transport = fake_transport(FakeSteam(auth=auth, token=ACCESS))
+
+    assert asyncio.run(access_token(transport, signed_in(), STEAMID, now=now)) == ACCESS
+
+    assert len(auth.logons) == logons
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_kept_token_steam_refuses_is_renewed(status: int) -> None:
+    """A token Steam ended early is found out by the command that would use it, and replaced."""
+    auth = Auth()
+    steam = FakeSteam(
+        auth=auth, fail=lambda request: status if "Private" in request.url.path else None
+    )
+
+    token = asyncio.run(access_token(fake_transport(steam), signed_in(), STEAMID, now=EVENING))
+
+    assert token == ACCESS
+    assert steam.asked[0][1] == {"access_token": ACCESS}
+    assert auth.logons == [(STEAMID, TOKEN)]
+
+
+def test_a_sign_in_ended_at_steam_is_noticed_at_once() -> None:
+    """Neither the kept token nor the sign-in serves: the same command says so."""
+    auth = Auth()
+    auth.logon_eresult = 26
+    steam = FakeSteam(auth=auth)
+
+    with pytest.raises(SignInError):
+        asyncio.run(access_token(fake_transport(steam), signed_in(), STEAMID, now=EVENING))
+
+
+def test_a_kept_token_steam_doesnt_answer_about_stays() -> None:
+    """An outage says nothing about the token: it is an error, and no logon is tried meanwhile."""
+    store = signed_in()
+    steam = FakeSteam(fail=lambda _request: 503)
+
+    with pytest.raises(RequestFailedError, match="GetPrivateAppList/v1/ failed: HTTP 503"):
+        asyncio.run(access_token(fake_transport(steam), store, STEAMID, now=EVENING))
+
+    assert store.entries == signed_in().entries
+
+
+@pytest.mark.parametrize("entry", ["", "not a token", fake_token(STEAMID + 1, NOW)])
+def test_a_kept_token_that_cant_serve_is_renewed(entry: str) -> None:
+    """A damaged token, or another account's, counts as none: it never goes to Steam."""
+    auth = Auth()
+    store = signed_in()
+    store.entries[ACCESS_SERVICE, str(STEAMID)] = entry
+    steam = FakeSteam(auth=auth, token=ACCESS)
+
+    assert asyncio.run(access_token(fake_transport(steam), store, STEAMID, now=EVENING)) == ACCESS
+
+    assert len(auth.logons) == 1
+    assert not [path for path, _ in steam.asked if "Private" in path]
+    assert store.entries[ACCESS_SERVICE, str(STEAMID)] == ACCESS
+
+
+def test_signing_in_again_or_out_drops_the_kept_token() -> None:
+    """A kept token goes with the sign-in that bought it, whatever takes that one's place."""
+    again, out = signed_in(), signed_in()
+
+    remember(again, STEAMID, SignIn(NEWER, renewable=True))
+    forget(out, STEAMID)
+
+    assert (ACCESS_SERVICE, str(STEAMID)) not in again.entries
+    assert (ACCESS_SERVICE, str(STEAMID)) not in out.entries
+
+
+def test_a_token_bought_while_signing_out_isnt_kept() -> None:
+    """A profile signed out during a renewal keeps nothing of it, though the run goes on."""
+    auth = Auth()
+    store = MemoryStore()
+    remember(store, STEAMID, SignIn(TOKEN, renewable=True))
+
+    def signed_out(received: Received) -> list[bytes]:
+        forget(store, STEAMID)
+        return auth(received)
+
+    steam = FakeSteam(auth=signed_out)
+
+    assert asyncio.run(access_token(fake_transport(steam), store, STEAMID, now=NOW)) == ACCESS
+
+    assert {service for service, _ in store.entries} == {MACHINE_SERVICE}
+
+
 def test_every_logon_is_from_the_same_computer() -> None:
     """Each logon names the profile's machine ID, so Steam sees one computer, not a new one."""
     store = MemoryStore()
     remember(store, STEAMID, SignIn(TOKEN, renewable=True))
     steam = FakeSteam(auth=Auth())
 
-    for _ in range(2):
-        asyncio.run(access_token(fake_transport(steam), store, STEAMID, now=NOW))
+    for days in range(2):
+        later = NOW + timedelta(days=days)
+        asyncio.run(access_token(fake_transport(steam), store, STEAMID, now=later))
 
     sent = [received.body for received in steam.servers.received if received.number == 5514]
     assert len(sent) == 2
@@ -313,6 +444,7 @@ def test_a_refresh_token_steam_replaces_is_kept() -> None:
 
     assert token == ACCESS
     assert recall(store, STEAMID) == SignIn(REPLACEMENT, renewable=True)
+    assert store.entries[ACCESS_SERVICE, str(STEAMID)] == ACCESS
 
 
 def unwritable(raised: type[Exception] = RuntimeError) -> FailingWrites:
@@ -328,8 +460,10 @@ def unwritable(raised: type[Exception] = RuntimeError) -> FailingWrites:
     return store
 
 
-def test_a_renewal_without_a_replacement_writes_nothing() -> None:
-    """Most renewals leave the refresh token as it is: a store that can't write still serves."""
+def test_a_store_that_cannot_keep_the_token_still_serves(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Most renewals leave the refresh token as it is, so a failed write costs one more logon."""
     store = unwritable()
 
     token = asyncio.run(
@@ -338,6 +472,11 @@ def test_a_renewal_without_a_replacement_writes_nothing() -> None:
 
     assert token == ACCESS
     assert recall(store, STEAMID) == SignIn(TOKEN, renewable=True)
+    (record,) = caplog.records
+    assert record.getMessage() == (
+        "the access token can't be kept, so the next command logs on to Steam again: the "
+        "system's credential store failed (RuntimeError)"
+    )
 
 
 @pytest.mark.parametrize(
