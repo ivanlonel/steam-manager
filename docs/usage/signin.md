@@ -136,8 +136,8 @@ The credential store holds up to four entries for a profile's sign-in, each unde
   from the account's others. It stays after a sign-out, so that signing in again is the same
   computer's, and `profile remove` forgets it.
 - `steam-manager-cell`: the **cell ID**, Steam's number for the area this computer connects from.
-  Steam gives it at each logon, and the next one sends it back. It stays and goes as the machine ID
-  does.
+  Steam gives it when a sync or a Steam write logs on, and the next logon sends it back. It stays and
+  goes as the machine ID does.
 
 ## Without a credential store
 
