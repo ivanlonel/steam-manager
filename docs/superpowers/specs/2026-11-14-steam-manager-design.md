@@ -1946,7 +1946,8 @@ The builder's calls, where the owner set no value:
   URLs, response headers and whole messages. The transport logs its own lines, naming the endpoint only.
 - **WebSockets** (the Steam client sign-in, part A; builder's calls, 2026-12-23): the transport opens them
   too, for Steam's client servers. One that can't be opened fails as a request that got no answer does,
-  naming the endpoint and the kind of error, never the error's own text.
+  naming the endpoint and the kind of error, never the error's own text. It takes the proxy and the
+  certificates HTTPS requests take, and never follows a redirect either.
 - **Steam's client servers** (the same): `ISteamDirectory/GetCMListForConnect` lists the least loaded
   without a key. One is taken at random, over `wss://<endpoint>/cmsocket/`, and asked one call at a time,
   each after its interval. A server that can't be reached, closes the connection, stays silent for
