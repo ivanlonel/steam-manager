@@ -179,7 +179,7 @@ class SteamClient:  # an async context manager; connects when first asked
   `test_an_old_style_logon_answer_means_another_server`, `test_a_silent_server_is_left_for_another`,
   `test_a_dropped_connection_is_left_for_another`, `test_an_unreadable_message_is_left_for_another`,
   `test_the_third_server_is_the_last`, `test_a_hurried_transport_tries_two`, `test_no_server_listed_is_an_error`,
-  `test_a_closed_client_connects_again`, and a property: no error and no log line holds a secret of a request.
+  `test_a_closed_client_makes_no_more_calls`, and a property: no error and no log line holds a secret of a request.
 - [ ] Commit: `feat(steam): call methods on Steam's client servers`.
 
 ### Task 5: Logging on

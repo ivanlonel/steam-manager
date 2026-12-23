@@ -1954,8 +1954,9 @@ The builder's calls, where the owner set no value:
   10 s, sends what can't be read, or answers EResult 48 (TryAnotherCM) or 20 (ServiceUnavailable) is left
   for another and the call is made again: at most three servers a call, two for the browser's sign-in
   requests, which are retried once. A connection is opened when first needed and serves until it is closed
-  or lost. Logged on, it sends the heartbeat Steam asks for, and logs off before it closes. It sends
-  nothing else: no online status and no game.
+  or lost. Closing it is final: the calls under way fail, so none begins a session nobody would end.
+  Logged on, it sends the heartbeat Steam asks for, and logs off before it closes. Two logons are at
+  least 10 s apart, as ArchiSteamFarm's are. It sends nothing else: no online status and no game.
 
 ### Raw archive
 
