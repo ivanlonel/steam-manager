@@ -396,14 +396,15 @@ what only that can show.
   - Service `steam-manager-cell`, the **cell ID**: Steam's number for the area this computer
     connects from, as the last renewal's logon was answered. The next logon names it, and so does
     the request for the servers it can go to. It stays and goes as the machine ID does. An entry
-    that can't be a cell ID counts as 0.
+    that can't be a cell ID counts as 0. One the store fails to keep costs a warning, and neither
+    the access token nor the run.
 - **Renewing it:** a run that needs the sign-in takes the kept access token, or logs on and renews
   one from the refresh token; the rest of this document calls both renewing the sign-in. A renewal
   lets Steam replace the refresh token, and the run keeps the new one before it goes on (part 1c),
-  so `signout` ends whichever is current. A new token the store fails to keep is revoked at Steam,
-  as best it can. So is one whose old token the store no longer holds: a `signout`, a `signin` or
-  another sync of the profile ran during the renewal, and the sync goes on with what the store
-  holds now. No lock guards the instant between that check and the write, since a replacement is so
+  so `signout` ends whichever is current. The same token given back is no new one. A new token the
+  store fails to keep is revoked at Steam, as best it can. So is one whose old token the store no
+  longer holds: a `signout`, a `signin` or another sync of the profile ran during the renewal, and
+  the sync goes on with what the store holds now. No lock guards the instant between that check and the write, since a replacement is so
   rare: a command that writes in it is undone. Two syncs renewing at once can also leave a token
   that Steam has replaced since, and the next sync then says to sign in again.
 - **An earlier version's sign-in** (the owner, 2026-12-23) is one whose refresh token isn't a
