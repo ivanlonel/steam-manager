@@ -267,7 +267,7 @@ The owner's order (2026-12-23), ahead of part 4 of the cloud copies:
 
 | Part | Stage                                                                              | Pull request |
 | ---: | ---------------------------------------------------------------------------------- | ------------ |
-|    A | The connection to Steam's client servers, which nothing uses yet                   |              |
+|    A | The connection to Steam's client servers, which nothing uses yet                   | #125         |
 |    B | The sign-in over it, the machine ID and the kept access token, the old sign-in out |              |
 |    C | The live check, only when the owner says go, then the release                      |              |
 
