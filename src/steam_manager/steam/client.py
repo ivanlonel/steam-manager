@@ -293,7 +293,8 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
     sends what can't be read is left for another, and the call is made again: three servers at
     most, or two when the transport is told to retry once. Calls take turns.
 
-    It sends what it is asked to and nothing else: no online status and no game.
+    It sends what it is asked to and nothing else: no online status and no game. Closing it is
+    final, so that no call under way begins a session nobody would end.
     """
 
     def __init__(
@@ -319,6 +320,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         self._session = CMsgProtoBufHeader()
         self._beating: asyncio.Task[None] | None = None
         self._turn = asyncio.Lock()
+        self._closed = False
 
     async def __aenter__(self) -> Self:
         """
@@ -337,7 +339,22 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         await self.close()
 
     async def close(self) -> None:
-        """Log off and close the connection, if one is open; a later call opens another."""
+        """Log off and close the connection for good: calls under way fail, as later ones do."""
+        self._closed = True
+        await self._leave()
+
+    def _check_open(self) -> None:
+        """
+        Check that this client wasn't closed, before a call goes on to a server.
+
+        :raise _LostError: When it was.
+        """
+        if self._closed:
+            message = "closed"
+            raise _LostError(message)
+
+    async def _leave(self) -> None:
+        """Log off and close the connection, if one is open; the next call opens another."""
         socket, self._socket = self._socket, None
         beating, self._beating = self._beating, None
         session, self._session = self._session, CMsgProtoBufHeader()
@@ -361,7 +378,8 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         :param interval: The seconds to leave after the previous call ended.
         :return: What it answered, a refusal included.
         :raise LogonRefusedError: When Steam refuses to log the account on.
-        :raise RequestFailedError: When no server answered.
+        :raise RequestFailedError: When no server answered, or this client was closed.
+        :raise FailureStreakError: When Steam's list of servers fails after too many failures.
         """
         most = min(1 + self._transport.retries, MOST_SERVERS)
         attempt = 0
@@ -376,8 +394,8 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
                 else:
                     _LOGGER.debug("%s -> EResult %d", method, reply.eresult)
                     return reply
-                await self.close()
-                if attempt >= most:
+                await self._leave()
+                if self._closed or attempt >= most:
                     raise RequestFailedError(
                         _CALL, method, status=None, reason=reason, attempts=attempt
                     )
@@ -446,6 +464,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         :return: The connection.
         :raise _LostError: When this server can't be reached, or can't serve now.
         """
+        self._check_open()
         if not self._servers:
             self._servers = await self._listed()
         try:
@@ -454,13 +473,14 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
             raise _LostError(error.reason) from None
         self._socket = socket
         try:
+            self._check_open()  # it may have been closed while the server was reached
             async with self._patiently():
                 hello = CMsgClientHello(protocol_version=PROTOCOL_VERSION)
                 await socket.send(_packed(_Kind.HELLO, hello, self._session))
                 if self._logon is not None:
                     await self._log_on(socket, self._logon)
         except BaseException:  # a cancelled logon too leaves no half-open session behind
-            await self.close()
+            await self._leave()
             raise
         return socket
 

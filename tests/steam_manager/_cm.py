@@ -180,11 +180,12 @@ class _MemorySocket:
         return frame
 
     async def close(self) -> None:
-        """Close the connection."""
+        """Close the connection, which ends a wait for its next message."""
         await asyncio.sleep(0)
         if not self._closed:
             self._closed = True
             self._servers.open -= 1
+            self._waiting.put_nowait(None)
 
 
 class FakeCM:
@@ -263,6 +264,12 @@ class FakeCM:
         :return: The list.
         """
         assert request.url.path == "/ISteamDirectory/GetCMListForConnect/v1/"
+        assert dict(request.url.params) == {
+            "cellid": "0",
+            "cmtype": "websockets",
+            "realm": "steamglobal",
+            "maxcount": "20",
+        }
         servers = [
             {"endpoint": f"cm{number}.example:27020", "type": "websockets", "wtd_load": 1.5}
             for number in range(self._listed)

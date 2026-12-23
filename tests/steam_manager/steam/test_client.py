@@ -11,7 +11,7 @@ import struct
 import sys
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Final
-lazy from collections.abc import Iterator
+lazy from collections.abc import Iterable, Iterator
 
 import pytest
 from hypothesis import given, settings
@@ -46,7 +46,7 @@ from tests.steam_manager.test_transport import SECRETS, everything_shown
 
 if TYPE_CHECKING:
     from steam_manager.steam.client import Reply
-    from steam_manager.transport import Transport
+    from steam_manager.transport import Socket, Transport
     from tests.steam_manager._cm import Reaction, Received
 
 METHOD: Final = "Authentication.PollAuthSessionStatus"
@@ -294,22 +294,80 @@ def test_no_server_listed_is_an_error() -> None:
     assert not servers.dialled
 
 
-def test_a_closed_client_connects_again() -> None:
-    """A call after the connection was closed opens another, as a page's later poll does."""
+def test_a_closed_client_makes_no_more_calls() -> None:
+    """A call on a closed client fails without a word to Steam: nobody would end its session."""
     servers = FakeCM(answering(OURS))
 
-    async def twice() -> None:
+    async def after() -> None:
         client = SteamClient(servers.transport())
         await poll(client)
         await client.close()
-        assert servers.open == 0
-        await poll(client)
         await client.close()
+        with pytest.raises(RequestFailedError, match="failed: closed after 1 attempt"):
+            await poll(client)
+
+    asyncio.run(after())
+
+    assert servers.numbers == [9805, 9804]
+    assert len(servers.dialled) == 1
+    assert servers.open == 0
+
+
+@pytest.mark.parametrize(
+    ("reaction", "before", "after"),
+    [
+        pytest.param(welcoming(answering(OURS)), [], [], id="dialling"),
+        pytest.param(sending(), [9805, 5514], [], id="logging on"),
+        pytest.param(welcoming(sending()), [9805, 5514, 151], [706], id="asking"),
+    ],
+)
+def test_closing_ends_a_call_under_way(
+    reaction: Reaction, before: list[int], after: list[int]
+) -> None:
+    """Closing ends a call wherever it stands: it logs nothing on again and leaves nothing open."""
+    waiting, closing = asyncio.Event(), asyncio.Event()
+
+    def watched(received: Received) -> Iterable[bytes | None]:
+        if servers.numbers == before:
+            waiting.set()
+        return reaction(received)
+
+    servers = FakeCM(watched, welcoming(answering(OURS)))
+
+    async def dial(url: str) -> Socket:
+        if not before:
+            waiting.set()
+            await closing.wait()
+        return await servers.dial(url)
+
+    async def closed() -> None:
+        client = SteamClient(servers.transport(dial=dial), LOGON)
+        call = asyncio.create_task(poll(client))
+        await waiting.wait()
         await client.close()
+        closing.set()
+        with pytest.raises(RequestFailedError):
+            await call
 
-    asyncio.run(twice())
+    asyncio.run(asyncio.wait_for(closed(), 3))
 
-    assert servers.numbers == [9805, 9804, 9805, 9804]
+    assert servers.numbers == before + after
+    assert len(servers.dialled) == 1
+    assert servers.open == 0
+
+
+def test_a_call_beside_a_refused_logon_ends_with_the_block() -> None:
+    """A call that waits its turn when a refused logon ends the block logs nothing on after it."""
+    servers = FakeCM(welcoming(answering(OURS), eresult=84), welcoming(answering(OURS)))
+
+    async def beside() -> list[object]:
+        async with SteamClient(servers.transport(), LOGON) as client:
+            calls = [asyncio.create_task(poll(client)) for _ in range(2)]
+            await asyncio.wait(calls, return_when=asyncio.FIRST_COMPLETED)
+        return [type(end) for end in await asyncio.gather(*calls, return_exceptions=True)]
+
+    assert asyncio.run(beside()) == [LogonRefusedError, RequestFailedError]
+    assert servers.numbers.count(5514) == 1
     assert servers.open == 0
 
 
@@ -552,7 +610,7 @@ def test_a_logon_cut_short_leaves_no_connection() -> None:
 def test_os_type_of_each_system(
     monkeypatch: pytest.MonkeyPatch, system: str, version: str, expected: int
 ) -> None:
-    """Each system has the number SteamKit gives it, or its family's when its version is new."""
+    """Each system has Steam's number for its version, or its family's when that isn't listed."""
     monkeypatch.setattr(sys, "platform", system)
     monkeypatch.setattr(platform, "release", lambda: version)
     monkeypatch.setattr(platform, "mac_ver", lambda: (version, ("", "", ""), ""))
