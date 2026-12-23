@@ -6,8 +6,9 @@ import email.utils
 import http.cookiejar
 import logging
 import time
+import urllib.request
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final, Literal, Protocol
+from typing import TYPE_CHECKING, Final, Literal, Protocol, override
 
 import httpx2
 from websockets.asyncio.client import connect
@@ -173,17 +174,50 @@ class Socket(Protocol):
         """Close the socket, whatever its state."""
 
 
+class _Connect(connect):
+    """Opens a WebSocket at the server asked, and nowhere else."""
+
+    @override
+    def process_redirect(self, exc: Exception) -> Exception | str:
+        """
+        Fail at a redirect, which no request follows either.
+
+        :param exc: What the handshake failed with.
+        :return: The same.
+        """
+        return exc
+
+
+def _proxy_for(url: str) -> str | None:
+    """
+    Find the proxy an HTTPS request to a server goes through, as httpx2 does.
+
+    Left to choose, websockets prefers a SOCKS proxy, which it needs another package to speak to.
+
+    :param url: The server's URL.
+    :return: The proxy's URL, or ``None`` to reach the server without one.
+    """
+    proxies = urllib.request.getproxies()
+    proxy = proxies.get("https") or proxies.get("all")
+    if not proxy or urllib.request.proxy_bypass(httpx2.URL(url).netloc.decode()):
+        return None
+    return proxy if "://" in proxy else f"http://{proxy}"
+
+
 async def open_socket(url: str) -> Socket:
     """
     Open a WebSocket whose handshake names neither the application nor the library.
 
-    It sends no pings either: Steam's client servers have a heartbeat of their own.
+    It takes the proxy and the certificates HTTPS requests take. It sends no pings: Steam's client
+    servers have a heartbeat of their own.
 
     :param url: The server's URL.
     :return: The open socket.
     """
-    return await connect(
+    return await _Connect(
         url,
+        ssl=httpx2.create_ssl_context() if url.startswith("wss:") else None,
+        proxy=_proxy_for(url),
         compression=None,
         user_agent_header=None,
         ping_interval=None,

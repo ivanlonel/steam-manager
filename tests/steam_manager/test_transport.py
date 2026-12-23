@@ -5,15 +5,22 @@
 import asyncio
 import contextlib
 import logging
+import ssl
 import string
 import traceback
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
+from ipaddress import IPv4Address
 from typing import TYPE_CHECKING, Final, Never, override
 from urllib.parse import parse_qs, quote, quote_plus
 lazy from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 
 import httpx2
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from websockets.asyncio.server import serve
@@ -30,6 +37,8 @@ from steam_manager.transport import (
 from tests._fakes import FakeClock, Step, answer, answers, recorder, transport_for
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from websockets.asyncio.server import ServerConnection
     from websockets.http11 import Request, Response
 
@@ -1146,22 +1155,32 @@ async def serving(
     handler: Callable[[ServerConnection], Coroutine[None, None, None]],
     *,
     refuse: HTTPStatus | None = None,
+    location: str = "",
+    tls: ssl.SSLContext | None = None,
 ) -> AsyncGenerator[str]:
     """
     Serve WebSockets on this computer.
 
     :param handler: Talks to each client that connects.
     :param refuse: The status that refuses every handshake, or ``None`` to accept them.
+    :param location: Where a refusal sends the client instead.
+    :param tls: What it proves its name with, or ``None`` to serve in the clear.
     :yield: The server's URL.
     """
 
     def respond(connection: ServerConnection, _request: Request) -> Response | None:
-        return None if refuse is None else connection.respond(refuse, "")
+        if refuse is None:
+            return None
+        response = connection.respond(refuse, "")
+        response.headers["Location"] = location
+        return response
 
-    async with serve(handler, "127.0.0.1", 0, process_request=respond, max_size=None) as server:
+    async with serve(
+        handler, "127.0.0.1", 0, process_request=respond, max_size=None, ssl=tls
+    ) as server:
         (listening,) = server.sockets
         port = listening.getsockname()[1]
-        yield f"ws://127.0.0.1:{port}/cmsocket/"
+        yield f"{'ws' if tls is None else 'wss'}://127.0.0.1:{port}/cmsocket/"
 
 
 async def echo(connection: ServerConnection) -> None:
@@ -1174,14 +1193,15 @@ async def echo(connection: ServerConnection) -> None:
         await connection.send(message)
 
 
-async def echoed(message: bytes) -> bytes:
+async def echoed(message: bytes, tls: ssl.SSLContext | None = None) -> bytes:
     """
     Send a message to a server that sends it back, over a socket the transport opens.
 
     :param message: The message.
+    :param tls: What the server proves its name with, or ``None`` to serve in the clear.
     :return: What came back.
     """
-    async with serving(echo) as url:
+    async with serving(echo, tls=tls) as url:
         socket = await transport_for(answer(200), FakeClock()).dial(url)
         await socket.send(message)
         received = await socket.recv(decode=False)
@@ -1237,6 +1257,112 @@ def test_a_refused_handshake_fails_naming_the_endpoint() -> None:
         return str(caught.value).replace(url, "<url>")
 
     assert asyncio.run(refused()) == "CONNECT <url> failed: InvalidStatus after 1 attempt"
+
+
+def test_a_socket_never_follows_a_redirect() -> None:
+    """A handshake answered with a redirect fails: a token goes to the server asked, or nowhere."""
+    reached: list[ServerConnection] = []
+
+    async def elsewhere(connection: ServerConnection) -> None:
+        await asyncio.sleep(0)
+        reached.append(connection)
+
+    async def redirected() -> str:
+        async with (
+            serving(elsewhere) as other,
+            serving(echo, refuse=HTTPStatus.FOUND, location=other) as url,
+        ):
+            with pytest.raises(RequestFailedError) as caught:
+                await transport_for(answer(200), FakeClock()).dial(url)
+        return caught.value.reason
+
+    assert asyncio.run(redirected()) == "InvalidStatus"
+    assert not reached
+
+
+@pytest.mark.parametrize(
+    ("variable", "scheme"),
+    [("HTTPS_PROXY", "http://"), ("HTTPS_PROXY", ""), ("ALL_PROXY", "http://")],
+)
+def test_a_socket_takes_the_proxy_https_requests_take(
+    monkeypatch: pytest.MonkeyPatch, variable: str, scheme: str
+) -> None:
+    """A socket goes through the proxy an HTTPS request does, though the system has a SOCKS one."""
+    asked: list[bytes] = []
+
+    async def refuse(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        asked.append((await reader.readuntil(b"\r\n\r\n")).partition(b"\r\n")[0])
+        writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+        await writer.drain()
+        writer.close()
+
+    async def dialled() -> str:
+        async with await asyncio.start_server(refuse, "127.0.0.1", 0) as proxy:
+            port = proxy.sockets[0].getsockname()[1]
+            monkeypatch.setenv("SOCKS_PROXY", "http://127.0.0.1:1")
+            monkeypatch.setenv(variable, f"{scheme}127.0.0.1:{port}")
+            transport = transport_for(answer(200), FakeClock())
+            with pytest.raises(RequestFailedError) as caught:
+                await transport.dial("wss://cm.example:27020/cmsocket/")
+        return caught.value.reason
+
+    assert asyncio.run(dialled()) == "InvalidProxyStatus"
+    assert asked == [b"CONNECT cm.example:27020 HTTP/1.1"]
+
+
+def test_a_socket_to_a_host_left_out_of_the_proxy_goes_straight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A host the user keeps off the proxy is reached without it."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    assert asyncio.run(echoed(b"hello")) == b"hello"
+
+
+def self_signed(folder: Path) -> Path:
+    """
+    Make a certificate for this computer's address that nothing trusts yet.
+
+    :param folder: Where to write it.
+    :return: The file, which holds its key too.
+    """
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "a client server")])
+    address = x509.SubjectAlternativeName([x509.IPAddress(IPv4Address("127.0.0.1"))])
+    now = datetime.now(UTC)
+    certificate = (
+        x509.CertificateBuilder(name, name, key.public_key(), x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(address, critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    written = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    file = folder / "server.pem"
+    file.write_bytes(written + certificate.public_bytes(serialization.Encoding.PEM))
+    return file
+
+
+def test_a_socket_trusts_what_https_requests_trust(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A secure socket takes the certificates an HTTPS request takes, and no other."""
+    file = self_signed(tmp_path)
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(file)
+
+    with pytest.raises(RequestFailedError) as caught:
+        asyncio.run(echoed(b"hello", server))
+    trusting = ssl.create_default_context(cafile=file)
+    monkeypatch.setattr(httpx2, "create_ssl_context", lambda: trusting)
+
+    assert caught.value.reason == "SSLCertVerificationError"
+    assert asyncio.run(echoed(b"hello", server)) == b"hello"
 
 
 def test_a_socket_that_cannot_open_never_shows_the_query_string() -> None:
