@@ -1,0 +1,289 @@
+"""A fake of Steam's client servers, in memory or over a real WebSocket on this computer."""
+
+import asyncio
+import contextlib
+import gzip
+import struct
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final, Literal
+
+import httpx2
+from websockets.asyncio.server import serve
+from websockets.exceptions import ConnectionClosedError
+
+from steam_manager.steam._client_pb2 import CMsgMulti, CMsgProtoBufHeader
+from steam_manager.transport import Transport, open_socket
+from tests._fakes import FakeClock
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Iterator
+
+    from google.protobuf.message import Message
+    from websockets.asyncio.server import ServerConnection
+
+    from steam_manager.transport import Socket
+
+PROTOBUF: Final = 0x8000_0000
+"""The bit of a message's number that says its header and body are protobuf."""
+CALLS: Final = frozenset({151, 9804})
+"""The numbers of a method call: a signed-in client's, and any other's."""
+
+
+@dataclass(frozen=True, slots=True)
+class Received:
+    """A message a client sent."""
+
+    number: int
+    """Its number (``EMsg``), without the protobuf bit."""
+    header: CMsgProtoBufHeader
+    """Its header."""
+    body: bytes
+    """Its body."""
+
+
+type Reaction = Callable[[Received], Iterable[bytes | None]]
+"""What a server sends for each message it gets; ``None`` drops the connection."""
+
+
+def packed(
+    number: int, body: Message | bytes = b"", header: CMsgProtoBufHeader | None = None
+) -> bytes:
+    """
+    Pack a message as both sides send it.
+
+    :param number: Its number.
+    :param body: Its body.
+    :param header: Its header, or ``None`` for an empty one.
+    :return: The frame.
+    """
+    head = b"" if header is None else header.SerializeToString()
+    content = body if isinstance(body, bytes) else body.SerializeToString()
+    return struct.pack("<II", number | PROTOBUF, len(head)) + head + content
+
+
+def bundled(*messages: bytes, zipped: bool = True) -> bytes:
+    r"""
+    Put messages into one, as a server does with several at once.
+
+    :param \*messages: The messages, each packed.
+    :param zipped: Whether to compress them.
+    :return: The frame.
+    """
+    content = b"".join(struct.pack("<I", len(message)) + message for message in messages)
+    if not zipped:
+        return packed(1, CMsgMulti(message_body=content))
+    return packed(1, CMsgMulti(message_body=gzip.compress(content), size_unzipped=len(content)))
+
+
+def reply(received: Received, body: Message | bytes, eresult: int = 1) -> bytes:
+    """
+    Pack a method's answer.
+
+    :param received: The call.
+    :param body: The answer.
+    :param eresult: Its result.
+    :return: The frame.
+    """
+    header = CMsgProtoBufHeader(jobid_target=received.header.jobid_source, eresult=eresult)
+    return packed(147, body, header)
+
+
+def answering(body: Message | bytes, eresult: int = 1) -> Reaction:
+    """
+    Answer every call the same way.
+
+    :param body: The answer.
+    :param eresult: Its result.
+    :return: The reaction.
+    """
+    return lambda received: [reply(received, body, eresult)] if received.number in CALLS else []
+
+
+def sending(*frames: bytes | None) -> Reaction:
+    r"""
+    Send the same frames for every call.
+
+    :param \*frames: The frames; ``None`` drops the connection.
+    :return: The reaction.
+    """
+    return lambda received: frames if received.number in CALLS else ()
+
+
+class _MemorySocket:
+    """One connection to a :class:`FakeCM`, without a network."""
+
+    def __init__(self, servers: FakeCM, reaction: Reaction) -> None:
+        """
+        Open it.
+
+        :param servers: The servers it connects to.
+        :param reaction: How the server at its other end reacts.
+        """
+        self._servers = servers
+        self._reaction = reaction
+        self._waiting: asyncio.Queue[bytes | None] = asyncio.Queue()
+        self._closed = False
+        servers.open += 1
+
+    async def send(self, message: bytes, /) -> None:
+        """
+        Send a message, and queue what the server sends back.
+
+        :param message: The message.
+        :raise ConnectionClosedError: When the connection is closed.
+        """
+        await asyncio.sleep(0)
+        if self._closed:
+            raise ConnectionClosedError(None, None)
+        for frame in self._servers.react(self._reaction, message):
+            self._waiting.put_nowait(frame)
+
+    async def recv(self, decode: Literal[False]) -> bytes:
+        """
+        Wait for the server's next message.
+
+        :param decode: Always ``False``.
+        :return: The message.
+        :raise ConnectionClosedError: When the server dropped the connection.
+        """
+        assert not decode
+        frame = await self._waiting.get()
+        if frame is None:
+            await self.close()
+            raise ConnectionClosedError(None, None)
+        return frame
+
+    async def close(self) -> None:
+        """Close the connection."""
+        await asyncio.sleep(0)
+        if not self._closed:
+            self._closed = True
+            self._servers.open -= 1
+
+
+class FakeCM:
+    """Steam's client servers: each connection gets the next reaction, or the last one again."""
+
+    def __init__(self, *reactions: Reaction | type[OSError], listed: int = 7) -> None:
+        r"""
+        Script the servers.
+
+        :param \*reactions: How the server each connection reaches reacts, in order; an error
+            for one that can't be reached.
+        :param listed: How many servers Steam lists.
+        """
+        self._reactions = list(reactions)
+        self._listed = listed
+        self.received: list[Received] = []
+        """Every message the clients sent, in order."""
+        self.dialled: list[str] = []
+        """The URL of each connection asked for, in order."""
+        self.open: int = 0
+        """The connections open now."""
+
+    @property
+    def numbers(self) -> list[int]:
+        """The number of every message the clients sent, in order."""
+        return [received.number for received in self.received]
+
+    def react(self, reaction: Reaction, frame: bytes) -> Iterator[bytes | None]:
+        """
+        Keep a message a client sent, and answer it.
+
+        :param reaction: How the server reacts.
+        :param frame: The message.
+        :yield: Each frame to send back; ``None`` drops the connection.
+        """
+        number, length = struct.unpack_from("<II", frame)
+        assert number & PROTOBUF
+        header = CMsgProtoBufHeader.FromString(frame[8 : 8 + length])
+        received = Received(number ^ PROTOBUF, header, frame[8 + length :])
+        self.received.append(received)
+        yield from reaction(received)
+
+    def _next(self) -> Reaction | type[OSError]:
+        """
+        Take the next connection's reaction.
+
+        :return: The reaction, or the error.
+        """
+        return self._reactions.pop(0) if len(self._reactions) > 1 else self._reactions[0]
+
+    async def dial(self, url: str) -> Socket:
+        """
+        Connect to a server in memory.
+
+        :param url: The server's URL.
+        :return: The connection.
+        :raise OSError: When the script says it can't be reached.
+        """
+        await asyncio.sleep(0)
+        self.dialled.append(url)
+        reaction = self._next()
+        if isinstance(reaction, type):
+            message = f"can't reach {url}"
+            raise reaction(message)
+        return _MemorySocket(self, reaction)
+
+    def handler(self, request: httpx2.Request) -> httpx2.Response:
+        """
+        List the servers, as Steam's Web API does.
+
+        :param request: The request.
+        :return: The list.
+        """
+        assert request.url.path == "/ISteamDirectory/GetCMListForConnect/v1/"
+        servers = [
+            {"endpoint": f"cm{number}.example:27020", "type": "websockets", "wtd_load": 1.5}
+            for number in range(self._listed)
+        ]
+        return httpx2.Response(200, json={"response": {"serverlist": servers, "success": True}})
+
+    def transport(
+        self,
+        clock: FakeClock | None = None,
+        dial: Callable[[str], Awaitable[Socket]] | None = None,
+    ) -> Transport:
+        """
+        Build a transport that reaches these servers and nothing else.
+
+        :param clock: Its clock, or ``None`` for one of its own.
+        :param dial: Reaches the servers, or ``None`` to do it in memory.
+        :return: The transport.
+        """
+        clock = clock or FakeClock()
+        return Transport(
+            httpx2.AsyncClient(transport=httpx2.MockTransport(self.handler)),
+            clock=clock,
+            sleep=clock.sleep,
+            dial=dial or self.dial,
+        )
+
+    @contextlib.asynccontextmanager
+    async def served(self) -> AsyncGenerator[Callable[[str], Awaitable[Socket]]]:
+        """
+        Serve over a real WebSocket on this computer.
+
+        :yield: What connects to it, whatever the URL.
+        """
+
+        async def talk(connection: ServerConnection) -> None:
+            reaction = self._next()
+            assert not isinstance(reaction, type)
+            async for frame in connection:
+                assert isinstance(frame, bytes)
+                for answer in self.react(reaction, frame):
+                    if answer is None:
+                        connection.transport.abort()
+                        return
+                    await connection.send(answer)
+
+        async with serve(talk, "127.0.0.1", 0) as server:
+            (listening,) = server.sockets
+            port = listening.getsockname()[1]
+
+            async def dial(url: str) -> Socket:
+                self.dialled.append(url)
+                return await open_socket(f"ws://127.0.0.1:{port}/cmsocket/")
+
+            yield dial
