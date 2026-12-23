@@ -30,6 +30,11 @@ The permission a profile keeps, in the system's credential store, to read what o
 account sees, and to change the account's lists.
 _Avoid_: Login, session, token (for the sign-in itself)
 
+**Machine ID**:
+Random characters a profile keeps in the system's credential store, by which Steam tells this computer
+from the account's others.
+_Avoid_: Hardware ID, device ID, machine token (that is Steam Guard's)
+
 **Notion token**:
 The token of an internal connection a user creates in their Notion workspace (which Notion used to
 call an integration), or a personal access token of theirs, which a profile keeps in the system's

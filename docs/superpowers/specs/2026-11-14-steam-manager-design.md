@@ -308,67 +308,95 @@ The builder's calls (2026-11-28):
 - An app can have a tracking status, or be in a custom list, before any sync has fetched it. It
   is an account app, so the next sync fetches it (the owner, 2026-12-08).
 
-Verified live on 2026-12-01 (milestone 2, part 1's spike):
+A profile signs in as a Steam client, as ArchiSteamFarm does (the owner, 2026-12-23; ADR 0007): the
+calls below go to one of [Steam's client servers](#transport), in protobuf. Until then it signed in
+as the mobile app, with the same methods over HTTPS, so what milestone 2 checked live it checked
+that way. The client's sign-in has a live check of its own before its release; *to check* marks
+what only that can show.
 
-- **QR sign-in:** `IAuthenticationService/BeginAuthSessionViaQR` (POST, `input_json` in the form
-  body: `device_friendly_name`, `platform_type` 3, the mobile app) answers `client_id`,
-  `challenge_url`, `request_id` and `interval` (5 s). `PollAuthSessionStatus` (POST, `client_id`
-  and `request_id`) is asked every interval. While nobody has approved, it answers only
+- **QR sign-in** (checked on 2026-12-01): `Authentication.BeginAuthSessionViaQR` takes `website_id`
+  `Client` and `device_details`: `device_friendly_name` `steam-manager`, `platform_type` 1, the
+  Steam client, and `os_type`, the system's number at Steam (`EOSType`). It answers `client_id`,
+  `challenge_url`, `request_id` and `interval` (5 s). `PollAuthSessionStatus` (`client_id` and
+  `request_id`) is asked every interval. While nobody has approved, it answers only
   `had_remote_interaction`. About every 20 s it adds a `new_challenge_url` and a `new_client_id`,
   which later polls send. Once approved, it answers `refresh_token`, `access_token` and
-  `account_name`.
-- **Password sign-in** (milestone 2, part 2; verified live on 2026-12-06):
-  `GetPasswordRSAPublicKey` (GET, `input_json` `account_name`) answers `publickey_mod`,
-  `publickey_exp` (hexadecimal) and `timestamp` (a JSON string). The password goes encrypted by
-  that key, padded by PKCS #1 v1.5, in base64. `BeginAuthSessionViaCredentials` (POST) began a
-  sign-in sent as plain form fields: `device_friendly_name`, `platform_type` 3, `account_name`,
-  `encrypted_password`, `encryption_timestamp`, `remember_login` true, `persistence` 1 and
-  `website_id` `Mobile`; `input_json` was tried only with a mistyped password, which gets
-  `x-eresult` 5. It answers `client_id`, `request_id`, `interval` (5 s), `steamid`, `weak_token`
-  and `allowed_confirmations[]`, each a `confirmation_type` (`EAuthSessionGuardType`: 1 none, 2 an
-  emailed code, 3 the mobile app's code, 4 an approval in the app, 5 an emailed link).
-  `UpdateAuthSessionWithSteamGuardCode` (POST, `client_id`, `steamid`, `code`, `code_type`)
-  answered a wrong code 88 (an email's gets 65, by node-steam-session) and the right one 29
+  `account_name`, of which only the first is used.
+- **Password sign-in** (milestone 2, part 2; checked on 2026-12-06): `GetPasswordRSAPublicKey`
+  (`account_name`) answers `publickey_mod`, `publickey_exp` (hexadecimal) and `timestamp`. The
+  password goes encrypted by that key, padded by PKCS #1 v1.5, in base64.
+  `BeginAuthSessionViaCredentials` takes `account_name`, `encrypted_password`,
+  `encryption_timestamp`, `persistence` 1, and the QR sign-in's `website_id` and `device_details`;
+  a mistyped password gets EResult 5. It answers `client_id`, `request_id`, `interval` (5 s),
+  `steamid` and `allowed_confirmations[]`, each a `confirmation_type` (`EAuthSessionGuardType`: 1
+  none, 2 an emailed code, 3 the mobile app's code, 4 an approval in the app, 5 an emailed link).
+  `UpdateAuthSessionWithSteamGuardCode` (`client_id`, `steamid`, `code`, `code_type`) answered a
+  wrong code 88 (an email's gets 65, by node-steam-session) and the right one 29
   (DuplicateRequest), the mobile app having seen the sign-in; the QR sign-in's poll then gave the
-  tokens. The refresh token is a QR sign-in's kind: the same claims and audience, about 210 days,
-  renewed by `GenerateAccessTokenForApp`.
-- **Tokens** are JWTs. The refresh token's audience is web, renew, derive and mobile, and it lasts
-  about 210 days; an access token lasts a day. Since 2025-04-30 Steam renews only a mobile app's
-  tokens over HTTPS (DoctorMcKay/node-steam-session), which is why the session is a mobile app's.
-  `GenerateAccessTokenForApp` (POST, `refresh_token`, `steamid`, `renewal_type`) answers a new
-  access token; a refused refresh token gets 200, an empty `response` and `x-eresult` 15.
+  tokens.
+- **Logon:** a sign-in is renewed and ended over a connection its account is logged on to. The
+  logon carries the refresh token, as its `access_token`, and what SteamKit's carries, with
+  `steam-manager` as its `machine_name`. Its `machine_id` is three hashes of the profile's
+  **machine ID** (*Keeping it* below), in the form node-steam-user gives one made up. Its logon ID
+  is the machine ID's CRC-32: Steam ends an account's session when another logs on with the same
+  logon ID, and neither the Steam client nor ArchiSteamFarm has this one. The sign-in is over when
+  Steam refuses the logon, or the renewal, with 5 (InvalidPassword), 15 (AccessDenied), 26
+  (Revoked), 27 (Expired) or 121 (InvalidSignature). Any other refusal, such as 84
+  (RateLimitExceeded), is an error that keeps it: `Steam refused the logon (EResult <n>)`.
+- **Tokens** are JWTs. A client's refresh token has `client` in its audience; the mobile app's had
+  web, renew, derive and mobile, and lasted about 210 days. How long a client's lasts is *to
+  check*. An access token lasts a day. `GenerateAccessTokenForApp` (`refresh_token`, `steamid`,
+  `renewal_type`) answers a new one, and since 2025-04-30 a client gets it only over a connection
+  it is logged on to (DoctorMcKay/node-steam-session).
 - **Replacing the refresh token** (milestone 2, part 1c): with `renewal_type` 1 (`Allow`; 0 is
   `None`) the answer can also hold a new `refresh_token`. Checked on 2026-12-04: Steam accepts 1
-  for a sign-in just made and gives it no new token, at once or a minute later. When it gives one is
-  up to Steam: "nearly expired", says node-steam-user's documentation, and node-steam-session's adds
-  that the old one then stops working. Neither was seen here yet.
-- **Sign-out** (checked again on 2026-12-02): `RevokeToken` (POST with the access token; `token`
-  the refresh token itself, `revoke_action` 1) answers `x-eresult` 1, and renewing then gets 15.
-  `RevokeRefreshToken` wants a numeric `token_id` (fixed64), which a token's `jti`
-  (`9999_9999AA9A_99999`) isn't: sent the `jti`, it answers 8 and the sign-in goes on. It worked
-  once in the spike, and not again. `EnumerateTokens` lists the account's sign-ins with numeric
-  ids, the caller's as `requesting_token`. Before revoking, `signout` renews the sign-in, and
-  reads any refused renewal (an `x-eresult` other than 1: a rate limit's 84 or a service
-  unavailable's 20 too) as a sign-in already over, so it may forget one Steam would still renew.
-  The trade-off is kept: telling those refusals apart would need each checked live, and the
-  account's authorized devices page ends any sign-in left (milestone 2, part 1b).
+  for a sign-in just made and gives it no new token, at once or a minute later. When it gives one
+  is up to Steam: "nearly expired", says node-steam-user's documentation, and node-steam-session's
+  adds that the old one then stops working. Neither was seen here yet.
+- **Sign-out:** `RevokeToken` (`token` the refresh token itself, `revoke_action` 1) answers EResult
+  1, and renewing then gets 15 (checked on 2026-12-02). `signout` logs on with the sign-in, then
+  asks it. A logon refused because the sign-in is over leaves nothing to end, so the sign-in is
+  forgotten; any other refusal, of the logon or of the revocation, keeps it. `RevokeRefreshToken`
+  wants a numeric `token_id` (fixed64), which a token's `jti` (`9999_9999AA9A_99999`) isn't: sent
+  the `jti`, it answers 8 and the sign-in goes on. It worked once in the spike, and not again.
+  `EnumerateTokens` lists the account's sign-ins with numeric ids, the caller's as
+  `requesting_token`.
 - **Reading:** the access token reads every method in *Signed in* below as the `access_token`
-  parameter, and the store's userdata as the cookie `steamLoginSecure=<steamid>%7C%7C<access token>`.
-  A refused token gets a 401 from the Web API, but a 200 with empty lists from the userdata.
-- **Keeping it** (builder's calls, 2026-12-01): one credential-store entry per profile, service
-  `steam-manager`, user name the SteamID64, holding `{"token": …, "renewable": true|false}`: the
-  refresh token of a QR or password sign-in, or a pasted token. Each sync renews an access token
-  from a refresh token; a pasted token serves until it expires. That renewal lets Steam replace the
-  refresh token, and the sync keeps the new one before it goes on (part 1c). `signout` so ends
-  whichever is current, and its own renewal sends `renewal_type` 0, which leaves no new one
-  working. A new token the store fails to keep is revoked at Steam, as best it can. So is one whose
-  old token the store no longer holds: a `signout`, a `signin` or another sync of the profile ran
-  during the renewal, and the sync goes on with what the store holds now. No lock guards the
-  instant between that check and the write, since a replacement is so rare: a command that writes
-  in it is undone. Two syncs renewing at once can also leave a token that Steam has replaced since,
-  and the next sync then says to sign in again. Nothing else is written anywhere, and no token or
-  account name is printed. A credential store's own error message is never shown, only its kind,
-  since it could quote what it was given.
+  parameter, and the store's userdata as the cookie
+  `steamLoginSecure=<steamid>%7C%7C<access token>`. A refused token gets a 401 from the Web API,
+  but a 200 with empty lists from the userdata. This was seen with the mobile app's tokens; that a
+  client's reads each of them is *to check*, and one it can't read stops the stage for a decision.
+- **Keeping it** (builder's calls, 2026-12-01 and 2026-12-23): up to three entries per profile in
+  the credential store, whose user name is the SteamID64. Nothing else is written anywhere, and no
+  token, machine ID or account name is printed. A credential store's own error message is never
+  shown, only its kind, since it could quote what it was given.
+  - Service `steam-manager`, the sign-in: `{"token": …, "renewable": true|false}`, the refresh
+    token of a QR or password sign-in, or a pasted token, which serves until it expires.
+  - Service `steam-manager-access`, the access token the last renewal gave, so that a day's runs
+    log on once. It serves while it lasts six more hours, longer than any signed-in part of a sync,
+    and while Steam takes it: one small request asks first (`GetPrivateAppList`), so a sign-in
+    ended at Steam is noticed at once. A 401 or a 403 there leads to a renewal; any other failure
+    is the run's, with no logon. Keeping a sign-in and forgetting it both drop this token first.
+    One the store fails to keep serves its run alone, with a warning.
+  - Service `steam-manager-machine`, the machine ID: 32 random characters, made once, before the
+    first sign-in begins, by which Steam tells this computer from the account's others. It stays
+    after a sign-out, as the computer does, and goes with `profile remove`.
+- **Renewing it:** a run that needs the sign-in takes the kept access token, or logs on and renews
+  one from the refresh token; the rest of this document calls both renewing the sign-in. A renewal
+  lets Steam replace the refresh token, and the run keeps the new one before it goes on (part 1c),
+  so `signout` ends whichever is current. A new token the store fails to keep is revoked at Steam,
+  as best it can. So is one whose old token the store no longer holds: a `signout`, a `signin` or
+  another sync of the profile ran during the renewal, and the sync goes on with what the store
+  holds now. No lock guards the instant between that check and the write, since a replacement is so
+  rare: a command that writes in it is undone. Two syncs renewing at once can also leave a token
+  that Steam has replaced since, and the next sync then says to sign in again.
+- **An earlier version's sign-in** (the owner, 2026-12-23) is one whose refresh token isn't a
+  client's, or can't be read. It is never used again, and nothing is sent to Steam with it, not
+  even to end it. A run that needs a sign-in says
+  `the sign-in kept is an earlier version's, which steam-manager no longer uses` and to run
+  `signin`. `signin`, `signout` and `profile remove` forget it, and say
+  `Forgot an earlier version's sign-in, which Steam still accepts: remove that steam-manager from the account's authorized devices on Steam.`
+  A pasted token an earlier version kept still serves.
 - **Pasted token** (checked on 2026-12-02): `store.steampowered.com/pointssummary/ajaxgetasyncconfig`,
   whose `webapi_token` the account-data notebook used from 2026-11-05, now serves the points
   history page. The store's `steamLoginSecure` cookie, `<steamid>%7C%7C<token>`, holds a token of
@@ -682,7 +710,10 @@ The builder's calls for part 4 (2026-12-14):
   (`autocomplete="current-password"`), which the page empties once it is sent.
 - Sign-in (`POST …/signin/qr`, `…/signin/password`, `…/signin/code`, `…/signin/poll`,
   `…/signin/token`, `…/signin/cancel`, `GET …/signin/qr.svg`, `POST …/signout`): the command's ways as a series of
-  requests, each talking to Steam through connections of its own, a poll asking once. The
+  requests, a poll asking once. What a profile's sign-in asks of Steam goes through one connection, which
+  the first request opens; a minute without another, a failure or the server's end closes it, and a later
+  request opens the next (the Steam client sign-in; builder's call, 2026-12-23). It leaves Steam's interval
+  between two polls, whichever tab sends them. The
   challenge that waits for the account's owner stays in the server's memory, by profile, never a
   token: a new beginning replaces it, an error, the end or a cancel drops it, and a pasted token
   that is refused leaves it. The
@@ -706,14 +737,14 @@ The builder's calls for part 4 (2026-12-14):
   `{"state": "waiting", "password": true}` while a password sign-in waits, which another tab may
   have begun: a tab still showing a QR code hides it, says so and polls on (cloud copies, part 1),
   `{"state": "signed-in", "message"}` once the account that approved proves the profile's and
-  the sign-in is kept, or `{"state": "cancelled"}` when a cancel dropped it meanwhile, as a
+  the sign-in is kept, the message adding what forgetting an earlier version's sign-in says, or `{"state": "cancelled"}` when a cancel dropped it meanwhile, as a
   beginning does when the cancel came before Steam answered it: a password's then ends no sign-in
   (milestone 4, part 3). Removing the profile forgets its sign-in, waiting or kept, so a tab left
   open on it hears of none (cloud copies, part 1). Each of these
-  requests to Steam is retried once, not five times, since somebody waits and the profile is held
+  requests to Steam is retried once, a call on another client server, since somebody waits and the profile is held
   until it ends. A poll Steam doesn't answer then, or answers with a 5xx, is `waiting`, as the page
-  asks again, and a code that didn't reach Steam can be sent again (the review of #91). A token answers `{"message"}`, and a sign-out `Signed out.` or
-  `Not signed in.`, after asking
+  asks again, and a code that didn't reach Steam can be sent again (the review of #91). A token answers `{"message"}`, and a sign-out `Signed out.`,
+  `Not signed in.` or an earlier version's line, after asking
   `Sign out? Steam ends the sign-in; syncs read public data only until you sign in again.` Steam's
   refusals, no answer and the credential store's failures answer 400 with the command's messages,
   such as `the account that approved is <steamid>, not this profile's <steamid>: nothing was kept`;
@@ -1461,7 +1492,7 @@ The builder's calls:
   store then fails to keep is revoked at Steam, as best it can, and the error says whether it
   was. A sign-in the profile had is ended first, as `signout` ends it (before the
   code shows, or once a pasted token is checked), so signing in again leaves none working out of
-  reach. `--token` reads the token without echo at a terminal, or as the first line of
+  reach, but for an earlier version's, which the command then names (*The account*). `--token` reads the token without echo at a terminal, or as the first line of
   standard input, never as an argument. It takes the `steamLoginSecure` cookie's value whole
   (`<steamid>%7C%7C<token>`, or decoded) or the token alone, checks the token's account and
   expiry, and asks Steam nothing. Ctrl-C while the code waits exits 130, as cyclopts ends any command, and keeps nothing.
@@ -1480,17 +1511,18 @@ The builder's calls:
   confirmation it can't give, keeps it (review of #46). The encryption is the standard library's
   arithmetic, with no RSA dependency; a password longer than Steam's key can carry with its
   padding (k − 11 bytes in UTF-8, 245 for a 2048-bit key) is refused, naming the limit, once the
-  key is read and before the sign-in is begun (part 4). No machine token is kept: a mobile app's sign-in has
-  none. `--token` and `--password` together are an error.
-- **`signout`** revokes a QR or password sign-in at Steam, then forgets it; a sign-in Steam no
-  longer renews is only forgotten, and a pasted token too, as it can't be revoked from here. A
+  key is read and before the sign-in is begun (part 4). The machine token Steam gives a client on an account whose Steam Guard is the email's, which
+  would spare the next password sign-in its code, isn't kept (builder's call, 2026-12-23). `--token` and `--password` together are an error.
+- **`signout`** revokes a QR or password sign-in at Steam, then forgets it; a sign-in that is over
+  is only forgotten, and so are a pasted token, which can't be revoked from here, and an earlier version's
+  sign-in, which it names (*The account*). A
   sign-in Steam didn't revoke stays kept, and the command exits 1 pointing at the account's
   authorized devices: a working sign-in never ends up out of reach, but for the rare losses of a
   replaced token that *Keeping it* and *Transport* name. `profile remove` signs out first,
   forgets the profile's Twitch app (milestone 2, part 4) and IsThereAnyDeal key (part 5) in the
   same step, and keeps the profile
   when either fails, except on a system with no credential store. `profile show`
-  ends with `Signed in: until <UTC time>`, `Signed in: no`, `Signed in: no, the pasted token expired at <UTC time>`, or `Signed in: unknown, <why>` when the store failed. Just before that line, it says
+  ends with `Signed in: until <UTC time>`, `Signed in: no`, `Signed in: no, the pasted token expired at <UTC time>`, `Signed in: no, an earlier version's sign-in is no longer used: sign in again`, or `Signed in: unknown, <why>` when the store failed. Just before that line, it says
   `IGDB: on`, `IGDB: off` or `IGDB: unknown, <why>` (milestone 2, part 4), then
   `IsThereAnyDeal: on`, `IsThereAnyDeal: off`, `IsThereAnyDeal: off, a key is kept`,
   `IsThereAnyDeal: on, but no key is kept: run steam-manager itad keep` or
@@ -1630,10 +1662,10 @@ The builder's calls:
   second Ctrl-C waits too, and a load that fails meanwhile leaves the interrupt to end the run.
 - **`sync` and the sign-in** (builder's calls, 2026-12-02): a sync that runs `wishlist`,
   `ignored` or `library` first gets an access token from the profile's sign-in, renewing it
-  when it renews; other steps leave the sign-in alone. A sign-in that can't serve leaves the
-  public steps to run. When Steam refused it (expired, revoked), the summary ends
+  when it must; other steps leave the sign-in alone. A sign-in that can't serve leaves the
+  public steps to run. When it is over (expired, revoked), or an earlier version's, the summary ends
   `Sign-in: <why>; run steam-manager signin.` with code 1. A credential store that failed, a
-  damaged sign-in, or Steam failing to answer the renewal ends it `Sign-in: <why>.`, also with
+  damaged sign-in, or Steam failing to answer the renewal or refusing it for now ends it `Sign-in: <why>.`, also with
   code 1, since signing in again wouldn't help yet. When the store failed to keep a refresh token
   Steam had just given in place of the old one, `<why>` also says whether the sign-in was ended at
   Steam; signing in again is then what helps, once the store works. A system with no credential
@@ -1908,24 +1940,13 @@ The builder's calls, where the owner set no value:
   that host. The userdata's login cookie is the request's own header.
 - POST sends a form body, or a text body such as an IGDB query (milestone 2, part 4), never
   both, and is retried like GET: every POST the application sends reads, sets a state, as a Steam
-  write does (milestone 4, part 1), or does what repeating it would do again, such as a sign-in
-  poll or an IGDB query; a retried Twitch token request only mints another token. One alone is sent once, as
+  write does (milestone 4, part 1), or does what repeating it would do again, such as an IGDB query; a retried Twitch token request only mints another token. One alone is sent once, as
   the caller asks (`retry=False`): the request that creates a wishlist category, which asked again could create
   another that nothing deletes (milestone 4, part 4). A caller can also name the statuses alone that a POST is
   sent again for: Notion can save a write and still answer an error, so the requests that create a database or add
   a row are sent again only on 429 and 529, which say that nothing was done (cloud copies, part 2). PATCH sends a
   text body and is retried like GET: each one the application sends, such as a change to a Notion row, sets a
-  state. Two others may not be safe to repeat, and are retried. The
-  first (part 1c) is a renewal whose
-  lost answer held a new refresh token. The retry sends the old one, which Steam can refuse, and the
-  summary then says to sign in again; giving up instead would lose the sign-in too. The new token,
-  which nobody then holds, can stay among the account's authorized devices until it expires or is
-  removed there. A retried `BeginAuthSessionViaCredentials` is the other exception (the review
-  of #46, recorded in part 4): a retry after a lost answer sends the encrypted password again and
-  begins a second sign-in, the one the command goes on with; the first, whose answer was lost, is
-  never approved and lapses. Offered an approval in the app, the user may see both, and
-  approving the lost one leaves the command waiting until its own sign-in lapses. It is kept:
-  without the retry, one lost answer would make the user begin again. Headers can be
+  state. Headers can be
   given per request, such as the store's login cookie, and never outlive it (milestone 2, part 1).
 - Failures in a row are counted per host, so an outage of one source doesn't stop another; a
   success resets the count. A host that stopped is refused at once, without a request, for the
@@ -1957,6 +1978,17 @@ The builder's calls, where the owner set no value:
   or lost. Closing it is final: the calls under way fail, so none begins a session nobody would end.
   Logged on, it sends the heartbeat Steam asks for, and logs off before it closes. Two logons are at
   least 10 s apart, as ArchiSteamFarm's are. It sends nothing else: no online status and no game.
+- **A lost answer** from a client server is asked for again too, though two calls may not be safe
+  to repeat. The first (milestone 2, part 1c) is a renewal whose lost answer held a new refresh
+  token. The retry logs on with the old one, which Steam can refuse, and the summary then says to
+  sign in again; giving up instead would lose the sign-in too. The new token, which nobody then
+  holds, can stay among the account's authorized devices until it expires or is removed there. The
+  other is `BeginAuthSessionViaCredentials` (the review of #46, recorded in part 4): a retry after
+  a lost answer sends the encrypted password again and begins a second sign-in, the one the command
+  goes on with; the first, whose answer was lost, is never approved and lapses. Offered an approval
+  in the app, the user may see both, and approving the lost one leaves the command waiting until
+  its own sign-in lapses. It is kept: without the retry, one lost answer would make the user begin
+  again.
 
 ### Raw archive
 

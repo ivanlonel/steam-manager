@@ -405,11 +405,13 @@ The **Sign-in** section of a profile's page signs it in as `steam-manager signin
   steam-manager from the account's authorized devices. One that was being kept already stays, and the
   page then shows the profile signed in.
 
-A new sign-in ends the one before, at the moment the command ends it. While the profile's sync
-runs, signing in or out is refused: wait for the run to end, or stop it. While a sign-in, a
-sign-out or a removal is on its way, a sync's start is refused the same way, and so is another of
-them, from a second tab say: `the sign-in of 76561197960287930 is changing: try again in a moment`.
-A sync can still start while the page waits for your approval: the wait then ends with
+A new sign-in ends the one before, at the moment the command ends it. One that steam-manager 0.4.0
+or earlier made is only forgotten: the page then says to remove it from the account's authorized
+devices ([After an upgrade](signin.md#after-an-upgrade)). While the profile's sync runs, signing in
+or out is refused: wait for the run to end, or stop it. While a sign-in, a sign-out or a removal is
+on its way, a sync's start is refused the same way, and so is another of them, from a second tab
+say: `the sign-in of 76561197960287930 is changing: try again in a moment`. A sync can still start
+while the page waits for your approval: the wait then ends with
 `a sync or a Steam write is running for 76561197960287930: wait for it to end, or stop it`, and you
 sign in again once it ends.
 While Steam can't be reached, the page goes on waiting for your approval, and a code that didn't
@@ -442,8 +444,8 @@ While it runs, each part shows a bar and its count, as the command's do; a bar w
 known yet moves without filling. Once it ends, the page shows what the command prints: the summary,
 then its errors and warnings, and, when one of them made it end with code 1, a link to the
 profile's page, where the sign-in, keys and settings are ([A profile's page](#a-profiles-page)).
-The sync renews the profile's sign-in and reads its keys as the command does; signing in stays a
-command ([Signing in](signin.md)).
+The sync renews the profile's sign-in and reads its keys as the command does; signing in is on the
+profile's page ([Signing in](#signing-in)).
 
 The sync runs in the server: closing or reloading the page leaves it running, and the Sync page
 shows it again. One sync or Steam write runs at a time, whatever the profile: another profile's Sync page says

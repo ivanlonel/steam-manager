@@ -268,7 +268,7 @@ The owner's order (2026-12-23), ahead of part 4 of the cloud copies:
 | Part | Stage                                                                              | Pull request |
 | ---: | ---------------------------------------------------------------------------------- | ------------ |
 |    A | The connection to Steam's client servers, which nothing uses yet                   | #125         |
-|    B | The sign-in over it, the machine ID and the kept access token, the old sign-in out |              |
+|    B | The sign-in over it, the machine ID and the kept access token, the old sign-in out | #126         |
 |    C | The live check, only when the owner says go, then the release                      |              |
 
 The owner's decisions of 2026-12-23: a profile signs in as a Steam client, as ArchiSteamFarm does, no
@@ -310,9 +310,9 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 **Milestone 2**
 
-- Nobody here has seen Steam replace a refresh token yet. In the last two months of the owner's
-  sign-in (if it dates from part 1, it ends about 2027-07-01), see whether a sync moved the date
-  `profile show` gives, and correct the spec and `docs/usage/signin.md` either way.
+- Nobody here has seen Steam replace a refresh token yet. In the last two months of the sign-in the
+  Steam client sign-in's live check makes, see whether a sync moved the date `profile show` gives,
+  and correct the spec and `docs/usage/signin.md` either way.
 - The first migration that alters a user table: SQLite refuses to rename a table while any view
   names a missing one, the user's own views included, so it runs its batch operations with
   `PRAGMA legacy_alter_table = ON`, as CONTRIBUTING says; the open writes the reports' views
@@ -323,15 +323,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
-
-### Steam client sign-in, part A
-
-- `Transport.paced` leaves the interval between blocks one after another, not between blocks begun at
-  once: several `SteamClient`s on one transport would log on at the same instant. Nothing does that.
-- A server that answers a signed-out client with a `ClientLogOnResponse` in protobuf, as
-  node-steam-session says a failing one can, is left only once its 10 s are over, and the error says
-  `TimeoutError` instead of the result.
-- No test pins that the server is taken at random, nor that a socket sends no pings.
 
 ### Cloud copies, part 3
 

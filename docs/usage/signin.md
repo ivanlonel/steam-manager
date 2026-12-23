@@ -5,14 +5,38 @@ the apps it follows. A **sign-in** lets it also read what only the account's own
 library with its play times, achievement progress, the apps marked private, game notes, the
 ignored apps, the wishlist's categories and the tags they applied to apps, and a private profile's wishlist. It also lets you change
 the wishlist, the followed and the ignored apps, and the tags you apply to apps, from here
-([Changing your lists on Steam](steam-writes.md)). Each sync renews it on its own
+([Changing your lists on Steam](steam-writes.md)). Syncs renew it on their own
 ([Syncing](sync.md#signed-in)).
+
+steam-manager signs in as a Steam client, over the protocol Steam's own client speaks. It logs on
+for a few seconds, to get a token that reads the account for a day or to sign out, and does nothing
+else there: it shows no online status and plays no game.
 
 A sign-in belongs to a profile, and is kept in the system's credential store (Windows Credential
 Manager, the macOS Keychain, or the Secret Service on Linux), never in the profile's folder.
 
 The web interface signs a profile in and out the same ways, from its page
 ([Signing in](web.md#signing-in)).
+
+## After an upgrade
+
+steam-manager 0.4.0 and earlier signed in as the Steam Mobile App. Such a sign-in is no longer
+used, and nothing is sent to Steam with it. A sync that needs it says so and exits 1:
+
+```text
+Sign-in: the sign-in kept is an earlier version's, which steam-manager no longer uses; run steam-manager signin.
+```
+
+Run `steam-manager signin` again. It forgets the earlier sign-in, but can't end it at Steam, and
+says so:
+
+```text
+Forgot an earlier version's sign-in, which Steam still accepts: remove that steam-manager from the account's authorized devices on Steam.
+```
+
+Removing it before you approve the new one saves telling them apart: Steam lists both as
+**steam-manager**. `signout` and `profile remove` forget an earlier sign-in the same way. A pasted
+token still serves until it expires.
 
 ## By QR code
 
@@ -25,7 +49,7 @@ and approve. Steam renews the code every 20 seconds or so; the new one replaces 
 screen. Once approved, the command prints `Signed in`, and Steam lists **steam-manager** among
 the account's authorized devices.
 
-This sign-in lasts about seven months, or longer when Steam extends it during a sync. When it does
+This sign-in lasts for months, and longer when Steam extends it during a sync. When it does
 is up to Steam; `steam-manager profile show` says until when the sign-in lasts.
 
 The account that approves must be the profile's: another one is refused, and its sign-in ended at
@@ -85,18 +109,30 @@ A token of another account, or one that expired, is refused.
 steam-manager signout
 ```
 
-ends a QR or password sign-in at Steam and forgets it. A pasted token is only forgotten: it expires within the
-day. If Steam can't be reached or doesn't end the sign-in, it stays kept and the command says
-so; remove **steam-manager** from the account's authorized devices on Steam, or try again.
-`profile remove` signs a profile out before deleting it.
+ends a QR or password sign-in at Steam and forgets it. A pasted token is only forgotten: it expires
+within the day. If Steam can't be reached, refuses for now or doesn't end the sign-in, it stays
+kept and the command says so; try again, or remove **steam-manager** from the account's authorized
+devices on Steam. `profile remove` signs a profile out before deleting it.
 
 `steam-manager profile show` ends with `Signed in: until …` and the time the sign-in expires, in
 UTC, or `Signed in: no`, or `Signed in: no, the pasted token expired at …`, or
+`Signed in: no, an earlier version's sign-in is no longer used: sign in again`, or
 `Signed in: unknown, …` with the reason when it can't tell.
 
 An entry in the credential store that steam-manager can't read as a sign-in, such as one edited by
 hand, is reported as `the sign-in kept for <steamid> is damaged: run steam-manager signout`.
 `signout` forgets it, and `signin` replaces it.
+
+## What is kept
+
+The credential store holds up to three entries for a profile's sign-in, each under its SteamID64:
+
+- `steam-manager`: the sign-in, until it is replaced or signed out.
+- `steam-manager-access`: the token that reads the account, kept for the day it lasts so that a
+  day's syncs log on to Steam once. It goes with the sign-in.
+- `steam-manager-machine`: the **machine ID**, random characters by which Steam tells this computer
+  from the account's others. It stays after a sign-out, so that signing in again is the same
+  computer's, and `profile remove` forgets it.
 
 ## Without a credential store
 
