@@ -106,7 +106,7 @@ def test_a_call_says_hello_then_asks() -> None:
     hello, call = servers.received[0], servers.received[1]
     assert len(servers.received) == 2
     assert (hello.number, hello.header) == (9805, CMsgProtoBufHeader())
-    assert CMsgClientHello.FromString(hello.body) == CMsgClientHello(protocol_version=65580)
+    assert CMsgClientHello.FromString(hello.body) == CMsgClientHello(protocol_version=65581)
     assert call.number == 9804
     assert {field.name for field, _ in call.header.ListFields()} == {
         "jobid_source",
@@ -403,7 +403,7 @@ def test_a_logon_sends_what_steam_clients_send() -> None:
         "machine_id": sent.machine_id,
         "client_os_type": os_type() % 2**32,
         "client_language": "english",
-        "protocol_version": 65580,
+        "protocol_version": 65581,
         "client_package_version": 1771,
         "obfuscated_private_ip": logon_id,
         "deprecated_obfustucated_private_ip": logon_id.v4,
@@ -459,6 +459,16 @@ def test_calls_after_a_logon_are_the_accounts() -> None:
     assert call.header.target_job_name == f"{METHOD}#1"
 
 
+def test_a_logon_answer_that_names_no_account_is_for_ours() -> None:
+    """An answer that leaves out the account, as Steam's at times do, is the one logged on's."""
+    servers = FakeCM(welcoming(answering(OURS), named=False))
+
+    polled(servers, logon=LOGON)
+
+    assert servers.numbers == [9805, 5514, 151, 706]
+    assert {received.header.steamid for received in servers.received[2:]} == {LOGON.steamid}
+
+
 def test_leaving_logs_off_then_closes() -> None:
     """A logged-on client logs off before it closes, and sends nothing Steam's friends see."""
     servers = FakeCM(welcoming(answering(OURS)))
@@ -496,6 +506,14 @@ def test_a_call_after_a_refused_logon_logs_on_again() -> None:
             return await poll(client)
 
     assert asyncio.run(twice()).body == OURS
+    assert servers.numbers == [9805, 5514, 9805, 5514, 151, 706]
+
+
+def test_a_logon_nobody_answers_goes_elsewhere() -> None:
+    """A server that never answers a logon is left for another once the patience runs out."""
+    servers = FakeCM(sending(), welcoming(answering(OURS)))
+
+    assert polled(servers, logon=LOGON).body == OURS
     assert servers.numbers == [9805, 5514, 9805, 5514, 151, 706]
 
 

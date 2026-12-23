@@ -115,20 +115,25 @@ def sending(*frames: bytes | None) -> Reaction:
     return lambda received: frames if received.number in CALLS else ()
 
 
-def welcoming(reaction: Reaction, *, eresult: int = 1, heartbeat: int = 0) -> Reaction:
+def welcoming(
+    reaction: Reaction, *, eresult: int = 1, heartbeat: int = 0, named: bool = True
+) -> Reaction:
     """
     Answer a logon, then react to what follows.
 
     :param reaction: How the server reacts to anything else.
     :param eresult: The logon's result.
     :param heartbeat: The seconds between two heartbeats the server asks for; 0 for none.
+    :param named: Whether the answer names the account, which Steam's at times doesn't.
     :return: The reaction.
     """
 
     def react(received: Received) -> Iterable[bytes | None]:
         if received.number != 5514:
             return reaction(received)
-        header = CMsgProtoBufHeader(steamid=received.header.steamid, client_sessionid=SESSION)
+        header = CMsgProtoBufHeader(client_sessionid=SESSION)
+        if named:
+            header.steamid = received.header.steamid
         answer = CMsgClientLogonResponse(eresult=eresult, heartbeat_seconds=heartbeat)
         return [bundled(packed(751, answer, header), packed(780, b"the account's licenses"))]
 
