@@ -6,10 +6,10 @@ web interface, began with its interview with the owner on 2026-12-12, which set 
 it is done, and v0.3.0 is its release. Milestone 4, Steam writes, began with its interview with
 the owner on 2026-12-14, which set its parts below; it is done. Presets followed, ahead of
 milestone 5; they are done, and v0.4.0 is the release of both. Cloud copies of the tracking
-statuses and custom lists come next, still ahead of milestone 5 (the owner, 2026-12-18); their
-interview with the owner on 2026-12-18 set their parts below. The sign-in part of milestone 5 comes
-before their last part (the owner, 2026-12-23). The rest of milestone 5 begins with its own interview
-with the owner.
+statuses and custom lists came next, still ahead of milestone 5 (the owner, 2026-12-18); their
+interview with the owner on 2026-12-18 set their parts below, which are done. The sign-in part of
+milestone 5 came before their last part (the owner, 2026-12-23), and its live check goes on; the
+release of both follows it. The rest of milestone 5 begins with its own interview with the owner.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -259,7 +259,12 @@ taking a copy's sheet or else the spreadsheet; a Sheets copy holds at most 10,00
 does; and Sheets shows no images. Part 3 drew the `Adapter` protocol from the two adapters, made the
 engine write in batches (changes, then removals from the last row up, then additions), and knows a
 Sheets row by its place and a checksum of its app (ADR 0006). Its plan is
-`2026-12-20-cloud-part3-sheets.md`; part 4, the browser, comes after the Steam client sign-in below.
+`2026-12-20-cloud-part3-sheets.md`; part 4, the browser, came after the Steam client sign-in below.
+
+The owner's answers of 2026-12-23, for part 4: cloud copies have a page of their own, beside *Statuses
+and lists* and *Sync*, while the Notion token and the service account's key are on the Profile page; and a
+copy can change its name and its preset, on the page and by command. Part 4 also pays down part 3's
+deferred minors. Its plan is `2026-12-23-cloud-part4-browser.md`.
 
 ## Steam client sign-in
 
