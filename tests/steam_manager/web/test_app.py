@@ -40,7 +40,7 @@ from steam_manager.profiles import (
 from steam_manager.sync import Step
 from steam_manager.web import app as web_app
 from steam_manager.web.app import CONTENT_SECURITY_POLICY, make_web_app
-from steam_manager.web.syncs import STOPPED
+from steam_manager.web.syncs import STOPPED, Runs
 from tests._fakes import MemoryStore
 from tests.steam_manager._accounts import Auth, fake_context
 from tests.steam_manager._locks import write_locked
@@ -1461,6 +1461,23 @@ def test_stopping_the_server_stops_its_sync(tmp_path: Path) -> None:
             assert settled(client)["state"] == "stopped"
     finally:
         profile.close()
+
+
+def test_closing_the_server_stops_its_exports_first(
+    profile: WebProfile, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An export that waits for a sync's load would go on sending once the sync has stopped."""
+    stopped: list[str] = []
+    stop_all = Runs.stop_all
+
+    def noted(runs: Runs) -> None:
+        stopped.append(runs.named)
+        stop_all(runs)
+
+    monkeypatch.setattr(Runs, "stop_all", noted)
+    make_web_app([profile], web_context(tmp_path)).state.close()
+
+    assert stopped == ["an export or an import", "a sync or a Steam write"]
 
 
 def test_the_whole_catalog_needs_its_listing(client: TestClient) -> None:
