@@ -1,9 +1,10 @@
 // A page's preset menu. Save puts what the page shows in the open preset; Save as asks before
-// it replaces another; Rename and Delete change the open one. Each then opens the address the
-// server answers in place of this page, so that Back never shows the menu from before the change;
-// Rename keeps this page's address, changes and all, under the new name.
-// The page tells what it shows and, when a box holds something not applied yet, why not to save.
-import { sendAsking, sendJSON } from "./request.js";
+// it replaces another; Rename changes the open one, and Delete asks before it takes it away. Each
+// then opens the address the server answers in place of this page, so that Back never shows the
+// menu from before the change; Rename keeps this page's address, changes and all, under the new
+// name. The page tells what it shows and, when a box holds something not applied yet, why not to
+// save.
+import { sendAsking } from "./request.js";
 
 const menu = document.getElementById("presetting");
 const summary = document.querySelector("#presets summary");
@@ -45,9 +46,6 @@ export function presetMenu({ current, pending }) {
       error.textContent = problem;
       return;
     }
-    if (action === "delete" && !window.confirm(`Delete the preset ${opened}?`)) {
-      return;
-    }
     const typed = menu.elements.name.value;
     const body = { kind, report, name: action === "save-as" ? typed : opened };
     if (saving) Object.assign(body, { preset: current(), replace: action === "save" });
@@ -55,8 +53,7 @@ export function presetMenu({ current, pending }) {
     const url = menu.dataset[saving ? "save" : action];
     button.disabled = true;
     try {
-      const answer =
-        action === "save-as" ? await sendAsking(url, body) : await sendJSON("POST", url, body);
+      const answer = await sendAsking(url, body);
       if (answer) {
         window.location.replace(action === "rename" ? renamed(answer.go) : answer.go);
         return;
