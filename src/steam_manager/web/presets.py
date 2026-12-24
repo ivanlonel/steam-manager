@@ -102,6 +102,13 @@ class _Renaming(_Change):
     """Its new name."""
 
 
+class _Deleting(_Change):
+    """A preset to delete."""
+
+    apply: bool = False
+    """Whether the user agreed to delete it."""
+
+
 class GridState(NamedTuple):
     """What a grid page shows, from its address and the preset it opens."""
 
@@ -332,22 +339,59 @@ def _store(
     save_settings(folder, settings.model_copy(update={f"{kind}_presets": frozendict(every)}))
 
 
-def _followed(settings: Settings, old: str, new: str) -> Settings:
+def _exporting(settings: Settings, asked: _Change, name: str) -> list[str]:
     """
-    Give the cloud copies a renamed preset picks its new name.
+    List the cloud copies that take their apps and columns from a preset.
 
     :param settings: The settings, read under the lock.
-    :param old: The preset's name.
-    :param new: Its new one.
+    :param asked: The preset's change, which says what it keeps and of which report.
+    :param name: The preset's name.
+    :return: The copies' names; none unless it is a preset of the games, which alone has any.
+    """
+    if (asked.kind, asked.report) != (PresetKind.GRID, "v_games"):
+        return []
+    seen = seen_name(name)
+    return [each for each, copy in settings.cloud_copies.items() if seen_name(copy.preset) == seen]
+
+
+def _followed(settings: Settings, copies: Sequence[str], new: str) -> Settings:
+    """
+    Give the cloud copies of a renamed preset its new name.
+
+    :param settings: The settings, read under the lock.
+    :param copies: The names of the copies that export it.
+    :param new: The preset's new name.
     :return: The settings, to save with the renamed preset.
     """
-    copies = {
-        name: copy.model_copy(update={"preset": new})
-        if seen_name(copy.preset) == seen_name(old)
-        else copy
+    renamed = {
+        name: copy.model_copy(update={"preset": new}) if name in copies else copy
         for name, copy in settings.cloud_copies.items()
     }
-    return settings.model_copy(update={"cloud_copies": frozendict(copies)})
+    return settings.model_copy(update={"cloud_copies": frozendict(renamed)})
+
+
+def _deletion(name: str, copies: Sequence[str]) -> str:
+    """
+    Ask whether to delete a preset.
+
+    :param name: The preset's name.
+    :param copies: The names of the cloud copies that export it.
+    :return: The question, which names those copies and says what they need then.
+    """
+    question = f"Delete the preset {name}?"
+    match copies:
+        case []:
+            return question
+        case [copy]:
+            return (
+                f"{question} The cloud copy {copy} exports it: give it another preset before its "
+                "next export."
+            )
+        case _:
+            return (
+                f"{question} The cloud copies {', '.join(copies[:-1])} and {copies[-1]} export "
+                "it: give them another preset before their next export."
+            )
 
 
 def _gone(engine: Engine, name: str, preset: GridPreset) -> str:
@@ -545,13 +589,12 @@ def preset_routes(
             if taken is not None:
                 return refused(UserDataError(f"{asked.report} has a preset {taken!r} already"))
             renamed = {(new if each == old else each): value for each, value in kept.items()}
-            if (asked.kind, asked.report) == (PresetKind.GRID, "v_games"):
-                settings = _followed(settings, old, new)
+            settings = _followed(settings, _exporting(settings, asked, old), new)
             _store(profile.folder, settings, asked.kind, asked.report, renamed)
         return JSONResponse({"go": _address(steamid, asked.kind, asked.report, new)})
 
     @app.post("/p/{steamid}/presets/delete")
-    def delete(steamid: int, asked: _Change) -> Response:
+    def delete(steamid: int, asked: _Deleting) -> Response:
         if (built := _built_in(asked.kind, asked.report, asked.name)) is not None:
             return refused(UserDataError(_STAYS.format(built)))
         with saving:
@@ -559,6 +602,9 @@ def preset_routes(
             settings = read_settings(profile.folder)
             kept = _kept(settings, asked.kind).get(asked.report, {})
             old = _open_preset(kept, asked.name, asked.report)[0]
+            if not asked.apply:
+                question = _deletion(old, _exporting(settings, asked, old))
+                return JSONResponse({"question": question})
             left = {each: value for each, value in kept.items() if each != old}
             _store(profile.folder, settings, asked.kind, asked.report, left)
         return JSONResponse({"go": _address(steamid, asked.kind, asked.report)})

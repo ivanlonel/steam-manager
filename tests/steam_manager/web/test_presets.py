@@ -187,20 +187,84 @@ def test_delete_takes_the_preset_and_its_grid_away(
     before = settings_text(profile)
     post(client, "save", name="Short", preset=SHORT)
 
-    assert post(client, "delete", name="short").json() == {"go": GRID}
+    assert post(client, "delete", name="short", apply=True).json() == {"go": GRID}
 
     assert settings_text(profile) == before
+
+
+def exporting(profile: WebProfile, copies: Mapping[str, str]) -> None:
+    """
+    Give the profile cloud copies.
+
+    :param profile: The profile.
+    :param copies: The preset each takes its apps and columns from, by the copy's name.
+    """
+    for name, preset in copies.items():
+        copy = CloudCopy(platform=Platform.NOTION, target="0f" * 16, preset=preset)
+        keep_copy(profile.folder, name, copy)
+
+
+@pytest.mark.parametrize(
+    ("copies", "then"),
+    [
+        ({}, ""),
+        (
+            {"Games": "Couch"},
+            " The cloud copy Games exports it: give it another preset before its next export.",
+        ),
+        (
+            {"Games": "couch ", "Phone": "Couch", "Wall": "COUCH"},
+            (
+                " The cloud copies Games, Phone and Wall export it: give them another preset "
+                "before their next export."
+            ),
+        ),
+    ],
+    ids=["none", "one", "three"],
+)
+def test_delete_asks_first_naming_the_copies(
+    client: TestClient, profile: WebProfile, copies: Mapping[str, str], then: str
+) -> None:
+    """A deletion says which cloud copies lose their preset, and waits for the user to agree."""
+    post(client, "save", name="Couch", preset=SHORT)
+    exporting(profile, {"Other": "Tracked", **copies})
+
+    asked = post(client, "delete", name="couch").json()
+    kept = list(saved(profile))
+    answer = post(client, "delete", name="couch", apply=True).json()
+
+    assert asked == {"question": f"Delete the preset Couch?{then}"}
+    assert kept == ["Couch"]
+    assert answer == {"go": GRID}
+    assert saved(profile) == {}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"report": "v_wishlist", "preset": SHORT},
+        {"kind": "chart", "preset": {"kind": "bar"}},
+    ],
+    ids=["another grid's", "a chart's"],
+)
+def test_deleting_what_no_copy_exports_names_none(
+    client: TestClient, profile: WebProfile, change: Mapping[str, object]
+) -> None:
+    """A copy exports a preset of the games' grid alone, whatever others share its name."""
+    exporting(profile, {"Games": "Couch"})
+    post(client, "save", name="Couch", **change)
+    which = {name: value for name, value in change.items() if name != "preset"}
+
+    asked = post(client, "delete", name="Couch", **which).json()
+
+    assert asked == {"question": "Delete the preset Couch?"}
 
 
 def test_renaming_a_preset_renames_it_in_the_cloud_copies(
     client: TestClient, profile: WebProfile
 ) -> None:
     """A copy follows its preset of the games' new name, and no other grid's or another's."""
-    target = "0f" * 16
-    for name, preset in {"Games": "short ", "Other": "Tracked"}.items():
-        keep_copy(
-            profile.folder, name, CloudCopy(platform=Platform.NOTION, target=target, preset=preset)
-        )
+    exporting(profile, {"Games": "short ", "Other": "Tracked"})
     for report in ("v_games", "v_wishlist"):
         post(client, "save", report=report, name="Short", preset=SHORT)
 
@@ -212,7 +276,7 @@ def test_renaming_a_preset_renames_it_in_the_cloud_copies(
     kept = read_settings(profile.folder).cloud_copies
     assert [copy.preset for copy in kept.values()] == ["Brief", "Tracked"]
 
-    post(client, "delete", name="Brief")
+    post(client, "delete", name="Brief", apply=True)
     kept = read_settings(profile.folder).cloud_copies
     assert [copy.preset for copy in kept.values()] == ["Brief", "Tracked"]
 
@@ -360,7 +424,7 @@ def test_a_name_with_markup_goes_through_every_route(
     assert grid_config(page)["preset"] == MARKUP
     renamed = post(client, "rename", name=MARKUP, new=f"{MARKUP}!").json()
     assert renamed == {"go": f"{GRID}?preset={encoded}%21"}
-    assert post(client, "delete", name=f"{MARKUP}!").json() == {"go": GRID}
+    assert post(client, "delete", name=f"{MARKUP}!", apply=True).json() == {"go": GRID}
     assert saved(profile) == {}
 
 
@@ -433,7 +497,7 @@ def test_each_kind_keeps_its_own_presets(client: TestClient, profile: WebProfile
 
     post(client, "save", preset={"where": "appid > 1"}, replace=True, **wishlist)
     post(client, "rename", new="Other", **wishlist)
-    post(client, "delete", report="v_wishlist", name="Other")
+    post(client, "delete", report="v_wishlist", name="Other", apply=True)
 
     settings = read_settings(profile.folder)
     assert settings.grid_presets == {}
