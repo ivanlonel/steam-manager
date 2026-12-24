@@ -176,7 +176,7 @@ class Held:
     names: Names
     """The statuses and lists it offers, in its order."""
     rows: list[HeldRow]
-    """Its rows, the oldest first."""
+    """Its rows, in the copy's order, top to bottom: in Notion, the oldest first."""
     typed: bool = True
     """Whether its columns have types, which a platform without them gives as ``None``."""
 
@@ -213,7 +213,13 @@ class Change(NamedTuple):
 
 
 class Adapter(Protocol):
-    """A platform the cloud copies can be on, as an export and an import reach it."""
+    """
+    A platform the cloud copies can be on, as an export and an import reach it.
+
+    A write of rows that raises :class:`RefusedError` or
+    :class:`~steam_manager.transport.RequestFailedError` fails those rows alone, and an export goes
+    on with the others. Any other error stops it, as every request after it would fail too.
+    """
 
     title: ClassVar[str]
     """Its name, such as ``Notion``."""

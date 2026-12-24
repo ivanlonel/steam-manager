@@ -344,34 +344,11 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 
 ### Cloud copies, part 3
 
-PR A (#117):
-
-- `Notion.settle` keys names alike before replacing a comma, so `("A, B", "A; B")` settles to two
-  `"A; B"` (in a request body only: a name with a comma is refused before sending).
-- A copy removed while its export runs still ends with "Export again to send the rest.", though
-  exporting again fails: the copy is gone.
-- `exporting.py` reads any `IntegrityError` around `record_apps` as the copy's removal; checking that
-  `read_record(...)` is `None` first, and raising otherwise, would make it exact.
-- The import's skipped rows (through `_held_app`), and apps whose `app` row has no name, still read
-  "(no name)" where the export says "(not fetched yet)".
-- `test_an_import_records_the_clouds_spelling` pins the record, not its effect: an assertion on the
-  next export's edits would pin that it names none.
-
 PR B (#118):
 
-- "Ten in a row" counting requests, and the progress totalling `plan.writes` with batches past 1, are
-  pinned by no test: every refusal test runs on Notion's batch of 1, and every run is quiet.
-- The import's name-only column check (`_check_columns` with `typed=False`) is untested; PR C's tests
-  cover `add_copy`'s.
-- The protocol doesn't say which errors fail a request's rows (`RefusedError`, `RequestFailedError`)
-  and which stop the run, nor that `Held.rows` comes in the copy's order, top to bottom, which
-  removals from the last row up need.
-- The spec's part 2 calls state part 3's order of writes in a line wrapped at 117 characters.
 - `apply_export` never checks that `plan.cloud` is the adapter it writes through: a copy removed and
   added again on the other platform, by the same name, while the first terminal waits at
   "Go ahead?", would send Notion's keys to Sheets.
-- `ExportPlan.creating`, `_shape_lines` and `lines()` still say "the database" and "the block limit"
-  in their docstrings, and no test pins `set(ADAPTERS) == set(Platform)`.
 
 PR C (#119):
 
@@ -383,8 +360,6 @@ PR C (#119):
 - The check that a new sheet's title is free is case-sensitive, and Google Sheets refuses a title
   that differs from another only in case (checked 2026-12-21): the export stops with Google's words
   instead of the advice.
-- A lost answer to an export's first reshape leaves the next export refusing the columns
-  steam-manager added itself, as columns of the user's named like those it adds.
 - The advice for a deleted `<copy> lists` sheet ("remove the cloud copy and add it again") leads
   nowhere: adding by the copy's sheet fails at `find`, and by the spreadsheet at `create`. A copy's
   sheet the user renamed can't be added on another computer either.

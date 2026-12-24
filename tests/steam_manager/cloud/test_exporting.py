@@ -1,10 +1,14 @@
 """Tests for planning an export to a cloud copy, and applying the plan."""
 
+# pylint: disable=too-many-lines  # one test module per source module; the export has many cases
+
 import asyncio
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING, Any, ClassVar, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final, override
 
+import httpx2
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from steam_manager.actions.cloud import remove_copy
 from steam_manager.cloud.exporting import apply_export, apps_named, plan_export
@@ -29,20 +33,20 @@ from steam_manager.organize import custom_lists, statuses
 from steam_manager.presets import GridPreset
 from steam_manager.profiles import keep_copy, open_profile, read_settings
 from steam_manager.sync import QUIET
+from tests.steam_manager import _progress
 from tests.steam_manager._accounts import GABEN
 from tests.steam_manager._database import portal_profile
 from tests.steam_manager.cloud._notion import PAGE, FakeNotion, refusal
 from tests.steam_manager.cloud._recorder import Recorder
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterator, Mapping
+    from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
     from pathlib import Path
-
-    import httpx2
 
     from steam_manager.cloud.exporting import ExportPlan, ExportReport
     from steam_manager.cloud.model import Value
     from steam_manager.profiles import OpenProfile
+    from steam_manager.sync import Progress
 
 COLUMNS: Final = (*ALWAYS, Column("price", CellKind.NUMBER))
 """The columns of the copies the planning tests hold."""
@@ -782,13 +786,104 @@ def test_an_export_whose_copy_was_removed_meanwhile_stops(
     preset = TRACKED.model_copy(update={"columns": ("owned",)}) if method == "PATCH" else TRACKED
     _, report = export(opened, fake, preset)
 
-    assert report.stopped == ["the cloud copy Games was removed while the export ran"]
+    assert report.lines()[-1] == (
+        "The export stopped: the cloud copy Games was removed or renamed while the export ran."
+    )
     with opened.engine.connect() as connection:
         assert read_record(connection, COPY) is None
 
 
+def test_an_integrity_error_beside_a_kept_record_is_raised(opened: OpenProfile) -> None:
+    """Only a record that is gone tells of a removal: any other refusal by the database is told."""
+    with opened.engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TRIGGER refusing BEFORE INSERT ON cloud_export_app "
+            "BEGIN SELECT RAISE(ABORT, 'no app is taken'); END"
+        )
+
+    with pytest.raises(IntegrityError, match="no app is taken"):
+        export(opened, FakeNotion())
+
+    with opened.engine.connect() as connection:
+        assert read_record(connection, COPY) is not None
+
+
+OWNED: Final = TRACKED.model_copy(update={"columns": ("owned",)})
+"""The tracked apps, with a flag alone: exporting :data:`TRACKED` next adds columns."""
+
+
+def reshapes(method: str, path: str, _: object) -> bool:
+    """
+    Tell whether a request changes the columns of a database.
+
+    :param method: Its method.
+    :param path: Its path.
+    :return: Whether it does.
+    """
+    return method == "PATCH" and path.startswith("data_sources/")
+
+
+def test_a_reshape_whose_answer_is_lost_keeps_the_columns_it_added(opened: OpenProfile) -> None:
+    """Columns Notion added before its answer was lost aren't taken for the user's own."""
+    fake = FakeNotion()
+    export(opened, fake, OWNED)
+    fake.lose = reshapes
+
+    _, report = export(opened, fake)
+
+    assert len(report.stopped) == 1
+    assert "price" in read_settings(opened.folder).cloud_copies[COPY].columns
+
+    fake.lose = lambda *_: False
+    plan, done = export(opened, fake)
+
+    assert not plan.add_columns
+    assert done.complete
+
+
+def test_a_reshape_that_never_arrived_keeps_no_column(opened: OpenProfile) -> None:
+    """Columns that weren't added are for the next export to add, not ones the user deleted."""
+    fake = FakeNotion()
+    export(opened, fake, OWNED)
+    before = read_settings(opened.folder).cloud_copies[COPY].columns
+    fake.fail = failing(httpx2.Response(503), "PATCH", "data_sources/")
+
+    _, report = export(opened, fake)
+
+    assert len(report.stopped) == 1
+    assert read_settings(opened.folder).cloud_copies[COPY].columns == before
+
+    fake.fail = lambda *_: None
+    plan, done = export(opened, fake)
+
+    assert "price" in [column.name for column in plan.add_columns]
+    assert done.complete
+
+
+def test_a_reshape_cut_off_with_the_network_tells_its_own_error(opened: OpenProfile) -> None:
+    """When the columns can't be read either, the run stops with the first of the two errors."""
+    fake = FakeNotion()
+    export(opened, fake, OWNED)
+    cut: list[bool] = []
+
+    def cutting(method: str, path: str, body: object) -> int | None:
+        if reshapes(method, path, body):
+            cut.append(True)
+        return 503 if cut else None
+
+    fake.fail = cutting
+    _, report = export(opened, fake)
+
+    (why,) = report.stopped
+    assert why.startswith("PATCH ")
+
+
 def recorded_export(
-    opened: OpenProfile, recorder: Recorder, want: Wanted, have: Held | None
+    opened: OpenProfile,
+    recorder: Recorder,
+    want: Wanted,
+    have: Held | None,
+    progress: Progress = QUIET,
 ) -> tuple[ExportPlan, ExportReport]:
     """
     Export to the copy through the recorder, as the command does once the user agreed.
@@ -797,6 +892,7 @@ def recorded_export(
     :param recorder: The platform.
     :param want: What the copy should hold.
     :param have: What it holds, or ``None`` before the first export.
+    :param progress: What the run tells of its progress goes there.
     :return: The plan, and what the run did.
     """
     if have is not None:
@@ -806,7 +902,7 @@ def recorded_export(
         keep_copy(opened.folder, COPY, copy)
     plan = plan_export(Recorder, want, have, managed=MANAGED, record=None, known=KNOWN)
     report = asyncio.run(
-        apply_export(opened, recorder, COPY, plan, now=lambda: NOW, progress=QUIET)
+        apply_export(opened, recorder, COPY, plan, now=lambda: NOW, progress=progress)
     )
     return plan, report
 
@@ -837,6 +933,81 @@ def test_a_refused_batch_fails_each_of_its_rows(opened: OpenProfile) -> None:
         record = read_record(connection, COPY)
     assert record is not None
     assert set(record.apps) == {1, 2, 5}
+
+
+def test_ten_requests_refused_in_a_row_stop_a_run_in_batches(opened: OpenProfile) -> None:
+    """What stops a run is ten requests refused, however many rows each of them holds."""
+    recorder = Recorder(refusing=range(1, 11))
+
+    _, report = recorded_export(opened, recorder, wanted(*map(row, range(1, 25))), None)
+
+    assert len(recorder.calls) == 10
+    assert len(report.failed) == 20
+    assert report.stopped == [
+        "10 requests failed in a row, the last with: Elsewhere refused it: no"
+    ]
+
+
+def test_the_progress_counts_requests(opened: OpenProfile) -> None:
+    """A run's part goes from none to all of its requests, not of its rows."""
+    progress = _progress.Recorder()
+
+    recorded_export(opened, Recorder(), wanted(*map(row, range(1, 6))), None, progress)
+
+    assert progress.totals == {"export": 4}
+    assert progress.done == {"export": 4}
+
+
+class Holding(Recorder):  # pylint: disable=abstract-method  # it reads nothing, as Recorder
+    """A platform that never answers the second request that adds rows."""
+
+    def __init__(self) -> None:
+        """Start with no call."""
+        super().__init__()
+        self.reached = asyncio.Event()
+        """Set once it is asked the request it doesn't answer."""
+
+    @override
+    async def add_rows(self, table: str, rows: Sequence[Row], columns: Sequence[Column]) -> None:
+        """
+        Record rows added, and answer the first request alone.
+
+        :param table: The table.
+        :param rows: The rows.
+        :param columns: Their columns.
+        """
+        await super().add_rows(table, rows, columns)
+        if len(self.calls) == 2:
+            self.reached.set()
+            await asyncio.Event().wait()
+
+
+def test_a_stopped_export_keeps_what_was_sent(opened: OpenProfile) -> None:
+    """A run stopped halfway recorded each request answered, so the next sends only the rest."""
+    want = wanted(*map(row, range(1, 6)))
+    plan = plan_export(Recorder, want, None, managed=(), record=None, known=KNOWN)
+
+    async def stop_halfway() -> None:
+        platform = Holding()
+        async with asyncio.timeout(10):
+            run = asyncio.create_task(
+                apply_export(opened, platform, COPY, plan, now=lambda: NOW, progress=QUIET)
+            )
+            await platform.reached.wait()
+            run.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await run
+
+    asyncio.run(stop_halfway())
+
+    with opened.engine.connect() as connection:
+        record = read_record(connection, COPY)
+    assert record is not None
+    assert set(record.apps) == {1, 2}
+    there = held(holding(row(1)), holding(row(2)))
+    again = plan_export(Recorder, want, there, managed=MANAGED, record=record, known=KNOWN)
+    assert [each.appid for each in again.adding] == [3, 4, 5]
+    assert (again.unchanged, again.edits) == (2, [])
 
 
 def test_changes_go_before_removals_and_removals_last_row_first(opened: OpenProfile) -> None:

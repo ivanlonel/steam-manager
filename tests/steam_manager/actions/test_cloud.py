@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from steam_manager.actions.cloud import list_copies, preview_export, run_export
+from steam_manager.actions.cloud import ADAPTERS, list_copies, preview_export, run_export
 from steam_manager.cloud.model import LISTS, STATUS, CloudCopy, CloudError, Names, Platform, Row
 from steam_manager.cloud.wanted import ALWAYS, STORE_PAGE
 from steam_manager.credentials import GOOGLE_SERVICE, NOTION_SERVICE, remember_notion_token
@@ -29,6 +29,11 @@ NOBODY: Final = GridPreset(where="appid < 0")
 """A preset that keeps no app."""
 PORTAL: Final = GridPreset(where="appid = 620")
 """A preset that keeps Portal 2."""
+
+
+def test_every_platform_has_an_adapter() -> None:
+    """A platform the settings can name is one the actions can reach."""
+    assert set(ADAPTERS) == set(Platform)
 
 
 def test_a_removed_row_is_unknown_only_when_the_database_lacks_its_app(

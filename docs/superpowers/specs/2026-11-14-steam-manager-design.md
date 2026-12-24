@@ -1286,14 +1286,15 @@ The builder's calls for part 2 (2026-12-19):
 
 - A row Notion refuses doesn't stop an export; ten in a row do, as in Steam writes. The block limit,
   a refused token, and a copy Notion no longer finds stop it at once. A first export finds its page
-  before asking, so that a page no longer shared shows in the preview. A copy removed while its
-  export runs, as in another terminal, stops the run, and its record goes.
+  before asking, so that a page no longer shared shows in the preview. A copy removed or renamed
+  while its export runs, as in another terminal, stops the run, and its record goes.
 - An export changes rows, then removes them, then adds them, as part 3 says, so that a run cut off
-  never holds more rows than the copy will. The statuses and lists it no longer offers, and the columns the preset
-  dropped, go last, and only once every row was written: dropping an option clears it from the rows
-  holding it, which the next import would read as the user's edit. The columns it adds are in the
-  settings once Notion answers the schema request, so that the next export knows them for its own
-  even after a refused row.
+  never holds more rows than the copy will. The statuses and lists it no longer offers, and the
+  columns the preset dropped, go last, and only once every row was written: dropping an option clears
+  it from the rows holding it, which the next import would read as the user's edit. The columns it
+  adds are in the settings once Notion answers the schema request, or, when that answer is lost, once
+  a look at the copy finds them there, so that the next export knows them for its own even after a
+  refused row.
 - The preview's plan is what runs: the copy isn't read again after the user answers, and only the
   cells that change are sent. An edit made meanwhile to another cell survives, for the next import
   to find; one to a cell the export changes is written over, so the guide says not to edit while an
