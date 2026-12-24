@@ -83,7 +83,7 @@ def sheets_link(text: str) -> str:
     """
     if (link := _LINK.fullmatch(text.strip())) is None:
         message = "what was given isn't the link of a Google spreadsheet, nor its id"
-        raise CloudError(message, advice="in Google Sheets, open the tab and copy the address")
+        raise CloudError(message, advice="in Google Sheets, open the sheet and copy the address")
     tab = _TAB.search(link[2] or "")
     return f"{link[1]}#{tab[1]}" if tab else link[1]
 
@@ -137,6 +137,20 @@ def _headers(rows: Sequence[Sequence[object]]) -> list[str]:
     :return: Row 1, as text.
     """
     return [str(header) for header in rows[0]] if rows else []
+
+
+def _gone(missing: Iterable[str]) -> CloudError:
+    """
+    Tell of columns steam-manager writes that a sheet no longer has.
+
+    :param missing: Their names.
+    :return: The error that names them.
+    """
+    message = (
+        "these columns were renamed or deleted in the sheet since the preview: "
+        f"{', '.join(map(printable, sorted(missing)))}"
+    )
+    return CloudError(message, advice="export again")
 
 
 def _places(headers: Sequence[str], managed: Collection[str]) -> dict[str, int]:
@@ -442,7 +456,7 @@ class Sheets:
     @staticmethod
     def link(text: str) -> str:
         """
-        Read the id of a spreadsheet, and the tab a link opens, as :func:``sheets_link`` does.
+        Read the id of a spreadsheet, and the tab a link opens, as :func:`sheets_link` does.
 
         :param text: The id, or a link to it.
         :return: The id, and the tab's.
@@ -488,7 +502,7 @@ class Sheets:
         """
         Tell whether a link opens a copy's sheet, or the spreadsheet a copy goes in.
 
-        :param target: The spreadsheet's id, and the tab's, as :func:``sheets_link`` reads them.
+        :param target: The spreadsheet's id, and the tab's, as :func:`sheets_link` reads them.
         :return: The copy's sheet when the tab's row 1 holds ``appid``; else the spreadsheet.
         :raise CloudError: When the service account can't reach it, or when a copy's sheet has no
             sheet of its names beside it.
@@ -503,13 +517,17 @@ class Sheets:
         if "appid" not in _headers(rows):
             return Found(spreadsheet, "")
         title = tabs[sheet].title
-        lists = next((each for each, grid in tabs.items() if grid.title == f"{title} lists"), None)
+        named = f"{title} lists".casefold()
+        lists = next((each for each, grid in tabs.items() if grid.title.casefold() == named), None)
         if lists is None:
             message = (
                 f"the sheet {printable(title)} isn't a cloud copy steam-manager made: no sheet "
                 f"{printable(title)} lists is beside it"
             )
-            raise CloudError(message)
+            advice = (
+                f"if you renamed it, rename the sheet of its names to {printable(title)} lists"
+            )
+            raise CloudError(message, advice=advice)
         return Found(spreadsheet, f"{spreadsheet}/{sheet}/{lists}")
 
     async def schema(self, table: str) -> Held:
@@ -541,7 +559,7 @@ class Sheets:
         :param table: The copy's spreadsheet and sheets.
         :param managed: The columns to read in each row: the others are the user's own.
         :return: What it holds.
-        :raise CloudError: When it can't be reached, as :meth:``schema`` says, or when two columns
+        :raise CloudError: When it can't be reached, as :meth:`schema` says, or when two columns
             share the header of one it writes.
         :raise RequestFailedError: When a request failed.
         """
@@ -575,9 +593,10 @@ class Sheets:
         """
         tabs = await self._tabs(target)
         lists = f"{title} lists"
-        for each in (title, lists):
-            if any(grid.title == each for grid in tabs.values()):
-                message = f"the spreadsheet already has a sheet named {printable(each)}"
+        for grid in tabs.values():
+            # Google Sheets takes two names that differ only in case for one.
+            if grid.title.casefold() in {title.casefold(), lists.casefold()}:
+                message = f"the spreadsheet already has a sheet named {printable(grid.title)}"
                 raise CloudError(message, advice="rename or delete that sheet, then export again")
         sheet, named = _drawn(tabs)
         headers = [column.name for column in columns]
@@ -611,7 +630,8 @@ class Sheets:
         :param add: The columns to add.
         :param drop: The columns to delete.
         :param names: The statuses and lists its dropdowns offer from now on.
-        :raise CloudError: When it can't be reached, as :meth:`schema` says.
+        :raise CloudError: When it can't be reached, as :meth:`schema` says, or when its status or
+            lists column was renamed or deleted since the preview: nothing is changed.
         :raise RequestFailedError: When the request failed: it may have changed them.
         """
         spreadsheet, sheet, lists = _parts(table)
@@ -619,6 +639,8 @@ class Sheets:
         headers = _headers(
             (await self._values(spreadsheet, {"sheetId": sheet, "endRowIndex": 1}))[sheet]
         )
+        if not {STATUS, LISTS} <= set(headers):
+            raise _gone({STATUS, LISTS}.difference(headers))
         gone = sorted(_places(headers, set(drop)).values(), reverse=True)
         kept = [header for index, header in enumerate(headers) if index not in gone]
         requests = [_delete(sheet, "COLUMNS", index) for index in gone]
@@ -672,6 +694,7 @@ class Sheets:
         :raise RequestFailedError: When the request failed.
         """
         spreadsheet, sheet, _ = _parts(table)
+        self._layout = None  # rows may have moved since the changes before these
         layout = await self._laid(table, columns)
         requests = [
             _cells(sheet, layout.row(change.key) - 1, layout.places[name], [value])
@@ -717,12 +740,8 @@ class Sheets:
             rows = (await self._values(spreadsheet, {"sheetId": sheet}))[sheet]
             headers = _headers(rows)
             places = _places(headers, named)
-            if missing := sorted(named - places.keys()):
-                message = (
-                    "these columns were renamed or deleted in the sheet since the preview: "
-                    + ", ".join(map(printable, missing))
-                )
-                raise CloudError(message, advice="export again")
+            if missing := named - places.keys():
+                raise _gone(missing)
             keys = frozenset(
                 _key(number, cells, places) for number, cells in enumerate(rows[1:], 2)
             )
@@ -761,7 +780,11 @@ class Sheets:
                 "the cloud copy's sheet, or the sheet of its names, is no longer in the "
                 "spreadsheet: it was deleted"
             )
-            raise CloudError(message, advice="remove the cloud copy and add it again")
+            advice = (
+                "undo that in Google Sheets; or remove the cloud copy, delete what is left of its "
+                "two sheets, and add it again with the spreadsheet's link"
+            )
+            raise CloudError(message, advice=advice)
         return tabs
 
     async def _tabs(self, spreadsheet: str) -> dict[int, _Grid]:
@@ -869,7 +892,8 @@ class Sheets:
         Read why Google Sheets refused a request.
 
         :param response: Its answer.
-        :return: A :class:``RefusedError``, or another error for what would refuse every request.
+        :return: A :class:`~steam_manager.cloud.model.RefusedError`, or another error for what
+            would refuse every request.
         """
         said = response.json() if is_json(response) is None else {}
         error = said.get("error") if isinstance(said, dict) else None
