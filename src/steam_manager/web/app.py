@@ -435,10 +435,10 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     :param profiles: The profiles to show, each already opened.
     :param context: What the commands run with: the syncs the server starts run with it too,
         and its date dates a change to the user's own data.
-    :return: The application, for uvicorn to serve. Its shutdown stops a running sync and waits
-        for it, as Ctrl-C stops the command's; so does ``app.state.close()``, for a server
-        that ended without its shutdown, which then closes every profile it serves, those it
-        added included.
+    :return: The application, for uvicorn to serve. Its shutdown stops what runs, a sync or an
+        export, and waits for it, as Ctrl-C stops the command's; so does ``app.state.close()``,
+        for a server that ended without its shutdown, which then closes every profile it serves,
+        those it added included.
     """
     served = {profile.settings.steamid: profile for profile in profiles}
     runs = Runs()
@@ -446,15 +446,19 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     saving = threading.Lock()  # two saves of a settings file at once would each drop the other's
     context = replace(context, saving=saving)
 
-    def close() -> None:
+    def stop() -> None:
+        cloud_runs.stop_all()  # first: an export can be waiting for a sync's load to end
         _stop_syncs(runs)
+
+    def close() -> None:
+        stop()
         for profile in list(served.values()):
             profile.close()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         yield
-        _stop_syncs(runs)
+        stop()
 
     environment = Environment(
         loader=PackageLoader("steam_manager.web"), autoescape=True, undefined=StrictUndefined
@@ -481,7 +485,16 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     _writing_to_steam(app, served, context, runs)
     _changing_categories(app, served, context, runs)
     _ranking(app, served, templates, context, saving=saving, runs=runs)
+    chart_routes(app, served=served, templates=templates)
     forget_sign_in = signin_routes(app, served=served, context=context, runs=runs)
+    forget_cloud = cloud_routes(
+        app, served=served, templates=templates, context=context, runs=cloud_runs
+    )
+
+    def forget(steamid: int) -> None:
+        forget_sign_in(steamid)
+        forget_cloud(steamid)
+
     profile_routes(
         app,
         served=served,
@@ -489,10 +502,9 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
         context=context,
         saving=saving,
         runs=runs,
-        forget_sign_in=forget_sign_in,
+        cloud_runs=cloud_runs,
+        forget=forget,
     )
-    chart_routes(app, served=served, templates=templates)
-    cloud_routes(app, served=served, templates=templates, context=context, runs=cloud_runs)
     return app
 
 

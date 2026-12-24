@@ -803,7 +803,7 @@ The builder's calls for part 4 (2026-12-14):
 - Removing (`POST /p/<steamid>/remove`) runs `profile remove`'s work after the page asks
   `Remove <folder>, its archive, its database and its tracking statuses, custom lists and write log?`:
   it signs out, forgets all the credential store keeps for the profile and deletes the folder,
-  forgets the profile's last run, then answers
+  forgets the profile's last runs and the preview that waits, then answers
   `{"go": "/profiles", "message": "Removed <folder>."}`, the command's line. The server
   first stops serving the profile, under the settings' lock, so a save under way ends first and one
   sent later finds no profile (404); Steam's answer to the sign-out keeps no other profile's save
@@ -812,10 +812,12 @@ The builder's calls for part 4 (2026-12-14):
   answers 400 with the command's message. The folder is moved aside before the sign-out, so files
   another program holds change nothing, the sign-in and keys included; a sign-out or credential
   store that fails puts it back. While the profile's sync runs, it answers 409,
-  `a sync or a Steam write is running for <steamid>: wait for it to end, or stop it`. Additions and
-  removals run one at a time.
-- Closing: the server's shutdown, and the command after a second Ctrl-C, stop a running sync and
-  wait for it, then close every profile it serves, those it added included.
+  `a sync or a Steam write is running for <steamid>: wait for it to end, or stop it`, and so it does
+  while an export, an import or a preview of its cloud copies runs. Additions and removals run one at
+  a time.
+- Closing: the server's shutdown, and the command after a second Ctrl-C, stop a running export or
+  import, then a running sync, for whose load the export can be waiting; they wait for each, then
+  close every profile it serves, those it added included.
 
 The owner's decisions for part 5, charts (2026-12-14):
 
@@ -1457,6 +1459,20 @@ The builder's calls for part 4 (2026-12-23):
   or `an export or an import is running for <steamid>: wait for it to end, or stop it`, and so does a
   rename or a removal while another program writes the profile. Adding a copy waits for its platform,
   and sends a failed request once more.
+- An export, an import and the preview of each are runs, as a sync is. `POST …/cloud/export` and
+  `import` take the copy's name and start its preview, whose summary is `Export to <copy>:` or
+  `Import from <copy>:` and the command's lines. `GET …/cloud/progress` and `POST …/cloud/stop`
+  answer as the Sync page's do; a stopped preview says `Stopped. Nothing was sent or changed.`, an
+  export `Stopped. What was sent stays in the copy; export again to send the rest.` and an import
+  `Stopped. Nothing was changed.`
+- The plan a preview worked out waits in the server for the user's answer, one for each profile, and
+  once the preview has ended `progress` gives its number, `asks`. `POST …/cloud/go` with that number
+  runs the plan, and `cancel` drops it, answering `Nothing was sent or changed.` Any other number
+  answers 409, `that preview is gone: export or import again`, so that a tab never goes ahead with
+  what another tab asked for. A plan is used once. It also goes when another preview starts, when the
+  page changes a copy, with the profile, and with the server, whose numbers count from the moment it
+  starts, so that a restart gives none twice. A preview that changes nothing asks nothing and is
+  recorded at once, as the command does.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.

@@ -2,29 +2,41 @@
 
 import html
 import re
+import threading
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor, wait
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from fastapi.testclient import TestClient
 
+from steam_manager.actions.sync import SyncOutcome
 from steam_manager.cloud.model import CloudCopy, Names, Platform
-from steam_manager.cloud.record import exported, start_record
+from steam_manager.cloud.record import drop_record, exported, start_record
 from steam_manager.credentials import remember_notion_token
 from steam_manager.db.engine import BUSY
+from steam_manager.organize import statuses
 from steam_manager.organize.common import writing
 from steam_manager.presets import GridPreset
 from steam_manager.profiles import DATABASE_FILE, keep_copy, read_settings, save_settings
+from steam_manager.web import cloud
+from steam_manager.web.app import make_web_app
 from tests._fakes import MemoryStore
-from tests.steam_manager._locks import write_locked
-from tests.steam_manager.cloud._notion import PAGE, FakeNotion
+from tests.steam_manager._locks import impatient, write_locked
+from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager.cloud._notion import PAGE, PLAYED, FakeNotion, edited
 from tests.steam_manager.cloud._sheets import SPREADSHEET
 from tests.steam_manager.web.conftest import (
     LOCAL,
+    NOON,
     STEAMID,
+    TODAY,
+    gated_context,
     sent,
     serving,
+    settled,
+    syncing,
     waiting_writer,
     web_profile,
 )
@@ -32,8 +44,7 @@ from tests.steam_manager.web.conftest import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from fastapi.testclient import TestClient
-    from httpx2 import Response
+    from httpx2 import Request, Response
 
     from steam_manager.web.common import WebProfile
 
@@ -350,3 +361,408 @@ def test_a_profile_not_served_has_no_copies(client: TestClient) -> None:
     removal = client.post(f"{page}/remove", json={"name": "Games"}, headers={"Origin": LOCAL})
 
     assert (client.get(page).status_code, removal.status_code) == (404, 404)
+
+
+GONE: Final = (409, {"error": "that preview is gone: export or import again"})
+"""What Go ahead and Cancel answer of a preview that no longer waits."""
+RUNNING: Final = f"an export or an import is running for {STEAMID}: wait for it to end, or stop it"
+"""What a change answers while one runs."""
+
+
+def answered(answer: Response) -> tuple[int, object]:
+    """
+    Read an answer.
+
+    :param answer: The answer.
+    :return: Its status and JSON.
+    """
+    return answer.status_code, answer.json()
+
+
+def progress(client: TestClient) -> dict[str, Any]:
+    """
+    Ask how the profile's export, import or preview goes, as the page does.
+
+    :param client: The client.
+    :return: The run's state.
+    """
+    state: dict[str, Any] = client.get(f"/p/{STEAMID}/cloud/progress").json()
+    return state
+
+
+def previewed(client: TestClient, what: str = "export", name: str = "Games") -> dict[str, Any]:
+    """
+    Ask for a preview and wait for it.
+
+    :param client: The client.
+    :param what: ``export`` or ``import``.
+    :param name: The copy.
+    :return: The state it ended with, whose ``asks`` numbers the preview that waits.
+    """
+    assert sent(client, f"cloud/{what}", {"name": name}).status_code == 202
+    return settled(client, page="cloud")
+
+
+def agreed(client: TestClient, preview: dict[str, Any]) -> dict[str, Any]:
+    """
+    Go ahead with a preview and wait for the run.
+
+    :param client: The client.
+    :param preview: The state the preview ended with.
+    :return: The state the run ended with.
+    """
+    assert sent(client, "cloud/go", {"number": preview["asks"]}).status_code == 202
+    return settled(client, page="cloud")
+
+
+def test_an_export_is_previewed_then_run(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """The preview says what the command's says and writes nothing; Go ahead then sends it."""
+    keep_copy(profile.folder, "Games", NEW)
+    with serving(profile, tmp_path, store, notion) as client:
+        preview = previewed(client, name="games")
+        before = list(notion.writes)
+        export = agreed(client, preview)
+
+    assert (preview["state"], preview["what"], preview["code"]) == ("ended", "preview", 0)
+    assert preview["summary"][:4] == [
+        "Export to Games:",
+        "It creates the database, with 7 columns, under the page.",
+        "It adds 1 row:",
+        "  620 Portal 2",
+    ]
+    assert not before
+    assert (export["state"], export["what"], export["code"]) == ("ended", "export", 0)
+    assert (export["summary"], export["asks"]) == (["Export to Games:", "Added 1 row."], None)
+    assert [part["name"] for part in export["parts"]] == ["export"]
+    [source] = notion.sources
+    assert [row["properties"]["appid"] for row in notion.rows(source)] == [620]
+
+
+def test_an_import_is_previewed_then_run(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """A status changed in Notion comes in once the user agrees to the preview that shows it."""
+    statuses.give(profile.writer, "playing", [620], TODAY)
+    keep_copy(profile.folder, "Games", NEW)
+    with serving(profile, tmp_path, store, notion) as client:
+        agreed(client, previewed(client))
+        edited(notion, PLAYED)
+        preview = previewed(client, "import")
+        before = statuses.status_of(profile.reader, 620)
+        done = agreed(client, preview)
+        after = statuses.status_of(profile.reader, 620)
+
+    assert (preview["what"], preview["summary"]) == (
+        "preview",
+        [
+            "Import from Games:",
+            "It changes the status of 1 app:",
+            "  620 Portal 2: playing becomes played",
+        ],
+    )
+    assert (before, after) == ("playing", "played")
+    assert (done["what"], done["summary"], done["asks"]) == (
+        "import",
+        ["Import from Games:", "Changed the status of 1 app."],
+        None,
+    )
+
+
+def test_a_preview_with_nothing_to_do_asks_nothing(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """An export with nothing to send is recorded at once, or as soon as a sync's load ends."""
+    keep_copy(profile.folder, "Games", NEW)
+    impatient(profile.engine)
+    with serving(profile, tmp_path, store, notion) as client:
+        agreed(client, previewed(client))
+        with writing(profile.engine) as connection:
+            drop_record(connection, "Games")
+        with write_locked(profile.folder / DATABASE_FILE, seconds=0.5):
+            again = previewed(client)
+        with profile.engine.connect() as connection:
+            recorded = exported(connection)
+
+    assert (again["what"], again["code"], again["asks"]) == ("preview", 0, None)
+    assert again["summary"] == ["Export to Games:", "Nothing changes: 1 row is as it should be."]
+    assert [part["name"] for part in again["parts"]] == ["waiting for the database"]
+    assert list(recorded) == ["Games"]
+
+
+def test_a_preview_is_offered_only_once_its_run_ended(
+    profile: WebProfile,
+    tmp_path: Path,
+    store: MemoryStore,
+    notion: FakeNotion,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Going ahead a moment before that would find the preview still running."""
+    keep_copy(profile.folder, "Games", NEW)
+    planned, gate = threading.Event(), threading.Event()
+
+    def ending(*told: Any) -> SyncOutcome:  # noqa: ANN401  # as it takes them
+        planned.set()
+        gate.wait(10)
+        return SyncOutcome(*told)
+
+    monkeypatch.setattr(cloud, "SyncOutcome", ending)
+    with serving(profile, tmp_path, store, notion) as client:
+        sent(client, "cloud/export", {"name": "Games"})
+        assert planned.wait(10)
+        before = progress(client)
+        gate.set()
+        after = settled(client, page="cloud")
+
+    assert (before["state"], before["asks"]) == ("running", None)
+    assert after["asks"] is not None
+
+
+def test_go_ahead_runs_only_the_preview_it_names(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """A tab whose preview another replaced sends nothing, and the one that waits still does."""
+    keep_copy(profile.folder, "Games", NEW)
+    with serving(profile, tmp_path, store, notion) as client:
+        first, second = previewed(client), previewed(client)
+        stale = [
+            sent(client, "cloud/go", {"number": number})
+            for number in (first["asks"], second["asks"] + 1)
+        ]
+        before, waits = list(notion.writes), progress(client)["asks"]
+        done = agreed(client, second)
+
+    assert [answered(each) for each in stale] == [GONE, GONE]
+    assert not before
+    assert waits == second["asks"]
+    assert done["summary"] == ["Export to Games:", "Added 1 row."]
+
+
+def test_preview_numbers_go_on_past_a_restart(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """A tab left open across a restart never goes ahead with a preview it didn't show."""
+    keep_copy(profile.folder, "Games", NEW)
+    with serving(profile, tmp_path, store, notion) as client:
+        first = previewed(client)["asks"]
+    with serving(profile, tmp_path, store, notion, now=NOON + timedelta(seconds=1)) as client:
+        later = previewed(client)["asks"]
+
+    assert later > first
+
+
+def test_two_go_aheads_at_once_start_one_run(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """A double click, or two tabs on one preview, send each row once."""
+    keep_copy(profile.folder, "Games", NEW)
+    with serving(profile, tmp_path, store, notion) as client, ThreadPoolExecutor(2) as pool:
+        body = {"number": previewed(client)["asks"]}
+        going = [pool.submit(sent, client, "cloud/go", body) for _ in range(2)]
+        answers = [each.result().status_code for each in going]
+        settled(client, page="cloud")
+
+    assert sorted(answers) == [202, 409]
+    [source] = notion.sources
+    assert len(notion.rows(source)) == 1
+
+
+def test_go_ahead_waits_for_another_profiles_run(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """A run that can't start yet leaves its preview waiting, to go ahead with later."""
+    other = web_profile(tmp_path, STEAMID + 1)
+    keep_copy(profile.folder, "Games", NEW)
+    keep_copy(other.folder, "Games", NEW.model_copy(update={"preset": "Owned"}))
+    remember_notion_token(store, STEAMID + 1, "secret-notion-5d1f")
+    gate = threading.Event()
+    gate.set()
+    app = make_web_app([profile, other], gated_context(tmp_path, gate, store, notion))
+    try:
+        with TestClient(app, base_url=LOCAL) as client:
+            preview = previewed(client)
+            gate.clear()
+            started = client.post(
+                f"/p/{STEAMID + 1}/cloud/export", json={"name": "Games"}, headers={"Origin": LOCAL}
+            )
+            refusal = sent(client, "cloud/go", {"number": preview["asks"]})
+            waits = progress(client)
+            gate.set()
+            settled(client, STEAMID + 1, page="cloud")
+            done = agreed(client, preview)
+    finally:
+        gate.set()
+        app.state.close()
+
+    busy = f"an export or an import is already running for {STEAMID + 1}"
+    assert started.status_code == 202
+    assert answered(refusal) == (409, {"error": f"{busy}: wait for it to end, or stop it"})
+    assert (waits["asks"], waits["running"]) == (preview["asks"], str(STEAMID + 1))
+    assert done["summary"] == ["Export to Games:", "Added 1 row."]
+
+
+def test_cancel_drops_the_preview(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """A cancelled preview leaves nothing to show, to go ahead with or to cancel again."""
+    keep_copy(profile.folder, "Games", NEW)
+    with serving(profile, tmp_path, store, notion) as client:
+        body = {"number": previewed(client)["asks"]}
+        answer = sent(client, "cloud/cancel", body)
+        state = progress(client)
+        after = [sent(client, f"cloud/{path}", body) for path in ("go", "cancel")]
+
+    assert answered(answer) == (200, {"message": "Nothing was sent or changed."})
+    assert (state["state"], state["summary"], state["asks"]) == ("idle", [], None)
+    assert [answered(each) for each in after] == [GONE, GONE]
+    assert not notion.writes
+
+
+def test_a_copy_doesnt_change_while_a_run_goes_on(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """While an export, an import or a preview runs, the page's changes of the copies wait."""
+    keep_copy(profile.folder, "Games", NEW)
+    gate = threading.Event()
+    adding = {"name": "More", "platform": "notion", "target": PAGE, "preset": "Couch"}
+    with serving(profile, tmp_path, store, notion, gate=gate) as client:
+        assert sent(client, "cloud/export", {"name": "Games"}).status_code == 202
+        answers = [
+            sent(client, "cloud/add", adding),
+            sent(client, "cloud/rename", {"name": "Games", "new": "Library"}),
+            sent(client, "cloud/preset", {"name": "Games", "preset": "Owned"}),
+            sent(client, "cloud/remove", {"name": "Games"}),
+        ]
+        gate.set()
+        settled(client, page="cloud")
+
+    assert [answered(each) for each in answers] == [(409, {"error": RUNNING})] * 4
+    assert read_settings(profile.folder).cloud_copies == {"Games": NEW}
+
+
+def test_a_change_of_the_copies_drops_the_preview(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """A preview of copies that changed since isn't offered; what an export did stays shown."""
+    keep_copy(profile.folder, "Games", NEW)
+    with serving(profile, tmp_path, store, notion) as client:
+        previewed(client)
+        refused = sent(client, "cloud/rename", {"name": "Nope", "new": "Library"})
+        kept = progress(client)["asks"]
+        sent(client, "cloud/rename", {"name": "Games", "new": "Library"})
+        dropped = progress(client)
+        done = agreed(client, previewed(client, name="Library"))
+        sent(client, "cloud/rename", {"name": "Library", "new": "Games"})
+        left = progress(client)
+
+    assert refused.status_code == 400
+    assert kept is not None
+    assert (dropped["state"], dropped["asks"]) == ("idle", None)
+    assert left == done
+
+
+@pytest.mark.usefixtures("notion")
+def test_a_preview_that_fails_says_what_to_do(profile: WebProfile, tmp_path: Path) -> None:
+    """Without a token the preview ends as the command does, and nothing waits."""
+    keep_copy(profile.folder, "Games", NEW)
+    with serving(profile, tmp_path, MemoryStore()) as client:
+        state = previewed(client)
+
+    advice = "run steam-manager notion keep"
+    assert (state["state"], state["what"], state["code"]) == ("ended", "preview", 1)
+    assert state["notes"] == [f"error: no Notion token is kept for {STEAMID}: {advice}"]
+    assert (state["summary"], state["asks"]) == ([], None)
+
+
+def test_an_export_starts_while_a_sync_runs(tmp_path: Path) -> None:
+    """The copies' platforms aren't Steam's hosts, so neither run waits for the other."""
+    profile = web_profile(tmp_path)
+    keep_copy(profile.folder, "Games", NEW)
+    with syncing(profile, tmp_path) as client:
+        state = previewed(client)  # it ends, for want of a token, while the sync goes on
+        syncs = client.get(f"/p/{STEAMID}/sync/progress").json()
+
+    assert state["state"] == "ended"
+    assert syncs["state"] == "running"
+
+
+def test_a_stopped_preview_changes_nothing(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """Stop ends a preview at once, saying so; with nothing running it says that."""
+    keep_copy(profile.folder, "Games", NEW)
+    with serving(profile, tmp_path, store, notion, gate=threading.Event()) as client:
+        sent(client, "cloud/export", {"name": "Games"})
+        stopped = sent(client, "cloud/stop")
+        state = settled(client, page="cloud")
+        again = sent(client, "cloud/stop")
+
+    assert stopped.status_code == 204
+    assert (state["state"], state["asks"]) == ("stopped", None)
+    assert state["summary"] == ["Stopped. Nothing was sent or changed."]
+    assert answered(again) == (409, {"error": f"nothing is running for {STEAMID}"})
+    assert not notion.asked
+
+
+@pytest.mark.parametrize("shutdown", [True, False])
+def test_closing_the_server_stops_an_export(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion, *, shutdown: bool
+) -> None:
+    """The server's shutdown stops a running export and waits for it; so does closing it alone."""
+    keep_copy(profile.folder, "Games", NEW)
+    gate = threading.Event()
+    gate.set()
+    app = make_web_app([profile], gated_context(tmp_path, gate, store, notion))
+    client = TestClient(app, base_url=LOCAL)
+    try:
+        body = {"number": previewed(client)["asks"]}
+        gate.clear()
+        assert sent(client, "cloud/go", body).status_code == 202
+        if shutdown:
+            with client:
+                pass
+        else:
+            app.state.close()
+        left = [each for each in threading.enumerate() if each.name.startswith("export ")]
+        state = progress(client)
+    finally:
+        gate.set()
+        app.state.close()
+
+    assert not left
+    assert state["state"] == "stopped"
+    assert not notion.writes
+
+
+def test_a_removal_waits_for_an_export_and_leaves_no_preview(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """A profile isn't removed while its export runs, and one added again has no run of it."""
+    keep_copy(profile.folder, "Games", NEW)
+    gate, steam = threading.Event(), FakeSteam()
+
+    def service(request: Request) -> Response:
+        return notion(request) if request.url.host == "api.notion.com" else steam(request)
+
+    form = {
+        "account": f"https://steamcommunity.com/profiles/{STEAMID}/",
+        "home_country": "US",
+        "fallback_countries": "",
+        "language": "english",
+    }
+    with serving(profile, tmp_path, store, service, gate=gate) as client:
+        sent(client, "cloud/export", {"name": "Games"})
+        refused = sent(client, "remove")
+        gate.set()
+        waits = settled(client, page="cloud")["asks"]
+        removed = sent(client, "remove")
+        added = client.post("/profiles/add", json=form, headers={"Origin": LOCAL})
+        state = progress(client)
+        stale = sent(client, "cloud/go", {"number": waits})
+
+    assert answered(refused) == (409, {"error": RUNNING})
+    assert waits is not None
+    assert (removed.status_code, added.status_code) == (200, 200)
+    assert (state["state"], state["asks"]) == ("idle", None)
+    assert answered(stale) == GONE

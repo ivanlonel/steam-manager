@@ -150,7 +150,8 @@ def profile_routes(
     context: Context,
     saving: threading.Lock,
     runs: Runs,
-    forget_sign_in: Callable[[int], None],
+    cloud_runs: Runs,
+    forget: Callable[[int], None],
 ) -> None:
     """
     Add the Profile page, and the routes its forms and the Profiles page's send to.
@@ -163,7 +164,9 @@ def profile_routes(
         time.
     :param saving: Held while the profile's settings file is rewritten.
     :param runs: The syncs: a profile's removal is refused while its sync runs.
-    :param forget_sign_in: Forgets a removed profile's sign-in, waiting or kept, by its SteamID64.
+    :param cloud_runs: The exports and imports, as the syncs.
+    :param forget: Forgets, by its SteamID64, what other pages keep of a removed profile: its
+        sign-in, waiting or kept, and the preview of a cloud copy.
     """
 
     @app.get("/p/{steamid}/profile")
@@ -217,7 +220,7 @@ def profile_routes(
         return JSONResponse({"message": SAVED})
 
     _keys(app, served, context, runs)
-    _changing(app, served, context, runs, saving, forget_sign_in=forget_sign_in)
+    _changing(app, served, context, runs, saving, cloud_runs=cloud_runs, forget=forget)
 
 
 def _restore_views(profile: WebProfile, home_country: str) -> None:
@@ -243,10 +246,11 @@ def _changing(
     runs: Runs,
     saving: threading.Lock,
     *,
-    forget_sign_in: Callable[[int], None],
+    cloud_runs: Runs,
+    forget: Callable[[int], None],
 ) -> None:
     """
-    Add the routes that add a profile, served at once, and remove one whose sync doesn't run.
+    Add the routes that add a profile, served at once, and remove one that nothing runs for.
 
     :param app: The application.
     :param served: The profiles, by SteamID64.
@@ -255,7 +259,8 @@ def _changing(
     :param runs: The syncs.
     :param saving: Held while a profile's settings file is rewritten, and while a removal stops
         serving its profile.
-    :param forget_sign_in: Forgets a removed profile's sign-in, waiting or kept, by its SteamID64.
+    :param cloud_runs: The exports and imports.
+    :param forget: Forgets what other pages keep of a removed profile, by its SteamID64.
     """
     changing = threading.Lock()  # one addition or removal at a time: each changes `served`
 
@@ -286,8 +291,11 @@ def _changing(
     def remove(steamid: int) -> Response:
         with changing:
             served_profile(served, steamid)
-            with changing_profile(runs, steamid) as refusal:
-                if refusal is not None:
+            with (
+                changing_profile(runs, steamid) as syncing,
+                changing_profile(cloud_runs, steamid) as exporting,
+            ):
+                if (refusal := syncing or exporting) is not None:
                     return refusal
                 with saving:  # a save under way ends first, and none starts after
                     profile = served.pop(steamid)
@@ -299,7 +307,7 @@ def _changing(
                     served[steamid] = profile  # its engines connect again as they are used
                     return refused(error)
                 runs.forget(steamid)
-                forget_sign_in(steamid)
+                forget(steamid)
         return JSONResponse({"go": "/profiles", "message": said})
 
 
