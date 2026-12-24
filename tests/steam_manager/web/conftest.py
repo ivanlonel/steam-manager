@@ -22,7 +22,7 @@ from steam_manager.web.common import WebProfile
 from tests._fakes import MemoryStore
 from tests.steam_manager._accounts import fake_context
 from tests.steam_manager._database import portal_profile
-from tests.steam_manager._steam import FakeSteam, fake_transport
+from tests.steam_manager._steam import FakeSteam
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Generator, Mapping
@@ -93,14 +93,21 @@ def waiting_writer(profile: WebProfile) -> WebProfile:
     return replace(profile, writer=waiting)
 
 
-def web_context(home: Path) -> Context:
+def web_context(
+    home: Path,
+    store: Credentials | None = None,
+    steam: Callable[[Request], Response] | None = None,
+) -> Context:
     """
-    Make what the server runs with: a fake Steam, an empty credential store, at :data:`NOON`.
+    Make what the server runs with, at :data:`NOON`.
 
     :param home: The data folder.
+    :param store: The credential store; an empty one when ``None``.
+    :param steam: What the services answer; Steam's, and all is well, when ``None``.
     :return: The context.
     """
-    return replace(fake_context(home, FakeSteam(), MemoryStore()), now=lambda: NOON)
+    kept = MemoryStore() if store is None else store
+    return replace(fake_context(home, steam or FakeSteam(), kept), now=lambda: NOON)
 
 
 @pytest.fixture(name="profile")
@@ -129,34 +136,44 @@ def client_fixture(profile: WebProfile, tmp_path: Path) -> Generator[TestClient]
         yield client
 
 
-def gated_context(home: Path, gate: threading.Event) -> Context:
+def gated_context(
+    home: Path,
+    gate: threading.Event,
+    store: Credentials | None = None,
+    steam: Callable[[Request], Response] | None = None,
+) -> Context:
     """
-    Make what the server runs with, its connection to Steam held until a gate opens.
+    Make what the server runs with, its connection to the services held until a gate opens.
 
     :param home: The data folder.
-    :param gate: Opened when a sync may talk to Steam.
+    :param gate: Opened when a run may talk to them.
+    :param store: The credential store; an empty one when ``None``.
+    :param steam: What the services answer; Steam's, and all is well, when ``None``.
     :return: The context.
     """
+    context = web_context(home, store, steam)
 
     @asynccontextmanager
     async def connect() -> AsyncGenerator[Transport]:
         while not gate.is_set():  # noqa: ASYNC110  # the gate is set from the test's thread
             await asyncio.sleep(0.01)
-        yield fake_transport(FakeSteam())
+        async with context.connect() as transport:
+            yield transport
 
-    return replace(web_context(home), connect=connect)
+    return replace(context, connect=connect)
 
 
-def settled(client: TestClient, steamid: int = STEAMID) -> dict[str, Any]:
+def settled(client: TestClient, steamid: int = STEAMID, *, page: str = "sync") -> dict[str, Any]:
     """
-    Ask for a profile's run until it isn't running, as the Sync page does.
+    Ask for a profile's run until it isn't running, as the page that shows it does.
 
     :param client: The client.
     :param steamid: The profile.
+    :param page: The page: ``sync``, or ``cloud`` for its exports and imports.
     :return: The run's state once it ended, or ``idle``.
     """
     deadline = time.monotonic() + 30
-    while (state := client.get(f"/p/{steamid}/sync/progress").json())["state"] == "running":
+    while (state := client.get(f"/p/{steamid}/{page}/progress").json())["state"] == "running":
         assert time.monotonic() < deadline, "the run never ended"
         time.sleep(0.02)
     return cast("dict[str, Any]", state)
@@ -181,6 +198,7 @@ def serving(
     steam: Callable[[Request], Response] | None = None,
     *,
     now: datetime = NOON,
+    gate: threading.Event | None = None,
 ) -> Generator[TestClient]:
     """
     Serve a profile against a fake Steam, Twitch and IsThereAnyDeal, or a fake of another service.
@@ -190,10 +208,15 @@ def serving(
     :param store: The credential store.
     :param steam: What the services answer; Steam's, and all is well, when ``None``.
     :param now: The time the server runs at.
+    :param gate: Opened when a run may talk to the services; none is held when ``None``.
     :yield: A client of the server, at its own address; the server is closed afterwards.
     """
-    context = replace(fake_context(home, steam or FakeSteam(), store), now=lambda: now)
-    app = make_web_app([profile], context)
+    context = (
+        web_context(home, store, steam)
+        if gate is None
+        else gated_context(home, gate, store, steam)
+    )
+    app = make_web_app([profile], replace(context, now=lambda: now))
     try:
         with TestClient(app, base_url=LOCAL) as client:
             yield client

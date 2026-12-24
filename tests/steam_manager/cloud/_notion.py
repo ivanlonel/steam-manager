@@ -27,6 +27,8 @@ TYPES: Final = (
     "formula",
 )
 """The property types it knows, one of which no copy uses."""
+PLAYED: Final = {"tracking_status": {"select": {"name": "played"}}}
+"""A row's new status, as Notion's app sends it."""
 
 
 class _Refusal(Exception):  # noqa: N818  # a step of the fake, not an error of its tests
@@ -467,3 +469,26 @@ class FakeNotion:  # pylint: disable=too-many-instance-attributes  # a field per
             reason = {"type": "incomplete", "incomplete_reason": "query_result_limit_reached"}
             answer["request_status"] = reason
         return answer
+
+
+def edited(fake: FakeNotion, properties: Mapping[str, object], *, appid: int | None = 620) -> None:
+    """
+    Edit a row in Notion as its app does, or add one when no row is named.
+
+    :param fake: The Notion.
+    :param properties: The values it sends.
+    :param appid: The app whose row it edits, or ``None`` to add a row.
+    """
+    source = next(iter(fake.sources))
+    if appid is None:
+        body = {"parent": {"data_source_id": source}, "properties": properties}
+        request = httpx2.Request("POST", "https://api.notion.com/v1/pages", json=body)
+    else:
+        key = next(
+            key
+            for key, page in fake.pages.items()
+            if page.get("source") == source and page["properties"].get("appid") == appid
+        )
+        url = f"https://api.notion.com/v1/pages/{key}"
+        request = httpx2.Request("PATCH", url, json={"properties": properties})
+    assert fake(request).status_code == 200

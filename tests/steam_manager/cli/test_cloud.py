@@ -19,11 +19,11 @@ from tests._fakes import FakeClock, transport_for
 from tests.steam_manager._accounts import GABEN, add_profile
 from tests.steam_manager.cli.conftest import Terminal
 from tests.steam_manager.cloud._google import KEY
-from tests.steam_manager.cloud._notion import PAGE, FakeNotion, refusal
+from tests.steam_manager.cloud._notion import PAGE, PLAYED, FakeNotion, edited, refusal
 from tests.steam_manager.cloud._sheets import SPREADSHEET, FakeSheets, Tab
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
     from pathlib import Path
 
     from tests._fakes import MemoryStore
@@ -405,33 +405,6 @@ def exported(run: Run, fake: FakeNotion) -> str:
     added(run, fake)
     assert run("cloud", "export", "Games", "--yes", steam=fake) == 0
     return next(iter(fake.sources))
-
-
-def edited(fake: FakeNotion, properties: Mapping[str, object], *, appid: int | None = 620) -> None:
-    """
-    Edit a row in Notion as its app does, or add one when no row is named.
-
-    :param fake: The Notion.
-    :param properties: The values it sends.
-    :param appid: The app whose row it edits, or ``None`` to add a row.
-    """
-    source = next(iter(fake.sources))
-    if appid is None:
-        body = {"parent": {"data_source_id": source}, "properties": properties}
-        request = httpx2.Request("POST", "https://api.notion.com/v1/pages", json=body)
-    else:
-        key = next(
-            key
-            for key, page in fake.pages.items()
-            if page.get("source") == source and page["properties"].get("appid") == appid
-        )
-        url = f"https://api.notion.com/v1/pages/{key}"
-        request = httpx2.Request("PATCH", url, json={"properties": properties})
-    assert fake(request).status_code == 200
-
-
-PLAYED: Final = {"tracking_status": {"select": {"name": "played"}}}
-"""Portal 2's status, changed in Notion."""
 
 
 def test_cloud_import_answered_no_changes_nothing(
