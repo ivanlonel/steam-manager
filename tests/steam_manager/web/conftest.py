@@ -25,10 +25,10 @@ from tests.steam_manager._database import portal_profile
 from tests.steam_manager._steam import FakeSteam, fake_transport
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Generator, Mapping
+    from collections.abc import AsyncGenerator, Callable, Generator, Mapping
     from pathlib import Path
 
-    from httpx2 import Response
+    from httpx2 import Request, Response
 
     from steam_manager.actions.context import Context
     from steam_manager.credentials import Credentials
@@ -178,17 +178,17 @@ def serving(
     profile: WebProfile,
     home: Path,
     store: Credentials,
-    steam: FakeSteam | None = None,
+    steam: Callable[[Request], Response] | None = None,
     *,
     now: datetime = NOON,
 ) -> Generator[TestClient]:
     """
-    Serve a profile against a fake Steam, Twitch and IsThereAnyDeal, and a credential store.
+    Serve a profile against a fake Steam, Twitch and IsThereAnyDeal, or a fake of another service.
 
     :param profile: The profile.
     :param home: The data folder.
     :param store: The credential store.
-    :param steam: What the services answer; all is well when ``None``.
+    :param steam: What the services answer; Steam's, and all is well, when ``None``.
     :param now: The time the server runs at.
     :yield: A client of the server, at its own address; the server is closed afterwards.
     """

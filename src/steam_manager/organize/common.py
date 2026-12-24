@@ -60,15 +60,15 @@ class UserDataError(ValueError):
     """What the user asked of their own data can't be done, or what they gave can't be read."""
 
     advice: str
-    """What to do about it on the command line, such as a command to run, or nothing."""
+    """What to do about it, such as a command to run, or nothing."""
 
     def __init__(self, message: str, *, advice: str = "") -> None:
         """
-        Say what can't be done, and what the command line can do about it.
+        Say what can't be done, and what to do about it.
 
         :param message: What can't be done, and why.
-        :param advice: A command or an option that helps, which only the commands print: a page
-            offers controls of its own.
+        :param advice: What helps, such as a command or an option, which the commands print, and
+            the pages without a control of their own for it.
         """
         super().__init__(message)
         self.advice = advice

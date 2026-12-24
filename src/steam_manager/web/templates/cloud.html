@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% set base = "/p/" ~ settings.steamid %}
+{% block title %}Cloud copies · steam-manager{% endblock %}
+{% block body %}
+<header>
+  {% with current = "cloud" %}{% include "nav.html" %}{% endwith %}
+</header>
+<main class="sets">
+  <h1>Cloud copies</h1>
+  <p>A cloud copy keeps your tracking statuses and custom lists in Notion or Google Sheets, beside the apps and columns a preset of the games picks. What reaches it, a Notion token or a Google service account's key, is on the <a href="{{ base }}/profile">Profile page</a>.</p>
+  <p id="error" role="alert"></p>
+  <p id="message" role="status"></p>
+  <section id="copies">
+    <h2>Copies</h2>
+    {% if copies %}
+    <ul>
+      {% for copy in copies %}
+      <li>
+        <span class="name">{{ copy.name }}</span> <span class="count">in {{ copy.cloud.title }}, {% if copy.exported %}last exported {{ copy.exported }} UTC{% else %}never exported{% endif %}</span>
+        <form data-post="{{ base }}/cloud/rename">
+          <input type="hidden" name="name" value="{{ copy.name }}">
+          <input name="new" aria-label="New name for {{ copy.name }}" required autocomplete="off" spellcheck="false">
+          <button type="submit" aria-label="Rename {{ copy.name }}" data-key="rename:{{ copy.name }}">Rename</button>
+        </form>
+        <form data-post="{{ base }}/cloud/preset">
+          <input type="hidden" name="name" value="{{ copy.name }}">
+          <select name="preset" aria-label="Preset of {{ copy.name }}" required>
+            {% if not copy.chosen %}<option value="" selected>{{ copy.preset }} (gone)</option>{% endif %}
+            {% for preset in presets %}<option value="{{ preset }}"{% if preset == copy.chosen %} selected{% endif %}>{{ preset }}</option>{% endfor %}
+          </select>
+          <button type="submit" aria-label="Change preset of {{ copy.name }}" data-key="preset:{{ copy.name }}">Change preset</button>
+        </form>
+        <form data-post="{{ base }}/cloud/remove" data-confirm="Remove the cloud copy {{ copy.name }}?{% if copy.made %} Its {{ copy.cloud.holder }} stays in {{ copy.cloud.title }}{% if copy.exported %}; what steam-manager recorded of its exports goes{% endif %}.{% endif %}">
+          <input type="hidden" name="name" value="{{ copy.name }}">
+          <button type="submit" aria-label="Remove {{ copy.name }}" data-key="remove:{{ copy.name }}">Remove</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p>No cloud copy yet.</p>
+    {% endif %}
+  </section>
+  <section id="add">
+    <h2>Add a cloud copy</h2>
+    <form data-post="{{ base }}/cloud/add">
+      <label>Name <input name="name" required autocomplete="off" spellcheck="false"></label>
+      <label>Platform <select name="platform">
+        {% for platform, title in platforms %}<option value="{{ platform }}">{{ title }}</option>{% endfor %}
+      </select></label>
+      <label>Link <input name="target" aria-describedby="link-hint" required autocomplete="off" spellcheck="false"></label>
+      <p id="link-hint">In Notion, a page shared with your connection, or a copy's database; in Google Sheets, a spreadsheet shared with the service account, or a copy's sheet.</p>
+      <label>Preset <select name="preset" required>
+        <option value="">Choose one…</option>
+        {% for preset in presets %}<option value="{{ preset }}">{{ preset }}</option>{% endfor %}
+      </select></label>
+      <button type="submit" data-key="add-copy">Add</button>
+    </form>
+  </section>
+</main>
+<script type="module" src="/static/forms.js"></script>
+{% endblock %}

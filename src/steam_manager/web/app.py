@@ -12,6 +12,7 @@ import logging
 import math
 import threading
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from enum import StrEnum
 from functools import partial
 from tempfile import SpooledTemporaryFile
@@ -74,6 +75,7 @@ from steam_manager.steam.store import API_LANGUAGES
 from steam_manager.steam.writes import IgnoreReason
 from steam_manager.sync import Step
 from steam_manager.web.charts import chart_routes
+from steam_manager.web.cloud import cloud_routes
 from steam_manager.web.common import (
     WebProfile,
     refused,
@@ -440,7 +442,9 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     """
     served = {profile.settings.steamid: profile for profile in profiles}
     runs = Runs()
+    cloud_runs = Runs("an export or an import", "list of cloud copies")
     saving = threading.Lock()  # two saves of a settings file at once would each drop the other's
+    context = replace(context, saving=saving)
 
     def close() -> None:
         _stop_syncs(runs)
@@ -488,6 +492,7 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
         forget_sign_in=forget_sign_in,
     )
     chart_routes(app, served=served, templates=templates)
+    cloud_routes(app, served=served, templates=templates, context=context, runs=cloud_runs)
     return app
 
 

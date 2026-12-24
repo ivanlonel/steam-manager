@@ -487,7 +487,8 @@ The builder's calls (2026-12-12):
   writes only the user's own tables, through a second engine per profile (part 2), and, from the
   Profile page (part 4), the views for a new home country, `settings.json` and the credential
   store, and, from the Profiles page and a profile's *Remove* (part 4), the profiles it adds and
-  removes. It holds no archive: a sync it runs (part 3) opens the profile, archive included, in the run's own thread,
+  removes, and, from the *Cloud copies* page, the copies and what their exports and imports change
+  here (cloud copies, part 4). It holds no archive: a sync it runs (part 3) opens the profile, archive included, in the run's own thread,
   and closes it when the run ends. A profile `profile add` creates while it runs shows after a
   restart; one the browser adds shows at once (part 4).
 - It binds `127.0.0.1` itself, on port 8765 by default (`--port`, from 0 to 65535; 0 lets the
@@ -1445,6 +1446,17 @@ The builder's calls for part 4 (2026-12-23):
   what it sent, it waits up to 10 minutes for another program's write, shows that it waits, and hears
   a stop meanwhile; one that gives up still says what it sent. An import and the changes of the
   copies give up after 5 seconds, as organizing does: nothing was sent yet, so nothing is lost.
+- The *Cloud copies* page, `GET /p/<steamid>/cloud`, reads the settings file each time and is never
+  kept by the browser (`Cache-Control: no-store`), so that what a command changed shows. Each copy
+  shows its platform, when its last export began, and the preset it takes. One whose preset is gone
+  says so, and its menu sends nothing until another is chosen.
+- `POST …/cloud/add`, `rename`, `preset` and `remove` take the names in the body and answer
+  `{"message": …}`, what the command prints, or 400 with what it says of an error, advice included.
+  One change of a profile's copies goes on at a time, and none while its export, import or preview
+  runs. Any other answers 409, `the list of cloud copies of <steamid> is changing: try again in a moment`
+  or `an export or an import is running for <steamid>: wait for it to end, or stop it`, and so does a
+  rename or a removal while another program writes the profile. Adding a copy waits for its platform,
+  and sends a failed request once more.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.
