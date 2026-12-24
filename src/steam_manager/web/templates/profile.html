@@ -112,7 +112,7 @@
     <p>{{ google }}</p>
     <p>With a service account's key, the profile's <a href="{{ base }}/cloud">cloud copies</a> reach the spreadsheets shared with the account. Choose the JSON file the Google Cloud console downloads. Google checks the key, and it is then kept in the system's credential store, nowhere else: the file can be deleted then.</p>
     <form data-post="{{ base }}/google/keep">
-      <label>Key file <input type="file" name="key" accept=".json,application/json" required></label>
+      <label>Key file <input type="file" name="key" accept=".json,application/json" autocomplete="off" required></label>
       <button type="submit">Keep</button>
     </form>
     <form data-post="{{ base }}/google/forget" data-confirm="Forget the service account's key? The cloud copies in Google Sheets are out of reach until another is kept.">
