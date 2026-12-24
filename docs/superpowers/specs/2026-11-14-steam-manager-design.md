@@ -630,7 +630,8 @@ The builder's calls for part 3 (2026-12-13):
 - One run at a time in the whole server, whatever the profile: each run opens its own transport,
   and two would double the requests to Steam's hosts. A start while one runs answers 409,
   `a sync or a Steam write is already running for <steamid>: wait for it to end, or stop it`. A sync
-  from the command line isn't prevented, as before.
+  from the command line isn't prevented, as before. Exports and imports of cloud copies ask other
+  hosts, so they are runs of a second kind, one at a time too, beside these (cloud copies, part 4).
 - A run lives in the server, not in the page. It runs in a thread of its own with its own event
   loop, so the server keeps answering through a load of minutes, and it runs `run_sync` or
   `run_full_catalog`, as the commands do, with the command's context: it renews the sign-in and
@@ -646,8 +647,9 @@ The builder's calls for part 3 (2026-12-13):
   Either first logs the warning `Stopping what runs for <steamid>: a load under way ends first`,
   which the console shows. A run's thread
   is never a daemon, though the server's workers that start it are, so the process waits for it.
-- An error any command can meet ends a run as it ends the command: code 1 and its `error:`
-  line, such as `another program is writing this profile's files: try again once it ends` while a
+- An error any command can meet, or one of the user's own data, ends a run as it ends the command:
+  code 1 and its `error:` line, advice included, such as
+  `another program is writing this profile's files: try again once it ends` while a
   sync from the command line loads, never the database's own text, which holds the SQL. Another
   error, a bug, ends the run `failed`: the page says `The sync failed: <type>: <message>`, and the
   traceback goes to the server's log. The page never waits forever.

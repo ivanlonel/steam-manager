@@ -143,6 +143,20 @@ def test_one_run_at_a_time_whatever_the_profile() -> None:
     assert settled(runs, 2)["what"] == "catalog"
 
 
+def test_two_kinds_of_runs_go_on_together() -> None:
+    """A profile's sync and its export run at once, each in a thread named by what it does."""
+    syncs, clouds = Runs(), Runs("an export or an import", "list of cloud copies")
+    gate = threading.Event()
+
+    assert syncs.start(1, "sync", gated(gate)) is None
+    assert clouds.start(1, "export", gated(gate)) is None
+
+    assert [runs.state(1)["state"] for runs in (syncs, clouds)] == ["running", "running"]
+    assert {each.name for each in threading.enumerate()} >= {"sync 1", "export 1"}
+    gate.set()
+    assert [settled(runs, 1)["what"] for runs in (syncs, clouds)] == ["sync", "export"]
+
+
 def test_stop_cancels_the_run() -> None:
     """A stopped run ends stopped, saying its answers are kept; nothing is left to stop."""
     runs, gate = Runs(), threading.Event()
@@ -169,6 +183,25 @@ def test_a_stopped_write_names_the_write_log() -> None:
 
     assert settled(runs, 1)["summary"] == [STOPPED_WRITE]
     assert "v_steam_writes" in STOPPED_WRITE
+
+
+@pytest.mark.parametrize(
+    ("what", "said"),
+    [
+        ("preview", "Stopped. Nothing was sent or changed."),
+        ("export", "Stopped. What was sent stays in the copy; export again to send the rest."),
+        ("import", "Stopped. Nothing was changed."),
+    ],
+)
+def test_a_stopped_cloud_run_says_what_it_left(what: What, said: str) -> None:
+    """A stopped preview, export or import says what it left behind, not what a sync would."""
+    runs, gate = Runs(), threading.Event()
+    runs.start(1, what, gated(gate))
+    begun(runs, 1)
+
+    runs.stop(1)
+
+    assert settled(runs, 1)["summary"] == [said]
 
 
 def test_a_stopped_category_change_names_the_stores_page() -> None:
@@ -212,7 +245,16 @@ def test_stop_names_only_the_running_profile() -> None:
     assert settled(runs, 1)["state"] == "ended"
 
 
-@pytest.mark.parametrize(("what", "called"), [("sync", "sync"), ("write", "Steam write")])
+@pytest.mark.parametrize(
+    ("what", "called"),
+    [
+        ("sync", "sync"),
+        ("write", "Steam write"),
+        ("preview", "preview"),
+        ("export", "export"),
+        ("import", "import"),
+    ],
+)
 def test_a_run_that_raises_ends_failed(
     caplog: pytest.LogCaptureFixture, what: What, called: str
 ) -> None:

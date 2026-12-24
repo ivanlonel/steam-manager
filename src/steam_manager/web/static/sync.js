@@ -16,6 +16,9 @@ const WHAT = {
   apps: "The sync of chosen apps",
   write: "The Steam write",
   category: "The Steam write",
+  preview: "The preview",
+  export: "The export",
+  import: "The import",
 };
 const SAID = {
   idle: () => "No sync has run since the server started.",

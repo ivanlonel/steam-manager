@@ -1,16 +1,22 @@
-"""What the server's routes share: the profiles it serves, and how a refusal is answered."""
+"""What the server's routes share: its profiles, how it refuses, and how a run starts and ends."""
 
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from fastapi.responses import JSONResponse
 
+from steam_manager.actions.context import reported
+from steam_manager.actions.sync import SyncOutcome
 from steam_manager.browse.grid import open_reader
+from steam_manager.browse.sql import QueryError
 from steam_manager.db.engine import open_database
 from steam_manager.export import exportable
+from steam_manager.organize.common import UserDataError
 from steam_manager.profiles import DATABASE_FILE
+from steam_manager.web.syncs import ChangingError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Generator, Mapping
@@ -20,10 +26,20 @@ if TYPE_CHECKING:
 
     from steam_manager.actions.context import Connect
     from steam_manager.profiles import Settings
+    from steam_manager.sync import Progress
     from steam_manager.transport import Transport
-    from steam_manager.web.syncs import Runs
+    from steam_manager.web.syncs import Runs, What, Work
 
-__all__ = ["WebProfile", "changing_profile", "hurried", "refused", "served_profile"]
+__all__ = [
+    "WebProfile",
+    "changing_profile",
+    "ending",
+    "hurried",
+    "refused",
+    "running_refusal",
+    "served_profile",
+    "started",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +69,11 @@ class WebProfile:
         """
         path = folder / DATABASE_FILE
         return cls(folder, settings, open_reader(path), open_database(path))
+
+    @property
+    def engine(self) -> Engine:
+        """The engine the actions use, which read and change: the writer."""
+        return self.writer
 
     def close(self) -> None:
         """Release the database, which on Windows lets its files be moved or deleted."""
@@ -114,18 +135,18 @@ def hurried(connect: Connect) -> Connect:
 @contextmanager
 def changing_profile(runs: Runs, steamid: int) -> Generator[JSONResponse | None]:
     """
-    Hold a profile while its sign-in, or the profile itself, changes: one change at a time.
+    Hold a profile while something of it, or the profile itself, changes: one change at a time.
 
-    :param runs: The syncs.
+    :param runs: The runs that can't go on meanwhile: the syncs, for the sign-in.
     :param steamid: The profile's SteamID64.
-    :yield: A 409 naming the profile while its sync runs or another change goes on, holding
-        nothing; otherwise ``None``, the profile held, so no sync starts, until the block ends.
+    :yield: A 409 naming the profile while its run or another change goes on, holding nothing;
+        otherwise ``None``, the profile held, so that no run of it starts until the block ends.
     """
     if (found := runs.hold(steamid)) != "held":
         message = (
-            f"a sync or a Steam write is running for {steamid}: wait for it to end, or stop it"
+            f"{runs.named} is running for {steamid}: wait for it to end, or stop it"
             if found == "running"
-            else f"the sign-in of {steamid} is changing: try again in a moment"
+            else f"the {runs.changes} of {steamid} is changing: try again in a moment"
         )
         yield JSONResponse({"error": message}, status_code=409)
         return
@@ -133,3 +154,71 @@ def changing_profile(runs: Runs, steamid: int) -> Generator[JSONResponse | None]
         yield None
     finally:
         runs.release(steamid)
+
+
+async def ending(work: Work, progress: Progress) -> SyncOutcome:
+    """
+    Run a run's work, ending as its command does on an error the user can mend.
+
+    :param work: The work.
+    :param progress: Shows its parts.
+    :return: What the work returned; or, for an error any command can meet, such as a database
+        another program holds, or one of the user's own data, code 1 and the command's
+        ``error:`` line, advice included.
+    :raise Exception: The work's error, when it is a bug.
+    """
+    try:
+        return await work(progress)
+    except UserDataError as error:
+        message = error.told
+    except QueryError as error:
+        message = str(error)
+    except Exception as error:
+        known = reported(error)
+        if known is None:
+            raise
+        message = known
+    return SyncOutcome(1, [], [f"error: {message}"])
+
+
+def started(runs: Runs, steamid: int, what: What, work: Work) -> Response:
+    """
+    Start a run, unless one is running, ending it as its command would on a user's error.
+
+    :param runs: The runs of its kind.
+    :param steamid: The profile's SteamID64.
+    :param what: What the run does.
+    :param work: The run.
+    :return: The run's state, or why it didn't start: a 409 while a run goes on, or while the
+        profile, or what its runs need, changes.
+    """
+    try:
+        running = runs.start(steamid, what, partial(ending, work))
+    except ChangingError as error:
+        return JSONResponse({"error": str(error)}, status_code=409)
+    if running is not None:
+        return _already_running(runs, running)
+    return JSONResponse(runs.state(steamid), status_code=202)
+
+
+def running_refusal(runs: Runs) -> JSONResponse | None:
+    """
+    Refuse a start while a run goes on, before any work to prepare it.
+
+    :param runs: The runs of its kind.
+    :return: The 409 naming the profile whose run goes on, or ``None`` when none does.
+    """
+    running = runs.running()
+    return None if running is None else _already_running(runs, running)
+
+
+def _already_running(runs: Runs, steamid: int) -> JSONResponse:
+    """
+    Say a start waits for the run going on.
+
+    :param runs: The runs of its kind.
+    :param steamid: The SteamID64 of the profile whose run goes on.
+    :return: The 409.
+    """
+    message = f"{runs.named} is already running for {steamid}: wait for it to end, or stop it"
+    return JSONResponse({"error": message}, status_code=409)

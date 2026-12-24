@@ -28,7 +28,6 @@ from jinja2 import Environment, PackageLoader, StrictUndefined
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.exc import DBAPIError, OperationalError
 
-from steam_manager.actions.context import reported
 from steam_manager.actions.sync import SyncOutcome, run_full_catalog, run_sync
 from steam_manager.actions.writes import (
     MATCH,
@@ -75,11 +74,17 @@ from steam_manager.steam.store import API_LANGUAGES
 from steam_manager.steam.writes import IgnoreReason
 from steam_manager.sync import Step
 from steam_manager.web.charts import chart_routes
-from steam_manager.web.common import WebProfile, refused, served_profile
+from steam_manager.web.common import (
+    WebProfile,
+    refused,
+    running_refusal,
+    served_profile,
+    started,
+)
 from steam_manager.web.presets import asked_preset, grid_state, preset_menu, preset_routes
 from steam_manager.web.profile import profile_routes
 from steam_manager.web.signin import signin_routes
-from steam_manager.web.syncs import ChangingError, Runs
+from steam_manager.web.syncs import Runs
 from steam_manager.wishlist_categories import categories, change_of
 from steam_manager.writes import Write, WriteAction, plan_write
 
@@ -102,7 +107,6 @@ if TYPE_CHECKING:
     from steam_manager.actions.context import Context
     from steam_manager.ranking import RankPlan
     from steam_manager.sync import Progress
-    from steam_manager.web.syncs import What, Work
     from steam_manager.wishlist_categories import Category
 
 __all__ = [
@@ -1137,25 +1141,6 @@ def _stop_syncs(runs: Runs) -> None:
     runs.stop_all()
 
 
-async def _ending(work: Work, progress: Progress) -> SyncOutcome:
-    """
-    Run a sync's work, ending as its command does on an error any command can meet.
-
-    :param work: The work.
-    :param progress: Shows its parts.
-    :return: What the work returned; or, for an error any command can meet, such as a database
-        another program holds, code 1 and the command's ``error:`` line.
-    :raise Exception: The work's error, when it is a bug.
-    """
-    try:
-        return await work(progress)
-    except Exception as error:
-        message = reported(error)
-        if message is None:
-            raise
-        return SyncOutcome(1, [], [f"error: {message}"])
-
-
 def _syncing(
     app: FastAPI,
     served: Mapping[int, WebProfile],
@@ -1187,7 +1172,7 @@ def _syncing(
     @app.post("/p/{steamid}/sync/run")
     def sync(steamid: int, asked: _Syncing) -> Response:
         folder = served_profile(served, steamid).folder
-        return _started(
+        return started(
             runs,
             steamid,
             "sync",
@@ -1205,7 +1190,7 @@ def _syncing(
     @app.post("/p/{steamid}/sync/catalog")
     def catalog(steamid: int, asked: _Fetching) -> Response:
         folder = served_profile(served, steamid).folder
-        return _started(
+        return started(
             runs,
             steamid,
             "catalog",
@@ -1220,50 +1205,6 @@ def _syncing(
         if not runs.stop(steamid):
             return JSONResponse({"error": f"nothing is running for {steamid}"}, status_code=409)
         return Response(status_code=204)
-
-
-def _started(runs: Runs, steamid: int, what: What, work: Work) -> Response:
-    """
-    Start a run, unless one is running, ending it as its command would on a user's error.
-
-    :param runs: The syncs.
-    :param steamid: The profile's SteamID64.
-    :param what: What the run does.
-    :param work: The run.
-    :return: The run's state, or why it didn't start: a 409 while a run goes on, or while the
-        profile's sign-in or the profile changes.
-    """
-    try:
-        running = runs.start(steamid, what, partial(_ending, work))
-    except ChangingError as error:
-        return JSONResponse({"error": str(error)}, status_code=409)
-    if running is not None:
-        return _already_running(running)
-    return JSONResponse(runs.state(steamid), status_code=202)
-
-
-def _running_refusal(runs: Runs) -> JSONResponse | None:
-    """
-    Refuse a start while a run goes on, before any work to prepare it.
-
-    :param runs: The syncs.
-    :return: The 409 naming the profile whose run goes on, or ``None`` when none does.
-    """
-    running = runs.running()
-    return None if running is None else _already_running(running)
-
-
-def _already_running(steamid: int) -> JSONResponse:
-    """
-    Say a start waits for the run going on.
-
-    :param steamid: The SteamID64 of the profile whose run goes on.
-    :return: The 409.
-    """
-    message = (
-        f"a sync or a Steam write is already running for {steamid}: wait for it to end, or stop it"
-    )
-    return JSONResponse({"error": message}, status_code=409)
 
 
 def _syncing_apps(
@@ -1281,7 +1222,7 @@ def _syncing_apps(
     @app.post("/p/{steamid}/sync/apps")
     def sync_apps(steamid: int, asked: _Chosen) -> Response:
         profile = served_profile(served, steamid, asked.grid)
-        if (refusal := _running_refusal(runs)) is not None:
+        if (refusal := running_refusal(runs)) is not None:
             return refusal  # before the filter's question, which a start couldn't follow
         try:
             appids, none = _chosen_appids(profile, asked)
@@ -1295,7 +1236,7 @@ def _syncing_apps(
                 " source the profile uses about each again."
             )
             return JSONResponse({"apps": len(appids), "question": question})
-        return _started(
+        return started(
             runs,
             steamid,
             "apps",
@@ -1318,7 +1259,7 @@ def _writing_to_steam(
     @app.post("/p/{steamid}/steam")
     def steam(steamid: int, asked: _Writing) -> Response:
         profile = served_profile(served, steamid, asked.grid)
-        if (refusal := _running_refusal(runs)) is not None:
+        if (refusal := running_refusal(runs)) is not None:
             return refusal  # before the preview, which a start couldn't follow
         try:
             appids, none = _chosen_appids(profile, asked)
@@ -1332,7 +1273,7 @@ def _writing_to_steam(
         writes = [(each, apps) for each, apps in sending if apps]
         if not writes:
             return JSONResponse({"apps": 0, "message": none})
-        return _started(
+        return started(
             runs,
             steamid,
             "write",
@@ -1360,7 +1301,7 @@ def _changing_categories(
 
     def change(steamid: int, name: str, *, to: str | bool, apply: bool) -> Response:
         profile = served_profile(served, steamid)
-        if (refusal := _running_refusal(runs)) is not None:
+        if (refusal := running_refusal(runs)) is not None:
             return refusal  # before the question, which a start couldn't follow
         try:
             wanted = change_of(profile.reader, name, to=to)
@@ -1371,7 +1312,7 @@ def _changing_categories(
             return JSONResponse({"apps": 0, "message": told})
         if not apply:
             return JSONResponse({"question": f"{told}\n\nGo ahead?"})
-        return _started(
+        return started(
             runs,
             steamid,
             "category",
@@ -1535,4 +1476,4 @@ def _ranking(
             writes = [(Write(WriteAction.WISHLIST_RANK), asked.appids)]
             return await run_write(context, folder, writes, progress=progress)
 
-        return _started(runs, steamid, "write", work)
+        return started(runs, steamid, "write", work)
