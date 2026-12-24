@@ -1,5 +1,6 @@
 """The ``google`` commands: keep and forget the key of a profile's service account."""
 
+import asyncio
 from typing import TYPE_CHECKING
 lazy from pathlib import Path  # cyclopts reads the annotations of a command
 
@@ -44,7 +45,15 @@ class _Google:
         try:
             # A store that can't keep the key fails before the file is read.
             google_key_store(self._context, settings.steamid)
-            email = await keep_google_key(self._context, settings.steamid, key_file)
+            content = await asyncio.to_thread(key_file.read_bytes)
+        except CredentialStoreError as error:
+            return fail(str(error))
+        except OSError as error:
+            return fail(f"can't read {key_file} ({error.strerror})")
+        try:
+            email = await keep_google_key(
+                self._context, settings.steamid, content, named=str(key_file)
+            )
         except (KeyRefusedError, CredentialStoreError) as error:
             return fail(str(error))
         print(

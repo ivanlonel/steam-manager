@@ -24,8 +24,6 @@ from steam_manager.itad import ItadKey, ItadRefusedError, ItadUncheckedError, ch
 from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from steam_manager.actions.context import Context
     from steam_manager.credentials import Credentials
 
@@ -232,13 +230,16 @@ def google_key_store(context: Context, steamid: int) -> Credentials:
     return store
 
 
-async def keep_google_key(context: Context, steamid: int, path: Path) -> str:
+async def keep_google_key(
+    context: Context, steamid: int, content: str | bytes, *, named: str
+) -> str:
     """
     Keep the key a profile reaches its cloud copies in Google Sheets with, once Google takes it.
 
     :param context: What the action runs with.
     :param steamid: The profile's SteamID64.
-    :param path: The key file the Google Cloud console downloads.
+    :param content: What the key file the Google Cloud console downloads holds.
+    :param named: What to call the file when it isn't such a key, such as its path.
     :return: The service account's email address, which each spreadsheet is shared with.
     :raise KeyRefusedError: When the file isn't a service account's key, Google refuses it, or
         Google doesn't answer.
@@ -246,7 +247,7 @@ async def keep_google_key(context: Context, steamid: int, path: Path) -> str:
     """
     store = google_key_store(context, steamid)
     try:
-        key = read_key(path)
+        key = read_key(content, named)
     except CloudError as error:
         raise KeyRefusedError(str(error)) from error
     try:
