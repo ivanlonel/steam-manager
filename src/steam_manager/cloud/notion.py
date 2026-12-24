@@ -341,8 +341,8 @@ class Notion:
         if kind is CellKind.NAMES:
             apart: dict[str, str] = {}
             for name in cast("tuple[str, ...]", value):
-                if name:
-                    apart.setdefault(name.casefold(), name.replace(",", ";"))
+                if taken := name.replace(",", ";"):
+                    apart.setdefault(taken.casefold(), taken)
             return tuple(apart.values())[:MOST_NAMES]
         if value and kind is CellKind.DATE:
             return _minute(str(value))

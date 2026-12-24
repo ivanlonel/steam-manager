@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from steam_manager.cloud.exporting import _app, _count, _held_app, _listed, apps_named
+from steam_manager.cloud.exporting import _count, _held_app, _listed, apps_named
 from steam_manager.cloud.model import LISTS, STATUS, CloudError, Names, printable
 from steam_manager.cloud.record import (
     Sent,
@@ -265,11 +265,12 @@ def _same(one: str | None, other: str | None) -> bool:
     return (one and seen_name(one)) == (other and seen_name(other))
 
 
-def _apps(held: Held, skipped: MutableSequence[str]) -> dict[int, HeldRow]:
+def _apps(held: Held, known: Collection[int], skipped: MutableSequence[str]) -> dict[int, HeldRow]:
     """
     Take the row of each app, naming those that name no app or two, or disagree.
 
     :param held: What the copy holds.
+    :param known: The apps a sync fetched.
     :param skipped: Where a row skipped goes, with why.
     :return: Each app's row, by appid.
     """
@@ -285,7 +286,8 @@ def _apps(held: Held, skipped: MutableSequence[str]) -> dict[int, HeldRow]:
     chosen: dict[int, HeldRow] = {}
     for app, found in sorted(rows.items()):
         if len({_folded(there) for there in found}) > 1:
-            skipped.append(f"{_held_app(app, found[0])}: its rows disagree")
+            shown = _held_app(app, found[0], fetched=app in known)
+            skipped.append(f"{shown}: its rows disagree")
         else:
             chosen[app] = found[0]
     return chosen
@@ -346,7 +348,7 @@ def plan_import(  # pylint: disable=too-many-locals  # each part of the plan as 
         sent={},
         names=held.names,
     )
-    for app, there in _apps(held, plan.skipped).items():
+    for app, there in _apps(held, mine.known, plan.skipped).items():
         _plan_app(plan, there, app=app, mine=mine, record=record, spelling=(tracking, listing))
     unfetched = {appid for appid, status in plan.statuses.items() if status}
     unfetched |= {appid for appid, _ in plan.added}
@@ -450,9 +452,7 @@ def _plan_app(  # pylint: disable=too-many-locals  # one app's every part, read 
     :param spelling: How the profile spells the statuses, then the lists.
     """
     tracking, listing = spelling
-    # The export leaves the name of an app no sync fetched empty.
-    unnamed = app not in mine.known and not there.values.get("name")
-    shown = _app(app, None) if unnamed else _held_app(app, there)
+    shown = _held_app(app, there, fetched=app in mine.known)
     raw_status, raw_lists = _cells(there)
     was = record.apps.get(app) if record is not None else None
     ours = mine.statuses.get(app)

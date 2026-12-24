@@ -489,6 +489,11 @@ def test_settle_keeps_the_first_of_names_alike() -> None:
     assert Notion.settle(CellKind.NAMES, names) == ("Co-op", "Solo")
 
 
+def test_settle_replaces_commas_before_telling_names_apart() -> None:
+    """Two names that differ only in a comma and a semicolon are one there, and are sent once."""
+    assert Notion.settle(CellKind.NAMES, ("A, B", "A; B")) == ("A; B",)
+
+
 def test_a_change_answered_with_a_page_fails_the_row() -> None:
     """A proxy's page in place of Notion's JSON is a failed request, not a traceback."""
     fake = FakeNotion()

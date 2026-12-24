@@ -18,10 +18,11 @@ from steam_manager.cloud.model import (
     HeldRow,
     Names,
     Platform,
+    Row,
 )
 from steam_manager.cloud.notion import MOST_ROWS, Notion
 from steam_manager.cloud.record import Record, Sent, read_record, record_apps, start_record
-from steam_manager.cloud.wanted import ALWAYS, GAMES, STORE_PAGE, read_wanted
+from steam_manager.cloud.wanted import ALWAYS, GAMES, STORE_PAGE, Wanted, read_wanted
 from steam_manager.db.reports import reports
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.presets import GridPreset
@@ -428,18 +429,47 @@ def test_a_managed_column_changed_in_the_cloud_stops_the_import() -> None:
     assert raised.value.advice == "rename or retype them there as they were"
 
 
+def test_an_untyped_copy_is_checked_by_its_columns_names() -> None:
+    """A copy whose columns have no type, as a sheet's, is imported when it has every name."""
+    columns = dict.fromkeys(column.name for column in ALWAYS)
+    rows = [row("a", 620, "played")]
+
+    plan = plan_import(Held(columns, NAMES, rows, typed=False), mine(), None)
+
+    assert plan.statuses == {620: "played"}
+    del columns[STATUS]
+    with pytest.raises(CloudError, match=r"cloud copy: tracking_status is missing$"):
+        plan_import(Held(columns, NAMES, rows, typed=False), mine(), None)
+
+
 def test_an_import_records_the_clouds_spelling() -> None:
     """The record keeps names as the cloud spells them, so the next export sees no edit there."""
     cloud = Names(("Backlog", "playing", "played"), ("co-op  list",))
     ours = Names(("backlog", "playing", "played"), ("Co-op list",))
-    plan = plan_import(
-        holding(row("a", 620, "Backlog", ("co-op  list",)), names=cloud),
-        mine(names=ours),
-        recorded({620: (None, ())}, ours),
-    )
+    held = holding(row("a", 620, "Backlog", ("co-op  list",)), names=cloud)
+
+    plan = plan_import(held, mine(names=ours), recorded({620: (None, ())}, ours))
 
     assert plan.added == [(620, "Co-op list")]
     assert plan.statuses == {620: "backlog"}
+    cells: dict[str, Value] = {
+        "name": "Portal 2",
+        "appid": 620,
+        STATUS: "backlog",
+        "tracking_status_changed": TODAY.isoformat(),
+        LISTS: ("Co-op list",),
+        STORE_PAGE: None,
+    }
+    export = plan_export(
+        Notion,
+        Wanted(ALWAYS, ours, {620: Row(620, cells, None)}, []),
+        held,
+        managed=[column.name for column in ALWAYS],
+        record=Record(WHEN, plan.sent, plan.names),
+        known=KNOWN,
+    )
+    assert LISTS in export.changing[0].values
+    assert export.edits == []
     assert plan.sent == {620: Sent("Backlog", frozenset({"co-op  list"}))}
     assert plan.names == cloud
 
@@ -449,6 +479,25 @@ def test_an_app_no_sync_fetched_reads_not_fetched_yet() -> None:
     plan = plan_import(holding(row("a", 999_990, "backlog", name="")), mine(), None)
 
     assert plan.shown[999_990] == "999990 (not fetched yet)"
+
+
+def test_a_skipped_row_says_when_no_sync_fetched_its_app() -> None:
+    """A row without a name says why: no sync fetched its app, or its name was cleared there."""
+    plan = plan_import(
+        holding(
+            row("a", 999_990, "played", name=""),
+            row("b", 999_990, "playing", name=""),
+            row("c", 620, "played", name=""),
+            row("d", 620, "playing", name=""),
+        ),
+        mine(),
+        None,
+    )
+
+    assert plan.skipped == [
+        "620 (no name): its rows disagree",
+        "999990 (not fetched yet): its rows disagree",
+    ]
 
 
 def test_the_unfetched_count_leaves_out_apps_tracked_here() -> None:

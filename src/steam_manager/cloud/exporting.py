@@ -14,6 +14,8 @@ written does it drop the options and columns no longer wanted: dropping an optio
 the rows still holding it, which an import would read as the user's edit.
 """
 
+# pylint: disable=too-many-lines  # the plan, its words and its run share what they know of a row
+
 import contextlib
 import itertools
 import math
@@ -40,6 +42,7 @@ from steam_manager.cloud.record import (
     Sent,
     drop_record,
     finish_record,
+    read_record,
     record_apps,
     start_record,
 )
@@ -83,6 +86,10 @@ _NAMED: Final = (
 """The columns an import reads, what a preview calls them, and its verbs for a change and loss."""
 _RENAME: Final = "rename it: steam-manager tracking rename-status, or steam-manager lists rename"
 _NO_NAMES: Final = Names((), ())
+
+
+class _GoneError(CloudError):
+    """The cloud copy was removed or renamed while its export ran: there is none to go on with."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +177,7 @@ class ExportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
     names: Names
     """The statuses and lists it offers once the export ends."""
     creating: bool = False
-    """Whether it creates the copy's database, as nothing was exported to it yet."""
+    """Whether it creates what holds the copy's rows, as nothing was exported to it yet."""
     offered: Names = _NO_NAMES
     """What it offers while the rows are written: the names it keeps, then those it drops."""
     reshaping: bool = False
@@ -251,10 +258,10 @@ class ExportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
 
     def _shape_lines(self) -> list[str]:
         """
-        Tell what the export does to the database and its columns.
+        Tell what the export does to the copy's columns.
 
-        :return: That it creates the database, or the columns it adds and removes, and the names
-            made in the cloud that it drops.
+        :return: That it creates what holds the copy, or the columns it adds and removes, and the
+            names made in the cloud that it drops.
         """
         lines: list[str] = []
         if self.creating:
@@ -317,8 +324,8 @@ class ExportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
         """
         Tell the preview, for the user to agree to.
 
-        :return: What it does to the database and its columns, and to the rows, what it leaves
-            out, the block limit when it adds rows, and how long a long run takes; or that
+        :return: What it does to the copy's columns and to its rows, what it leaves out, what the
+            platform says of adding rows when it adds some, and how long a long run takes; or that
             nothing changes.
         """
         if self.nothing:
@@ -361,16 +368,19 @@ def _app(appid: int, name: Value) -> str:
     return f"{appid} {name or NOT_FETCHED}"
 
 
-def _held_app(app: int | None, there: HeldRow) -> str:
+def _held_app(app: int | None, there: HeldRow, *, fetched: bool = True) -> str:
     """
     Name a row as the copy has it, printably.
 
     :param app: The app it names, or ``None``.
     :param there: The row.
+    :param fetched: Whether a sync fetched the app: an export leaves the name of one that none
+        did empty.
     :return: Its app and its name, or its name alone.
     """
     name = there.values.get("name")
-    shown = printable(name) if isinstance(name, str) else "(no name)"
+    nameless = "(no name)" if fetched else NOT_FETCHED
+    shown = printable(name) if isinstance(name, str) and name else nameless
     return shown if app is None else f"{app} {shown}"
 
 
@@ -732,6 +742,8 @@ class ExportReport:  # pylint: disable=too-many-instance-attributes  # a field p
     """Why the run ended before the end, if it did."""
     advice: str = ""
     """What the command line can do about it, or nothing."""
+    again: bool = True
+    """Whether exporting again sends the rest, when the run ended before the end."""
 
     @property
     def complete(self) -> bool:
@@ -744,7 +756,7 @@ class ExportReport:  # pylint: disable=too-many-instance-attributes  # a field p
 
         :return: How many rows were added, changed and removed, how many were as they should be,
             what was left out, the first ten that failed and why the run stopped, a line each
-            that isn't none; and that exporting again sends the rest, when it didn't end.
+            that isn't none; and that exporting again sends the rest, when it does.
         """
         done = [
             f"{verb} {_count(count, 'row')}"
@@ -767,7 +779,7 @@ class ExportReport:  # pylint: disable=too-many-instance-attributes  # a field p
         lines += [
             f"The export stopped: {why}{'' if why.endswith('.') else '.'}" for why in self.stopped
         ]
-        if not self.complete:
+        if self.again and not self.complete:
             lines.append("Export again to send the rest.")
         return lines or ["Nothing changed."]
 
@@ -780,6 +792,7 @@ def _stop(report: ExportReport, error: Exception) -> None:
     :param error: The error.
     """
     report.stopped.append(str(error))
+    report.again = not isinstance(error, _GoneError)
     if isinstance(error, CloudError):
         report.advice = error.advice
 
@@ -791,7 +804,8 @@ def _copy(opened: OpenProfile, name: str) -> CloudCopy:
     :param opened: The profile.
     :param name: The copy's name, as the settings spell it.
     :return: The copy.
-    :raise CloudError: When it was removed meanwhile, as in another terminal; its record goes too.
+    :raise CloudError: When it was removed or renamed meanwhile, as in another terminal; its record
+        goes too.
     """
     copy = read_settings(opened.folder).cloud_copies.get(name)
     if copy is None:
@@ -801,7 +815,7 @@ def _copy(opened: OpenProfile, name: str) -> CloudCopy:
 
 def _removed(opened: OpenProfile, name: str) -> CloudError:
     """
-    Forget the record of a cloud copy removed while its export ran.
+    Forget the record of a cloud copy removed or renamed while its export ran.
 
     :param opened: The profile.
     :param name: The copy's name.
@@ -809,7 +823,7 @@ def _removed(opened: OpenProfile, name: str) -> CloudError:
     """
     with opened.engine.begin() as connection:
         drop_record(connection, name)
-    return CloudError(f"the cloud copy {name} was removed while the export ran")
+    return _GoneError(f"the cloud copy {name} was removed or renamed while the export ran")
 
 
 def _keep(opened: OpenProfile, name: str, **changed: Any) -> None:  # noqa: ANN401  # its fields
@@ -819,7 +833,7 @@ def _keep(opened: OpenProfile, name: str, **changed: Any) -> None:  # noqa: ANN4
     :param opened: The profile.
     :param name: The copy's name, as the settings spell it.
     :param \*\*changed: The fields that change.
-    :raise CloudError: When it was removed meanwhile.
+    :raise CloudError: When it was removed or renamed meanwhile.
     """
     copy = _copy(opened, name)
     if (changing := copy.model_copy(update=changed)) != copy:
@@ -832,14 +846,14 @@ async def _shape(opened: OpenProfile, cloud: Adapter, name: str, plan: ExportPla
 
     What steam-manager made is in the settings as soon as the platform answers, so that an export
     cut off afterwards goes on in the same place, and doesn't take a column it added for the
-    user's.
+    user's. When the answer to a change of the columns is lost, the copy tells which were added.
 
     :param opened: The profile.
     :param cloud: The platform.
     :param name: The copy's name.
     :param plan: The plan.
     :return: The id of what holds the rows.
-    :raise CloudError: When the platform refuses, or the copy was removed meanwhile.
+    :raise CloudError: When the platform refuses, or the copy was removed or renamed meanwhile.
     :raise steam_manager.transport.FetchError: When a request failed.
     """
     copy = _copy(opened, name)
@@ -848,8 +862,17 @@ async def _shape(opened: OpenProfile, cloud: Adapter, name: str, plan: ExportPla
         _keep(opened, name, table=table, columns=tuple(column.name for column in plan.columns))
         return table
     if plan.reshaping:
-        await cloud.shape(copy.table, add=plan.add_columns, names=plan.offered)
-        added = tuple(column.name for column in plan.add_columns)
+        added = [column.name for column in plan.add_columns]
+        try:
+            await cloud.shape(copy.table, add=plan.add_columns, names=plan.offered)
+        except FetchError:
+            there: Collection[str] = ()
+            with contextlib.suppress(CloudError, FetchError):
+                there = (await cloud.schema(copy.table)).columns
+            _keep(
+                opened, name, columns=(*copy.columns, *(each for each in added if each in there))
+            )
+            raise
         _keep(opened, name, columns=(*copy.columns, *added))
     return copy.table
 
@@ -875,6 +898,7 @@ async def _write_rows(
     :param report: The report, which gains each row's outcome.
     :param part: The run's part, advanced by each request.
     :return: Whether every row was written.
+    :raise IntegrityError: When the database refuses a row of a record that is there.
     """
     sends: list[tuple[str, list[str], Callable[[], Awaitable[None]], dict[int, Sent]]] = [
         (
@@ -934,7 +958,9 @@ async def _write_rows(
             with opened.engine.begin() as connection:
                 record_apps(connection, name, sent)
         except IntegrityError:
-            # Its record alone can be missing: the copy was removed meanwhile.
+            with opened.engine.connect() as connection:
+                if read_record(connection, name) is not None:
+                    raise
             _stop(report, _removed(opened, name))
             return False
     return not report.failed
