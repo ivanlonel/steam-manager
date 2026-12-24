@@ -1254,8 +1254,7 @@ The builder's calls (2026-12-18):
   Neither platform is a source: what the cloud answers is never archived, and what no model reads is
   ignored, as the user's own columns are. An ADR records why.
 - Exports and imports are runs, as Steam writes are: progress, Stop in the browser, Ctrl-C. The
-  browser exports and imports with the same previews, and its Profile page adds and removes cloud
-  copies and keeps and forgets the token and the key.
+  browser exports and imports with the same previews.
 - A live spike came first, with a Notion integration and a Google service account the owner created,
   and a page and a spreadsheet for the tests. It checked creating a database and its options by name,
   the order of select options, what removing an option does to the rows holding it, and a cover
@@ -1410,6 +1409,24 @@ The builder's calls for part 3 (2026-12-20):
   both dropdowns. A probe of the adapter found that the rows `appendCells` adds carry the
   dropdowns, that a blank row in the data keeps the rows' numbers, and that Google Sheets refuses a
   sheet's title that differs from another's only in case.
+
+The owner's answers to part 4's plan (2026-12-23):
+
+- Cloud copies have a page of their own, beside *Statuses and lists* and *Sync*: it holds the copies,
+  the form that adds one, and the run with its preview. The Profile page keeps and forgets the token
+  and the key.
+- A copy can change its name and its preset, on the page and by command.
+
+The builder's calls for part 4 (2026-12-23):
+
+- An export or an import runs only while its copy is what its preview read. One whose copy was
+  changed, exported or imported since is refused, and says to export or import again; a preview reads
+  the export record before it reads the copy, so that one that ends meanwhile is noticed. An export
+  is refused 15 minutes after its preview too, since it would write over each edit made in the copy
+  since then, and a page can wait all night. An import has no such limit: an edit it missed comes in
+  with the next one.
+- What changes a copy in the settings reads them again as it does so, under a lock that a server's
+  pages share: it is taken before the database's, and never held while a platform is asked.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.

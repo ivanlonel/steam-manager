@@ -3,6 +3,7 @@
 import asyncio
 import threading
 from dataclasses import replace
+from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -13,19 +14,35 @@ from steam_manager.actions.cloud import (
     add_copy,
     list_copies,
     preview_export,
+    preview_import,
     remove_copy,
     run_export,
+    run_import,
 )
 from steam_manager.cloud.model import LISTS, STATUS, CloudCopy, CloudError, Names, Platform, Row
+from steam_manager.cloud.record import read_record, start_record
 from steam_manager.cloud.wanted import ALWAYS, STORE_PAGE
-from steam_manager.credentials import GOOGLE_SERVICE, NOTION_SERVICE, remember_notion_token
+from steam_manager.credentials import (
+    GOOGLE_SERVICE,
+    NOTION_SERVICE,
+    remember_google_key,
+    remember_notion_token,
+)
 from steam_manager.organize import statuses
+from steam_manager.organize.common import UserDataError
 from steam_manager.presets import GridPreset
-from steam_manager.profiles import keep_copy, open_profile, read_settings, save_settings
+from steam_manager.profiles import (
+    SettingsError,
+    keep_copy,
+    open_profile,
+    read_settings,
+    save_settings,
+)
 from steam_manager.sync import QUIET
 from tests._fakes import LockedServiceStore
 from tests.steam_manager._accounts import GABEN, NOW, fake_context
 from tests.steam_manager._database import portal_profile
+from tests.steam_manager.cloud._google import KEY
 from tests.steam_manager.cloud._notion import PAGE, FakeNotion
 from tests.steam_manager.cloud._sheets import SPREADSHEET, FakeSheets
 
@@ -40,6 +57,8 @@ NOBODY: Final = GridPreset(where="appid < 0")
 """A preset that keeps no app."""
 PORTAL: Final = GridPreset(where="appid = 620")
 """A preset that keeps Portal 2."""
+OUTRUN: Final = "the cloud copy Games was changed, exported or imported since the preview"
+"""Why an export whose copy is no longer what the preview read sends nothing."""
 
 
 def test_every_platform_has_an_adapter() -> None:
@@ -170,6 +189,180 @@ def test_the_settings_are_saved_under_the_lock_alone(
     assert saves == [True, True, True]
     assert requests
     assert not any(requests)
+
+
+def test_an_export_refuses_a_copy_added_again_elsewhere(
+    tmp_path: Path, store: MemoryStore
+) -> None:
+    """A plan worked out from one copy never writes to another added since under its name."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    remember_google_key(store, GABEN, KEY)
+    fake = FakeNotion()
+    context = fake_context(tmp_path, fake, store)
+    elsewhere = CloudCopy(platform=Platform.SHEETS, target=SPREADSHEET, preset="Portal")
+
+    with open_profile(folder, skip_load=True) as opened:
+        preview = asyncio.run(preview_export(context, opened, "Games"))
+        keep_copy(folder, "Games", elsewhere)
+        fake.asked.clear()
+        with pytest.raises(CloudError, match=f"^{OUTRUN}$") as caught:
+            asyncio.run(run_export(context, opened, preview, progress=QUIET))
+
+    assert caught.value.advice == "export again"
+    assert not fake.asked
+
+
+def test_an_export_refuses_a_preview_used_already(tmp_path: Path, store: MemoryStore) -> None:
+    """A plan that adds rows, run twice, would add them twice."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    fake = FakeNotion()
+    context = fake_context(tmp_path, fake, store)
+
+    with open_profile(folder, skip_load=True) as opened:
+        preview = asyncio.run(preview_export(context, opened, "Games"))
+        assert asyncio.run(run_export(context, opened, preview, progress=QUIET)).code == 0
+        fake.asked.clear()
+        with pytest.raises(CloudError, match=f"^{OUTRUN}$"):
+            asyncio.run(run_export(context, opened, preview, progress=QUIET))
+
+    assert not fake.asked
+
+
+def test_an_old_preview_isnt_exported(tmp_path: Path, store: MemoryStore) -> None:
+    """The export would write over an edit made in the copy since, so a preview has its time."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    fake = FakeNotion()
+    context = fake_context(tmp_path, fake, store)
+    in_time = replace(context, now=lambda: NOW + timedelta(minutes=15))
+    late = replace(context, now=lambda: NOW + timedelta(minutes=15, seconds=1))
+
+    with open_profile(folder, skip_load=True) as opened:
+        preview = asyncio.run(preview_export(context, opened, "Games"))
+        fake.asked.clear()
+        with pytest.raises(CloudError) as caught:
+            asyncio.run(run_export(late, opened, preview, progress=QUIET))
+        assert caught.value.told == (
+            "the preview of the cloud copy Games is more than 15 minutes old, and the copy may "
+            "have been edited since: export again"
+        )
+        assert not fake.asked
+        assert asyncio.run(run_export(in_time, opened, preview, progress=QUIET)).code == 0
+
+
+def test_an_import_refuses_a_copy_changed_since_the_preview(
+    tmp_path: Path, store: MemoryStore
+) -> None:
+    """What one database held never comes in as what another one holds."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    context = fake_context(tmp_path, FakeNotion(), store)
+
+    with open_profile(folder, skip_load=True) as opened:
+        preview = asyncio.run(preview_export(context, opened, "Games"))
+        asyncio.run(run_export(context, opened, preview, progress=QUIET))
+        held = asyncio.run(preview_import(context, opened, "Games"))
+        copy = read_settings(folder).cloud_copies["Games"]
+        keep_copy(folder, "Games", copy.model_copy(update={"table": "2" * 32}))
+        with pytest.raises(CloudError) as caught:
+            run_import(context, opened, held)
+
+    assert caught.value.told == (
+        "the cloud copy Games was changed since the preview: import again"
+    )
+
+
+def test_a_preview_reads_the_record_before_the_copy(tmp_path: Path, store: MemoryStore) -> None:
+    """An export that ends while a preview reads the copy leaves that reading out of date."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    fake = FakeNotion()
+    context = fake_context(tmp_path, fake, store)
+
+    with open_profile(folder, skip_load=True) as opened:
+        first = asyncio.run(preview_export(context, opened, "Games"))
+        asyncio.run(run_export(context, opened, first, progress=QUIET))
+
+        def exporting(*_: object) -> None:
+            fake.fail = lambda *_: None
+            with opened.engine.begin() as connection:
+                start_record(connection, "Games", Names((), ()), NOW + timedelta(minutes=1))
+
+        fake.fail = exporting
+        export = asyncio.run(preview_export(context, opened, "Games"))
+        with pytest.raises(CloudError, match=f"^{OUTRUN}$"):
+            asyncio.run(run_export(context, opened, export, progress=QUIET))
+        with opened.engine.begin() as connection:
+            start_record(connection, "Games", Names((), ()), NOW)
+        fake.fail = exporting
+        held = asyncio.run(preview_import(context, opened, "Games"))
+        with pytest.raises(CloudError, match="ran since the preview"):
+            run_import(context, opened, held)
+
+
+def test_add_refuses_a_name_taken_while_the_platform_answered(
+    tmp_path: Path, store: MemoryStore
+) -> None:
+    """Another terminal can take it meanwhile: a name finds one copy, or no setting is read."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    taken = read_settings(folder).cloud_copies["Games"]
+    keep_copy(folder, "Games", None)
+    fake = FakeNotion()
+    fake.fail = lambda *_: keep_copy(folder, "games", taken)
+
+    with (
+        open_profile(folder, skip_load=True) as opened,
+        pytest.raises(UserDataError, match="the profile has a cloud copy called 'games' already"),
+    ):
+        asyncio.run(
+            add_copy(
+                fake_context(tmp_path, fake, store),
+                opened,
+                "Games",
+                platform=Platform.NOTION,
+                target=PAGE,
+                preset="Portal",
+            )
+        )
+
+    assert list(read_settings(folder).cloud_copies) == ["games"]
+
+
+def test_a_copy_never_exported_leaves_nothing_behind(tmp_path: Path, store: MemoryStore) -> None:
+    """Its first export would create its database, so its removal names none that stays."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    context = fake_context(tmp_path, FakeNotion(), store)
+
+    with open_profile(folder, skip_load=True) as opened:
+        assert remove_copy(context, opened, "games") == "Removed the cloud copy Games."
+
+
+def test_a_removal_the_settings_refuse_keeps_the_record(
+    tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A copy left in the settings without its record would lose what tells its edits apart."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    context = fake_context(tmp_path, FakeNotion(), store)
+
+    def refusing(*_: object) -> None:
+        message = "the settings can't be saved"
+        raise SettingsError(message)
+
+    with open_profile(folder, skip_load=True) as opened:
+        preview = asyncio.run(preview_export(context, opened, "Games"))
+        asyncio.run(run_export(context, opened, preview, progress=QUIET))
+        monkeypatch.setattr(profiles, "save_settings", refusing)
+        with pytest.raises(SettingsError):
+            remove_copy(context, opened, "Games")
+        with opened.engine.connect() as connection:
+            assert read_record(connection, "Games") is not None
+
+    assert "Games" in read_settings(folder).cloud_copies
 
 
 def test_a_first_export_checks_the_page_before_asking(tmp_path: Path, store: MemoryStore) -> None:
