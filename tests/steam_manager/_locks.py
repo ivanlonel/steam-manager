@@ -38,6 +38,18 @@ def write_locked(path: Path, *, seconds: float | None = None) -> Generator[None]
             release.join()
 
 
+def impatient(engine: Engine) -> None:
+    """
+    Make a database's connections wait a tenth of a second for the write lock, then fail.
+
+    :param engine: The database, whose idle connections are closed.
+    """
+    event.listen(
+        engine, "connect", lambda connection, _: connection.execute("PRAGMA busy_timeout = 100")
+    )
+    engine.dispose()
+
+
 def race(path: Path, upgrade: Callable[[Engine], bool], contested: str) -> list[bool]:
     """
     Upgrade a database in two threads at once, as two processes opening it together do.

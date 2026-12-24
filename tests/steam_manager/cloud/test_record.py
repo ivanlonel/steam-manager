@@ -1,11 +1,14 @@
 """Tests for the export record: what the last export sent to each cloud copy."""
 
+import asyncio
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 import pytest
 from sqlalchemy import event, func, select
+from sqlalchemy.exc import OperationalError
 
+from steam_manager.browse.grid import open_reader
 from steam_manager.cloud.model import Names
 from steam_manager.cloud.record import (
     Record,
@@ -15,12 +18,17 @@ from steam_manager.cloud.record import (
     finish_record,
     read_record,
     record_apps,
+    recording,
     start_record,
 )
+from steam_manager.db.engine import is_busy
 from steam_manager.db.user_tables import CloudExport, CloudExportApp, CloudExportName
 from steam_manager.organize import statuses
+from tests.steam_manager._locks import impatient, write_locked
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sqlalchemy import Engine
 
 NOW: Final = datetime(2026, 12, 19, 18, 30, 5, tzinfo=UTC)
@@ -158,3 +166,65 @@ def test_many_apps_are_recorded(engine: Engine) -> None:
     record = recorded(engine)
     assert record is not None
     assert set(record.apps) == {1}
+
+
+async def begin(engine: Engine, seconds: float = 5.0) -> None:
+    """
+    Record that an export begins, waiting for the database if need be.
+
+    :param engine: The profile database.
+    :param seconds: How long to wait for it.
+    """
+    async with recording(engine, seconds=seconds) as connection:
+        start_record(connection, "Games", NAMES, NOW)
+
+
+def test_recording_waits_for_another_writer(engine: Engine, tmp_path: Path) -> None:
+    """What a platform took is recorded once the load that holds the database ends."""
+    impatient(engine)
+
+    with write_locked(tmp_path / "steam.sqlite", seconds=0.3):
+        asyncio.run(begin(engine))
+
+    assert recorded(engine) is not None
+
+
+def test_recording_gives_up_in_the_end(engine: Engine, tmp_path: Path) -> None:
+    """A writer that never ends is told as any other is, once the wait is over."""
+    impatient(engine)
+
+    with write_locked(tmp_path / "steam.sqlite"), pytest.raises(OperationalError) as caught:
+        asyncio.run(begin(engine, seconds=0))
+
+    assert is_busy(caught.value)
+
+
+def test_recording_fails_at_once_for_any_other_reason(engine: Engine, tmp_path: Path) -> None:
+    """Waiting mends only a database another program writes, so nothing else is tried again."""
+    reader = open_reader(tmp_path / "steam.sqlite")
+    asked: list[object] = []
+    event.listen(reader, "before_cursor_execute", lambda *sent: asked.append(sent[2]))
+
+    with pytest.raises(OperationalError, match="readonly database"):
+        asyncio.run(begin(reader, seconds=1))
+
+    reader.dispose()
+    assert asked.count("BEGIN IMMEDIATE") == 1
+    assert recorded(engine) is None
+
+
+def test_a_stop_ends_the_wait(engine: Engine, tmp_path: Path) -> None:
+    """An export that waits for a load can be stopped, and then records nothing more."""
+    impatient(engine)
+
+    async def stop() -> None:
+        waiting = asyncio.create_task(begin(engine))
+        await asyncio.sleep(0)  # until its first try fails
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+
+    with write_locked(tmp_path / "steam.sqlite"):
+        asyncio.run(stop())
+
+    assert recorded(engine) is None

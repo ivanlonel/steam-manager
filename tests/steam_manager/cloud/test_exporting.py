@@ -3,11 +3,14 @@
 # pylint: disable=too-many-lines  # one test module per source module; the export has many cases
 
 import asyncio
+import threading
+from contextlib import ExitStack
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Final, override
 
 import httpx2
 import pytest
+from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 
 from steam_manager.actions.cloud import remove_copy
@@ -31,12 +34,13 @@ from steam_manager.cloud.wanted import ALWAYS, STORE_PAGE, Wanted, read_wanted
 from steam_manager.db.reports import reports
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.presets import GridPreset
-from steam_manager.profiles import keep_copy, open_profile, read_settings
+from steam_manager.profiles import DATABASE_FILE, keep_copy, open_profile, read_settings
 from steam_manager.sync import QUIET
 from tests._fakes import MemoryStore
 from tests.steam_manager import _progress
 from tests.steam_manager._accounts import GABEN, fake_context
 from tests.steam_manager._database import portal_profile
+from tests.steam_manager._locks import impatient, write_locked
 from tests.steam_manager.cloud._notion import PAGE, FakeNotion, refusal
 from tests.steam_manager.cloud._recorder import Recorder
 
@@ -812,6 +816,53 @@ def test_an_integrity_error_beside_a_kept_record_is_raised(opened: OpenProfile) 
 
 OWNED: Final = TRACKED.model_copy(update={"columns": ("owned",)})
 """The tracked apps, with a flag alone: exporting :data:`TRACKED` next adds columns."""
+
+
+def test_an_export_waits_for_a_load_to_end(opened: OpenProfile) -> None:
+    """A sync that loads as the platform answers holds each record up, and loses none."""
+    impatient(opened.engine)
+    fake = FakeNotion()
+    with ExitStack() as loads:
+
+        def loading(method: str, path: str, _: object) -> None:
+            if method == "PATCH" or path in {"databases", "pages"}:
+                loads.enter_context(write_locked(opened.folder / DATABASE_FILE, seconds=0.2))
+
+        fake.fail = loading
+        done = [export(opened, fake, preset)[1] for preset in (TRACKED, OWNED)]
+
+    assert [report.complete for report in done] == [True, True]
+    with opened.engine.connect() as connection:
+        record = read_record(connection, COPY)
+    assert record is not None
+    assert set(record.apps) == {620}
+
+
+def test_a_wait_for_a_load_keeps_no_page_from_the_settings(opened: OpenProfile) -> None:
+    """An export whose copy is gone waits to drop its record, without the settings' lock."""
+    impatient(opened.engine)
+    saving = threading.Lock()
+    under_it: list[bool] = []
+    event.listen(
+        opened.engine, "before_cursor_execute", lambda *_: under_it.append(saving.locked())
+    )
+    fake = FakeNotion()
+    plan = plan_export(Notion, wanted(row()), None, managed=(), record=None, known=KNOWN)
+    with ExitStack() as loads:
+
+        def removing(*_: object) -> None:
+            keep_copy(opened.folder, COPY, None)
+            loads.enter_context(write_locked(opened.folder / DATABASE_FILE, seconds=0.2))
+
+        fake.fail = removing
+        running = apply_export(
+            opened, fake.notion(), COPY, plan, now=lambda: NOW, progress=QUIET, saving=saving
+        )
+        report = asyncio.run(running)
+
+    assert report.stopped == ["the cloud copy Games was removed or renamed while the export ran"]
+    assert under_it
+    assert not any(under_it)
 
 
 def reshapes(method: str, path: str, _: object) -> bool:

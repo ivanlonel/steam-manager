@@ -1427,6 +1427,11 @@ The builder's calls for part 4 (2026-12-23):
   with the next one.
 - What changes a copy in the settings reads them again as it does so, under a lock that a server's
   pages share: it is taken before the database's, and never held while a platform is asked.
+- A sync's load holds the database for as long as it lasts, which can be minutes, and an export that
+  gave up then would leave out of the record what its platform took. So each time an export records
+  what it sent, it waits up to 10 minutes for another program's write, and a stop is heard meanwhile.
+  An import and the changes of the copies give up after 5 seconds, as organizing does: nothing was
+  sent yet, so nothing is lost.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.

@@ -210,6 +210,9 @@ was changed, exported or imported in another terminal meanwhile.
 Each export keeps an **export record** of what it sent: the status and lists of each app, and every
 status and list.
 
+An export can run beside a sync. While the sync loads what it fetched, the export waits to record what
+it sent, up to 10 minutes each time, and then goes on.
+
 Don't edit the copy while an export runs. The export sends what the preview showed, without reading
 the copy again, and only the cells that change: an edit to another cell is kept, but one to a cell
 the export changes is written over. Notion lets a token send 180 requests a minute, a row each; 60
