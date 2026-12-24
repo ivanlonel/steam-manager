@@ -1,4 +1,4 @@
-"""The syncs and Steam writes the web server runs, one at a time, each in its own thread."""
+"""What the web server runs, one of each kind at a time, each run in its own thread."""
 
 import asyncio
 import contextlib
@@ -13,6 +13,9 @@ lazy from steam_manager.actions.sync import SyncOutcome
 __all__ = [
     "STOPPED",
     "STOPPED_CHANGE",
+    "STOPPED_EXPORT",
+    "STOPPED_IMPORT",
+    "STOPPED_PREVIEW",
     "STOPPED_WRITE",
     "ChangingError",
     "PartState",
@@ -38,20 +41,27 @@ STOPPED_CHANGE: Final = (
     " shows it. A sync of the wishlist that fetches fresh answers too brings it here."
 )
 """What a stopped change of a wishlist category says: it names no app, so no log holds it."""
+STOPPED_PREVIEW: Final = "Stopped. Nothing was sent or changed."
+"""What a stopped preview of an export or an import says."""
+STOPPED_EXPORT: Final = "Stopped. What was sent stays in the copy; export again to send the rest."
+"""What a stopped export says, as one stopped by Ctrl-C keeps the record of what was sent."""
+STOPPED_IMPORT: Final = "Stopped. Nothing was changed."
+"""What a stopped import says: it changes everything or nothing."""
 
 _LOGGER: Final = logging.getLogger(__name__)
 
-type What = Literal["sync", "catalog", "apps", "write", "category"]
+type What = Literal["sync", "catalog", "apps", "write", "category", "preview", "export", "import"]
 """
 What a run does: a sync, the whole catalog's full entries, chosen apps, a Steam write to apps, or
-one to a wishlist category itself.
+one to a wishlist category itself; or the preview of a cloud copy's export or import, the export,
+or the import.
 """
 type Work = Callable[[Progress], Coroutine[object, object, SyncOutcome]]
 """A run's work: given the progress to tell, it runs, and says how it ended."""
 
 
 class ChangingError(Exception):
-    """A run can't start: the profile's sign-in, or the profile itself, is changing."""
+    """A run can't start: something it needs, or the profile itself, is changing."""
 
 
 class PartState(TypedDict):
@@ -202,20 +212,37 @@ class _Run:  # pylint: disable=too-many-instance-attributes  # a thread's run, a
 
     @property
     def called(self) -> str:
-        """What its messages call it."""
-        return "Steam write" if self.what in {"write", "category"} else "sync"
+        """What its messages and its thread call it."""
+        match self.what:
+            case "write" | "category":
+                return "Steam write"
+            case "preview" | "export" | "import":
+                return self.what
+            case _:
+                return "sync"
 
 
 class Runs:
     """
-    Run one sync or Steam write at a time in the whole server, each in a thread with its own loop.
+    Run one thing of a kind at a time in the whole server, each in a thread with its own loop.
 
-    Every run has its own transport, so two at once would double the rate of the requests to
-    Steam's hosts. Each profile's last run is kept, to show, until the next one or a restart.
+    Every run has its own transport, so two at once would double the rate of the requests to the
+    hosts it asks. The syncs and Steam writes are one kind, the exports and imports of cloud
+    copies, which ask other hosts, another. Each profile's last run is kept, to show, until the
+    next one or a restart.
     """
 
-    def __init__(self) -> None:
-        """Start with no run."""
+    def __init__(self, named: str = "a sync or a Steam write", changes: str = "sign-in") -> None:
+        """
+        Start with no run.
+
+        :param named: What a refusal calls a run.
+        :param changes: What of a profile changes only while it is held, beside the profile.
+        """
+        self.named = named
+        """What a refusal calls a run."""
+        self.changes = changes
+        """What of a profile changes only while it is held, beside the profile itself."""
         self._lock = threading.Lock()
         self._current: _Run | None = None
         self._last: dict[int, _Run] = {}
@@ -229,21 +256,23 @@ class Runs:
         :param what: What the run does.
         :param work: The run's work.
         :return: ``None`` once started, or the SteamID64 of the profile whose run goes on.
-        :raise ChangingError: When the profile is held, as its sign-in or the profile changes.
+        :raise ChangingError: When the profile is held, as it or what its runs need changes.
         """
         with self._lock:
             current = self._current
             if current is not None and current.state == "running":
                 return current.steamid
             if steamid in self._held:
-                message = f"{steamid}'s sign-in or profile is changing: try again once that ends"
+                message = (
+                    f"{steamid}'s {self.changes} or profile is changing: try again once that ends"
+                )
                 raise ChangingError(message)
             run = _Run(steamid, what)
             # Not a daemon: the server's shutdown waits for it, so its answers reach the archive.
             # Said outright: a thread is otherwise a daemon when the one starting it is, as the
             # server's workers are.
             run.thread = threading.Thread(
-                target=self._run, args=(run, work), name=f"sync {steamid}", daemon=False
+                target=self._run, args=(run, work), name=f"{run.called} {steamid}", daemon=False
             )
             self._current = run
             self._last[steamid] = run
@@ -289,15 +318,15 @@ class Runs:
 
     def hold(self, steamid: int) -> Literal["held", "running", "changing"]:
         """
-        Hold a profile for one change of its sign-in, or of the profile itself, at a time.
+        Hold a profile for one change at a time, of what its runs need or of the profile itself.
 
-        A run would read the sign-in as it starts and renew it, and keep the renewed token after
+        A sync would read the sign-in as it starts and renew it, and keep the renewed token after
         a sign-out forgot the old one, leaving it working at Steam. So would a poll, whose
         approval another change meanwhile would leave out of reach.
 
         :param steamid: The profile's SteamID64.
         :return: ``held``, to be released once; or, holding nothing, ``running`` while the
-            profile's sync runs, or ``changing`` while another change holds it.
+            profile's run goes on, or ``changing`` while another change holds it.
         """
         with self._lock:
             current = self._current
@@ -363,7 +392,13 @@ class Runs:
                 )
             outcome = run.outcome
             if run.state == "stopped":
-                said = {"write": STOPPED_WRITE, "category": STOPPED_CHANGE}
+                said = {
+                    "write": STOPPED_WRITE,
+                    "category": STOPPED_CHANGE,
+                    "preview": STOPPED_PREVIEW,
+                    "export": STOPPED_EXPORT,
+                    "import": STOPPED_IMPORT,
+                }
                 summary = [said.get(run.what, STOPPED)]
             elif run.reason is not None:
                 summary = [run.reason]
