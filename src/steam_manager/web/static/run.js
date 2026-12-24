@@ -3,6 +3,8 @@
 // server when the page closes. While another profile's run goes on, it says so, and the page's
 // starts wait for that run to end. A preview that waits for an answer shows the forms that give
 // it. The page's main says in its data- attributes where its run is and what its runs are called.
+// The page isn't loaded again when a run ends: that would lose what the user is typing or
+// choosing, and the place of the focus.
 import { getJSON, sendJSON } from "./request.js";
 
 const { run, idle, named } = document.querySelector("main").dataset;
@@ -13,7 +15,7 @@ const asks = document.getElementById("asks"); // null on a page whose runs ask n
 const stop = document.getElementById("stop");
 let timer; // the one poll to come: a new one replaces it
 let stopping = false; // a stop was asked, and the run hasn't ended yet
-let going = false; // the page has shown this run going on
+let going = !section.hidden; // a run went on since the page was made, or may have
 const WHAT = {
   sync: "The sync",
   catalog: "The full catalog fetch",
@@ -39,20 +41,24 @@ function counted(part) {
   return part.done || !part.ended ? String(part.done) : "done";
 }
 
-// Whether a box holds something typed, which loading the page again would lose.
-function typed() {
-  const boxes = document.querySelectorAll("main input");
-  return [...boxes].some((box) => box.value !== box.defaultValue);
+// Bring the copies' lines what a run changes: the time of the last export, and what Remove asks.
+async function renew() {
+  const answer = await fetch(window.location.href);
+  const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+  for (const line of document.querySelectorAll("[data-copy]")) {
+    const now = page.querySelector(`[data-copy="${CSS.escape(line.dataset.copy)}"]`);
+    if (!now) continue; // a command renamed or removed the copy meanwhile
+    line.querySelector(".count").textContent = now.querySelector(".count").textContent;
+    const { confirm } = now.querySelector("[data-confirm]").dataset;
+    line.querySelector("[data-confirm]").dataset.confirm = confirm;
+  }
 }
 
 export function show(state) {
   const running = state.state === "running";
   const elsewhere = !running && state.running !== null; // another profile's run
   const asked = asks !== null && state.asks !== null; // a preview waits for its answer
-  if (asks && going && !running && !asked && !typed()) {
-    window.location.reload(); // the copies say when each was last exported
-    return;
-  }
+  const held = document.activeElement;
   going = running;
   let said = SAID[state.state](WHAT[state.what], state.code);
   if (asked) said = "The preview is ready: nothing is sent or changed until you go ahead.";
@@ -92,6 +98,8 @@ export function show(state) {
   document.getElementById("summary").textContent = state.summary.join("\n");
   document.getElementById("profile-link").hidden = state.code !== 1;
   document.getElementById("notes").textContent = state.notes.join("\n");
+  // What had the focus was just disabled or hidden, which would leave it nowhere.
+  if (held?.matches(":disabled, [hidden] *")) section.focus();
 }
 
 export function later() {
@@ -103,8 +111,10 @@ export async function poll() {
   clearTimeout(timer);
   try {
     const state = await getJSON(`${run}/progress`);
+    const ended = going && state.state !== "running";
     show(state);
     if (state.running !== null) later();
+    if (asks && ended) await renew();
   } catch (failure) {
     error.textContent = failure.message;
   }
@@ -114,6 +124,7 @@ stop.addEventListener("click", async () => {
   error.textContent = "";
   stopping = true;
   stop.disabled = true;
+  section.focus(); // a disabled button would leave it nowhere
   stop.textContent = "Stopping…";
   try {
     await sendJSON("POST", `${run}/stop`, {});

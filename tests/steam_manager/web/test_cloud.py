@@ -397,6 +397,43 @@ def test_each_page_says_where_its_run_is(
     assert (script if page == "sync" else shows).count("/run.js") == 1
 
 
+@pytest.mark.usefixtures("notion")
+def test_the_page_marks_what_a_run_changes(client: TestClient, profile: WebProfile) -> None:
+    """The script finds in a copy's line when it was last exported, and what Remove asks."""
+    for name in ("Games", '<b>"x"'):
+        keep_copy(profile.folder, name, NEW)
+
+    page = client.get(f"/p/{STEAMID}/cloud").text
+
+    lines = re.findall(r'<li data-copy="(.*?)">(.*?)</li>', page, re.DOTALL)
+    assert [
+        (html.unescape(name), line.count('class="count"'), line.count("data-confirm="))
+        for name, line in lines
+    ] == [("Games", 1, 1), ('<b>"x"', 1, 1)]
+
+
+@pytest.mark.usefixtures("notion")
+def test_the_page_says_where_the_focus_goes(client: TestClient, profile: WebProfile) -> None:
+    """What starts a run gives the focus to it, and Cancel, which hides it, to the copies."""
+    keep_copy(profile.folder, "Games", NEW)
+
+    page = client.get(f"/p/{STEAMID}/cloud").text
+
+    takes = re.findall(r'<section id="(\w+)"[^>]* data-key="(\w+)" tabindex="-1"', page)
+    assert takes == [("run", "run"), ("copies", "copies")]
+    button = r'data-key="(\w+)"[^>]*>(Go ahead|Cancel|Export|Import)</button>'
+    gives = [f"{label}: {key}" for key, label in re.findall(button, page)]
+    assert gives == ["Go ahead: run", "Cancel: copies", "Export: run", "Import: run"]
+
+
+def test_go_ahead_is_described_by_the_preview(client: TestClient) -> None:
+    """A screen reader says what the button goes ahead with, though the preview comes after it."""
+    page = client.get(f"/p/{STEAMID}/cloud").text
+
+    assert 'aria-describedby="summary">Go ahead</button>' in page
+    assert page.count('id="summary"') == 1
+
+
 def test_the_page_hides_its_run_until_there_is_one(
     profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
 ) -> None:

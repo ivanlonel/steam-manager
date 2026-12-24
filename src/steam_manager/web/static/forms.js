@@ -1,8 +1,8 @@
 // Every form[data-post] sends its fields to its address as JSON, then reloads the page, which
 // shows the change, or opens the address its answer names in go, else its data-go, instead.
-// The first in the page with the used button's data-key gets the focus: the button itself, or the
-// run it started. When it is now disabled, another in its row does, and when the change took its
-// row away or renamed it, the first control of its section does. A form with data-confirm asks
+// The first the page shows with the used button's data-key gets the focus: the button itself, or
+// the run it started. When it is now disabled, another in its row does, and when the change took
+// its row away or renamed it, the first control of its section does. A form with data-confirm asks
 // first, and so does one whose answer holds a question: a Steam write's preview. A refusal shows
 // its reason and empties the form's password fields. An answer's message shows on the page that
 // opens next: this one again when no app was to change. The button used stays disabled while its
@@ -97,7 +97,8 @@ const { key, section } = JSON.parse(sessionStorage.getItem(FOCUS) ?? "{}");
 const said = sessionStorage.getItem(MESSAGE);
 sessionStorage.removeItem(FOCUS);
 sessionStorage.removeItem(MESSAGE);
-const used = key && document.querySelector(`[data-key="${CSS.escape(key)}"]`);
+const used =
+  key && document.querySelector(`[data-key="${CSS.escape(key)}"]:not([hidden], [hidden] *)`);
 const near = used?.disabled ? used.closest("li")?.querySelector("button:enabled") : used;
 (near || (section && document.getElementById(section)?.querySelector(CONTROL)))?.focus();
 if (said) {
