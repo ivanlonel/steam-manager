@@ -12,7 +12,7 @@ from steam_manager.cloud.exporting import apply_export, apps_named, plan_export
 from steam_manager.cloud.importing import apply_import, plan_import, read_mine
 from steam_manager.cloud.model import CloudCopy, CloudError, Platform
 from steam_manager.cloud.notion import Notion
-from steam_manager.cloud.record import drop_record, exported, read_record
+from steam_manager.cloud.record import drop_record, exported, read_record, rename_record
 from steam_manager.cloud.sheets import Sheets
 from steam_manager.cloud.wanted import ALWAYS, GAMES, copy_columns, read_wanted
 from steam_manager.credentials import (
@@ -29,12 +29,13 @@ from steam_manager.organize.common import (
     writing,
 )
 from steam_manager.presets import find_preset
-from steam_manager.profiles import keep_copy, read_settings
+from steam_manager.profiles import keep_copy, read_settings, save_settings
 from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Callable, Mapping
+    from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
     from datetime import datetime
+    from pathlib import Path
 
     from sqlalchemy import Engine
 
@@ -53,11 +54,13 @@ __all__ = [
     "ExportPreview",
     "ImportPreview",
     "add_copy",
+    "change_preset",
     "find_copy",
     "list_copies",
     "preview_export",
     "preview_import",
     "remove_copy",
+    "rename_copy",
     "run_export",
     "run_import",
 ]
@@ -192,17 +195,17 @@ def _managed(
     return tuple(column.name for column in columns if held.holds(column))
 
 
-def _free_name(settings: Settings, name: str) -> str:
+def _free_name(copies: Iterable[str], name: str) -> str:
     """
-    Take a name for a cloud copy that no copy of the profile has, in any case or spacing.
+    Take a name for a cloud copy that no other copy of the profile has, in any case or spacing.
 
-    :param settings: The profile's settings.
+    :param copies: The other copies' names.
     :param name: The name, as the user gave it.
     :return: The name to keep.
     :raise UserDataError: When a copy has it, or it isn't one.
     """
     name = clean_name(name, "cloud copy")
-    for taken in settings.cloud_copies:
+    for taken in copies:
         if seen_name(taken) == seen_name(name):
             message = f"the profile has a cloud copy called {taken!r} already"
             raise UserDataError(message)
@@ -237,7 +240,7 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
         refuses or doesn't find what the link names, or that isn't a copy steam-manager made.
     """
     settings = read_settings(profile.folder)
-    name = _free_name(settings, name)
+    name = _free_name(settings.cloud_copies, name)
     spelled, _ = find_preset(grid_presets(settings, GAMES), preset, report=GAMES)
     cloud = ADAPTERS[platform]
     asked = cloud.link(target)
@@ -256,9 +259,9 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
     )
     with context.saving:
         # Read again: another terminal, or another page, can add one while the platform answers.
-        copies = read_settings(profile.folder)
+        copies = read_settings(profile.folder).cloud_copies
         _free_name(copies, name)
-        for other, taken in copies.cloud_copies.items():
+        for other, taken in copies.items():
             if found.table and taken.table == found.table:
                 message = f"the cloud copy {other} uses that {cloud.holder} already"
                 raise UserDataError(message)
@@ -283,6 +286,57 @@ def list_copies(profile: ProfileFiles) -> list[tuple[str, CloudCopy, str | None]
         when = exported(connection)
     copies = read_settings(profile.folder).cloud_copies
     return [(name, copy, when.get(name)) for name, copy in copies.items()]
+
+
+def rename_copy(context: Context, profile: ProfileFiles, name: str, new: str) -> str:
+    """
+    Rename a cloud copy here, keeping its export record; its platform isn't asked.
+
+    :param context: What the action runs with.
+    :param profile: The profile.
+    :param name: The copy's name, in any case.
+    :param new: Its new name, which can spell the old one otherwise.
+    :return: What was renamed, for the command to say.
+    :raise UserDataError: When no copy has that name, or another has the new one, or it isn't one.
+    """
+    with context.saving, writing(profile.engine) as connection:
+        settings = read_settings(profile.folder)
+        old, copy = find_copy(settings, name)
+        new = _free_name((each for each in settings.cloud_copies if each != old), new)
+        rename_record(connection, old, new)
+        # In its place, and before the commit: settings that can't be saved keep the record too.
+        copies = {
+            (new if each == old else each): kept for each, kept in settings.cloud_copies.items()
+        }
+        changed = settings.model_copy(update={"cloud_copies": frozendict(copies)})
+        save_settings(profile.folder, changed)
+    said = f"Renamed the cloud copy {old} to {new}."
+    if not copy.table:
+        return said
+    cloud = ADAPTERS[copy.platform]
+    return f"{said} Its {cloud.holder} in {cloud.title} keeps its title."
+
+
+def change_preset(context: Context, folder: Path, name: str, preset: str) -> str:
+    """
+    Give a cloud copy another preset, which counts from the next export; nothing is sent.
+
+    :param context: What the action runs with.
+    :param folder: The profile's folder.
+    :param name: The copy's name, in any case.
+    :param preset: The preset of the games that picks its apps and columns from now on.
+    :return: What changed, for the command to say.
+    :raise UserDataError: When no copy has that name, or no preset has that one.
+    """
+    with context.saving:
+        settings = read_settings(folder)
+        spelled, copy = find_copy(settings, name)
+        chosen, _ = find_preset(grid_presets(settings, GAMES), preset, report=GAMES)
+        keep_copy(folder, spelled, copy.model_copy(update={"preset": chosen}))
+    return (
+        f"The cloud copy {spelled} takes its apps and columns from the preset {chosen} now: the "
+        "next export changes it."
+    )
 
 
 def remove_copy(context: Context, profile: ProfileFiles, name: str) -> str:

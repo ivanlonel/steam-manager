@@ -9,18 +9,21 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 from steam_manager import profiles
+from steam_manager.actions import cloud
 from steam_manager.actions.cloud import (
     ADAPTERS,
     add_copy,
+    change_preset,
     list_copies,
     preview_export,
     preview_import,
     remove_copy,
+    rename_copy,
     run_export,
     run_import,
 )
 from steam_manager.cloud.model import LISTS, STATUS, CloudCopy, CloudError, Names, Platform, Row
-from steam_manager.cloud.record import read_record, start_record
+from steam_manager.cloud.record import Record, Sent, read_record, record_apps, start_record
 from steam_manager.cloud.wanted import ALWAYS, STORE_PAGE
 from steam_manager.credentials import (
     GOOGLE_SERVICE,
@@ -48,6 +51,8 @@ from tests.steam_manager.cloud._sheets import SPREADSHEET, FakeSheets
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from sqlalchemy import Engine
 
     from steam_manager.cloud.model import Value
     from steam_manager.profiles import Settings
@@ -474,3 +479,202 @@ def test_a_tracked_app_no_sync_fetched_is_known(tmp_path: Path, store: MemorySto
 
     assert len(plan.removing) == 1
     assert plan.unknown == []
+
+
+SENT: Final = Sent("playing", frozenset({"Co-op"}))
+"""What the last export to a copy sent of Portal 2."""
+
+
+def exported_to(folder: Path, *names: str) -> None:
+    r"""
+    Give a profile cloud copies, each in a database of its own that an export wrote Portal 2 to.
+
+    :param folder: The profile's folder.
+    :param \*names: The copies' names.
+    """
+    with open_profile(folder, skip_load=True) as opened, opened.engine.begin() as connection:
+        for name in names:
+            copy = CloudCopy(
+                platform=Platform.NOTION, target=PAGE, preset="Portal", table=f"table of {name}"
+            )
+            keep_copy(folder, name, copy)
+            start_record(connection, name, Names(("playing",), ("Co-op",)), NOW)
+            record_apps(connection, name, {620: SENT})
+
+
+def record_of(engine: Engine, name: str) -> Record | None:
+    """
+    Read what the last export to a copy sent.
+
+    :param engine: The profile database.
+    :param name: The copy's name.
+    :return: Its record, or ``None`` for none.
+    """
+    with engine.connect() as connection:
+        return read_record(connection, name)
+
+
+def test_rename_copy_keeps_its_record_and_its_place(tmp_path: Path, store: MemoryStore) -> None:
+    """A new name changes nothing else: where the copy is, what was exported, or its place."""
+    folder = portal_profile(tmp_path, GABEN)
+    exported_to(folder, "First", "Games", "Last")
+    copy = read_settings(folder).cloud_copies["Games"]
+    context = fake_context(tmp_path, FakeNotion(), store)
+
+    with open_profile(folder, skip_load=True) as opened:
+        said = rename_copy(context, opened, "games", " Library ")
+        records = [record_of(opened.engine, name) for name in ("Games", "Library")]
+
+    assert said == (
+        "Renamed the cloud copy Games to Library. Its database in Notion keeps its title."
+    )
+    copies = read_settings(folder).cloud_copies
+    assert list(copies) == ["First", "Library", "Last"]
+    assert copies["Library"] == copy
+    sent = Record("2026-11-28 12:00:00", {620: SENT}, Names(("playing",), ("Co-op",)))
+    assert records == [None, sent]
+
+
+def test_renaming_a_copy_never_exported_names_no_database(
+    tmp_path: Path, store: MemoryStore
+) -> None:
+    """Its first export titles its database with the new name, so no title is left behind."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    context = fake_context(tmp_path, FakeNotion(), store)
+
+    with open_profile(folder, skip_load=True) as opened:
+        said = rename_copy(context, opened, "Games", "Library")
+
+    assert said == "Renamed the cloud copy Games to Library."
+
+
+def test_rename_copy_can_change_the_case_alone(tmp_path: Path, store: MemoryStore) -> None:
+    """A copy's own name isn't taken: a rename can only spell it otherwise, record and all."""
+    folder = portal_profile(tmp_path, GABEN)
+    exported_to(folder, "games")
+    context = fake_context(tmp_path, FakeNotion(), store)
+
+    with open_profile(folder, skip_load=True) as opened:
+        rename_copy(context, opened, "games", "Games")
+        rename_copy(context, opened, "Games", "Games")
+        record = record_of(opened.engine, "Games")
+
+    assert list(read_settings(folder).cloud_copies) == ["Games"]
+    assert record is not None
+    assert record.apps == {620: SENT}
+
+
+@pytest.mark.parametrize(
+    ("new", "said"),
+    [
+        ("PHONE", "the profile has a cloud copy called 'Phone' already"),
+        ("  ", "a cloud copy needs a name"),
+        ("a\x1bb", r"a cloud copy's name can't hold a control character, as 'a\\x1bb' does"),
+    ],
+    ids=["another copy's", "none", "a control character"],
+)
+def test_rename_copy_refuses_what_add_refuses(
+    tmp_path: Path, store: MemoryStore, new: str, said: str
+) -> None:
+    """A new name is one a new copy could have, and a refused one changes nothing."""
+    folder = portal_profile(tmp_path, GABEN)
+    exported_to(folder, "Games", "Phone")
+    context = fake_context(tmp_path, FakeNotion(), store)
+
+    with open_profile(folder, skip_load=True) as opened:
+        with pytest.raises(UserDataError, match=f"^{said}$"):
+            rename_copy(context, opened, "Games", new)
+        assert record_of(opened.engine, "Games") is not None
+
+    assert list(read_settings(folder).cloud_copies) == ["Games", "Phone"]
+
+
+def test_rename_copy_replaces_a_record_left_under_the_new_name(
+    tmp_path: Path, store: MemoryStore
+) -> None:
+    """A copy taken out of the settings by hand leaves its record, which is no other copy's."""
+    folder = portal_profile(tmp_path, GABEN)
+    exported_to(folder, "Games")
+    context = fake_context(tmp_path, FakeNotion(), store)
+
+    with open_profile(folder, skip_load=True) as opened:
+        with opened.engine.begin() as connection:
+            start_record(connection, "Library", Names(("dropped",), ()), NOW)
+            record_apps(connection, "Library", {400: Sent("dropped", frozenset())})
+        rename_copy(context, opened, "Games", "Library")
+        record = record_of(opened.engine, "Library")
+
+    assert record is not None
+    assert (record.apps, record.names) == ({620: SENT}, Names(("playing",), ("Co-op",)))
+
+
+def test_a_rename_the_settings_refuse_changes_nothing(
+    tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record keeps the name the settings keep, or the next export would find none."""
+    folder = portal_profile(tmp_path, GABEN)
+    exported_to(folder, "Games")
+    context = fake_context(tmp_path, FakeNotion(), store)
+
+    def refusing(*_: object) -> None:
+        message = "the settings can't be saved"
+        raise SettingsError(message)
+
+    monkeypatch.setattr(cloud, "save_settings", refusing)
+    with open_profile(folder, skip_load=True) as opened:
+        with pytest.raises(SettingsError):
+            rename_copy(context, opened, "Games", "Library")
+        records = [record_of(opened.engine, name) is None for name in ("Games", "Library")]
+
+    assert records == [False, True]
+    assert list(read_settings(folder).cloud_copies) == ["Games"]
+
+
+def test_change_preset_sends_nothing(tmp_path: Path, store: MemoryStore) -> None:
+    """The copy takes another preset, spelled as it is, and nothing else of it changes."""
+    folder = portal_profile(tmp_path, GABEN)
+    exported_to(folder, "Library")
+    presets = frozendict({"v_games": frozendict({"Portal": PORTAL, "Wishlist": NOBODY})})
+    save_settings(folder, read_settings(folder).model_copy(update={"grid_presets": presets}))
+    copy = read_settings(folder).cloud_copies["Library"]
+    fake = FakeNotion()
+    context = fake_context(tmp_path, fake, store)
+
+    said = change_preset(context, folder, "library", "wishlist")
+
+    assert said == (
+        "The cloud copy Library takes its apps and columns from the preset Wishlist now: the "
+        "next export changes it."
+    )
+    changed = copy.model_copy(update={"preset": "Wishlist"})
+    assert read_settings(folder).cloud_copies == {"Library": changed}
+    assert not fake.asked
+    with pytest.raises(UserDataError, match=r"no preset 'Gone'; it has: .*Portal, Wishlist"):
+        change_preset(context, folder, "Library", "Gone")
+
+
+def test_an_export_after_a_new_preset_adds_and_removes_columns(
+    tmp_path: Path, store: MemoryStore
+) -> None:
+    """The next export brings the new preset's columns, and takes the old one's away."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    owned, priced = (PORTAL.model_copy(update={"columns": (name,)}) for name in ("owned", "price"))
+    presets = frozendict({"v_games": frozendict({"Portal": owned, "Prices": priced})})
+    save_settings(folder, read_settings(folder).model_copy(update={"grid_presets": presets}))
+    context = fake_context(tmp_path, FakeNotion(), store)
+
+    with open_profile(folder, skip_load=True) as opened:
+        first = asyncio.run(preview_export(context, opened, "Games"))
+        asyncio.run(run_export(context, opened, first, progress=QUIET))
+        change_preset(context, folder, "Games", "Prices")
+        after = asyncio.run(preview_export(context, opened, "Games"))
+        asyncio.run(run_export(context, opened, after, progress=QUIET))
+
+    assert [column.name for column in after.plan.add_columns] == ["price"]
+    assert after.plan.drop_columns == ("owned",)
+    assert read_settings(folder).cloud_copies["Games"].columns == (
+        *(column.name for column in ALWAYS),
+        "price",
+    )

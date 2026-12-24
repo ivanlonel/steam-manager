@@ -1,4 +1,4 @@
-"""The ``cloud`` commands: add, list and remove a profile's cloud copies, export and import."""
+"""The ``cloud`` commands: add, list, change and remove a profile's cloud copies, and run them."""
 
 import asyncio
 from typing import TYPE_CHECKING
@@ -8,10 +8,12 @@ from cyclopts import App
 from steam_manager.actions.cloud import (
     ADAPTERS,
     add_copy,
+    change_preset,
     list_copies,
     preview_export,
     preview_import,
     remove_copy,
+    rename_copy,
     run_export,
     run_import,
 )
@@ -91,6 +93,35 @@ class _Cloud:
             exported = f"last exported {when} UTC" if when else "never exported"
             title = ADAPTERS[copy.platform].title
             print(f"{name}: the preset {copy.preset}, in {title}, {exported}")
+        return 0
+
+    @refusing
+    def rename(self, name: str, new: str, *, profile: str | None = None) -> int:
+        """
+        Rename a cloud copy here; its database or sheet keeps its title.
+
+        :param name: The copy's name.
+        :param new: Its new name.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code.
+        """
+        with organizing(self._context, profile) as opened:
+            print(rename_copy(self._context, opened, name, new))
+        return 0
+
+    @refusing
+    def preset(self, name: str, preset: str, *, profile: str | None = None) -> int:
+        """
+        Give a cloud copy another preset, which the next export follows.
+
+        That export's preview shows the apps and columns that come and go.
+
+        :param name: The copy's name.
+        :param preset: The preset of the games that picks its apps and its columns.
+        :param profile: The profile's SteamID; the only one when there is one.
+        :return: The exit code.
+        """
+        print(change_preset(self._context, self._context.profile(profile), name, preset))
         return 0
 
     @refusing
@@ -184,6 +215,8 @@ def register(app: App, context: Context) -> None:
     )
     commands.command(cloud.add)
     commands.command(cloud.listed, name="list")
+    commands.command(cloud.rename)
+    commands.command(cloud.preset)
     commands.command(cloud.remove)
     commands.command(cloud.export)
     commands.command(cloud.import_, name="import")

@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import OperationalError
 
@@ -34,6 +34,7 @@ __all__ = [
     "record_apps",
     "record_names",
     "recording",
+    "rename_record",
     "start_record",
 ]
 
@@ -227,3 +228,18 @@ def drop_record(connection: Connection, copy: str) -> None:
     :param copy: The cloud copy's name.
     """
     connection.execute(delete(CloudExport).where(CloudExport.cloud_copy == copy))
+
+
+def rename_record(connection: Connection, old: str, new: str) -> None:
+    """
+    Keep a cloud copy's record under the copy's new name; its apps and names go with it.
+
+    :param connection: The profile database, in a transaction.
+    :param old: The copy's name until now.
+    :param new: Its name from now on. A record left under it, of a copy the settings no longer
+        have, is dropped.
+    """
+    if new != old:
+        drop_record(connection, new)
+    renaming = update(CloudExport).where(CloudExport.cloud_copy == old)
+    connection.execute(renaming.values(cloud_copy=new))

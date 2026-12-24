@@ -293,7 +293,7 @@ answer, or a change of the copy, stops the import, which says to import again: t
 preview read it would undo what that one did. A copy whose first export hasn't run has no database or sheet yet, and nothing
 to import.
 
-## Listing and removing
+## Listing, changing and removing
 
 ```text
 steam-manager cloud list
@@ -303,6 +303,29 @@ steam-manager cloud list
 Games: the preset My games, in Notion, last exported 2026-12-19 18:30:00 UTC
 Wishlist: the preset Friends, in Google Sheets, never exported
 ```
+
+```text
+steam-manager cloud rename Games Library
+```
+
+```text
+Renamed the cloud copy Games to Library. Its database in Notion keeps its title.
+```
+
+gives a copy another name in steam-manager, and keeps its export record. Nothing is sent, so the
+database or the sheet keeps its title. Rename it there too if you like: in a spreadsheet, name both
+sheets, `Library` and `Library lists`, or `cloud add` on another computer won't take the copy.
+
+```text
+steam-manager cloud preset Library Wishlist
+```
+
+```text
+The cloud copy Library takes its apps and columns from the preset Wishlist now: the next export changes it.
+```
+
+gives it another preset. Nothing is sent then either: the next export's preview shows the apps and the
+columns that come and go.
 
 `steam-manager cloud remove Games` forgets the copy and its export record. Its database or sheet
 stays where it is, for you to delete.

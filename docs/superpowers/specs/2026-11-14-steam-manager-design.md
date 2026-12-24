@@ -1425,6 +1425,11 @@ The builder's calls for part 4 (2026-12-23):
   is refused 15 minutes after its preview too, since it would write over each edit made in the copy
   since then, and a page can wait all night. An import has no such limit: an edit it missed comes in
   with the next one.
+- `cloud rename` changes steam-manager's own name for a copy: it sends nothing, keeps the export
+  record, and says that the database or the sheet keeps its title. `cloud preset` gives a copy another
+  preset, which counts from the next export, whose preview shows the apps and columns that come and
+  go. Either refuses what `cloud add` would. While an export runs, a command in another terminal can
+  still rename its copy or remove it, and the export then stops, saying so.
 - What changes a copy in the settings reads them again as it does so, under a lock that a server's
   pages share: it is taken before the database's, and never held while a platform is asked.
 - A sync's load holds the database for as long as it lasts, which can be minutes, and an export that
@@ -1473,6 +1478,8 @@ steam-manager signin [--token | --password] # keep a sign-in: by QR code, passwo
 steam-manager signout                       # end the sign-in at Steam and forget it
 steam-manager igdb keep | forget            # the Twitch app a profile asks IGDB with
 steam-manager itad keep | forget            # the key a profile asks IsThereAnyDeal with
+steam-manager notion keep | forget          # the token a profile reaches its cloud copies in Notion with
+steam-manager google keep <key file> | forget   # the service account's key, for those in Google Sheets
 steam-manager sync [lookups | wishlist | followed | ignored | library | augmented | catalog | apps
                    | itad | igdb | reviews | applied-tags] [--force] [--augmented-all]
 steam-manager catalog fetch --full          # every listed app as a full entry; resumable
@@ -1498,6 +1505,9 @@ steam-manager follow <app>... | unfollow <app>... | unignore <app>... [--yes]
 steam-manager ignore <app>... [--owned-elsewhere] [--yes]
 steam-manager tag add <name> <app>... [--create] [--yes]
 steam-manager tag remove | report | unreport <name> <app>... [--yes]
+steam-manager cloud add <name> (--notion <link> | --sheets <link>) --preset <name>   # a cloud copy
+steam-manager cloud list | rename <name> <new> | preset <name> <preset> | remove <name>
+steam-manager cloud export <name> [--yes] | import <name> [--yes]   # each after a preview
 ```
 
 A profile is chosen with `--profile` or `STEAM_MANAGER_PROFILE`; with a single profile it is

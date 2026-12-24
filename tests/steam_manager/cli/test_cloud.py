@@ -240,6 +240,32 @@ def test_cloud_remove_drops_the_copy_and_its_record(
     )
 
 
+def test_cloud_rename_and_preset_say_what_changed(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both change the copy here alone: Notion isn't asked, and the next export does the rest."""
+    folder = tracking(home, store)
+    presets = frozendict({"v_games": frozendict({"Mine": TRACKED, "Wishlist": TRACKED})})
+    save_settings(folder, read_settings(folder).model_copy(update={"grid_presets": presets}))
+    fake = FakeNotion()
+    added(run, fake)
+    fake.asked.clear()
+    capsys.readouterr()
+
+    assert run("cloud", "rename", "Games", "Library", steam=fake) == 0
+    assert run("cloud", "preset", "Library", "Wishlist", steam=fake) == 0
+
+    assert not fake.asked
+    assert [(name, copy.preset) for name, copy in read_settings(folder).cloud_copies.items()] == [
+        ("Library", "Wishlist")
+    ]
+    assert capsys.readouterr().out == (
+        "Renamed the cloud copy Games to Library.\n"
+        "The cloud copy Library takes its apps and columns from the preset Wishlist now: the "
+        "next export changes it.\n"
+    )
+
+
 def test_cloud_export_answered_no_sends_nothing(
     run: Run,
     home: Path,
