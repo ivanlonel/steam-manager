@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 
-from steam_manager.actions.cloud import remove_copy
+from steam_manager.actions.cloud import remove_copy, rename_copy
 from steam_manager.cloud.exporting import apply_export, apps_named, plan_export
 from steam_manager.cloud.model import (
     LISTS,
@@ -771,10 +771,11 @@ def test_a_failed_drop_stops_after_the_rows(opened: OpenProfile) -> None:
     [("POST", "pages"), ("PATCH", "data_sources/")],
     ids=["while the rows are written", "while the columns are dropped"],
 )
+@pytest.mark.parametrize("renamed", [False, True], ids=["removed", "renamed"])
 def test_an_export_whose_copy_was_removed_meanwhile_stops(
-    opened: OpenProfile, method: str, prefix: str
+    opened: OpenProfile, method: str, prefix: str, *, renamed: bool
 ) -> None:
-    """A copy removed in another terminal ends the run with a word, and leaves no record."""
+    """A copy removed or renamed in another terminal ends the run, whose record goes with it."""
     fake = FakeNotion()
     context = fake_context(opened.folder.parent, fake, MemoryStore())
     if method == "PATCH":
@@ -786,7 +787,10 @@ def test_an_export_whose_copy_was_removed_meanwhile_stops(
             and path.startswith(prefix)
             and COPY in read_settings(opened.folder).cloud_copies
         ):
-            remove_copy(context, opened, COPY)
+            if renamed:
+                rename_copy(context, opened, COPY, "Library")
+            else:
+                remove_copy(context, opened, COPY)
 
     fake.fail = removing
     preset = TRACKED.model_copy(update={"columns": ("owned",)}) if method == "PATCH" else TRACKED
@@ -797,6 +801,7 @@ def test_an_export_whose_copy_was_removed_meanwhile_stops(
     )
     with opened.engine.connect() as connection:
         assert read_record(connection, COPY) is None
+        assert (read_record(connection, "Library") is not None) == renamed
 
 
 def test_an_integrity_error_beside_a_kept_record_is_raised(opened: OpenProfile) -> None:
