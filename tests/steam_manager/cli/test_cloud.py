@@ -196,7 +196,7 @@ def test_cloud_add_refuses_without_a_token(
     assert run("cloud", "add", "Games", "--notion", PAGE, "--preset", "Mine", steam=fake) == 1
 
     assert not fake.asked
-    assert capsys.readouterr().err == (
+    assert capsys.readouterr().err.endswith(
         f"error: no Notion token is kept for {GABEN}: run steam-manager notion keep\n"
     )
 

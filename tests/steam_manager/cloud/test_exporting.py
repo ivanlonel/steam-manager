@@ -33,8 +33,9 @@ from steam_manager.organize import custom_lists, statuses
 from steam_manager.presets import GridPreset
 from steam_manager.profiles import keep_copy, open_profile, read_settings
 from steam_manager.sync import QUIET
+from tests._fakes import MemoryStore
 from tests.steam_manager import _progress
-from tests.steam_manager._accounts import GABEN
+from tests.steam_manager._accounts import GABEN, fake_context
 from tests.steam_manager._database import portal_profile
 from tests.steam_manager.cloud._notion import PAGE, FakeNotion, refusal
 from tests.steam_manager.cloud._recorder import Recorder
@@ -771,6 +772,7 @@ def test_an_export_whose_copy_was_removed_meanwhile_stops(
 ) -> None:
     """A copy removed in another terminal ends the run with a word, and leaves no record."""
     fake = FakeNotion()
+    context = fake_context(opened.folder.parent, fake, MemoryStore())
     if method == "PATCH":
         export(opened, fake)
 
@@ -780,7 +782,7 @@ def test_an_export_whose_copy_was_removed_meanwhile_stops(
             and path.startswith(prefix)
             and COPY in read_settings(opened.folder).cloud_copies
         ):
-            remove_copy(opened, COPY)
+            remove_copy(context, opened, COPY)
 
     fake.fail = removing
     preset = TRACKED.model_copy(update={"columns": ("owned",)}) if method == "PATCH" else TRACKED

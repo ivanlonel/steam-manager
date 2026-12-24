@@ -4,13 +4,14 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from steam_manager.cloud.model import Names
 from steam_manager.cloud.record import (
     Record,
     Sent,
     drop_record,
+    exported,
     finish_record,
     read_record,
     record_apps,
@@ -97,6 +98,20 @@ def test_finishing_drops_what_the_copy_no_longer_holds(engine: Engine) -> None:
     assert recorded(engine, "Other") == Record(
         "2026-12-19 18:30:05", {620: PORTAL, 400: Sent(None, frozenset())}, NAMES
     )
+
+
+def test_exported_tells_when_each_copy_was_exported(engine: Engine) -> None:
+    """One query tells it of every copy, without reading the thousands of apps each one holds."""
+    export(engine)
+    export(engine, "Other", NOW.replace(hour=20))
+    asked: list[str] = []
+    event.listen(engine, "before_cursor_execute", lambda *sent: asked.append(sent[2]))
+
+    with engine.connect() as connection:
+        when = exported(connection)
+
+    assert when == {"Games": "2026-12-19 18:30:05", "Other": "2026-12-19 20:30:05"}
+    assert len(asked) == 1
 
 
 @pytest.mark.parametrize("copy", ["Games", "never exported"])

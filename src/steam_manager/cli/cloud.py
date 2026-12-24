@@ -68,12 +68,11 @@ class _Cloud:
             platform, target = Platform.SHEETS, sheets
         else:
             return fail("give --notion or --sheets")
-        folder = self._context.profile(profile)
-        adding = add_copy(
-            self._context, folder, name, platform=platform, target=target, preset=preset
-        )
-        said = asyncio.run(adding)
-        print(said)
+        with organizing(self._context, profile) as opened:
+            adding = add_copy(
+                self._context, opened, name, platform=platform, target=target, preset=preset
+            )
+            print(asyncio.run(adding))
         return 0
 
     @refusing
@@ -106,7 +105,7 @@ class _Cloud:
         :return: The exit code.
         """
         with organizing(self._context, profile) as opened:
-            print(remove_copy(opened, name))
+            print(remove_copy(self._context, opened, name))
         return 0
 
     @refusing
@@ -123,7 +122,8 @@ class _Cloud:
         :return: The exit code: 1 when a row failed or the export stopped.
         """
         with organizing(self._context, profile) as opened:
-            plan = asyncio.run(preview_export(self._context, opened, name))
+            preview = asyncio.run(preview_export(self._context, opened, name))
+            plan = preview.plan
             print("\n".join(plan.lines()))
             if not plan.nothing:
                 agreed = asked("Go ahead? [y/N] ", yes=yes)
@@ -133,7 +133,7 @@ class _Cloud:
                     print("Nothing was sent.")
                     return 0
             progress = QUIET if plan.nothing else stderr_progress(self._context)
-            outcome = asyncio.run(run_export(self._context, opened, name, plan, progress=progress))
+            outcome = asyncio.run(run_export(self._context, opened, preview, progress=progress))
         # Nothing to send still records the export, which has nothing more to say.
         return outcome.code if plan.nothing else printed(outcome)
 
@@ -153,7 +153,8 @@ class _Cloud:
         :return: The exit code.
         """
         with organizing(self._context, profile) as opened:
-            held, plan = asyncio.run(preview_import(self._context, opened, name))
+            preview = asyncio.run(preview_import(self._context, opened, name))
+            plan = preview.plan
             print("\n".join(plan.lines()))
             if not plan.nothing:
                 agreed = asked("Go ahead? [y/N] ", yes=yes)
@@ -164,15 +165,7 @@ class _Cloud:
                 if not agreed:
                     print("Nothing was changed.")
                     return 0
-            now = self._context.now()
-            outcome = run_import(
-                opened,
-                name,
-                held,
-                previewed=plan.record,
-                now=now,
-                today=self._context.today(),
-            )
+            outcome = run_import(self._context, opened, preview)
         # Nothing to bring in still records what the copy holds, which has nothing to say.
         return outcome.code if plan.nothing else printed(outcome)
 
