@@ -1,24 +1,30 @@
 """Keep the export record: what the last export sent to each cloud copy."""
 
+import asyncio
+import contextlib
 import itertools
 import json
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.exc import OperationalError
 
 from steam_manager.cloud.model import Names
+from steam_manager.db.engine import is_busy
 from steam_manager.db.user_tables import CloudExport, CloudExportApp, CloudExportName
-from steam_manager.organize.common import BATCH
+from steam_manager.organize.common import BATCH, writing
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import AsyncGenerator, Collection, Mapping
     from datetime import datetime
 
-    from sqlalchemy import Connection
+    from sqlalchemy import Connection, Engine
 
 __all__ = [
+    "WAIT",
     "Record",
     "Sent",
     "drop_record",
@@ -27,9 +33,14 @@ __all__ = [
     "read_record",
     "record_apps",
     "record_names",
+    "recording",
     "start_record",
 ]
 
+WAIT: Final = 600.0
+"""Seconds an export waits, each time it records what it sent, for another program's write."""
+_RETRY: Final = 0.2
+"""Seconds between two tries, when a stop is heard."""
 _STATUS: Final = "status"
 _LIST: Final = "list"
 
@@ -53,6 +64,33 @@ class Record:
     """What it sent of each app."""
     names: Names
     """The statuses and lists it sent, by name."""
+
+
+@contextlib.asynccontextmanager
+async def recording(engine: Engine, *, seconds: float = WAIT) -> AsyncGenerator[Connection]:
+    """
+    Change an export's record in one transaction, waiting for the program that writes meanwhile.
+
+    A sync's load holds the database for as long as it lasts, which can be minutes. An export that
+    gave up then would leave out of the record what its platform took.
+
+    :param engine: The profile database.
+    :param seconds: How long to wait at least before giving up.
+    :yield: The connection, inside the transaction; it commits when the block ends.
+    :raise sqlalchemy.exc.OperationalError: When another program still writes after that, or the
+        database can't be written at all.
+    """
+    deadline = time.monotonic() + seconds
+    connection: Connection | None = None
+    with contextlib.ExitStack() as stack:
+        while connection is None:
+            try:
+                connection = stack.enter_context(writing(engine))
+            except OperationalError as error:
+                if not is_busy(error) or time.monotonic() >= deadline:
+                    raise
+                await asyncio.sleep(_RETRY)
+        yield connection
 
 
 def read_record(connection: Connection, copy: str) -> Record | None:

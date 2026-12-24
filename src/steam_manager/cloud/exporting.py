@@ -44,6 +44,7 @@ from steam_manager.cloud.record import (
     finish_record,
     read_record,
     record_apps,
+    recording,
     start_record,
 )
 from steam_manager.cloud.wanted import STORE_PAGE
@@ -800,7 +801,7 @@ def _stop(report: ExportReport, error: Exception) -> None:
         report.advice = error.advice
 
 
-def _copy(profile: ProfileFiles, name: str) -> CloudCopy:
+async def _copy(profile: ProfileFiles, name: str) -> CloudCopy:
     """
     Read a cloud copy from the settings again, as the user may have changed them meanwhile.
 
@@ -812,11 +813,11 @@ def _copy(profile: ProfileFiles, name: str) -> CloudCopy:
     """
     copy = read_settings(profile.folder).cloud_copies.get(name)
     if copy is None:
-        raise _removed(profile, name)
+        raise await _removed(profile, name)
     return copy
 
 
-def _removed(profile: ProfileFiles, name: str) -> CloudError:
+async def _removed(profile: ProfileFiles, name: str) -> CloudError:
     """
     Forget the record of a cloud copy removed or renamed while its export ran.
 
@@ -824,12 +825,12 @@ def _removed(profile: ProfileFiles, name: str) -> CloudError:
     :param name: The copy's name.
     :return: The error that says so.
     """
-    with profile.engine.begin() as connection:
+    async with recording(profile.engine) as connection:
         drop_record(connection, name)
     return _GoneError(f"the cloud copy {name} was removed or renamed while the export ran")
 
 
-def _keep(
+async def _keep(
     profile: ProfileFiles,
     name: str,
     saving: AbstractContextManager[object],
@@ -845,9 +846,11 @@ def _keep(
     :raise CloudError: When it was removed or renamed meanwhile.
     """
     with saving:
-        copy = _copy(profile, name)
-        if (changing := copy.model_copy(update=changed)) != copy:
+        copy = read_settings(profile.folder).cloud_copies.get(name)
+        if copy is not None and (changing := copy.model_copy(update=changed)) != copy:
             keep_copy(profile.folder, name, changing)
+    if copy is None:
+        raise await _removed(profile, name)
 
 
 async def _shape(
@@ -873,11 +876,11 @@ async def _shape(
     :raise CloudError: When the platform refuses, or the copy was removed or renamed meanwhile.
     :raise steam_manager.transport.FetchError: When a request failed.
     """
-    copy = _copy(profile, name)
+    copy = await _copy(profile, name)
     if plan.creating:
         table = await cloud.create(copy.target, name, plan.columns, plan.names)
         columns = tuple(column.name for column in plan.columns)
-        _keep(profile, name, saving, table=table, columns=columns)
+        await _keep(profile, name, saving, table=table, columns=columns)
         return table
     if plan.reshaping:
         added = [column.name for column in plan.add_columns]
@@ -888,9 +891,9 @@ async def _shape(
             with contextlib.suppress(CloudError, FetchError):
                 there = (await cloud.schema(copy.table)).columns
             kept = [column for column in added if column in there]
-            _keep(profile, name, saving, columns=(*copy.columns, *kept))
+            await _keep(profile, name, saving, columns=(*copy.columns, *kept))
             raise
-        _keep(profile, name, saving, columns=(*copy.columns, *added))
+        await _keep(profile, name, saving, columns=(*copy.columns, *added))
     return copy.table
 
 
@@ -972,13 +975,13 @@ async def _write_rows(
         in_a_row = 0
         report.done[verb] += len(shown)
         try:
-            with profile.engine.begin() as connection:
+            async with recording(profile.engine) as connection:
                 record_apps(connection, name, sent)
         except IntegrityError:
             with profile.engine.connect() as connection:
                 if read_record(connection, name) is not None:
                     raise
-            _stop(report, _removed(profile, name))
+            _stop(report, await _removed(profile, name))
             return False
     return not report.failed
 
@@ -1021,7 +1024,7 @@ async def apply_export(
             _stop(report, error)
             return report
         part.advance(plan.creating or plan.reshaping)
-        with profile.engine.begin() as connection:
+        async with recording(profile.engine) as connection:
             start_record(connection, name, plan.names, started)
             record_apps(connection, name, plan.kept)
         if not await _write_rows(profile, cloud, name, table, plan=plan, report=report, part=part):
@@ -1030,7 +1033,8 @@ async def apply_export(
             if plan.dropping:
                 await cloud.shape(table, drop=plan.drop_columns, names=plan.names)
                 part.advance(1)
-            _keep(profile, name, saving, columns=tuple(column.name for column in plan.columns))
+            columns = tuple(column.name for column in plan.columns)
+            await _keep(profile, name, saving, columns=columns)
         except (CloudError, FetchError) as error:
             _stop(report, error)
             return report
@@ -1039,6 +1043,6 @@ async def apply_export(
             *(each.appid for each in plan.changing),
             *(row.appid for row in plan.adding),
         ]
-        with profile.engine.begin() as connection:
+        async with recording(profile.engine) as connection:
             finish_record(connection, name, plan.names, appids)
     return report
