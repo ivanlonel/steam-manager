@@ -216,7 +216,8 @@ class FakeSheets:
         :raise _RefusedError: When its title or its id is taken, or it freezes every row.
         """
         properties = given["properties"]
-        if any(each.title == properties["title"] for each in self.tabs):
+        taken = {each.title.casefold() for each in self.tabs}
+        if properties["title"].casefold() in taken:
             message = f'A sheet with the name "{properties["title"]}" already exists.'
             raise _RefusedError(message)
         if any(each.sheet_id == properties["sheetId"] for each in self.tabs):

@@ -1368,10 +1368,10 @@ The builder's calls for part 3 (2026-12-20):
   An export sends Sheets 1,000 rows a request, about 1 MB.
 - A Sheets row is known by its place: its key is its row number and a CRC32 of its `appid` and
   `store_page` cells, or of all its cells when neither names an app, as ADR 0006 says. A run reads
-  the sheet again before its first row write and before each removal, and stops at a key it
-  doesn't find there, writing nothing more: rows were added, deleted, moved or sorted since the
-  preview, and the user exports again. The rows' order is
-  the user's, and new rows go at the bottom (`appendCells`).
+  the sheet again before each request that changes or removes rows, and stops at a key it doesn't
+  find there, writing nothing more: rows were added, deleted, moved or sorted since the preview, and
+  the user exports again. The rows' order is the user's, and new rows go at the bottom
+  (`appendCells`).
 - A sheet's row whose managed cells are all empty isn't one of the copy's: a note or a total typed
   under the data, in the user's own columns, is never read, removed or imported. A managed column's
   name that two columns share stops the run, naming it.
@@ -1379,7 +1379,10 @@ The builder's calls for part 3 (2026-12-20):
   `<spreadsheet>/<sheet>/<lists sheet>`, by sheet ids, which renaming a sheet doesn't change. The
   first export creates both sheets, row 1 frozen, with the names and both dropdowns, in one request
   and with sheet ids steam-manager draws, so that a refused one leaves nothing behind. A title the
-  spreadsheet already has stops it before sending, naming it.
+  spreadsheet already has, in any capitals, stops it before sending, naming it. A copy one of whose
+  sheets was deleted starts again: it is removed, what is left of it is deleted, and the
+  spreadsheet's link adds it. One whose sheet the user renamed is added elsewhere by its link once
+  the sheet of its names is renamed after it.
 - The columns the preset adds go at a sheet's right end, their names in row 1; the columns it drops
   are deleted with their cells, as Sheets keeps no deleted ones. Each reshape writes `<copy> lists`
   whole and sets both dropdowns again where their columns now are.

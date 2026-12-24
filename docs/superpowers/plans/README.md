@@ -350,23 +350,6 @@ PR B (#118):
   added again on the other platform, by the same name, while the first terminal waits at
   "Go ahead?", would send Notion's keys to Sheets.
 
-PR C (#119):
-
-- A managed column deleted between the preview and the run's reshape gives a `ValueError`
-  traceback (`headers.index` in `Sheets.shape`), not the "renamed or deleted" error.
-- Change batches past the first, and a change sent again after a lost answer, reuse where the
-  first change found the rows, so a sort during the run can write a status at an old place (each
-  removal reads again).
-- The check that a new sheet's title is free is case-sensitive, and Google Sheets refuses a title
-  that differs from another only in case (checked 2026-12-21): the export stops with Google's words
-  instead of the advice.
-- The advice for a deleted `<copy> lists` sheet ("remove the cloud copy and add it again") leads
-  nowhere: adding by the copy's sheet fails at `find`, and by the spreadsheet at `create`. A copy's
-  sheet the user renamed can't be added on another computer either.
-- Four docstrings in `cloud/sheets.py` double the backticks inside a role (`:func:`, `:meth:`,
-  `:class:`), which renders as literal text.
-- `sheets_link`'s advice says "tab" where the guide says "sheet".
-
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository

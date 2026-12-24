@@ -12,10 +12,10 @@ steam-manager gives each row of a sheet a key made of its row number and a CRC32
 `store_page` cells, the two that name its app: `7:1a2b3c4d`. A row that names no app, such as
 one a friend added by typing a game's name, gets a CRC32 of all its cells instead, so that it is
 never taken for a note under the data that moved up to its place. The preview's plan holds the
-keys it read. Before its first row write, and again before each removal, the run reads the
-sheet, works out every row's key, and stops, writing nothing more, when a key of the plan isn't
-there: the row moved, or another row took its place. The user exports again, and the
-new preview reads the sheet as it now is.
+keys it read. Before each request that changes or removes rows, the run reads the sheet, works out
+every row's key, and stops, writing nothing more, when a key of the request isn't there: the row
+moved, or another row took its place. The user exports again, and the new preview reads the sheet
+as it now is.
 
 ## Considered options
 
@@ -29,15 +29,17 @@ new preview reads the sheet as it now is.
 - **Locking the sheet while the export runs** (a protected range). The friends it is shared with
   couldn't edit it meanwhile, and a run cut off would leave it locked.
 
-The checksum costs a read of the sheet before writing, one request among about sixty a minute, and
-never writes where the preview didn't look. Rows are changed first, then removed from the bottom up,
-then added at the end, so that the run's own writes move no row it has still to write.
+The checksum costs a read of the sheet before each of those requests, which hold up to 1,000 rows
+each, and never writes where the preview didn't look. Rows are changed first, then removed from the
+bottom up, then added at the end, so that the run's own writes move no row it has still to write.
 
 ## Consequences
 
 - Sorting, inserting or deleting rows while an export runs stops it, and the guide says not to.
   Editing a cell doesn't: only `appid` and `store_page` make the key, and the export sends only the
   cells that change.
+- A sort that falls between that read and its write isn't seen: a window of about a second, or as
+  long as the retries when the answer to a change is lost and the change is sent again.
 - A row naming no app whose cells change while the export runs stops it too, even in the user's
   own columns, which is safer than deleting it with the cells it now holds.
 - Two rows of the same app, at the same places, keep the same keys whatever their other cells hold,

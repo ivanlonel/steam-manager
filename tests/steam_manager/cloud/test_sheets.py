@@ -135,6 +135,14 @@ def test_a_link_to_no_spreadsheet_is_refused_unquoted(text: str) -> None:
     assert text not in f"{caught.value} {caught.value.advice}"
 
 
+def test_a_link_that_isnt_one_says_what_to_copy() -> None:
+    """The advice names what Google Sheets calls a sheet, as the guide does."""
+    with pytest.raises(CloudError) as caught:
+        sheets_link("Games")
+
+    assert caught.value.advice == "in Google Sheets, open the sheet and copy the address"
+
+
 def test_find_takes_a_tab_holding_appid_as_a_copy() -> None:
     """A link to a tab whose row 1 holds appid names a copy's sheet and its lists' sheet."""
     fake = FakeSheets(Tab(0, "Notes"), games(), LISTS)
@@ -158,6 +166,22 @@ def test_a_tab_holding_appid_without_its_lists_is_no_copy() -> None:
 
     with pytest.raises(CloudError, match="isn't a cloud copy steam-manager made"):
         asking(fake, lambda sheets: sheets.find(f"{SPREADSHEET}#5"))
+
+
+def test_the_advice_for_a_renamed_sheet_works() -> None:
+    """A copy whose sheet the user renamed is found once the sheet of its names is renamed too."""
+    renamed = games()
+    renamed.title = "Mine"
+    fake = FakeSheets(renamed, LISTS)
+
+    with pytest.raises(CloudError) as caught:
+        asking(fake, lambda sheets: sheets.find(f"{SPREADSHEET}#5"))
+
+    assert caught.value.advice == (
+        "if you renamed it, rename the sheet of its names to Mine lists"
+    )
+    fake.tab(6).title = "Mine lists"
+    assert asking(fake, lambda sheets: sheets.find(f"{SPREADSHEET}#5")).table == TABLE
 
 
 @pytest.mark.parametrize(
@@ -234,6 +258,24 @@ def test_a_deleted_sheet_is_named_so(tabs: tuple[Tab, ...]) -> None:
     """A copy whose sheet, or lists' sheet, is gone stops and says so."""
     with pytest.raises(CloudError, match="it was deleted"):
         asking(FakeSheets(*tabs), lambda sheets: sheets.schema(TABLE))
+
+
+def test_the_advice_for_a_deleted_names_sheet_works() -> None:
+    """With what is left deleted too, the spreadsheet's link starts the copy again, both sheets."""
+    fake = FakeSheets(Tab(0, "Notes"), games(PORTAL))
+
+    with pytest.raises(CloudError) as caught:
+        asking(fake, lambda sheets: sheets.schema(TABLE))
+
+    assert caught.value.advice == (
+        "undo that in Google Sheets; or remove the cloud copy, delete what is left of its two "
+        "sheets, and add it again with the spreadsheet's link"
+    )
+    fake.tabs.remove(fake.tab(5))
+    found = asking(fake, lambda sheets: sheets.find(f"{SPREADSHEET}#0"))
+    assert found == Found(SPREADSHEET, "")
+    creating(fake)
+    assert [each.title for each in fake.tabs] == ["Notes", "Games", "Games lists"]
 
 
 def test_read_parses_lists_and_pads_rows() -> None:
@@ -461,6 +503,18 @@ def test_create_refuses_a_title_in_use(taken: str) -> None:
     assert updates(fake) == []
 
 
+def test_create_refuses_a_title_in_other_capitals() -> None:
+    """Google Sheets takes two titles that differ only in case for one, so a first export does."""
+    fake = FakeSheets(Tab(0, "GAMES"))
+
+    with pytest.raises(CloudError) as caught:
+        creating(fake)
+
+    assert str(caught.value) == "the spreadsheet already has a sheet named GAMES"
+    assert caught.value.advice == "rename or delete that sheet, then export again"
+    assert updates(fake) == []
+
+
 def test_create_is_sent_again_only_when_google_did_nothing() -> None:
     """A first export refused as too many goes again; one failing otherwise may have been made."""
     busy = FakeSheets()
@@ -529,6 +583,20 @@ def test_shape_appends_drops_and_rewrites_the_names() -> None:
     ]
     assert set(fake.tab(5).rules) == {2, 4}
     assert fake.tab(5).rules[4]["customUiMode"] == "CHIP"
+
+
+def test_shape_names_a_column_deleted_since_the_preview() -> None:
+    """A column every copy has, deleted since the preview, stops the reshape before it is sent."""
+    fake = FakeSheets(games(PORTAL, headers=["name", "appid", STATUS, "", STORE_PAGE]), LISTS)
+
+    with pytest.raises(CloudError) as caught:
+        asking(fake, lambda sheets: sheets.shape(TABLE, names=NAMES))
+
+    assert str(caught.value) == (
+        "these columns were renamed or deleted in the sheet since the preview: custom_lists"
+    )
+    assert caught.value.advice == "export again"
+    assert updates(fake) == []
 
 
 def test_writes_land_under_their_headers_after_columns_moved() -> None:
@@ -693,6 +761,24 @@ def test_a_removal_reads_the_sheet_again_after_the_changes() -> None:
 
     assert (str(caught.value), caught.value.advice) == (MOVED, "export again")
     assert len(fake.tab(5).cells) == 3
+
+
+def test_each_batch_of_changes_finds_its_rows_again() -> None:
+    """A sheet sorted between two batches of changes stops the second, which would miss its row."""
+    fake = FakeSheets(games(PORTAL, ["Portal", 400, "", "", f"{STORE}/400/"]), LISTS)
+    portal_2, portal = reading(fake).rows
+
+    async def run(sheets: Sheets) -> None:
+        await sheets.change_rows(TABLE, [Change(portal_2.key, {STATUS: "Backlog"}, None)], COLUMNS)
+        cells = fake.tab(5).cells
+        cells[1], cells[2] = cells[2], cells[1]
+        await sheets.change_rows(TABLE, [Change(portal.key, {STATUS: "Done"}, None)], COLUMNS)
+
+    with pytest.raises(CloudError) as caught:
+        asking(fake, run)
+
+    assert (str(caught.value), caught.value.advice) == (MOVED, "export again")
+    assert len(updates(fake)) == 1
 
 
 def test_a_column_renamed_since_the_preview_stops_the_run() -> None:
