@@ -302,7 +302,9 @@ def test_the_icon_is_no_content(client: TestClient) -> None:
     assert (answer.status_code, answer.content) == (204, b"")
 
 
-@pytest.mark.parametrize("path", ["grid/v_games", "app/620", "statuses-and-lists", "sync"])
+@pytest.mark.parametrize(
+    "path", ["grid/v_games", "app/620", "statuses-and-lists", "cloud", "sync"]
+)
 def test_pages_keep_their_live_regions_empty(client: TestClient, path: str) -> None:
     """A page's error and message are always there and empty, for a screen reader to follow."""
     page = client.get(f"/p/{STEAMID}/{path}").text
@@ -1051,6 +1053,7 @@ def test_statuses_and_lists_page_lists_them(client: TestClient, profile: WebProf
     assert '<script type="module" src="/static/forms.js"></script>' in page
     grid = client.get(f"/p/{STEAMID}/grid/v_games").text
     assert f'<a href="/p/{STEAMID}/statuses-and-lists">Statuses and lists</a>' in grid
+    assert f'<a href="/p/{STEAMID}/cloud">Cloud copies</a>' in grid
     assert f'<a href="/p/{STEAMID}/sync">Sync</a>' in grid
     assert client.get("/static/forms.js").status_code == 200
 
@@ -1250,9 +1253,9 @@ def test_app_page_of_an_app_not_organized(client: TestClient) -> None:
     assert [form["action"] for form in app_forms(page)] == ["set-status", "add-to-list"]
 
 
-@pytest.mark.parametrize("path", ["app/620", "profile", "statuses-and-lists", "sync"])
+@pytest.mark.parametrize("path", ["app/620", "profile", "statuses-and-lists", "cloud", "sync"])
 def test_page_nav_links_the_profile_and_the_sets(client: TestClient, path: str) -> None:
-    """A page links the profile, as the grid does, then its Profile, sets and Sync pages."""
+    """A page links the profile, as the grid does, then its Profile, sets, copies and Sync."""
     page = client.get(f"/p/{STEAMID}/{path}").text
 
     nav = re.search(r'<nav aria-label="Profile">(.*?)</nav>', page, re.DOTALL)
@@ -1261,6 +1264,7 @@ def test_page_nav_links_the_profile_and_the_sets(client: TestClient, path: str) 
         ("/profiles", str(STEAMID)),
         (f"/p/{STEAMID}/profile", "Profile"),
         (f"/p/{STEAMID}/statuses-and-lists", "Statuses and lists"),
+        (f"/p/{STEAMID}/cloud", "Cloud copies"),
         (f"/p/{STEAMID}/sync", "Sync"),
     ]
     assert re.findall(r'<a href="[^"]*/([^"/]*)" aria-current="page">', nav.group(1)) == (

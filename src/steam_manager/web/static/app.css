@@ -142,6 +142,10 @@ h1 {
   white-space: nowrap;
 }
 
+#add form {
+  display: block;
+}
+
 #settings form > label,
 #add form > label,
 #signin form > label {
