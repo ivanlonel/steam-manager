@@ -5,10 +5,9 @@
 <header>
   {% with current = "sync" %}{% include "nav.html" %}{% endwith %}
 </header>
-<main class="sync" data-base="{{ base }}">
+<main class="sync" data-run="{{ base }}/sync" data-idle="No sync has run since the server started." data-named="A sync or a Steam write">
   <h1>Sync</h1>
   <p id="error" role="alert"></p>
-  <p id="message" role="status"></p>
   <form id="start">
     <fieldset>
       <legend>Steps: none ticked runs every one</legend>
@@ -19,20 +18,13 @@
     <label><input type="checkbox" name="force"> Fetch fresh answers too</label>
     <label><input type="checkbox" name="catalog_reviews"> Exact review totals for every app with enough reviews</label>
     <label><input type="checkbox" name="augmented_all"> Ask Augmented Steam about every stale account app, 18 s apart</label>
-    <button type="submit">Start</button>
+    <button type="submit" data-start>Start</button>
   </form>
   <form id="catalog">
     <label><input type="checkbox" name="force"> Fetch fresh full entries too</label>
-    <button type="submit">Fetch the whole catalog</button>
+    <button type="submit" data-start>Fetch the whole catalog</button>
   </form>
-  <button id="stop" type="button" disabled>Stop</button>
-  <section aria-labelledby="run-title">
-    <h2 id="run-title">The last run</h2>
-    <ul id="parts"></ul>
-    <pre id="summary"></pre>
-    <p id="profile-link" hidden><a href="{{ base }}/profile">Sign-in, keys and settings are on the Profile page.</a></p>
-    <pre id="notes"></pre>
-  </section>
+  {% with asks = false, hidden = false %}{% include "run.html" %}{% endwith %}
 </main>
 <script type="module" src="/static/sync.js"></script>
 {% endblock %}

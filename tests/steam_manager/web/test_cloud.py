@@ -6,6 +6,7 @@ import threading
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import UTC, datetime, timedelta
+from importlib.resources import files
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
@@ -119,6 +120,7 @@ def test_the_page_lists_the_copies(client: TestClient, profile: WebProfile) -> N
     answer = client.get(f"/p/{STEAMID}/cloud")
 
     assert answer.headers["Cache-Control"] == "no-store"
+    assert " data-fresh>" in answer.text  # so forms.js loads it again when Back brings it
     assert shown(answer.text) == [
         ("Games", "in Notion, last exported 2026-12-21 14:03:00 UTC"),
         ("Phone", "in Google Sheets, never exported"),
@@ -168,7 +170,13 @@ def test_a_name_reads_as_text(client: TestClient, profile: WebProfile) -> None:
     [question] = re.findall(r'data-confirm="([^"]*)"', page)
     assert html.unescape(question) == f"Remove the cloud copy {name}?"
     labels = {html.unescape(each) for each in re.findall(r'aria-label="([^"]*)"', page)}
-    assert labels >= {f"Rename {name}", f"Change preset of {name}", f"Remove {name}"}
+    assert labels >= {
+        f"Export to {name}",
+        f"Import from {name}",
+        f"Rename {name}",
+        f"Change preset of {name}",
+        f"Remove {name}",
+    }
     fields = re.findall(r'<input type="hidden" name="name" value="([^"]*)">', page)
     assert {html.unescape(each) for each in fields} == {name}
 
@@ -363,6 +371,46 @@ def test_a_profile_not_served_has_no_copies(client: TestClient) -> None:
     assert (client.get(page).status_code, removal.status_code) == (404, 404)
 
 
+@pytest.mark.parametrize(
+    ("page", "named", "idle", "asks"),
+    [
+        ("sync", "A sync or a Steam write", "No sync has run since the server started.", 0),
+        ("cloud", "An export or an import", "Nothing is running.", 1),
+    ],
+)
+def test_each_page_says_where_its_run_is(
+    client: TestClient, page: str, named: str, idle: str, asks: int
+) -> None:
+    """One script shows both pages' runs, and learns from each page what it shows."""
+    shows = client.get(f"/p/{STEAMID}/{page}").text
+
+    [main] = re.findall(r"<main [^>]*>", shows)
+    told = dict(re.findall(r'data-(\w+)="([^"]*)"', main))
+    assert told == {"run": f"/p/{STEAMID}/{page}", "named": named, "idle": idle}
+    assert [shows.count(f'id="{each}"') for each in ("run", "stop", "parts", "asks")] == [
+        1,
+        1,
+        1,
+        asks,
+    ]
+    script = (files("steam_manager.web") / "static" / "sync.js").read_text(encoding="utf-8")
+    assert (script if page == "sync" else shows).count("/run.js") == 1
+
+
+def test_the_page_hides_its_run_until_there_is_one(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """A profile whose copies nothing ran for since the server started shows no empty run."""
+    keep_copy(profile.folder, "Games", NEW)
+    with serving(profile, tmp_path, store, notion) as client:
+        before = client.get(f"/p/{STEAMID}/cloud").text
+        previewed(client)
+        after = client.get(f"/p/{STEAMID}/cloud").text
+
+    runs = [re.findall(r'<section id="run"[^>]*>', page) for page in (before, after)]
+    assert [each.endswith(" hidden>") for [each] in runs] == [True, False]
+
+
 GONE: Final = (409, {"error": "that preview is gone: export or import again"})
 """What Go ahead and Cancel answer of a preview that no longer waits."""
 RUNNING: Final = f"an export or an import is running for {STEAMID}: wait for it to end, or stop it"
@@ -411,7 +459,8 @@ def agreed(client: TestClient, preview: dict[str, Any]) -> dict[str, Any]:
     :param preview: The state the preview ended with.
     :return: The state the run ended with.
     """
-    assert sent(client, "cloud/go", {"number": preview["asks"]}).status_code == 202
+    asks = str(preview["asks"])  # as text, which is what the page's form sends
+    assert sent(client, "cloud/go", {"number": asks}).status_code == 202
     return settled(client, page="cloud")
 
 

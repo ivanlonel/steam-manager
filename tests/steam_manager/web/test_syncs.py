@@ -217,9 +217,9 @@ def test_a_stopped_category_change_names_the_stores_page() -> None:
     assert "the store's page" in STOPPED_CHANGE
 
 
-def test_the_sync_page_names_every_run() -> None:
-    """The page's script says what runs from a list of its own, which nothing else checks."""
-    script = (files("steam_manager.web") / "static" / "sync.js").read_text(encoding="utf-8")
+def test_the_run_script_names_every_run() -> None:
+    """The pages' script says what runs from a list of its own, which nothing else checks."""
+    script = (files("steam_manager.web") / "static" / "run.js").read_text(encoding="utf-8")
 
     for what in get_args(What.__value__):
         assert f"\n  {what}: " in script

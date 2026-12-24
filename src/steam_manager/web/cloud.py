@@ -293,6 +293,7 @@ def cloud_routes(
             ],
             "presets": list(presets.values()),
             "platforms": [(platform, ADAPTERS[platform].title) for platform in Platform],
+            "ran": runs.state(steamid)["state"] != "idle",
         }
         return templates.TemplateResponse(
             request, "cloud.html", page, headers={"Cache-Control": "no-store"}
