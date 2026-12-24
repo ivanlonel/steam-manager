@@ -862,6 +862,8 @@ class _Run:
         """
         async with recording(self._profile.engine, progress=self._progress) as connection:
             there = read_settings(self._profile.folder).cloud_copies.get(self.name)
+            # ponytail: the record's time has whole seconds, so two runs would pass within the one
+            # the last export began in; a preview takes longer. A counter would tell them apart.
             if (there, read_record(connection, self.name)) != (copy, plan.record):
                 message = (
                     f"the cloud copy {self.name} was changed, exported or imported since the "
