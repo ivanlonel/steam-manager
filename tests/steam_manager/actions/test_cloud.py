@@ -256,9 +256,10 @@ def test_two_exports_at_once_send_each_row_once(
     presets = frozendict({"v_games": frozendict({"Portal": PORTAL, "Nobody": NOBODY})})
     save_settings(folder, read_settings(folder).model_copy(update={"grid_presets": presets}))
     fake = FakeNotion()
+    wait = 0.0
 
     async def answering(request: Request) -> Response:
-        await asyncio.sleep(0)  # the other run goes on while this one waits for its answer
+        await asyncio.sleep(wait)
         return fake(request)
 
     @asynccontextmanager
@@ -268,7 +269,9 @@ def test_two_exports_at_once_send_each_row_once(
     context = replace(fake_context(tmp_path, fake, store), connect=connect)
 
     async def both(opened: OpenProfile) -> list[SyncOutcome | BaseException]:
+        nonlocal wait
         previews = [await preview_export(context, opened, "Games") for _ in range(2)]
+        wait = 0.5  # the other run finds the database free before this one's first answer
         with write_locked(folder / DATABASE_FILE, seconds=0.3):
             return await asyncio.gather(
                 *(run_export(context, opened, each, progress=QUIET) for each in previews),
@@ -282,6 +285,8 @@ def test_two_exports_at_once_send_each_row_once(
             empty = asyncio.run(preview_export(context, opened, "Games"))
             asyncio.run(run_export(context, opened, empty, progress=QUIET))
             change_preset(context, folder, "Games", "Portal")
+        # A record is told from the last one's by when its export began, in whole seconds.
+        context = replace(context, now=lambda: NOW + timedelta(minutes=1))
         ended = asyncio.run(both(opened))
 
     assert [each.summary for each in ended if isinstance(each, SyncOutcome)] == [["Added 1 row."]]
