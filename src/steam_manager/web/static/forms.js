@@ -4,11 +4,11 @@
 // the run it started. When it is now disabled, another in its row does, and when the change took
 // its row away or renamed it, the first control of its section does. A form with data-confirm asks
 // first, and so does one whose answer holds a question: a Steam write's preview. A refusal shows
-// its reason and empties the form's password fields. An answer's message shows on the page that
-// opens next: this one again when no app was to change. The button used stays disabled while its
-// request runs: a double click on Down would move a status twice. A form with data-preview sends
-// what the form of that id asked the page for, so it refuses while that one's boxes hold
-// something else.
+// its reason, empties the form's password fields and is told to run.js. An answer's message shows
+// on the page that opens next: this one again when no app was to change. The button used stays
+// disabled while its request runs: a double click on Down would move a status twice. A form with
+// data-preview sends what the form of that id asked the page for, so it refuses while that one's
+// boxes hold something else.
 import { sendAsking } from "./request.js";
 
 const FOCUS = "steam-manager:focus";
@@ -79,6 +79,7 @@ for (const form of document.querySelectorAll("form[data-post]")) {
         secret.value = ""; // the page keeps no key or token it was refused
       }
       release(button);
+      document.dispatchEvent(new Event("refused"));
     }
   });
 }

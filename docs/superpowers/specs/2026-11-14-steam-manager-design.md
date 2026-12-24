@@ -1480,6 +1480,10 @@ The builder's calls for part 4 (2026-12-23):
   focus stays there when the run ends or is stopped; *Cancel*, which hides it, gives the focus to the
   copies. A run's end doesn't load the page again, which would lose what the user is typing or
   choosing: it only brings up to date when each copy was last exported and what *Remove* asks.
+- When the server refuses what a form asks, the page asks how the run goes, so that it shows the run
+  or the preview the refusal speaks of, such as another tab's. When a preview has just taken the
+  place of the one the page showed, *Go ahead* waits a second: the second of two quick clicks would
+  answer what the user hasn't read.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.

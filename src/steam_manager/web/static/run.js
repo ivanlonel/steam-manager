@@ -16,6 +16,7 @@ const stop = document.getElementById("stop");
 let timer; // the one poll to come: a new one replaces it
 let stopping = false; // a stop was asked, and the run hasn't ended yet
 let going = !section.hidden; // a run went on since the page was made, or may have
+let offered = null; // the number of the preview the page shows
 const WHAT = {
   sync: "The sync",
   catalog: "The full catalog fetch",
@@ -64,7 +65,7 @@ export function show(state) {
   if (asked) said = "The preview is ready: nothing is sent or changed until you go ahead.";
   if (elsewhere) said = `${named} is running for ${state.running}.`;
   if (message.textContent !== said) message.textContent = said;
-  if (elsewhere) section.hidden = false; // the page came with it hidden when nothing had run
+  if (running || elsewhere || asked) section.hidden = false; // it came hidden: nothing had run
   if (asks) {
     asks.hidden = !asked;
     for (const box of asks.querySelectorAll("[name=number]")) box.value = state.asks;
@@ -72,6 +73,13 @@ export function show(state) {
   for (const button of document.querySelectorAll("[data-start]")) {
     button.disabled = running || elsewhere;
   }
+  if (asked && offered !== null && state.asks !== offered) {
+    // Another tab's preview took the place of the one shown here. Go ahead can be used from the
+    // next poll on: the second of two quick clicks would answer what the user hasn't read.
+    asks.querySelector("[data-start]").disabled = true;
+    later();
+  }
+  offered = state.asks;
   if (!running) stopping = false;
   stop.disabled = !running || stopping;
   stop.textContent = stopping ? "Stopping…" : "Stop";
@@ -134,5 +142,8 @@ stop.addEventListener("click", async () => {
   }
   await poll();
 });
+
+// What forms.js was refused can speak of a run or a preview that the page doesn't show yet.
+document.addEventListener("refused", poll);
 
 poll();
