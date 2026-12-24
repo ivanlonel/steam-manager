@@ -11,12 +11,12 @@
   <p id="error" role="alert"></p>
   <p id="message" role="status"></p>
   {% with asks = true, hidden = not ran %}{% include "run.html" %}{% endwith %}
-  <section id="copies">
-    <h2>Copies</h2>
+  <section id="copies" aria-labelledby="copies-title" data-key="copies" tabindex="-1">
+    <h2 id="copies-title">Copies</h2>
     {% if copies %}
     <ul>
       {% for copy in copies %}
-      <li>
+      <li data-copy="{{ copy.name }}">
         <span class="name">{{ copy.name }}</span> <span class="count">in {{ copy.cloud.title }}, {% if copy.exported %}last exported {{ copy.exported }} UTC{% else %}never exported{% endif %}</span>
         <form data-post="{{ base }}/cloud/export">
           <input type="hidden" name="name" value="{{ copy.name }}">

@@ -1473,6 +1473,13 @@ The builder's calls for part 4 (2026-12-23):
   page changes a copy, with the profile, and with the server, whose numbers count from the moment it
   starts, so that a restart gives none twice. A preview that changes nothing asks nothing and is
   recorded at once, as the command does.
+- The page shows a run as the Sync page does, above the copies, and nothing of one before the first.
+  While a preview waits, the page shows *Go ahead* and *Cancel*, after a reload and in another tab
+  too, and says `The preview is ready: nothing is sent or changed until you go ahead.` The button
+  that starts a run gives it the focus, so that a keyboard or a screen reader comes to it, and the
+  focus stays there when the run ends or is stopped; *Cancel*, which hides it, gives the focus to the
+  copies. A run's end doesn't load the page again, which would lose what the user is typing or
+  choosing: it only brings up to date when each copy was last exported and what *Remove* asks.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.
