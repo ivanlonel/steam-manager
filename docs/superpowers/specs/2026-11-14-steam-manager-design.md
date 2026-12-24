@@ -692,8 +692,9 @@ The owner's decisions for part 4, sign-in, keys and profiles in the browser (202
 The builder's calls for part 4 (2026-12-14):
 
 - A Profile page, `GET /p/<steamid>/profile`, which every page's profile nav links, shows the
-  profile's folder and the lines `profile show` prints for the sign-in, IGDB and IsThereAnyDeal,
-  without the command a line advises: the page holds what it would run. Its forms post JSON and
+  profile's folder and the lines `profile show` prints for the sign-in, IGDB, IsThereAnyDeal and,
+  since part 4 of the cloud copies, Notion and Google Sheets, without the command a line advises: the
+  page holds what it would run. Its forms post JSON and
   each answers `{"message": …}`, which the page shows once it reloads, or `{"error": …}`.
 - Settings (`POST …/settings`): one form, of the home country, the fallback countries (typed,
   separated by commas or spaces), the language (a list of Steam's codes), Augmented Steam and
@@ -705,7 +706,8 @@ The builder's calls for part 4 (2026-12-14):
   all at once: while another program holds the database, it answers 409 with organizing's
   message and saves nothing. A settings file that can't be replaced answers 500,
   `can't save <file>: <reason>`, and the views go back to the country the file names. Any page or
-  request that can't read or save the settings answers 400 with such a reason (milestone 4, part 3). Saves and the column chooser share one lock, since both rewrite `settings.json`, and
+  request that can't read or save the settings answers 400 with such a reason (milestone 4, part 3). Saves and the column chooser share one lock, since both rewrite `settings.json`, as do the presets, a
+  ranking sent and the cloud copies, an export's own thread included (cloud copies, part 4); and
   the server serves the new settings at once. It answers `Saved the settings.`
 - Keys: `POST …/igdb/keep` takes `client_id` and `secret`, `POST …/itad/keep` takes `key`, and
   each checks them as its command does, with its refusals, such as
@@ -727,7 +729,8 @@ The builder's calls for part 4 (2026-12-14):
   the page after it was sent. FastAPI answers a body it can't read with 422 and its input; the
   server answers 400 instead, its `error` naming each field's place and problem, never its
   input. Secret fields are `type=password` with `autocomplete="off"`, except the Steam password
-  (`autocomplete="current-password"`), which the page empties once it is sent.
+  (`autocomplete="current-password"`), which the page empties once it is sent, and the service
+  account's key, which is a file the user chooses (cloud copies, part 4).
 - Sign-in (`POST …/signin/qr`, `…/signin/password`, `…/signin/code`, `…/signin/poll`,
   `…/signin/token`, `…/signin/cancel`, `GET …/signin/qr.svg`, `POST …/signout`): the command's ways as a series of
   requests, a poll asking once. What a profile's sign-in asks of Steam goes through one connection, which
@@ -788,7 +791,8 @@ The builder's calls for part 4 (2026-12-14):
   answers `{"state": "signed-in", "message"}` once the approval is kept (part 4). When Steam doesn't end it, the poll answers 400, which the page shows:
   `the sign-in of <steamid> was cancelled once approved, and ending its sign-in failed (…): remove steam-manager from that account's authorized devices on Steam`.
 - The Sync page, once a run ends with code 1, shows a link under the summary,
-  *Sign-in, keys and settings are on the Profile page.*; the summary keeps the command's lines.
+  *Sign-in, keys and settings are on the Profile page.*; the summary keeps the command's lines. So
+  does the *Cloud copies* page (cloud copies, part 4).
 - Profiles: `GET /profiles` lists each profile (its grid, home country and Profile page) and
   adds one; `/` shows it unless exactly one profile exists, which still opens that profile's
   grid, and each page's SteamID links it. With no profile, `web` serves it instead of exiting.
@@ -1141,12 +1145,12 @@ The builder's calls (2026-12-17):
   `v_wishlist` alone.
 - *Save* keeps the open preset's name; *Save as* asks before it replaces one of that name; *Rename* refuses a name another
   preset has; a built-in preset refuses each. The Chart and Ranking pages offer *Save as* once a chart is drawn or a ranking
-  previewed.
+  previewed. *Delete* asks first, and the question names the cloud copies that export the preset (cloud copies, part 4).
 - A preset gone answers 404 with the names there are, and a page whose address names it opens from the rest of the address with
   no preset open. *Rename* keeps the page's address, and its changes, under the new name. A column the preset shows that the grid lacks is left out and named, as
   is a double-quoted name its SQL uses that no column has.
 - Back to a page with a preset menu fetches the page again, whether the browser kept it in memory or in its cache, so that the
-  menu is never older than the presets. A report left without presets leaves the file.
+  menu is never older than the presets. So does Back to the *Cloud copies* page. A report left without presets leaves the file.
 
 ### Cloud copies
 
@@ -1484,6 +1488,18 @@ The builder's calls for part 4 (2026-12-23):
   or the preview the refusal speaks of, such as another tab's. When a preview has just taken the
   place of the one the page showed, *Go ahead* waits a second: the second of two quick clicks would
   answer what the user hasn't read.
+- The Profile page keeps and forgets the token and the key, each checked by its service first, as the
+  commands do, and the profile is held meanwhile as for the other keys. `POST …/notion/keep` takes `token`
+  and answers `Kept the Notion token, which reaches the workspace <name>.`; `POST …/google/keep` takes
+  `key`, the text of the file the user chose, and answers
+  `Kept the service account's key. Share each spreadsheet with <email>, as an editor.`
+  `POST …/notion/forget` and `…/google/forget` ask first, and say that the platform goes on accepting
+  what was forgotten until the user revokes it there. The page sends only the first 64 KB of the file,
+  more than a key takes, so that a wrong choice, however big, is refused as no key. The file's text is
+  kept in the credential store alone, and a refusal quotes none of it.
+- Deleting a preset answers `{"question": …}` until the request says `apply`, and the question names
+  the copies that export it:
+  `Delete the preset Couch? The cloud copies Games and Phone export it: give them another preset before their next export.`
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.

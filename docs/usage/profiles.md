@@ -77,7 +77,7 @@ profile is kept and the command says why. The web interface adds and removes pro
 
 `profile add` writes `settings.json`. Afterwards only a ranking of the wishlist changes it, by `wishlist rank` or the web interface's Ranking
 page, to keep the ranking sent, the presets saved in the web interface, and the cloud copies, which the
-`cloud` commands change and each export updates: edit the rest on the profile's page in the web interface ([A profile's page](web.md#a-profiles-page)), or with any text editor,
+`cloud` commands and the web interface's *Cloud copies* page change and each export updates: edit the rest on the profile's page in the web interface ([A profile's page](web.md#a-profiles-page)), or with any text editor,
 and the next command reads it. A typical file:
 
 ```json
@@ -145,8 +145,8 @@ while it holds none, and the presets that come with steam-manager aren't in the 
 
 `cloud_copies`
 : The cloud copies ([Cloud copies](cloud.md)), by name: each one's platform, the page or database it
-is in, its preset, and the columns its last export wrote. The `cloud` commands change it, and each
-export keeps what it created. Absent while there is none.
+is in, its preset, and the columns its last export wrote. The `cloud` commands and the web interface's
+*Cloud copies* page change it, and each export keeps what it created. Absent while there is none.
 
 ## Maximum ages
 

@@ -10,6 +10,10 @@ spreadsheet for friends.
 Nothing is automatic, and `sync` never touches a copy: it changes only when you export to it, and
 your statuses and lists only when you import from it, each after a preview.
 
+This page gives the commands. The web interface does all of it too: its *Cloud copies* page adds,
+exports, imports, renames and removes copies ([Cloud copies](web.md#cloud-copies)), and its Profile
+page keeps the token and the key that reach them ([A profile's page](web.md#a-profiles-page)).
+
 ## A token for Notion
 
 steam-manager reaches Notion with a **Notion token** of yours, of either kind:
@@ -45,7 +49,7 @@ Kept the Notion token for 76561197960287930, which reaches the workspace Games.
 
 Without a terminal, the token is the first line of standard input. `steam-manager notion forget`
 forgets it; Notion goes on accepting it until you revoke it there. `profile show` says whether
-one is kept ([Profiles](profiles.md)).
+one is kept ([Profiles](profiles.md)). In the browser, both are under **Notion** on the Profile page.
 
 ## A service account for Google Sheets
 
@@ -77,7 +81,8 @@ Delete the downloaded file then: it opens every spreadsheet shared with the acco
 isn't a service account's JSON key, such as an OAuth client's or a P12 key, is refused, and nothing
 is kept. `steam-manager google forget` forgets the key; Google goes on accepting it until you delete
 it in the console, under the service account's **Keys**. `profile show` says whether one is kept,
-and whose ([Profiles](profiles.md)).
+and whose ([Profiles](profiles.md)). In the browser, both are under **Google Sheets** on the Profile
+page, where you choose the key file.
 
 ## Adding a copy
 
@@ -131,6 +136,9 @@ Added the cloud copy Games, whose sheet in Google Sheets the next export reads f
 ```
 
 A name finds one copy whatever its case, and a database or a sheet holds one copy.
+
+In the browser, **Add a cloud copy**, at the end of the *Cloud copies* page, takes the same name, link
+and preset.
 
 ## What a copy holds
 
@@ -203,9 +211,11 @@ so and asks nothing:
 Nothing changes: 60 rows are as they should be.
 ```
 
+In the browser, **Export** shows the same preview, and **Go ahead** and **Cancel** answer it.
+
 Answer within 15 minutes: after that the export sends nothing and says to export again, since it
 would write over what you edited in the copy after the preview read it. It says so too when the copy
-was changed, exported or imported in another terminal meanwhile.
+was changed, exported or imported elsewhere meanwhile, as in another terminal.
 
 Each export keeps an **export record** of what it sent: the status and lists of each app, and every
 status and list.
@@ -287,13 +297,15 @@ Go ahead? [y/N]
   replaces the statuses and lists of the apps it holds, as the preview's first line says. That
   import starts the export record, so `cloud list` shows it as the copy's last export.
 
+In the browser, **Import** shows the same preview, and **Go ahead** and **Cancel** answer it.
+
 An answer other than `y` changes nothing, and `--yes` skips the question. When nothing comes in, it
 says so and asks nothing. The statuses, the lists and the export record change together, so an
 import that fails changes nothing; and the profile is read again once you answer, so a status you
-set meanwhile counts as a change made here. An export or import run in another terminal while you
-answer, or a change of the copy, stops the import, which says to import again: the copy as its
-preview read it would undo what that one did. A copy whose first export hasn't run has no database or sheet yet, and nothing
-to import.
+set meanwhile counts as a change made here. An export or import run elsewhere while you answer, as in
+another terminal, or a change of the copy, stops the import, which says to import again: the copy as
+its preview read it would undo what that one did. A copy whose first export hasn't run has no
+database or sheet yet, and nothing to import.
 
 ## Listing, changing and removing
 
@@ -331,3 +343,6 @@ columns that come and go.
 
 `steam-manager cloud remove Games` forgets the copy and its export record. Its database or sheet
 stays where it is, for you to delete.
+
+In the browser, the *Cloud copies* page lists the copies, each with **Rename**, **Change preset** and
+**Remove**.

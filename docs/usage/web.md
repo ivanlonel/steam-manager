@@ -23,7 +23,8 @@ and opens that address in your browser. `--port` chooses another port, from 0 to
 lets the system choose), and `--no-browser` leaves the browser closed. While it runs, it changes
 your tracking statuses and custom lists ([Organizing apps](#organizing-apps)), keeps each profile's
 settings and keys ([A profile's page](#a-profiles-page)), runs the syncs you start from its
-Sync page ([Syncing](#syncing)), and changes your lists on Steam once you agree
+Sync page ([Syncing](#syncing)), exports to your cloud copies and imports from them
+([Cloud copies](#cloud-copies)), and changes your lists on Steam once you agree
 ([Changing your lists on Steam](#changing-your-lists-on-steam)). A sync from the command line can run beside it
 too, and what a sync loads shows when you reload the page. It also adds and removes profiles
 ([Profiles](#profiles)): with no profile yet, it starts on the page that adds the first. A
@@ -185,9 +186,10 @@ showing, hiding or moving a column keep it open and mark it `(changed)`; nothing
 **Save**, which puts what the page shows in the open preset. Type a name and **Save as** to save
 the page under it, which asks before it replaces a preset of that name, whatever its case and
 spaces. **Rename** gives the open preset the name typed, keeping what the page shows, changes
-and all, and **Delete** deletes it, which leaves the page without a preset. The presets that come with steam-manager
-can't be changed, renamed or deleted, only saved under another name. **Save** says
-`apply the filter first` while a box holds something not applied yet.
+and all, and **Delete** deletes it, which leaves the page without a preset. It asks first, and names
+the [cloud copies](#cloud-copies) that export the preset, since each needs another before its next
+export. The presets that come with steam-manager can't be changed, renamed or deleted, only saved
+under another name. **Save** says `apply the filter first` while a box holds something not applied yet.
 
 A preset renamed or deleted meanwhile, such as in another tab, is said to be gone, with the names
 of those there are. **Save**, **Rename** and **Delete** then change nothing, and a page whose
@@ -202,8 +204,9 @@ drawn or a ranking previewed. A field the address gives wins over the preset's. 
 the Ranking page opens with the last ranking you sent, as before, and **Send to Steam** makes the
 one sent the last, whichever preset it came from.
 
-`export`, `wishlist rank` and `wishlist category match` take a preset by its name with `--preset`
-([Steam writes](steam-writes.md)); saving, renaming and deleting one happen here.
+`export`, `cloud add` ([Cloud copies](cloud.md)), `wishlist rank` and `wishlist category match`
+([Steam writes](steam-writes.md)) take a preset by its name with `--preset`; saving, renaming and
+deleting one happen here.
 
 ## Organizing apps
 
@@ -334,10 +337,63 @@ commands do to the sets themselves ([Tracking statuses and custom lists](trackin
 A name taken, or one holding a control character, is refused with the reason, and a busy database
 gets the same answer as organizing apps.
 
+## Cloud copies
+
+**Cloud copies**, linked from every page, keeps copies of your tracking statuses and custom lists in
+Notion or Google Sheets, as the `cloud` commands do ([Cloud copies](cloud.md)). First keep what
+reaches them, a Notion token or a service account's key, on the [profile's page](#a-profiles-page).
+
+**Add a cloud copy** takes a name, the platform, a link and a preset of `v_games`. The link is that of
+the Notion page the copy goes under, or of the spreadsheet it goes in; for a copy made on another
+computer, it is that of its database or its sheet ([Adding a copy](cloud.md#adding-a-copy)). Each copy
+then shows where it is and when it was last exported, with what can be done with it:
+
+- **Export** reads the copy, then shows what the export adds, changes, removes and overwrites there,
+  as `cloud export` does ([Exporting](cloud.md#exporting)).
+- **Import** shows which statuses and lists edited in the copy it brings back
+  ([Importing](cloud.md#importing)).
+- **Rename** gives the copy another name in steam-manager. Its database or its sheet keeps its title.
+- **Change preset** gives it the preset chosen in the menu beside it, which counts from the next
+  export. One deleted since reads `(gone)` there: choose another.
+- **Remove** forgets the copy, after asking. Its database or its sheet stays where it is.
+
+An export or an import changes nothing until you agree. Its preview shows under **The last run**,
+above the copies, and says
+
+```text
+The preview is ready: nothing is sent or changed until you go ahead.
+```
+
+**Go ahead** then sends or brings in exactly what it shows, and **Cancel** drops it. The preview waits
+in the server, so closing or reloading the page keeps it. It goes when another preview starts, when
+the page changes a copy and when the server stops: in a tab that still shows it, **Go ahead** then
+changes nothing and says `that preview is gone: export or import again`. An export's preview serves
+for 15 minutes, as the command's does.
+
+A preview, an export and an import run in the server, as a sync does, with the same **Stop**. An
+export has a bar, which counts its requests. A preview has none: it reads the copy, which can take a
+while when it holds thousands of apps. One of them runs at a time, whatever the profile, and a sync or
+a Steam write can run beside it. A preview or an import that was stopped changed nothing. An export
+that was stopped says
+
+```text
+Stopped. What was sent stays in the copy; export again to send the rest.
+```
+
+While one runs, the profile's copies stay as they are: adding or removing one, renaming it or giving it
+another preset says
+
+```text
+an export or an import is running for 76561197960287930: wait for it to end, or stop it
+```
+
+One that ends with an error, such as a token Notion refuses, shows what the command says, with a link
+to the profile's page. Ctrl-C on the server stops it and waits for it, as it does for a sync.
+
 ## A profile's page
 
 **Profile**, linked from every page, shows the profile's folder and the lines
-`steam-manager profile show` prints about its sign-in, IGDB and IsThereAnyDeal
+`steam-manager profile show` prints about its sign-in, IGDB, IsThereAnyDeal, Notion and Google Sheets
 ([Profiles](profiles.md)). It signs the profile in and out ([Signing in](#signing-in)). Below,
 it changes what `profile add` set and keeps the keys:
 
@@ -369,12 +425,25 @@ it changes what `profile add` set and keeps the keys:
   and forgetting it while IsThereAnyDeal is on says to turn it off too, or each sync ends with an
   error asking for one.
 
+- **Notion** keeps the token with which the profile's cloud copies reach Notion
+  ([A token for Notion](cloud.md#a-token-for-notion)): **Keep** asks Notion to check it, keeps it in
+  the same store and names the workspace it reaches. **Forget** forgets it, after asking; Notion goes
+  on accepting it until you revoke it there.
+
+- **Google Sheets** keeps a service account's key
+  ([A service account for Google Sheets](cloud.md#a-service-account-for-google-sheets)). Choose the
+  JSON file the Google Cloud console downloads. **Keep** has Google check the key, keeps it in the same
+  store and nowhere else, and says which address to share each spreadsheet with: the file can be
+  deleted then. Any other file is refused, saying which one to download. **Forget** forgets the key,
+  after asking; Google goes on accepting it until you delete it in the console.
+
 - **Remove** removes the profile as `steam-manager profile remove` does, after asking: it signs
   the profile out, forgets all that the system's credential store keeps for it, its keys and tokens
   included, and deletes its folder, archive, database, tracking statuses, custom lists and write log
   included. When another program holds one of its files, the profile is kept, served as before, still
-  signed in and with its keys, and the page says what to close. Once removed, **Profiles** opens and says which folder went. While the
-  profile's sync runs, it is refused: wait for the run to end, or stop it.
+  signed in and with its keys, and the page says what to close. Once removed, **Profiles** opens and
+  says which folder went. Its cloud copies stay in Notion and Google Sheets. While the profile's sync,
+  Steam write, export or import runs, it is refused: wait for the run to end, or stop it.
 
 A key or secret goes to the credential store alone: no answer or page shows it once sent. A sync that runs meanwhile goes on with the keys and settings it
 read when it started.
