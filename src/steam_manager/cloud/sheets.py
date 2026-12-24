@@ -597,7 +597,11 @@ class Sheets:
             # Google Sheets takes two names that differ only in case for one.
             if grid.title.casefold() in {title.casefold(), lists.casefold()}:
                 message = f"the spreadsheet already has a sheet named {printable(grid.title)}"
-                raise CloudError(message, advice="rename or delete that sheet, then export again")
+                advice = (
+                    "rename that sheet, which can be another cloud copy's, or this copy, then "
+                    "export again"
+                )
+                raise CloudError(message, advice=advice)
         sheet, named = _drawn(tabs)
         headers = [column.name for column in columns]
         requests = [
@@ -670,6 +674,7 @@ class Sheets:
         :raise RequestFailedError: When the request failed: it may have added them.
         """
         spreadsheet, sheet, _ = _parts(table)
+        self._layout = None  # columns may have moved since the additions before these
         layout = await self._laid(table, columns)
         written = []
         for row in rows:

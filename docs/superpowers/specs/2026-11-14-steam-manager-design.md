@@ -1369,8 +1369,9 @@ The builder's calls for part 3 (2026-12-20):
   `store_page` cells, or of all its cells when neither names an app, as ADR 0006 says. A run reads
   the sheet again before each request that changes or removes rows, and stops at a key it doesn't
   find there, writing nothing more: rows were added, deleted, moved or sorted since the preview, and
-  the user exports again. The rows' order is the user's, and new rows go at the bottom
-  (`appendCells`).
+  the user exports again. It reads the sheet again before each request that adds rows too, to write
+  them under the columns as they now are. The rows' order is the user's, and new rows go at the
+  bottom (`appendCells`).
 - A sheet's row whose managed cells are all empty isn't one of the copy's: a note or a total typed
   under the data, in the user's own columns, is never read, removed or imported. A managed column's
   name that two columns share stops the run, naming it.

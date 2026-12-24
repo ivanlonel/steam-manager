@@ -168,6 +168,15 @@ def test_a_tab_holding_appid_without_its_lists_is_no_copy() -> None:
         asking(fake, lambda sheets: sheets.find(f"{SPREADSHEET}#5"))
 
 
+def test_the_sheet_of_the_names_is_found_in_any_capitals() -> None:
+    """Google Sheets takes two titles that differ only in case for one, and so does a link."""
+    names = Tab(6, "GAMES Lists", LISTS.cells)
+
+    fake = FakeSheets(games(), names)
+
+    assert asking(fake, lambda sheets: sheets.find(f"{SPREADSHEET}#5")).table == TABLE
+
+
 def test_the_advice_for_a_renamed_sheet_works() -> None:
     """A copy whose sheet the user renamed is found once the sheet of its names is renamed too."""
     renamed = games()
@@ -490,6 +499,12 @@ def test_a_title_with_a_quote_is_quoted_in_the_dropdowns() -> None:
     assert sheet.rules[2]["condition"]["values"] == [{"userEnteredValue": "='Bob''s lists'!A2:A"}]
 
 
+TAKEN: Final = (
+    "rename that sheet, which can be another cloud copy's, or this copy, then export again"
+)
+"""What to do about a sheet that has the title a first export would give its own."""
+
+
 @pytest.mark.parametrize("taken", ["Games", "Games lists"])
 def test_create_refuses_a_title_in_use(taken: str) -> None:
     """A first export adds no sheet of a name in use: it names it, and sends nothing."""
@@ -499,7 +514,7 @@ def test_create_refuses_a_title_in_use(taken: str) -> None:
         creating(fake)
 
     assert str(caught.value) == f"the spreadsheet already has a sheet named {taken}"
-    assert caught.value.advice == "rename or delete that sheet, then export again"
+    assert caught.value.advice == TAKEN
     assert updates(fake) == []
 
 
@@ -511,7 +526,7 @@ def test_create_refuses_a_title_in_other_capitals() -> None:
         creating(fake)
 
     assert str(caught.value) == "the spreadsheet already has a sheet named GAMES"
-    assert caught.value.advice == "rename or delete that sheet, then export again"
+    assert caught.value.advice == TAKEN
     assert updates(fake) == []
 
 
@@ -823,6 +838,28 @@ def test_rows_after_a_shape_land_under_its_columns() -> None:
 
     assert fake.tab(5).cells[0][-1] == "genres"
     assert fake.tab(5).cells[3][1:] == [70, "Backlog", None, None, "Action"]
+
+
+def test_each_batch_of_additions_finds_the_columns_again() -> None:
+    """A column inserted between two batches moves the cells of the second one along with it."""
+    fake = FakeSheets(games(PORTAL), LISTS)
+    cells: dict[str, Value] = {
+        "name": "Portal",
+        STATUS: "Backlog",
+        LISTS_COLUMN: (),
+        STORE_PAGE: None,
+    }
+
+    async def write(sheets: Sheets) -> None:
+        await sheets.add_rows(TABLE, [Row(400, cells | {"appid": 400}, None)], COLUMNS)
+        fake.tab(5).columns += 1
+        for line in fake.tab(5).cells:
+            line.insert(0, "mine")
+        await sheets.add_rows(TABLE, [Row(70, cells | {"appid": 70}, None)], COLUMNS)
+
+    asking(fake, write)
+
+    assert fake.tab(5).cells[3][:4] == [None, "Portal", 70, "Backlog"]
 
 
 TODAY: Final = date(2026, 12, 20)
