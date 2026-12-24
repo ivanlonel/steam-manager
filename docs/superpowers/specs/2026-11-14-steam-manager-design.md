@@ -730,7 +730,9 @@ The builder's calls for part 4 (2026-12-14):
   server answers 400 instead, its `error` naming each field's place and problem, never its
   input. Secret fields are `type=password` with `autocomplete="off"`, except the Steam password
   (`autocomplete="current-password"`), which the page empties once it is sent, and the service
-  account's key, which is a file the user chooses (cloud copies, part 4).
+  account's key, a file the user chooses (cloud copies, part 4). Its box has `autocomplete="off"` too:
+  Firefox would otherwise choose the file again after a reload, and a stray *Keep* after *Forget*
+  would keep the key again.
 - Sign-in (`POST …/signin/qr`, `…/signin/password`, `…/signin/code`, `…/signin/poll`,
   `…/signin/token`, `…/signin/cancel`, `GET …/signin/qr.svg`, `POST …/signout`): the command's ways as a series of
   requests, a poll asking once. What a profile's sign-in asks of Steam goes through one connection, which

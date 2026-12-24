@@ -753,7 +753,10 @@ def test_profile_page_keeps_and_forgets_keys(client: TestClient) -> None:
     ) in page
     for box in ('"password" name="secret"', '"password" name="key"', '"password" name="token"'):
         assert f'<input type={box} autocomplete="off" required>' in page
-    assert '<input type="file" name="key" accept=".json,application/json" required>' in page
+    assert (  # without autocomplete, Firefox chooses the file again after a reload or a Back
+        '<input type="file" name="key" accept=".json,application/json"'
+        ' autocomplete="off" required>'
+    ) in page
 
 
 def test_the_page_says_what_a_removal_leaves(client: TestClient) -> None:
