@@ -3,6 +3,7 @@
 import html
 import re
 import threading
+import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import UTC, datetime, timedelta
@@ -566,8 +567,13 @@ def test_a_preview_with_nothing_to_do_asks_nothing(
         agreed(client, previewed(client))
         with writing(profile.engine) as connection:
             drop_record(connection, "Games")
-        with write_locked(profile.folder / DATABASE_FILE, seconds=0.5):
-            again = previewed(client)
+        with write_locked(profile.folder / DATABASE_FILE):
+            assert sent(client, "cloud/export", {"name": "Games"}).status_code == 202
+            deadline = time.monotonic() + 10
+            while not progress(client)["parts"]:
+                assert time.monotonic() < deadline, "the run never waited"
+                time.sleep(0.01)
+        again = settled(client, page="cloud")
         with profile.engine.connect() as connection:
             recorded = exported(connection)
 
