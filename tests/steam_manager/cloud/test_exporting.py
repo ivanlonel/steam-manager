@@ -804,6 +804,19 @@ def test_an_export_whose_copy_was_removed_meanwhile_stops(
         assert (read_record(connection, "Library") is not None) == renamed
 
 
+def test_an_export_of_a_copy_already_gone_sends_nothing(opened: OpenProfile) -> None:
+    """A copy removed just as its run begins has nowhere to be written."""
+    fake = FakeNotion()
+    plan = plan_export(Notion, wanted(row()), None, managed=(), record=None, known=KNOWN)
+    keep_copy(opened.folder, COPY, None)
+
+    running = apply_export(opened, fake.notion(), COPY, plan, now=lambda: NOW, progress=QUIET)
+    report = asyncio.run(running)
+
+    assert report.stopped == ["the cloud copy Games was removed or renamed while the export ran"]
+    assert not fake.asked
+
+
 def test_an_integrity_error_beside_a_kept_record_is_raised(opened: OpenProfile) -> None:
     """Only a record that is gone tells of a removal: any other refusal by the database is told."""
     with opened.engine.begin() as connection:
