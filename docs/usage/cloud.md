@@ -203,6 +203,10 @@ so and asks nothing:
 Nothing changes: 60 rows are as they should be.
 ```
 
+Answer within 15 minutes: after that the export sends nothing and says to export again, since it
+would write over what you edited in the copy after the preview read it. It says so too when the copy
+was changed, exported or imported in another terminal meanwhile.
+
 Each export keeps an **export record** of what it sent: the status and lists of each app, and every
 status and list.
 
@@ -282,8 +286,8 @@ An answer other than `y` changes nothing, and `--yes` skips the question. When n
 says so and asks nothing. The statuses, the lists and the export record change together, so an
 import that fails changes nothing; and the profile is read again once you answer, so a status you
 set meanwhile counts as a change made here. An export or import run in another terminal while you
-answer stops the import, which says to import again: the copy as its preview read it would undo
-what that one did. A copy whose first export hasn't run has no database or sheet yet, and nothing
+answer, or a change of the copy, stops the import, which says to import again: the copy as its
+preview read it would undo what that one did. A copy whose first export hasn't run has no database or sheet yet, and nothing
 to import.
 
 ## Listing and removing

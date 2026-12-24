@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
@@ -20,7 +21,13 @@ from steam_manager.credentials import (
     recall_notion_token,
 )
 from steam_manager.db.reports import reports
-from steam_manager.organize.common import UserDataError, clean_name, seen_name, unknown_apps
+from steam_manager.organize.common import (
+    UserDataError,
+    clean_name,
+    seen_name,
+    unknown_apps,
+    writing,
+)
 from steam_manager.presets import find_preset
 from steam_manager.profiles import keep_copy, read_settings
 from steam_manager.transport import FetchError
@@ -42,6 +49,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ADAPTERS",
+    "FRESH",
     "ExportPreview",
     "ImportPreview",
     "add_copy",
@@ -59,6 +67,8 @@ ADAPTERS: Final[Mapping[Platform, type[Adapter]]] = frozendict(
     {Platform.NOTION: Notion, Platform.SHEETS: Sheets}
 )
 """The adapter of each platform."""
+FRESH: Final = timedelta(minutes=15)
+"""How long a preview can be exported: past it, too many edits made since could be written over."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +192,23 @@ def _managed(
     return tuple(column.name for column in columns if held.holds(column))
 
 
+def _free_name(settings: Settings, name: str) -> str:
+    """
+    Take a name for a cloud copy that no copy of the profile has, in any case or spacing.
+
+    :param settings: The profile's settings.
+    :param name: The name, as the user gave it.
+    :return: The name to keep.
+    :raise UserDataError: When a copy has it, or it isn't one.
+    """
+    name = clean_name(name, "cloud copy")
+    for taken in settings.cloud_copies:
+        if seen_name(taken) == seen_name(name):
+            message = f"the profile has a cloud copy called {taken!r} already"
+            raise UserDataError(message)
+    return name
+
+
 async def add_copy(  # pylint: disable=too-many-locals  # each check, before anything is kept
     context: Context,
     profile: ProfileFiles,
@@ -210,11 +237,7 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
         refuses or doesn't find what the link names, or that isn't a copy steam-manager made.
     """
     settings = read_settings(profile.folder)
-    name = clean_name(name, "cloud copy")
-    for taken in settings.cloud_copies:
-        if seen_name(taken) == seen_name(name):
-            message = f"the profile has a cloud copy called {taken!r} already"
-            raise UserDataError(message)
+    name = _free_name(settings, name)
     spelled, _ = find_preset(grid_presets(settings, GAMES), preset, report=GAMES)
     cloud = ADAPTERS[platform]
     asked = cloud.link(target)
@@ -223,10 +246,6 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
         held = await adapter.schema(found.table) if found.table else None
     columns: tuple[str, ...] = ()
     if held is not None:
-        for other, copy in settings.cloud_copies.items():
-            if copy.table == found.table:
-                message = f"the cloud copy {other} uses that {cloud.holder} already"
-                raise UserDataError(message)
         columns = _managed(cloud, profile.engine, settings, spelled, held)
     copy = CloudCopy(
         platform=platform,
@@ -236,6 +255,13 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
         columns=columns,
     )
     with context.saving:
+        # Read again: another terminal, or another page, can add one while the platform answers.
+        copies = read_settings(profile.folder)
+        _free_name(copies, name)
+        for other, taken in copies.cloud_copies.items():
+            if found.table and taken.table == found.table:
+                message = f"the cloud copy {other} uses that {cloud.holder} already"
+                raise UserDataError(message)
         keep_copy(profile.folder, name, copy)
     if held is None:
         return f"Added the cloud copy {name}: {cloud.starts}."
@@ -269,13 +295,30 @@ def remove_copy(context: Context, profile: ProfileFiles, name: str) -> str:
     :return: What was removed, for the command to say.
     :raise UserDataError: When no copy has that name.
     """
-    with context.saving:
+    with context.saving, writing(profile.engine) as connection:
         spelled, copy = find_copy(read_settings(profile.folder), name)
-        with profile.engine.begin() as connection:
-            drop_record(connection, spelled)
+        drop_record(connection, spelled)
+        # Before the commit: settings that can't be saved keep the record too.
         keep_copy(profile.folder, spelled, None)
+    if not copy.table:
+        return f"Removed the cloud copy {spelled}."
     cloud = ADAPTERS[copy.platform]
     return f"Removed the cloud copy {spelled}; its {cloud.holder} stays in {cloud.title}."
+
+
+def _recorded(profile: ProfileFiles, name: str) -> Record | None:
+    """
+    Read a cloud copy's export record, which a preview does before it reads the copy.
+
+    Read after it, the record could be that of an export or import that ended meanwhile, and the
+    preview, though it read the copy before that one, would pass for a fresh one.
+
+    :param profile: The profile.
+    :param name: The copy's name, as the settings spell it.
+    :return: The record, or ``None`` when nothing was exported to it.
+    """
+    with profile.engine.connect() as connection:
+        return read_record(connection, name)
 
 
 async def preview_export(  # pylint: disable=too-many-locals  # each part the plan reads
@@ -304,6 +347,7 @@ async def preview_export(  # pylint: disable=too-many-locals  # each part the pl
     report = reports(home_country=settings.home_country)[GAMES]
     cloud = ADAPTERS[copy.platform]
     wanted = read_wanted(profile.engine, report, preset, most=cloud.most_rows)
+    record = _recorded(profile, spelled)
     read_at = context.now()
     async with _cloud(context, settings.steamid, copy.platform) as adapter:
         if copy.table:
@@ -313,7 +357,6 @@ async def preview_export(  # pylint: disable=too-many-locals  # each part the pl
             await adapter.find(copy.target)
             held = None
     with profile.engine.connect() as connection:
-        record = read_record(connection, spelled)
         mine = read_mine(connection, ())
     named = {apps[0] for row in held.rows if (apps := apps_named(row))} if held else set()
     # The preset's apps and those tracked here are known; only the others are looked for.
@@ -336,10 +379,21 @@ async def run_export(
     :param progress: Shows the run as it goes.
     :return: What it ended with: code 1 when a row failed or the run stopped.
     :raise UserDataError: When no copy has that name.
-    :raise CloudError: When nothing is kept to reach its platform.
+    :raise CloudError: When the copy was changed, exported or imported since the preview, the
+        preview is older than :data:`FRESH`, or nothing is kept to reach its platform.
     """
     settings = read_settings(profile.folder)
     spelled, copy = find_copy(settings, preview.name)
+    message = ""
+    if (copy, _recorded(profile, spelled)) != (preview.copy, preview.record):
+        message = f"the cloud copy {spelled} was changed, exported or imported since the preview"
+    elif context.now() - preview.read_at > FRESH:
+        message = (
+            f"the preview of the cloud copy {spelled} is more than "
+            f"{FRESH // timedelta(minutes=1)} minutes old, and the copy may have been edited since"
+        )
+    if message:
+        raise CloudError(message, advice="export again")
     async with _cloud(context, settings.steamid, copy.platform) as adapter:
         report = await apply_export(
             profile,
@@ -373,11 +427,12 @@ async def preview_import(context: Context, profile: ProfileFiles, name: str) -> 
         message = f"the cloud copy {spelled} has no {ADAPTERS[copy.platform].holder} yet"
         advice = f"export to it first, with steam-manager cloud export {spelled}"
         raise UserDataError(message, advice=advice)
+    record = _recorded(profile, spelled)
     async with _cloud(context, settings.steamid, copy.platform) as adapter:
         held = await adapter.read(copy.table, copy.columns)
     appids = {apps[0] for row in held.rows if len(apps := apps_named(row)) == 1}
     with profile.engine.connect() as connection:
-        plan = plan_import(held, read_mine(connection, appids), read_record(connection, spelled))
+        plan = plan_import(held, read_mine(connection, appids), record)
     return ImportPreview(spelled, copy, held, plan)
 
 
@@ -391,10 +446,13 @@ def run_import(context: Context, profile: ProfileFiles, preview: ImportPreview) 
     :return: What it did; an import changes everything or nothing, so its code is 0.
     :raise UserDataError: When no copy has that name, or a name it holds can't be a status or a
         list.
-    :raise CloudError: When a column every copy has changed, or an export or import changed the
-        record since the preview.
+    :raise CloudError: When the copy was changed, exported or imported since the preview, or a
+        column every copy has changed there.
     """
-    spelled, _ = find_copy(read_settings(profile.folder), preview.name)
+    spelled, copy = find_copy(read_settings(profile.folder), preview.name)
+    if copy != preview.copy:
+        message = f"the cloud copy {spelled} was changed since the preview"
+        raise CloudError(message, advice="import again")
     plan = apply_import(
         profile.engine,
         spelled,

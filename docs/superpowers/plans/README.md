@@ -342,14 +342,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
 - On Linux 5.4 and 5.10, a logon gives Steam's number for any 5.x kernel, where Steam has one for each and
   SteamKit sends it.
 
-### Cloud copies, part 3
-
-PR B (#118):
-
-- `apply_export` never checks that `plan.cloud` is the adapter it writes through: a copy removed and
-  added again on the other platform, by the same name, while the first terminal waits at
-  "Go ahead?", would send Notion's keys to Sheets.
-
 ## The owner's to-dos
 
 - Add the `RENOVATE_TOKEN` secret and check that the Renovate app can access the repository
