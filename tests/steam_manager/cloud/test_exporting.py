@@ -999,6 +999,20 @@ OWNED: Final = TRACKED.model_copy(update={"columns": ("owned",)})
 """The tracked apps, with a flag alone: exporting :data:`TRACKED` next adds columns."""
 
 
+WAITING: Final = "waiting for the database"
+"""The part an export shows while a sync's load holds it up."""
+
+
+def freeing(loads: ExitStack) -> _progress.Recorder:
+    """
+    Record what an export shows, ending the load that holds it up once it says that it waits.
+
+    :param loads: Holds the database while the load goes on.
+    :return: The progress.
+    """
+    return _progress.Recorder(lambda part: loads.close() if part == WAITING else None)
+
+
 def test_an_export_waits_for_a_load_to_end(opened: OpenProfile) -> None:
     """A sync that loads as the platform answers holds each record up, and loses none."""
     impatient(opened.engine)
@@ -1007,14 +1021,16 @@ def test_an_export_waits_for_a_load_to_end(opened: OpenProfile) -> None:
 
         def loading(method: str, path: str, _: object) -> None:
             if method == "PATCH" or path in {"databases", "pages"}:
-                loads.enter_context(write_locked(opened.folder / DATABASE_FILE, seconds=0.2))
+                loads.close()
+                loads.enter_context(write_locked(opened.folder / DATABASE_FILE, seconds=10))
 
         fake.fail = loading
-        progress = _progress.Recorder()
+        progress = freeing(loads)
         done = [export(opened, fake, preset, progress=progress)[1] for preset in (TRACKED, OWNED)]
 
     assert [report.complete for report in done] == [True, True]
-    assert "begin waiting for the database: None" in progress.events
+    # The first export's only row, then the end of the second, which drops a column alone.
+    assert progress.events.count(f"begin {WAITING}: None") == 2
     with opened.engine.connect() as connection:
         record = read_record(connection, COPY)
     assert record is not None
@@ -1026,14 +1042,16 @@ def test_an_export_shows_its_wait_for_a_load(opened: OpenProfile) -> None:
     impatient(opened.engine)
     fake = FakeNotion()
     export(opened, fake)
-    free, held_up = _progress.Recorder(), _progress.Recorder()
+    free = _progress.Recorder()
 
     export(opened, fake, progress=free)
-    with write_locked(opened.folder / DATABASE_FILE, seconds=0.3):
+    with ExitStack() as loads:
+        loads.enter_context(write_locked(opened.folder / DATABASE_FILE, seconds=10))
+        held_up = freeing(loads)
         export(opened, fake, progress=held_up)
 
     assert not free.events
-    assert held_up.events == ["begin waiting for the database: None", "end"]
+    assert held_up.events == [f"begin {WAITING}: None", "end"]
 
 
 def test_an_export_that_waited_too_long_tells_what_it_sent(
