@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 @contextmanager
 def write_locked(path: Path, *, seconds: float | None = None) -> Generator[None]:
     """
-    Hold a file's write lock while the block runs, or for its first *seconds*.
+    Hold a file's write lock while the block runs, or for its first *seconds* at most.
 
     :param path: The file, created empty when missing.
     :param seconds: How long to hold it; the whole block when ``None``.
@@ -35,6 +35,7 @@ def write_locked(path: Path, *, seconds: float | None = None) -> Generator[None]
         try:
             yield
         finally:
+            release.cancel()
             release.join()
 
 

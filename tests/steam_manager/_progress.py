@@ -1,6 +1,10 @@
 """A progress that records what it is told, for the tests of a sync or an import."""
 
 from collections import Counter
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 __all__ = ["Recorder"]
 
@@ -48,8 +52,13 @@ class _RecordedPart:
 class Recorder:
     """Keep what a sync or an import tells its progress: its events, and each part's sums."""
 
-    def __init__(self) -> None:
-        """Start with no event."""
+    def __init__(self, begun: Callable[[str], object] = lambda _part: None) -> None:
+        """
+        Start with no event.
+
+        :param begun: Told each part's name as it begins.
+        """
+        self._begun = begun
         self.events: list[str] = []
         """
         Events: ``begin <part>: <total>``, ``resize <n>``, ``advance <n>``, ``fail``, ``end``.
@@ -69,4 +78,5 @@ class Recorder:
         """
         self.events.append(f"begin {part}: {total}")
         self.totals[part] = total
+        self._begun(part)
         return _RecordedPart(self, part)
