@@ -20,7 +20,6 @@ from steam_manager.actions.cloud import (
 from steam_manager.cli.common import asked, fail, organizing, printed, refusing
 from steam_manager.cli.output import stderr_progress
 from steam_manager.cloud.model import Platform
-from steam_manager.sync import QUIET
 
 if TYPE_CHECKING:
     from steam_manager.actions.context import Context
@@ -163,7 +162,7 @@ class _Cloud:
                 if not agreed:
                     print("Nothing was sent.")
                     return 0
-            progress = QUIET if plan.nothing else stderr_progress(self._context)
+            progress = stderr_progress(self._context)
             outcome = asyncio.run(run_export(self._context, opened, preview, progress=progress))
         # Nothing to send still records the export, which has nothing more to say.
         return outcome.code if plan.nothing else printed(outcome)

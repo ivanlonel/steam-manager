@@ -4,14 +4,15 @@
 
 import asyncio
 import threading
-from contextlib import ExitStack
-from datetime import UTC, date, datetime
+from contextlib import ExitStack, contextmanager, nullcontext
+from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Final, override
 
 import httpx2
 import pytest
 from sqlalchemy import event
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import OperationalError
 
 from steam_manager.actions.cloud import remove_copy, rename_copy
 from steam_manager.cloud.exporting import apply_export, apps_named, plan_export
@@ -29,8 +30,16 @@ from steam_manager.cloud.model import (
     Row,
 )
 from steam_manager.cloud.notion import MOST_ROWS, Notion
-from steam_manager.cloud.record import Record, Sent, read_record
+from steam_manager.cloud.record import (
+    Record,
+    Sent,
+    exported,
+    read_record,
+    recording,
+    start_record,
+)
 from steam_manager.cloud.wanted import ALWAYS, STORE_PAGE, Wanted, read_wanted
+from steam_manager.db.engine import BUSY
 from steam_manager.db.reports import reports
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.presets import GridPreset
@@ -45,7 +54,8 @@ from tests.steam_manager.cloud._notion import PAGE, FakeNotion, refusal
 from tests.steam_manager.cloud._recorder import Recorder
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
+    from contextlib import AbstractContextManager
     from pathlib import Path
 
     from steam_manager.cloud.exporting import ExportPlan, ExportReport
@@ -505,7 +515,12 @@ def opened_fixture(tmp_path: Path) -> Iterator[OpenProfile]:
 
 
 def export(
-    opened: OpenProfile, fake: FakeNotion, preset: GridPreset = TRACKED
+    opened: OpenProfile,
+    fake: FakeNotion,
+    preset: GridPreset = TRACKED,
+    *,
+    progress: Progress = QUIET,
+    saving: AbstractContextManager[object] = nullcontext(),  # noqa: B008  # it holds nothing
 ) -> tuple[ExportPlan, ExportReport]:
     """
     Export to the copy, as the command does once the user agreed.
@@ -513,6 +528,8 @@ def export(
     :param opened: The profile.
     :param fake: The Notion it exports to.
     :param preset: The copy's preset.
+    :param progress: What the run tells of its progress goes there.
+    :param saving: What the run holds as it saves the settings.
     :return: The plan, and what applying it did.
     """
 
@@ -526,7 +543,16 @@ def export(
         plan = plan_export(
             Notion, want, have, managed=copy.columns, record=record, known=want.rows
         )
-        report = await apply_export(opened, notion, COPY, plan, now=lambda: NOW, progress=QUIET)
+        report = await apply_export(
+            opened,
+            notion,
+            COPY,
+            plan,
+            copy=copy,
+            now=lambda: NOW,
+            progress=progress,
+            saving=saving,
+        )
         return plan, report
 
     return asyncio.run(run())
@@ -766,70 +792,207 @@ def test_a_failed_drop_stops_after_the_rows(opened: OpenProfile) -> None:
     assert "Empty" in record.names.lists
 
 
-@pytest.mark.parametrize(
+ENDED: Final = "the cloud copy Games was removed or exported again while the export ran"
+"""Why an export stops once its copy, or the copy's record, is no longer its own."""
+MEANWHILE: Final = pytest.mark.parametrize(
     ("method", "prefix"),
-    [("POST", "pages"), ("PATCH", "data_sources/")],
-    ids=["while the rows are written", "while the columns are dropped"],
+    [("POST", "databases"), ("POST", "pages"), ("PATCH", "data_sources/")],
+    ids=["as the database is made", "as the rows are written", "as the columns are dropped"],
 )
-@pytest.mark.parametrize("renamed", [False, True], ids=["removed", "renamed"])
-def test_an_export_whose_copy_was_removed_meanwhile_stops(
-    opened: OpenProfile, method: str, prefix: str, *, renamed: bool
-) -> None:
-    """A copy removed or renamed in another terminal ends the run, whose record goes with it."""
-    fake = FakeNotion()
-    context = fake_context(opened.folder.parent, fake, MemoryStore())
+"""When something else changes the copy: as Notion is asked that of its export."""
+
+
+def meanwhile(
+    opened: OpenProfile, fake: FakeNotion, method: str, prefix: str, change: Callable[[], object]
+) -> ExportReport:
+    """
+    Export to the copy while another terminal changes it, once, as Notion is asked something.
+
+    :param opened: The profile.
+    :param fake: The Notion, which gets a whole export first when it is a change of the columns.
+    :param method: The method of the request during which it changes.
+    :param prefix: How its path starts.
+    :param change: Changes the copy.
+    :return: What the export did.
+    """
     if method == "PATCH":
         export(opened, fake)
+    changed: list[object] = []
 
-    def removing(asked: str, path: str, _: object) -> None:
-        if (
-            asked == method
-            and path.startswith(prefix)
-            and COPY in read_settings(opened.folder).cloud_copies
-        ):
-            if renamed:
-                rename_copy(context, opened, COPY, "Library")
-            else:
-                remove_copy(context, opened, COPY)
+    def changing(asked: str, path: str, _: object) -> None:
+        if asked == method and path.startswith(prefix) and not changed:
+            changed.append(change())
 
-    fake.fail = removing
-    preset = TRACKED.model_copy(update={"columns": ("owned",)}) if method == "PATCH" else TRACKED
-    _, report = export(opened, fake, preset)
+    fake.fail = changing
+    _, report = export(opened, fake, OWNED if method == "PATCH" else TRACKED)
+    assert changed
+    return report
 
-    assert report.lines()[-1] == (
-        "The export stopped: the cloud copy Games was removed or renamed while the export ran."
-    )
+
+@MEANWHILE
+def test_an_export_whose_copy_was_removed_meanwhile_stops(
+    opened: OpenProfile, method: str, prefix: str
+) -> None:
+    """A copy removed in another terminal ends the run, which leaves no record behind."""
+    fake = FakeNotion()
+    context = fake_context(opened.folder.parent, fake, MemoryStore())
+
+    report = meanwhile(opened, fake, method, prefix, lambda: remove_copy(context, opened, COPY))
+
+    assert report.lines()[-1] == f"The export stopped: {ENDED}."
     with opened.engine.connect() as connection:
-        assert read_record(connection, COPY) is None
-        assert (read_record(connection, "Library") is not None) == renamed
+        assert not exported(connection)
+
+
+@MEANWHILE
+def test_an_export_follows_a_copy_renamed_meanwhile(
+    opened: OpenProfile, method: str, prefix: str
+) -> None:
+    """A copy renamed in another terminal is still the run's: all it sends is recorded."""
+    fake = FakeNotion()
+    context = fake_context(opened.folder.parent, fake, MemoryStore())
+
+    report = meanwhile(
+        opened, fake, method, prefix, lambda: rename_copy(context, opened, COPY, "Library")
+    )
+
+    assert report.complete
+    [(name, copy)] = read_settings(opened.folder).cloud_copies.items()
+    assert name == "Library"
+    assert list(fake.sources) == [copy.table]
+    assert ("price" in copy.columns) == (method != "PATCH")
+    with opened.engine.connect() as connection:
+        assert exported(connection) == {"Library": "2026-12-19 18:30:00"}
+        record = read_record(connection, "Library")
+    assert record is not None
+    assert record.apps == {620: Sent("playing", frozenset({"Co-op"}))}
+
+
+def test_a_copy_that_took_the_name_gets_none_of_the_rows(opened: OpenProfile) -> None:
+    """A run's rows go in its own copy's record, though another copy has the name it began with."""
+    statuses.give(opened.engine, "backlog", [UNFETCHED], TODAY)
+    fake = FakeNotion()
+    context = fake_context(opened.folder.parent, fake, MemoryStore())
+    other = CloudCopy(platform=Platform.NOTION, target=PAGE, preset="Tracked", table="2" * 32)
+
+    def swap() -> None:
+        rename_copy(context, opened, COPY, "Library")
+        keep_copy(opened.folder, COPY, other)
+        with opened.engine.begin() as connection:
+            start_record(connection, COPY, NAMES, NOW)
+
+    report = meanwhile(opened, fake, "POST", "pages", swap)
+
+    assert report.complete
+    assert read_settings(opened.folder).cloud_copies[COPY] == other
+    with opened.engine.connect() as connection:
+        ours, theirs = (read_record(connection, name) for name in ("Library", COPY))
+    assert ours is not None
+    assert theirs is not None
+    assert (set(ours.apps), set(theirs.apps)) == ({620, UNFETCHED}, set())
+
+
+def test_an_export_another_took_over_stops(opened: OpenProfile) -> None:
+    """Two runs that write one copy at once would send rows twice, so the earlier one gives way."""
+    fake = FakeNotion()
+
+    def exporting() -> None:
+        with opened.engine.begin() as connection:
+            start_record(connection, COPY, NAMES, NOW + timedelta(minutes=1))
+
+    report = meanwhile(opened, fake, "POST", "pages", exporting)
+
+    assert report.stopped == [ENDED]
+    with opened.engine.connect() as connection:
+        record = read_record(connection, COPY)
+    assert record is not None
+    assert (record.exported_at, record.apps) == ("2026-12-19 18:31:00", {})
+
+
+def test_a_copy_removed_as_its_export_ends_is_no_crash(opened: OpenProfile) -> None:
+    """Removed between the run's last two writes here, the copy is told gone all the same."""
+    fake = FakeNotion()
+    context = fake_context(opened.folder.parent, fake, MemoryStore())
+    export(opened, fake)
+    statuses.give(opened.engine, "played", [620], TODAY)
+
+    @contextmanager
+    def saving() -> Generator[None]:
+        yield
+        remove_copy(context, opened, COPY)
+
+    _, report = export(opened, fake, saving=saving())
+
+    assert report.lines() == ["Changed 1 row.", f"The export stopped: {ENDED}."]
+
+
+@pytest.mark.parametrize("stopped", [False, True], ids=["refused", "stopped"])
+def test_a_first_export_that_sent_nothing_isnt_recorded(
+    opened: OpenProfile, *, stopped: bool
+) -> None:
+    """A copy whose database never came is still one never exported, however its export ended."""
+    fake = FakeNotion()
+
+    def ending(*_: object) -> httpx2.Response:
+        if stopped:
+            raise asyncio.CancelledError
+        return refusal(400, "validation_error", "No.")
+
+    fake.fail = ending
+    if stopped:
+        with pytest.raises(asyncio.CancelledError):
+            export(opened, fake)
+    else:
+        assert export(opened, fake)[1].stopped == ["Notion refused it: No."]
+
+    with opened.engine.connect() as connection:
+        assert not exported(connection)
+
+
+def test_a_later_export_that_sent_nothing_keeps_the_record(opened: OpenProfile) -> None:
+    """Without the record, the next import would take all that the copy holds over what is here."""
+    fake = FakeNotion()
+    export(opened, fake, OWNED)
+    no = refusal(400, "validation_error", "No.")
+    fake.fail = lambda *asked: no if reshapes(*asked) else None
+
+    _, report = export(opened, fake)
+
+    assert report.stopped == ["Notion refused it: No."]
+    with opened.engine.connect() as connection:
+        record = read_record(connection, COPY)
+    assert record is not None
+    assert set(record.apps) == {620}
 
 
 def test_an_export_of_a_copy_already_gone_sends_nothing(opened: OpenProfile) -> None:
     """A copy removed just as its run begins has nowhere to be written."""
-    fake = FakeNotion()
-    plan = plan_export(Notion, wanted(row()), None, managed=(), record=None, known=KNOWN)
+    recorder = Recorder()
+    copy = read_settings(opened.folder).cloud_copies[COPY]
+    plan = plan_export(Recorder, wanted(row()), None, managed=(), record=None, known=KNOWN)
     keep_copy(opened.folder, COPY, None)
 
-    running = apply_export(opened, fake.notion(), COPY, plan, now=lambda: NOW, progress=QUIET)
-    report = asyncio.run(running)
-
-    assert report.stopped == ["the cloud copy Games was removed or renamed while the export ran"]
-    assert not fake.asked
-
-
-def test_an_integrity_error_beside_a_kept_record_is_raised(opened: OpenProfile) -> None:
-    """Only a record that is gone tells of a removal: any other refusal by the database is told."""
-    with opened.engine.begin() as connection:
-        connection.exec_driver_sql(
-            "CREATE TRIGGER refusing BEFORE INSERT ON cloud_export_app "
-            "BEGIN SELECT RAISE(ABORT, 'no app is taken'); END"
+    with pytest.raises(CloudError, match="was changed, exported or imported since the preview"):
+        asyncio.run(
+            apply_export(opened, recorder, COPY, plan, copy=copy, now=lambda: NOW, progress=QUIET)
         )
 
-    with pytest.raises(IntegrityError, match="no app is taken"):
-        export(opened, FakeNotion())
+    assert not recorder.calls
 
-    with opened.engine.connect() as connection:
-        assert read_record(connection, COPY) is not None
+
+def test_only_a_busy_database_ends_an_export_with_its_summary(opened: OpenProfile) -> None:
+    """Any other error of the database is a bug to tell, never taken for a load that lasts."""
+    fake = FakeNotion()
+
+    def breaking(method: str, path: str, _: object) -> None:
+        if (method, path) == ("POST", "pages"):
+            with opened.engine.begin() as connection:
+                connection.exec_driver_sql("DROP TABLE cloud_export_app")
+
+    fake.fail = breaking
+
+    with pytest.raises(OperationalError, match="no such table"):
+        export(opened, fake)
 
 
 OWNED: Final = TRACKED.model_copy(update={"columns": ("owned",)})
@@ -847,38 +1010,66 @@ def test_an_export_waits_for_a_load_to_end(opened: OpenProfile) -> None:
                 loads.enter_context(write_locked(opened.folder / DATABASE_FILE, seconds=0.2))
 
         fake.fail = loading
-        done = [export(opened, fake, preset)[1] for preset in (TRACKED, OWNED)]
+        progress = _progress.Recorder()
+        done = [export(opened, fake, preset, progress=progress)[1] for preset in (TRACKED, OWNED)]
 
     assert [report.complete for report in done] == [True, True]
+    assert "begin waiting for the database: None" in progress.events
     with opened.engine.connect() as connection:
         record = read_record(connection, COPY)
     assert record is not None
     assert set(record.apps) == {620}
 
 
-def test_a_wait_for_a_load_keeps_no_page_from_the_settings(opened: OpenProfile) -> None:
-    """An export whose copy is gone waits to drop its record, without the settings' lock."""
+def test_an_export_shows_its_wait_for_a_load(opened: OpenProfile) -> None:
+    """A run a load holds up says so, though it has nothing to send and shows nothing else."""
     impatient(opened.engine)
+    fake = FakeNotion()
+    export(opened, fake)
+    free, held_up = _progress.Recorder(), _progress.Recorder()
+
+    export(opened, fake, progress=free)
+    with write_locked(opened.folder / DATABASE_FILE, seconds=0.3):
+        export(opened, fake, progress=held_up)
+
+    assert not free.events
+    assert held_up.events == ["begin waiting for the database: None", "end"]
+
+
+def test_an_export_that_waited_too_long_tells_what_it_sent(
+    opened: OpenProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A load that outlasts the wait ends the run, whose summary still counts the rows it sent."""
+    impatient(opened.engine)
+    monkeypatch.setattr("steam_manager.cloud.exporting.recording", partial(recording, seconds=0))
+    fake = FakeNotion()
+    with ExitStack() as loads:
+
+        def loading(method: str, path: str, _: object) -> None:
+            if (method, path) == ("POST", "pages"):
+                loads.enter_context(write_locked(opened.folder / DATABASE_FILE))
+
+        fake.fail = loading
+        _, report = export(opened, fake)
+
+    assert report.lines() == [
+        "Added 1 row.",
+        f"The export stopped: {BUSY}.",
+        "Export again to send the rest.",
+    ]
+
+
+def test_a_wait_for_a_load_keeps_no_page_from_the_settings(opened: OpenProfile) -> None:
+    """An export asks the database nothing, which can wait, while it holds the settings' lock."""
     saving = threading.Lock()
     under_it: list[bool] = []
     event.listen(
         opened.engine, "before_cursor_execute", lambda *_: under_it.append(saving.locked())
     )
-    fake = FakeNotion()
-    plan = plan_export(Notion, wanted(row()), None, managed=(), record=None, known=KNOWN)
-    with ExitStack() as loads:
 
-        def removing(*_: object) -> None:
-            keep_copy(opened.folder, COPY, None)
-            loads.enter_context(write_locked(opened.folder / DATABASE_FILE, seconds=0.2))
+    _, report = export(opened, FakeNotion(), saving=saving)
 
-        fake.fail = removing
-        running = apply_export(
-            opened, fake.notion(), COPY, plan, now=lambda: NOW, progress=QUIET, saving=saving
-        )
-        report = asyncio.run(running)
-
-    assert report.stopped == ["the cloud copy Games was removed or renamed while the export ran"]
+    assert report.complete
     assert under_it
     assert not any(under_it)
 
@@ -912,6 +1103,18 @@ def test_a_reshape_whose_answer_is_lost_keeps_the_columns_it_added(opened: OpenP
     assert done.complete
 
 
+def test_a_reshape_that_adds_no_column_isnt_looked_into(opened: OpenProfile) -> None:
+    """When only a name was offered there is no column to look for, and the platform is down."""
+    fake = FakeNotion()
+    export(opened, fake)
+    custom_lists.create(opened.engine, "Couch")
+    fake.lose = reshapes
+    _, report = export(opened, fake)
+
+    assert len(report.stopped) == 1
+    assert fake.asked[-1][0] == "PATCH"
+
+
 def test_a_reshape_that_never_arrived_keeps_no_column(opened: OpenProfile) -> None:
     """Columns that weren't added are for the next export to add, not ones the user deleted."""
     fake = FakeNotion()
@@ -931,16 +1134,24 @@ def test_a_reshape_that_never_arrived_keeps_no_column(opened: OpenProfile) -> No
     assert done.complete
 
 
-def test_a_reshape_cut_off_with_the_network_tells_its_own_error(opened: OpenProfile) -> None:
+@pytest.mark.parametrize(
+    "after",
+    [503, refusal(404, "object_not_found", "No.")],
+    ids=["down", "no longer shared"],
+)
+def test_a_reshape_cut_off_with_the_network_tells_its_own_error(
+    opened: OpenProfile, after: int | httpx2.Response
+) -> None:
     """When the columns can't be read either, the run stops with the first of the two errors."""
     fake = FakeNotion()
     export(opened, fake, OWNED)
     cut: list[bool] = []
 
-    def cutting(method: str, path: str, body: object) -> int | None:
+    def cutting(method: str, path: str, body: object) -> int | httpx2.Response | None:
         if reshapes(method, path, body):
             cut.append(True)
-        return 503 if cut else None
+            return 503
+        return after if cut else None
 
     fake.fail = cutting
     _, report = export(opened, fake)
@@ -966,14 +1177,13 @@ def recorded_export(
     :param progress: What the run tells of its progress goes there.
     :return: The plan, and what the run did.
     """
+    copy = read_settings(opened.folder).cloud_copies[COPY]
     if have is not None:
-        copy = CloudCopy(
-            platform=Platform.NOTION, target=PAGE, preset="Tracked", table="table", columns=MANAGED
-        )
+        copy = copy.model_copy(update={"table": "table", "columns": MANAGED})
         keep_copy(opened.folder, COPY, copy)
     plan = plan_export(Recorder, want, have, managed=MANAGED, record=None, known=KNOWN)
     report = asyncio.run(
-        apply_export(opened, recorder, COPY, plan, now=lambda: NOW, progress=progress)
+        apply_export(opened, recorder, COPY, plan, copy=copy, now=lambda: NOW, progress=progress)
     )
     return plan, report
 
@@ -987,6 +1197,16 @@ def test_rows_go_in_batches_of_the_adapters_size(opened: OpenProfile) -> None:
     assert plan.writes == 4
     assert recorder.calls == [("add", [1, 2]), ("add", [3, 4]), ("add", [5])]
     assert report.done["added"] == 5
+
+
+def test_rows_as_they_should_be_are_recorded_too(opened: OpenProfile) -> None:
+    """A row a stopped export sent and left out of the record is in it once the next one ran."""
+    recorded_export(opened, Recorder(), wanted(row(1), row(2)), held(holding(row(1))))
+
+    with opened.engine.connect() as connection:
+        record = read_record(connection, COPY)
+    assert record is not None
+    assert set(record.apps) == {1, 2}
 
 
 def test_a_refused_batch_fails_each_of_its_rows(opened: OpenProfile) -> None:
@@ -1056,13 +1276,16 @@ class Holding(Recorder):  # pylint: disable=abstract-method  # it reads nothing,
 def test_a_stopped_export_keeps_what_was_sent(opened: OpenProfile) -> None:
     """A run stopped halfway recorded each request answered, so the next sends only the rest."""
     want = wanted(*map(row, range(1, 6)))
+    copy = read_settings(opened.folder).cloud_copies[COPY]
     plan = plan_export(Recorder, want, None, managed=(), record=None, known=KNOWN)
 
     async def stop_halfway() -> None:
         platform = Holding()
         async with asyncio.timeout(10):
             run = asyncio.create_task(
-                apply_export(opened, platform, COPY, plan, now=lambda: NOW, progress=QUIET)
+                apply_export(
+                    opened, platform, COPY, plan, copy=copy, now=lambda: NOW, progress=QUIET
+                )
             )
             await platform.reached.wait()
             run.cancel()

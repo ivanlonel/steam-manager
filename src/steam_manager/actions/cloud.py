@@ -82,12 +82,10 @@ class ExportPreview:
     """The copy's name, as the settings spell it."""
     copy: CloudCopy
     """The copy."""
-    record: Record | None
-    """Its export record, or ``None`` when nothing was exported to it."""
     read_at: datetime
     """When the copy began to be read, in UTC."""
     plan: ExportPlan
-    """What the export changes, for the user to agree to."""
+    """What the export changes, for the user to agree to, and the export record it read."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,7 +416,7 @@ async def preview_export(  # pylint: disable=too-many-locals  # each part the pl
     named -= tracked
     known = tracked | (named - set(unknown_apps(profile.engine, named)))
     plan = plan_export(cloud, wanted, held, managed=copy.columns, record=record, known=known)
-    return ExportPreview(spelled, copy, record, read_at, plan)
+    return ExportPreview(spelled, copy, read_at, plan)
 
 
 async def run_export(
@@ -437,23 +435,20 @@ async def run_export(
         preview is older than :data:`FRESH`, or nothing is kept to reach its platform.
     """
     settings = read_settings(profile.folder)
-    spelled, copy = find_copy(settings, preview.name)
-    message = ""
-    if (copy, _recorded(profile, spelled)) != (preview.copy, preview.record):
-        message = f"the cloud copy {spelled} was changed, exported or imported since the preview"
-    elif context.now() - preview.read_at > FRESH:
+    spelled, _ = find_copy(settings, preview.name)
+    if context.now() - preview.read_at > FRESH:
         message = (
             f"the preview of the cloud copy {spelled} is more than "
             f"{FRESH // timedelta(minutes=1)} minutes old, and the copy may have been edited since"
         )
-    if message:
         raise CloudError(message, advice="export again")
-    async with _cloud(context, settings.steamid, copy.platform) as adapter:
+    async with _cloud(context, settings.steamid, preview.copy.platform) as adapter:
         report = await apply_export(
             profile,
             adapter,
             spelled,
             preview.plan,
+            copy=preview.copy,
             now=context.now,
             progress=progress,
             saving=context.saving,
