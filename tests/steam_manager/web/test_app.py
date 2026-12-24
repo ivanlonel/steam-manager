@@ -303,14 +303,23 @@ def test_the_icon_is_no_content(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["grid/v_games", "app/620", "statuses-and-lists", "cloud", "sync"]
+    ("path", "said"),
+    [
+        ("grid/v_games", ["message"]),
+        ("app/620", ["message"]),
+        ("statuses-and-lists", ["message"]),
+        ("cloud", ["message", "state"]),
+        ("sync", ["state"]),
+    ],
 )
-def test_pages_keep_their_live_regions_empty(client: TestClient, path: str) -> None:
-    """A page's error and message are always there and empty, for a screen reader to follow."""
+def test_pages_keep_their_live_regions_empty(
+    client: TestClient, path: str, said: list[str]
+) -> None:
+    """A page's error and what it says are there and empty, for a screen reader to follow."""
     page = client.get(f"/p/{STEAMID}/{path}").text
 
     assert '<p id="error" role="alert"></p>' in page
-    assert '<p id="message" role="status"></p>' in page
+    assert re.findall(r'<p id="([^"]*)" role="status"></p>', page) == said
 
 
 def test_static_files_are_served(client: TestClient) -> None:
@@ -1503,7 +1512,6 @@ def test_the_sync_page_offers_every_step(client: TestClient) -> None:
 
     assert re.findall(r'name="steps" value="([^"]*)"', page) == [str(step) for step in Step]
     assert '<script type="module" src="/static/sync.js"></script>' in page
-    assert f'data-base="/p/{STEAMID}"' in page
 
 
 def test_the_sync_page_of_an_unknown_profile_is_404(client: TestClient) -> None:

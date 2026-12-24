@@ -5,11 +5,12 @@
 <header>
   {% with current = "cloud" %}{% include "nav.html" %}{% endwith %}
 </header>
-<main class="sets">
+<main class="sets" data-run="{{ base }}/cloud" data-idle="Nothing is running." data-named="An export or an import" data-fresh>
   <h1>Cloud copies</h1>
   <p>A cloud copy keeps your tracking statuses and custom lists in Notion or Google Sheets, beside the apps and columns a preset of the games picks. What reaches it, a Notion token or a Google service account's key, is on the <a href="{{ base }}/profile">Profile page</a>.</p>
   <p id="error" role="alert"></p>
   <p id="message" role="status"></p>
+  {% with asks = true, hidden = not ran %}{% include "run.html" %}{% endwith %}
   <section id="copies">
     <h2>Copies</h2>
     {% if copies %}
@@ -17,6 +18,14 @@
       {% for copy in copies %}
       <li>
         <span class="name">{{ copy.name }}</span> <span class="count">in {{ copy.cloud.title }}, {% if copy.exported %}last exported {{ copy.exported }} UTC{% else %}never exported{% endif %}</span>
+        <form data-post="{{ base }}/cloud/export">
+          <input type="hidden" name="name" value="{{ copy.name }}">
+          <button type="submit" aria-label="Export to {{ copy.name }}" data-key="run" data-start>Export</button>
+        </form>
+        <form data-post="{{ base }}/cloud/import">
+          <input type="hidden" name="name" value="{{ copy.name }}">
+          <button type="submit" aria-label="Import from {{ copy.name }}" data-key="run" data-start>Import</button>
+        </form>
         <form data-post="{{ base }}/cloud/rename">
           <input type="hidden" name="name" value="{{ copy.name }}">
           <input name="new" aria-label="New name for {{ copy.name }}" required autocomplete="off" spellcheck="false">
@@ -59,4 +68,5 @@
   </section>
 </main>
 <script type="module" src="/static/forms.js"></script>
+<script type="module" src="/static/run.js"></script>
 {% endblock %}

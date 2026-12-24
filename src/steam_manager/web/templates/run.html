@@ -1,0 +1,23 @@
+{# A page's run, which run.js shows. asks: a preview waits here for its answer. hidden: nothing ran.
+What starts a run has the section's data-key, so that forms.js brings the focus, and the eye, here. #}
+<section id="run" aria-labelledby="run-title" data-key="run" tabindex="-1"{% if hidden %} hidden{% endif %}>
+  <h2 id="run-title">The last run</h2>
+  <p id="state" role="status"></p>
+  {% if asks %}
+  <div id="asks" hidden>
+    <form data-post="{{ base }}/cloud/go">
+      <input type="hidden" name="number">
+      <button type="submit" data-key="run" data-start>Go ahead</button>
+    </form>
+    <form data-post="{{ base }}/cloud/cancel">
+      <input type="hidden" name="number">
+      <button type="submit">Cancel</button>
+    </form>
+  </div>
+  {% endif %}
+  <button id="stop" type="button" disabled>Stop</button>
+  <ul id="parts"></ul>
+  <pre id="summary"></pre>
+  <p id="profile-link" hidden><a href="{{ base }}/profile">Sign-in, keys and settings are on the Profile page.</a></p>
+  <pre id="notes"></pre>
+</section>

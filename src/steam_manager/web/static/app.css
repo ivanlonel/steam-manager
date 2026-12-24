@@ -270,18 +270,26 @@ h1 {
   margin: 0;
 }
 
-.sync #parts {
+#asks form {
+  display: inline-block;
+}
+
+#parts {
   padding: 0;
   list-style: none;
 }
 
-.sync #parts li {
+#parts li {
   display: grid;
   grid-template-columns: 14rem 16rem auto;
   gap: 0.5rem;
   align-items: center;
 }
 
-.sync pre {
+#run {
+  outline-offset: 0.25rem;
+}
+
+#run pre {
   white-space: pre-wrap;
 }
