@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import OperationalError
 
 from steam_manager.cloud.model import (
     LISTS,
@@ -41,6 +41,7 @@ from steam_manager.cloud.model import (
 from steam_manager.cloud.record import (
     Sent,
     drop_record,
+    exported,
     finish_record,
     read_record,
     record_apps,
@@ -48,18 +49,29 @@ from steam_manager.cloud.record import (
     start_record,
 )
 from steam_manager.cloud.wanted import STORE_PAGE
-from steam_manager.organize.common import NOT_FETCHED
+from steam_manager.db.engine import BUSY, is_busy
+from steam_manager.organize.common import NOT_FETCHED, writing
 from steam_manager.steam.store import NotAnAppError, appid_from
-from steam_manager.sync import showing
+from steam_manager.sync import QUIET, showing
 from steam_manager.transport import FetchError, RequestFailedError
 
 # Lazy: the profiles read cloud.model, so a plain import would go round in a circle.
 lazy from steam_manager.profiles import keep_copy, read_settings
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
+    from collections.abc import (
+        AsyncGenerator,
+        Awaitable,
+        Callable,
+        Collection,
+        Iterable,
+        Mapping,
+        Sequence,
+    )
     from contextlib import AbstractContextManager
     from datetime import datetime
+
+    from sqlalchemy import Connection
 
     from steam_manager.cloud.model import Adapter, CloudCopy, Held, HeldRow, Value
     from steam_manager.cloud.record import Record
@@ -93,7 +105,7 @@ _UNLOCKED: Final = contextlib.nullcontext()
 
 
 class _GoneError(CloudError):
-    """The cloud copy was removed or renamed while its export ran: there is none to go on with."""
+    """The cloud copy was removed, or exported again, while its export ran, which can't go on."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,6 +220,8 @@ class ExportPlan:  # pylint: disable=too-many-instance-attributes  # a field per
     """Each name it drops that was made in the cloud, such as ``the status wish``."""
     missing: list[str] = field(default_factory=list)
     """The columns the preset names and the report lacks."""
+    record: Record | None = None
+    """The export record the plan read, which the export checks is still the same."""
 
     @property
     def unchanged(self) -> int:
@@ -633,7 +647,7 @@ def _compare(
 
 
 def _offered(
-    cloud: type[Adapter], held: Names, wanted: Names, exported: Names
+    cloud: type[Adapter], held: Names, wanted: Names, recorded: Names
 ) -> tuple[Names, list[str]]:
     """
     Work out the names to offer while the rows are written, and those made in the cloud.
@@ -641,11 +655,11 @@ def _offered(
     :param cloud: The platform the copy is on.
     :param held: What the copy offers.
     :param wanted: What it should offer.
-    :param exported: What the last export sent.
+    :param recorded: What the last export sent.
     :return: The wanted names, then those to drop once every row is written; and how the preview
         names those to drop that no export sent.
     """
-    wants, sent = ([set(each) for each in _folded(cloud, names)] for names in (wanted, exported))
+    wants, sent = ([set(each) for each in _folded(cloud, names)] for names in (wanted, recorded))
     gone = [
         [name for name in there if _fold(cloud, name) not in want]
         for there, want in zip(held, wants, strict=True)
@@ -702,7 +716,13 @@ def plan_export(  # pylint: disable=too-many-locals  # each part of the plan, as
         if kind is CellKind.NAMES and most is not None
     )
     plan = partial(
-        ExportPlan, cloud, wanted.columns, wanted.names, cut=cut, missing=list(wanted.missing)
+        ExportPlan,
+        cloud,
+        wanted.columns,
+        wanted.names,
+        cut=cut,
+        missing=list(wanted.missing),
+        record=record,
     )
     if held is None:
         return plan(creating=True, offered=wanted.names, adding=list(rows.values()))
@@ -801,65 +821,126 @@ def _stop(report: ExportReport, error: Exception) -> None:
         report.advice = error.advice
 
 
-async def _copy(profile: ProfileFiles, name: str) -> CloudCopy:
-    """
-    Read a cloud copy from the settings again, as the user may have changed them meanwhile.
+class _Run:
+    """An export under way, which knows its copy by the export record that it began."""
 
-    :param profile: The profile.
-    :param name: The copy's name, as the settings spell it.
-    :return: The copy.
-    :raise CloudError: When it was removed or renamed meanwhile, as in another terminal; its record
-        goes too.
-    """
-    copy = read_settings(profile.folder).cloud_copies.get(name)
-    if copy is None:
-        raise await _removed(profile, name)
-    return copy
+    def __init__(
+        self,
+        profile: ProfileFiles,
+        name: str,
+        *,
+        progress: Progress,
+        saving: AbstractContextManager[object],
+    ) -> None:
+        """
+        Hold what the steps of the run share.
+
+        :param profile: The profile.
+        :param name: The copy's name, as the settings spell it.
+        :param progress: Shows each wait for the database.
+        :param saving: Held while the settings are read and saved.
+        """
+        self._profile = profile
+        self._progress = progress
+        self._saving = saving
+        self._began = ""
+        self.name = name
+        """The copy's name, which another terminal can change while the run goes on."""
+        self.table = ""
+        """The id of what holds the copy's rows; empty until a first export creates it."""
+
+    async def begin(self, plan: ExportPlan, copy: CloudCopy, now: datetime) -> None:
+        """
+        Start the run's record, if the copy and its record still are what the preview read.
+
+        Both are compared under the write lock, so of two runs that agree only the first goes on.
+
+        :param plan: The plan, with the record it read.
+        :param copy: The copy, as the plan read it in the settings.
+        :param now: The time, in UTC.
+        :raise CloudError: When either changed: nothing was sent.
+        """
+        async with recording(self._profile.engine, progress=self._progress) as connection:
+            there = read_settings(self._profile.folder).cloud_copies.get(self.name)
+            if (there, read_record(connection, self.name)) != (copy, plan.record):
+                message = (
+                    f"the cloud copy {self.name} was changed, exported or imported since the "
+                    "preview"
+                )
+                raise CloudError(message, advice="export again")
+            start_record(connection, self.name, plan.names, now)
+            record_apps(connection, self.name, plan.kept)
+            self._began = exported(connection)[self.name]
+        self.table = copy.table
+
+    def _find(self, began: Mapping[str, str]) -> CloudCopy:
+        """
+        Find the run's copy in the settings, by the name it has now.
+
+        :param began: When the last export to each copy began, as the export record says.
+        :return: The copy.
+        :raise CloudError: When it was removed, or another export of it began.
+        """
+        copies = read_settings(self._profile.folder).cloud_copies
+        mine = [
+            name
+            for name, copy in copies.items()
+            # The table tells it from another copy whose export began in the same second.
+            if copy.table == self.table and began.get(name) == self._began
+        ]
+        if not mine:
+            message = (
+                f"the cloud copy {self.name} was removed or exported again while the export ran"
+            )
+            raise _GoneError(message)
+        if self.name not in mine:
+            self.name = mine[0]
+        return copies[self.name]
+
+    @contextlib.asynccontextmanager
+    async def recording(self) -> AsyncGenerator[Connection]:
+        """
+        Change the run's record in one transaction, sure that the copy is still the run's.
+
+        :yield: The connection, inside the transaction, :attr:`name` being the copy's name now: a
+            rename or a removal waits for the transaction to end.
+        :raise CloudError: When the copy was removed, or another export of it began.
+        :raise sqlalchemy.exc.OperationalError: When another program writes for too long.
+        """
+        async with recording(self._profile.engine, progress=self._progress) as connection:
+            self._find(exported(connection))
+            yield connection
+
+    def keep(self, **changed: Any) -> None:  # noqa: ANN401  # its fields
+        r"""
+        Change the copy in the settings, read again, as the user may have changed others meanwhile.
+
+        :param \*\*changed: The fields that change.
+        :raise CloudError: When the copy was removed, or another export of it began.
+        """
+        with self._profile.engine.connect() as connection:
+            began = exported(connection)
+        with self._saving:
+            copy = self._find(began)
+            if (changing := copy.model_copy(update=changed)) != copy:
+                keep_copy(self._profile.folder, self.name, changing)
+        self.table = changed.get("table", self.table)
+
+    def forget(self) -> None:
+        """
+        Drop the record of a first export that sent nothing: nothing was exported to its copy.
+
+        A record the database's other writer keeps from going stays, as it does after a crash.
+        """
+        with (
+            contextlib.suppress(OperationalError, _GoneError),
+            writing(self._profile.engine) as connection,
+        ):
+            self._find(exported(connection))
+            drop_record(connection, self.name)
 
 
-async def _removed(profile: ProfileFiles, name: str) -> CloudError:
-    """
-    Forget the record of a cloud copy removed or renamed while its export ran.
-
-    :param profile: The profile.
-    :param name: The copy's name.
-    :return: The error that says so.
-    """
-    async with recording(profile.engine) as connection:
-        drop_record(connection, name)
-    return _GoneError(f"the cloud copy {name} was removed or renamed while the export ran")
-
-
-async def _keep(
-    profile: ProfileFiles,
-    name: str,
-    saving: AbstractContextManager[object],
-    **changed: Any,  # noqa: ANN401  # its fields
-) -> None:
-    r"""
-    Change a cloud copy in the settings, read again, as the user may have changed others meanwhile.
-
-    :param profile: The profile.
-    :param name: The copy's name, as the settings spell it.
-    :param saving: Held while the settings are read and saved.
-    :param \*\*changed: The fields that change.
-    :raise CloudError: When it was removed or renamed meanwhile.
-    """
-    with saving:
-        copy = read_settings(profile.folder).cloud_copies.get(name)
-        if copy is not None and (changing := copy.model_copy(update=changed)) != copy:
-            keep_copy(profile.folder, name, changing)
-    if copy is None:
-        raise await _removed(profile, name)
-
-
-async def _shape(
-    profile: ProfileFiles,
-    cloud: Adapter,
-    name: str,
-    plan: ExportPlan,
-    saving: AbstractContextManager[object],
-) -> str:
+async def _shape(run: _Run, cloud: Adapter, plan: ExportPlan, copy: CloudCopy) -> None:
     """
     Create what holds a copy's rows, or give it the columns and names its rows need.
 
@@ -867,58 +948,45 @@ async def _shape(
     cut off afterwards goes on in the same place, and doesn't take a column it added for the
     user's. When the answer to a change of the columns is lost, the copy tells which were added.
 
-    :param profile: The profile.
+    :param run: The run.
     :param cloud: The platform.
-    :param name: The copy's name.
     :param plan: The plan.
-    :param saving: Held while the settings are read and saved.
-    :return: The id of what holds the rows.
-    :raise CloudError: When the platform refuses, or the copy was removed or renamed meanwhile.
+    :param copy: The copy, as the run began.
+    :raise CloudError: When the platform refuses, or the copy was removed or exported again.
     :raise steam_manager.transport.FetchError: When a request failed.
     """
-    copy = await _copy(profile, name)
     if plan.creating:
-        table = await cloud.create(copy.target, name, plan.columns, plan.names)
-        columns = tuple(column.name for column in plan.columns)
-        await _keep(profile, name, saving, table=table, columns=columns)
-        return table
-    if plan.reshaping:
+        table = await cloud.create(copy.target, run.name, plan.columns, plan.names)
+        run.keep(table=table, columns=tuple(column.name for column in plan.columns))
+    elif plan.reshaping:
         added = [column.name for column in plan.add_columns]
         try:
             await cloud.shape(copy.table, add=plan.add_columns, names=plan.offered)
         except FetchError:
             there: Collection[str] = ()
-            with contextlib.suppress(CloudError, FetchError):
-                there = (await cloud.schema(copy.table)).columns
-            kept = [column for column in added if column in there]
-            await _keep(profile, name, saving, columns=(*copy.columns, *kept))
+            if added:
+                with contextlib.suppress(CloudError, FetchError):
+                    there = (await cloud.schema(copy.table)).columns
+            run.keep(columns=(*copy.columns, *(column for column in added if column in there)))
             raise
-        await _keep(profile, name, saving, columns=(*copy.columns, *added))
-    return copy.table
+        run.keep(columns=(*copy.columns, *added))
 
 
 async def _write_rows(
-    profile: ProfileFiles,
-    cloud: Adapter,
-    name: str,
-    table: str,
-    *,
-    plan: ExportPlan,
-    report: ExportReport,
-    part: Part,
+    run: _Run, cloud: Adapter, plan: ExportPlan, *, report: ExportReport, part: Part
 ) -> bool:
     """
     Change, remove and add the rows, in that order and in batches, recording each batch taken.
 
-    :param profile: The profile.
+    :param run: The run.
     :param cloud: The platform.
-    :param name: The copy's name.
-    :param table: The id of what holds the rows.
     :param plan: The plan.
     :param report: The report, which gains each row's outcome.
     :param part: The run's part, advanced by each request.
     :return: Whether every row was written.
-    :raise IntegrityError: When the database refuses a row of a record that is there.
+    :raise CloudError: When the platform refuses what every request would get, or the copy was
+        removed or exported again.
+    :raise steam_manager.transport.FetchError: When the platform stopped answering.
     """
     sends: list[tuple[str, list[str], Callable[[], Awaitable[None]], dict[int, Sent]]] = [
         (
@@ -926,7 +994,7 @@ async def _write_rows(
             [each.shown for each in chunk],
             partial(
                 cloud.change_rows,
-                table,
+                run.table,
                 [Change(each.key, each.values, each.cover) for each in chunk],
                 plan.columns,
             ),
@@ -939,7 +1007,7 @@ async def _write_rows(
         (
             "removed",
             [each.shown for each in chunk],
-            partial(cloud.remove_rows, table, [each.key for each in chunk]),
+            partial(cloud.remove_rows, run.table, [each.key for each in chunk]),
             {},
         )
         for chunk in itertools.batched(reversed(plan.removing), plan.cloud.batch, strict=False)
@@ -948,7 +1016,7 @@ async def _write_rows(
         (
             "added",
             [_app(row.appid, row.values["name"]) for row in chunk],
-            partial(cloud.add_rows, table, chunk, plan.columns),
+            partial(cloud.add_rows, run.table, chunk, plan.columns),
             {row.appid: _sent(row.values) for row in chunk},
         )
         for chunk in itertools.batched(plan.adding, plan.cloud.batch, strict=False)
@@ -967,22 +1035,12 @@ async def _write_rows(
                 )
                 return False
             continue
-        except (CloudError, FetchError) as error:
-            _stop(report, error)
-            return False
         finally:
             part.advance(1)
         in_a_row = 0
         report.done[verb] += len(shown)
-        try:
-            async with recording(profile.engine) as connection:
-                record_apps(connection, name, sent)
-        except IntegrityError:
-            with profile.engine.connect() as connection:
-                if read_record(connection, name) is not None:
-                    raise
-            _stop(report, await _removed(profile, name))
-            return False
+        async with run.recording() as connection:
+            record_apps(connection, run.name, sent)
     return not report.failed
 
 
@@ -992,6 +1050,7 @@ async def apply_export(
     name: str,
     plan: ExportPlan,
     *,
+    copy: CloudCopy,
     now: Callable[[], datetime],
     progress: Progress,
     saving: AbstractContextManager[object] = _UNLOCKED,
@@ -1001,48 +1060,53 @@ async def apply_export(
 
     A request the platform refuses, or that fails, fails its rows and doesn't stop the others; ten
     in a row do, as do a refusal that every request would get, such as the token's or the block
-    limit's, and a host that stopped answering. What is no longer wanted is dropped only when every
-    row was written.
+    limit's, a host that stopped answering, and a program that writes the database for too long.
+    What is no longer wanted is dropped only when every row was written. A copy renamed meanwhile,
+    as in another terminal, is still the export's; one removed or exported again ends it.
 
     :param profile: The profile.
     :param cloud: The platform, asked with the user's credentials.
     :param name: The copy's name, as the settings spell it.
     :param plan: The plan the user agreed to.
+    :param copy: The copy, as the plan read it in the settings.
     :param now: Tells the time, in UTC.
-    :param progress: Shows the run as a part named ``export``.
+    :param progress: Shows the run as a part named ``export``, unless there is nothing to send, and
+        each wait for the database.
     :param saving: Held while the settings are read and saved, and never while the platform is
         asked.
     :return: What it did.
+    :raise CloudError: When the copy was changed, exported or imported since the plan read it.
     :raise steam_manager.profiles.SettingsError: When the settings can't be read or saved.
     """
     report = ExportReport(plan.unchanged, plan.cut, plan.cloud.most_names)
-    started = now()
-    with showing(progress, "export", plan.writes) as part:
+    run = _Run(profile, name, progress=progress, saving=saving)
+    await run.begin(plan, copy, now())
+    with showing(QUIET if plan.nothing else progress, "export", plan.writes) as part:
         try:
-            table = await _shape(profile, cloud, name, plan, saving)
-        except (CloudError, FetchError) as error:
-            _stop(report, error)
-            return report
-        part.advance(plan.creating or plan.reshaping)
-        async with recording(profile.engine) as connection:
-            start_record(connection, name, plan.names, started)
-            record_apps(connection, name, plan.kept)
-        if not await _write_rows(profile, cloud, name, table, plan=plan, report=report, part=part):
-            return report
-        try:
+            try:
+                await _shape(run, cloud, plan, copy)
+            except BaseException:  # a stop included
+                if plan.record is None:
+                    run.forget()
+                raise
+            part.advance(plan.creating or plan.reshaping)
+            if not await _write_rows(run, cloud, plan, report=report, part=part):
+                return report
             if plan.dropping:
-                await cloud.shape(table, drop=plan.drop_columns, names=plan.names)
+                await cloud.shape(run.table, drop=plan.drop_columns, names=plan.names)
                 part.advance(1)
-            columns = tuple(column.name for column in plan.columns)
-            await _keep(profile, name, saving, columns=columns)
+            run.keep(columns=tuple(column.name for column in plan.columns))
+            appids = [
+                *plan.kept,
+                *(each.appid for each in plan.changing),
+                *(row.appid for row in plan.adding),
+            ]
+            async with run.recording() as connection:
+                finish_record(connection, run.name, plan.names, appids)
         except (CloudError, FetchError) as error:
             _stop(report, error)
-            return report
-        appids = [
-            *plan.kept,
-            *(each.appid for each in plan.changing),
-            *(row.appid for row in plan.adding),
-        ]
-        async with recording(profile.engine) as connection:
-            finish_record(connection, name, plan.names, appids)
+        except OperationalError as error:
+            if not is_busy(error):
+                raise
+            report.stopped.append(BUSY)
     return report

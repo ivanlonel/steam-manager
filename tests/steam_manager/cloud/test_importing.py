@@ -653,15 +653,16 @@ def test_an_import_into_a_new_profile_restores_everything(tmp_path: Path) -> Non
         statuses.give(old.engine, "backlog", [999_990], TODAY)
         custom_lists.add(old.engine, "Co-op", [620, 999_990], create=True)
         custom_lists.create(old.engine, "Empty")
-        keep_copy(
-            old.folder, "Games", CloudCopy(platform=Platform.NOTION, target=PAGE, preset="All")
-        )
+        copy = CloudCopy(platform=Platform.NOTION, target=PAGE, preset="All")
+        keep_copy(old.folder, "Games", copy)
         report = reports(home_country=read_settings(old.folder).home_country)[GAMES]
         wanted = read_wanted(old.engine, report, everything, most=MOST_ROWS)
         plan = plan_export(Notion, wanted, None, managed=(), record=None, known=set())
         fake = FakeNotion()
         asyncio.run(
-            apply_export(old, fake.notion(), "Games", plan, now=lambda: NOW, progress=QUIET)
+            apply_export(
+                old, fake.notion(), "Games", plan, copy=copy, now=lambda: NOW, progress=QUIET
+            )
         )
         copy = read_settings(old.folder).cloud_copies["Games"]
         held = asyncio.run(fake.notion().read(copy.table, copy.columns))

@@ -211,7 +211,7 @@ Each export keeps an **export record** of what it sent: the status and lists of 
 status and list.
 
 An export can run beside a sync. While the sync loads what it fetched, the export waits to record what
-it sent, up to 10 minutes each time, and then goes on.
+it sent, up to 10 minutes each time, shows `waiting for the database` meanwhile, and then goes on.
 
 Don't edit the copy while an export runs. The export sends what the preview showed, without reading
 the copy again, and only the cells that change: an edit to another cell is kept, but one to a cell
@@ -242,9 +242,11 @@ Export again to send the rest.
 error: the Notion workspace has reached its Free plan's block limit: a personal access token isn't held to it: run steam-manager notion keep
 ```
 
-An export that stops, or in which a row failed, ends with code 1. Every row the platform took is in
-the export record, and the next export sends the rest. The statuses, lists and columns that go are
-dropped only once every row is written, so that no row loses a status meanwhile.
+An export that stops, or in which a row failed, ends with code 1, and the next export sends the rest.
+Every row the platform took is in the export record, except perhaps those of the last request when you
+stop the export, or when it gives up waiting for the database. Export again before you import then:
+the import would take what those rows hold for edits made in the copy. The statuses, lists and columns
+that go are dropped only once every row is written, so that no row loses a status meanwhile.
 
 ## Importing
 

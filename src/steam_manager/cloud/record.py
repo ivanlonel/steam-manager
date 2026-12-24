@@ -16,12 +16,15 @@ from steam_manager.cloud.model import Names
 from steam_manager.db.engine import is_busy
 from steam_manager.db.user_tables import CloudExport, CloudExportApp, CloudExportName
 from steam_manager.organize.common import BATCH, writing
+from steam_manager.sync import QUIET, showing
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Collection, Mapping
     from datetime import datetime
 
     from sqlalchemy import Connection, Engine
+
+    from steam_manager.sync import Progress
 
 __all__ = [
     "WAIT",
@@ -68,7 +71,9 @@ class Record:
 
 
 @contextlib.asynccontextmanager
-async def recording(engine: Engine, *, seconds: float = WAIT) -> AsyncGenerator[Connection]:
+async def recording(
+    engine: Engine, *, seconds: float = WAIT, progress: Progress = QUIET
+) -> AsyncGenerator[Connection]:
     """
     Change an export's record in one transaction, waiting for the program that writes meanwhile.
 
@@ -77,20 +82,27 @@ async def recording(engine: Engine, *, seconds: float = WAIT) -> AsyncGenerator[
 
     :param engine: The profile database.
     :param seconds: How long to wait at least before giving up.
+    :param progress: Shows the wait as a part, once SQLite's own few seconds are over.
     :yield: The connection, inside the transaction; it commits when the block ends.
     :raise sqlalchemy.exc.OperationalError: When another program still writes after that, or the
         database can't be written at all.
     """
     deadline = time.monotonic() + seconds
-    connection: Connection | None = None
+
+    def begun() -> Connection | None:
+        try:
+            return stack.enter_context(writing(engine))
+        except OperationalError as error:
+            if not is_busy(error) or time.monotonic() >= deadline:
+                raise
+            return None
+
     with contextlib.ExitStack() as stack:
-        while connection is None:
-            try:
-                connection = stack.enter_context(writing(engine))
-            except OperationalError as error:
-                if not is_busy(error) or time.monotonic() >= deadline:
-                    raise
-                await asyncio.sleep(_RETRY)
+        if (connection := begun()) is None:
+            with showing(progress, "waiting for the database", None):
+                while connection is None:
+                    await asyncio.sleep(_RETRY)
+                    connection = begun()
         yield connection
 
 

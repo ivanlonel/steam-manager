@@ -885,7 +885,9 @@ def exported(opened: OpenProfile, fake: FakeSheets) -> tuple[ExportPlan, ExportR
         plan = plan_export(
             Sheets, want, have, managed=kept.columns, record=record, known=want.rows
         )
-        report = await apply_export(opened, sheets, "Games", plan, now=lambda: NOW, progress=QUIET)
+        report = await apply_export(
+            opened, sheets, "Games", plan, copy=kept, now=lambda: NOW, progress=QUIET
+        )
         return plan, report
 
     return asyncio.run(run())

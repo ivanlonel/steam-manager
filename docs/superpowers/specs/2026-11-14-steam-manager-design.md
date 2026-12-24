@@ -1285,8 +1285,8 @@ The builder's calls for part 2 (2026-12-19):
 
 - A row Notion refuses doesn't stop an export; ten in a row do, as in Steam writes. The block limit,
   a refused token, and a copy Notion no longer finds stop it at once. A first export finds its page
-  before asking, so that a page no longer shared shows in the preview. A copy removed or renamed
-  while its export runs, as in another terminal, stops the run, and its record goes.
+  before asking, so that a page no longer shared shows in the preview. A copy removed while its
+  export runs, as in another terminal, stops the run, and its record goes with it.
 - An export changes rows, then removes them, then adds them, as part 3 says, so that a run cut off
   never holds more rows than the copy will. The statuses and lists it no longer offers, and the
   columns the preset dropped, go last, and only once every row was written: dropping an option clears
@@ -1426,18 +1426,23 @@ The builder's calls for part 4 (2026-12-23):
   is refused 15 minutes after its preview too, since it would write over each edit made in the copy
   since then, and a page can wait all night. An import has no such limit: an edit it missed comes in
   with the next one.
+- An export compares its copy and the record with its preview's as it begins its own record, in one
+  transaction and before it sends anything: of two that agree to one change, only the first goes on.
+  From then on it knows its copy by that record and not by its name. The record of a first export
+  that ends before it creates or reshapes anything goes again: nothing was exported to that copy.
 - `cloud rename` changes steam-manager's own name for a copy: it sends nothing, keeps the export
   record, and says that the database or the sheet keeps its title. `cloud preset` gives a copy another
   preset, which counts from the next export, whose preview shows the apps and columns that come and
   go. Either refuses what `cloud add` would. While an export runs, a command in another terminal can
-  still rename its copy or remove it, and the export then stops, saying so.
+  still rename its copy, and the export goes on under the new name; or remove it, and the export then
+  stops, saying so.
 - What changes a copy in the settings reads them again as it does so, under a lock that a server's
   pages share: it is taken before the database's, and never held while a platform is asked.
 - A sync's load holds the database for as long as it lasts, which can be minutes, and an export that
   gave up then would leave out of the record what its platform took. So each time an export records
-  what it sent, it waits up to 10 minutes for another program's write, and a stop is heard meanwhile.
-  An import and the changes of the copies give up after 5 seconds, as organizing does: nothing was
-  sent yet, so nothing is lost.
+  what it sent, it waits up to 10 minutes for another program's write, shows that it waits, and hears
+  a stop meanwhile; one that gives up still says what it sent. An import and the changes of the
+  copies give up after 5 seconds, as organizing does: nothing was sent yet, so nothing is lost.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.
