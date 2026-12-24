@@ -11,7 +11,7 @@ from functools import partial
 from operator import attrgetter
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Annotated, Final
+from typing import TYPE_CHECKING, Annotated, Final, Protocol
 
 from pydantic import (
     AfterValidator,
@@ -54,6 +54,7 @@ __all__ = [
     "REPLACE_SECONDS",
     "SETTINGS_FILE",
     "OpenProfile",
+    "ProfileFiles",
     "Settings",
     "SettingsError",
     "create_profile",
@@ -461,6 +462,18 @@ def list_profiles(home: Path) -> tuple[list[Settings], list[SettingsError]]:
         except SettingsError as error:
             errors.append(error)
     return sorted(found, key=attrgetter("steamid")), errors
+
+
+class ProfileFiles(Protocol):
+    """Where a profile is, for what works on one whether a command or the server opened it."""
+
+    @property
+    def folder(self) -> Path:
+        """The profile's folder."""
+
+    @property
+    def engine(self) -> Engine:
+        """Its database, to read and write."""
 
 
 @dataclass(frozen=True, slots=True)

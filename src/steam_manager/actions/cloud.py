@@ -1,6 +1,7 @@
 """Add, list and remove a profile's cloud copies, and preview and run exports and imports."""
 
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
@@ -10,7 +11,7 @@ from steam_manager.cloud.exporting import apply_export, apps_named, plan_export
 from steam_manager.cloud.importing import apply_import, plan_import, read_mine
 from steam_manager.cloud.model import CloudCopy, CloudError, Platform
 from steam_manager.cloud.notion import Notion
-from steam_manager.cloud.record import drop_record, read_record
+from steam_manager.cloud.record import drop_record, exported, read_record
 from steam_manager.cloud.sheets import Sheets
 from steam_manager.cloud.wanted import ALWAYS, GAMES, copy_columns, read_wanted
 from steam_manager.credentials import (
@@ -21,25 +22,28 @@ from steam_manager.credentials import (
 from steam_manager.db.reports import reports
 from steam_manager.organize.common import UserDataError, clean_name, seen_name, unknown_apps
 from steam_manager.presets import find_preset
-from steam_manager.profiles import keep_copy, open_profile, read_settings
+from steam_manager.profiles import keep_copy, read_settings
 from steam_manager.transport import FetchError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Mapping
-    from datetime import date, datetime
-    from pathlib import Path
+    from datetime import datetime
+
+    from sqlalchemy import Engine
 
     from steam_manager.actions.context import Context
     from steam_manager.cloud.exporting import ExportPlan
     from steam_manager.cloud.importing import ImportPlan
     from steam_manager.cloud.model import Adapter, Held
     from steam_manager.cloud.record import Record
-    from steam_manager.profiles import OpenProfile, Settings
+    from steam_manager.profiles import ProfileFiles, Settings
     from steam_manager.sync import Progress
     from steam_manager.transport import Transport
 
 __all__ = [
     "ADAPTERS",
+    "ExportPreview",
+    "ImportPreview",
     "add_copy",
     "find_copy",
     "list_copies",
@@ -55,6 +59,36 @@ ADAPTERS: Final[Mapping[Platform, type[Adapter]]] = frozendict(
     {Platform.NOTION: Notion, Platform.SHEETS: Sheets}
 )
 """The adapter of each platform."""
+
+
+@dataclass(frozen=True, slots=True)
+class ExportPreview:
+    """What an export would change, and what it was worked out from."""
+
+    name: str
+    """The copy's name, as the settings spell it."""
+    copy: CloudCopy
+    """The copy."""
+    record: Record | None
+    """Its export record, or ``None`` when nothing was exported to it."""
+    read_at: datetime
+    """When the copy began to be read, in UTC."""
+    plan: ExportPlan
+    """What the export changes, for the user to agree to."""
+
+
+@dataclass(frozen=True, slots=True)
+class ImportPreview:
+    """What an import would change, and what it was worked out from."""
+
+    name: str
+    """The copy's name, as the settings spell it."""
+    copy: CloudCopy
+    """The copy."""
+    held: Held
+    """What it holds."""
+    plan: ImportPlan
+    """What the import changes, for the user to agree to, and the export record it read."""
 
 
 def find_copy(settings: Settings, name: str) -> tuple[str, CloudCopy]:
@@ -117,14 +151,14 @@ async def _cloud(context: Context, steamid: int, platform: Platform) -> AsyncGen
 
 
 def _managed(
-    cloud: type[Adapter], folder: Path, settings: Settings, preset: str, held: Held
+    cloud: type[Adapter], engine: Engine, settings: Settings, preset: str, held: Held
 ) -> tuple[str, ...]:
     """
     Tell which of a copy's columns are steam-manager's, refusing a copy it didn't make.
 
     :param cloud: The platform the copy is on.
-    :param folder: The profile's folder.
-    :param settings: Its settings.
+    :param engine: The profile database.
+    :param settings: The profile's settings.
     :param preset: The copy's preset, by the name it has.
     :param held: What the copy holds.
     :return: The columns every copy has, then those of the preset the copy holds by that name, and
@@ -144,13 +178,18 @@ def _managed(
         )
         raise CloudError(message, advice=cloud.instead)
     report = reports(home_country=settings.home_country)[GAMES]
-    with open_profile(folder, skip_load=True) as opened:
-        columns, _ = copy_columns(opened.engine, report, grid_presets(settings, GAMES)[preset])
+    columns, _ = copy_columns(engine, report, grid_presets(settings, GAMES)[preset])
     return tuple(column.name for column in columns if held.holds(column))
 
 
 async def add_copy(  # pylint: disable=too-many-locals  # each check, before anything is kept
-    context: Context, folder: Path, name: str, *, platform: Platform, target: str, preset: str
+    context: Context,
+    profile: ProfileFiles,
+    name: str,
+    *,
+    platform: Platform,
+    target: str,
+    preset: str,
 ) -> str:
     """
     Add a cloud copy to a profile, once its platform shows where it goes, or the copy.
@@ -159,7 +198,7 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
     one a profile on another computer made, whose columns are checked.
 
     :param context: What the action runs with.
-    :param folder: The profile's folder.
+    :param profile: The profile.
     :param name: The copy's name.
     :param platform: The platform.
     :param target: The link of where it goes, or of the copy, or its id.
@@ -170,7 +209,7 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
     :raise CloudError: When the link isn't the platform's, nothing is kept to reach it, it
         refuses or doesn't find what the link names, or that isn't a copy steam-manager made.
     """
-    settings = read_settings(folder)
+    settings = read_settings(profile.folder)
     name = clean_name(name, "cloud copy")
     for taken in settings.cloud_copies:
         if seen_name(taken) == seen_name(name):
@@ -188,7 +227,7 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
             if copy.table == found.table:
                 message = f"the cloud copy {other} uses that {cloud.holder} already"
                 raise UserDataError(message)
-        columns = _managed(cloud, folder, settings, spelled, held)
+        columns = _managed(cloud, profile.engine, settings, spelled, held)
     copy = CloudCopy(
         platform=platform,
         target=found.target,
@@ -196,7 +235,8 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
         table=found.table,
         columns=columns,
     )
-    keep_copy(folder, name, copy)
+    with context.saving:
+        keep_copy(profile.folder, name, copy)
     if held is None:
         return f"Added the cloud copy {name}: {cloud.starts}."
     return (
@@ -205,57 +245,56 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
     )
 
 
-def list_copies(opened: OpenProfile) -> list[tuple[str, CloudCopy, str | None]]:
+def list_copies(profile: ProfileFiles) -> list[tuple[str, CloudCopy, str | None]]:
     """
     List a profile's cloud copies.
 
-    :param opened: The profile.
+    :param profile: The profile.
     :return: Each copy's name and settings, and when its last export began, in UTC, or ``None``
         when none did.
     """
-    copies = read_settings(opened.folder).cloud_copies
-    with opened.engine.connect() as connection:
-        records = {name: read_record(connection, name) for name in copies}
-    return [
-        (name, copy, record.exported_at if (record := records[name]) else None)
-        for name, copy in copies.items()
-    ]
+    with profile.engine.connect() as connection:
+        when = exported(connection)
+    copies = read_settings(profile.folder).cloud_copies
+    return [(name, copy, when.get(name)) for name, copy in copies.items()]
 
 
-def remove_copy(opened: OpenProfile, name: str) -> str:
+def remove_copy(context: Context, profile: ProfileFiles, name: str) -> str:
     """
     Remove a cloud copy from a profile, and its export record; the copy stays on its platform.
 
-    :param opened: The profile.
+    :param context: What the action runs with.
+    :param profile: The profile.
     :param name: The copy's name, in any case.
     :return: What was removed, for the command to say.
     :raise UserDataError: When no copy has that name.
     """
-    spelled, copy = find_copy(read_settings(opened.folder), name)
-    with opened.engine.begin() as connection:
-        drop_record(connection, spelled)
-    keep_copy(opened.folder, spelled, None)
+    with context.saving:
+        spelled, copy = find_copy(read_settings(profile.folder), name)
+        with profile.engine.begin() as connection:
+            drop_record(connection, spelled)
+        keep_copy(profile.folder, spelled, None)
     cloud = ADAPTERS[copy.platform]
     return f"Removed the cloud copy {spelled}; its {cloud.holder} stays in {cloud.title}."
 
 
 async def preview_export(  # pylint: disable=too-many-locals  # each part the plan reads
-    context: Context, opened: OpenProfile, name: str
-) -> ExportPlan:
+    context: Context, profile: ProfileFiles, name: str
+) -> ExportPreview:
     """
     Work out what exporting a cloud copy changes, reading what it holds on its platform.
 
     :param context: What the action runs with.
-    :param opened: The profile.
+    :param profile: The profile.
     :param name: The copy's name, in any case.
-    :return: The plan, which :func:`run_export` applies once the user agrees.
+    :return: The preview, whose plan :func:`run_export` applies once the user agrees.
     :raise UserDataError: When no copy has that name, or its preset is gone.
     :raise CloudError: When nothing is kept to reach its platform, which refuses or doesn't
         answer, or the copy can't be exported as it is, as
         :func:`~steam_manager.cloud.exporting.plan_export` says.
     :raise steam_manager.browse.sql.QueryError: When the preset's filter or order is refused.
     """
-    settings = read_settings(opened.folder)
+    settings = read_settings(profile.folder)
     spelled, copy = find_copy(settings, name)
     try:
         _, preset = find_preset(grid_presets(settings, GAMES), copy.preset, report=GAMES)
@@ -264,7 +303,8 @@ async def preview_export(  # pylint: disable=too-many-locals  # each part the pl
         raise UserDataError(message) from error
     report = reports(home_country=settings.home_country)[GAMES]
     cloud = ADAPTERS[copy.platform]
-    wanted = read_wanted(opened.engine, report, preset, most=cloud.most_rows)
+    wanted = read_wanted(profile.engine, report, preset, most=cloud.most_rows)
+    read_at = context.now()
     async with _cloud(context, settings.steamid, copy.platform) as adapter:
         if copy.table:
             held = await adapter.read(copy.table, copy.columns)
@@ -272,59 +312,62 @@ async def preview_export(  # pylint: disable=too-many-locals  # each part the pl
             # Nothing to read yet, but a place no longer shared is told before the user is asked.
             await adapter.find(copy.target)
             held = None
-    with opened.engine.connect() as connection:
+    with profile.engine.connect() as connection:
         record = read_record(connection, spelled)
         mine = read_mine(connection, ())
     named = {apps[0] for row in held.rows if (apps := apps_named(row))} if held else set()
     # The preset's apps and those tracked here are known; only the others are looked for.
     tracked = set(wanted.rows) | set(mine.statuses) | set(mine.lists)
     named -= tracked
-    known = tracked | (named - set(unknown_apps(opened.engine, named)))
-    return plan_export(cloud, wanted, held, managed=copy.columns, record=record, known=known)
+    known = tracked | (named - set(unknown_apps(profile.engine, named)))
+    plan = plan_export(cloud, wanted, held, managed=copy.columns, record=record, known=known)
+    return ExportPreview(spelled, copy, record, read_at, plan)
 
 
 async def run_export(
-    context: Context, opened: OpenProfile, name: str, plan: ExportPlan, *, progress: Progress
+    context: Context, profile: ProfileFiles, preview: ExportPreview, *, progress: Progress
 ) -> SyncOutcome:
     """
-    Export a cloud copy as its plan says, printing nothing: the outcome says it all.
+    Export a cloud copy as its preview says, printing nothing: the outcome says it all.
 
     :param context: What the action runs with.
-    :param opened: The profile.
-    :param name: The copy's name, in any case.
-    :param plan: The plan the user agreed to.
+    :param profile: The profile.
+    :param preview: The preview the user agreed to.
     :param progress: Shows the run as it goes.
     :return: What it ended with: code 1 when a row failed or the run stopped.
     :raise UserDataError: When no copy has that name.
     :raise CloudError: When nothing is kept to reach its platform.
     """
-    settings = read_settings(opened.folder)
-    spelled, copy = find_copy(settings, name)
+    settings = read_settings(profile.folder)
+    spelled, copy = find_copy(settings, preview.name)
     async with _cloud(context, settings.steamid, copy.platform) as adapter:
         report = await apply_export(
-            opened, adapter, spelled, plan, now=context.now, progress=progress
+            profile,
+            adapter,
+            spelled,
+            preview.plan,
+            now=context.now,
+            progress=progress,
+            saving=context.saving,
         )
     notes = [f"error: {report.stopped[-1]}: {report.advice}"] if report.advice else []
     return SyncOutcome(0 if report.complete else 1, report.lines(), notes)
 
 
-async def preview_import(
-    context: Context, opened: OpenProfile, name: str
-) -> tuple[Held, ImportPlan]:
+async def preview_import(context: Context, profile: ProfileFiles, name: str) -> ImportPreview:
     """
     Work out what importing from a cloud copy changes, reading what it holds on its platform.
 
     :param context: What the action runs with.
-    :param opened: The profile.
+    :param profile: The profile.
     :param name: The copy's name, in any case.
-    :return: What the copy holds, which :func:`run_import` brings in once the user agrees, and
-        the plan.
+    :return: The preview, which :func:`run_import` brings in once the user agrees.
     :raise UserDataError: When no copy has that name, it wasn't exported yet, or a name it holds
         can't be a status or a list.
     :raise CloudError: When nothing is kept to reach its platform, which refuses or doesn't
         answer, or a managed column was renamed or retyped.
     """
-    settings = read_settings(opened.folder)
+    settings = read_settings(profile.folder)
     spelled, copy = find_copy(settings, name)
     if not copy.table:
         message = f"the cloud copy {spelled} has no {ADAPTERS[copy.platform].holder} yet"
@@ -333,35 +376,31 @@ async def preview_import(
     async with _cloud(context, settings.steamid, copy.platform) as adapter:
         held = await adapter.read(copy.table, copy.columns)
     appids = {apps[0] for row in held.rows if len(apps := apps_named(row)) == 1}
-    with opened.engine.connect() as connection:
+    with profile.engine.connect() as connection:
         plan = plan_import(held, read_mine(connection, appids), read_record(connection, spelled))
-    return held, plan
+    return ImportPreview(spelled, copy, held, plan)
 
 
-def run_import(
-    opened: OpenProfile,
-    name: str,
-    held: Held,
-    *,
-    previewed: Record | None,
-    now: datetime,
-    today: date,
-) -> SyncOutcome:
+def run_import(context: Context, profile: ProfileFiles, preview: ImportPreview) -> SyncOutcome:
     """
     Import from a cloud copy what it holds, as the preview read it, planned again as it is written.
 
-    :param opened: The profile.
-    :param name: The copy's name, in any case.
-    :param held: What the copy holds, as :func:`preview_import` read it.
-    :param previewed: The export record, as the preview read it.
-    :param now: The time, in UTC, which a record the import begins keeps.
-    :param today: The day the statuses it changes are dated.
+    :param context: What the action runs with: the statuses it changes are dated today.
+    :param profile: The profile.
+    :param preview: The preview the user agreed to.
     :return: What it did; an import changes everything or nothing, so its code is 0.
     :raise UserDataError: When no copy has that name, or a name it holds can't be a status or a
         list.
     :raise CloudError: When a column every copy has changed, or an export or import changed the
         record since the preview.
     """
-    spelled, _ = find_copy(read_settings(opened.folder), name)
-    plan = apply_import(opened.engine, spelled, held, previewed=previewed, now=now, today=today)
+    spelled, _ = find_copy(read_settings(profile.folder), preview.name)
+    plan = apply_import(
+        profile.engine,
+        spelled,
+        preview.held,
+        previewed=preview.plan.record,
+        now=context.now(),
+        today=context.today(),
+    )
     return SyncOutcome(0, plan.summary(), [])

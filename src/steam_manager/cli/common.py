@@ -114,7 +114,7 @@ def refusing[**P](command: Callable[P, int]) -> Callable[P, int]:
         try:
             return command(*args, **kwargs)
         except UserDataError as error:
-            return fail(f"{error}: {error.advice}" if error.advice else str(error))
+            return fail(error.told)
         except (SettingsError, NotAnAppError, QueryError) as error:
             return fail(str(error))
 

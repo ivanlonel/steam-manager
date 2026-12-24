@@ -21,6 +21,12 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
 
 
+def test_an_error_is_told_with_its_advice() -> None:
+    """The line that tells an error ends with what to do about it, when that is known."""
+    assert UserDataError("no", advice="do that").told == "no: do that"
+    assert UserDataError("no").told == "no"
+
+
 def test_apps_counts_in_words() -> None:
     """A count of apps reads as English does."""
     assert [app_count(count) for count in (0, 1, 2)] == ["0 apps", "1 app", "2 apps"]

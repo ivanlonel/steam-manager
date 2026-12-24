@@ -1,12 +1,12 @@
 """What the commands and the web server run with, and the errors any of them meets."""
 
 import sqlite3
-from dataclasses import dataclass
+from contextlib import AbstractAsyncContextManager, AbstractContextManager, nullcontext
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 # The docs evaluate the Connect alias, so its names must exist outside type checking.
 lazy from collections.abc import Callable
-lazy from contextlib import AbstractAsyncContextManager
 
 from sqlalchemy.exc import DatabaseError, OperationalError
 
@@ -37,7 +37,7 @@ class ProfileChoiceError(UserDataError):
 
 
 @dataclass(frozen=True, slots=True)
-class Context:
+class Context:  # pylint: disable=too-many-instance-attributes  # each is one thing they run with
     """What the commands and the web server run with, passed in so that nothing is global."""
 
     home: Path
@@ -54,6 +54,12 @@ class Context:
     """Asks the user for a secret, such as a token, after a prompt, without showing it."""
     zone: tzinfo | None = None
     """The time zone the user's own data is dated in; ``None`` for this computer's."""
+    saving: AbstractContextManager[object] = field(default_factory=nullcontext)
+    """
+    Held while a profile's settings are read to be saved, and saved: the server's lock.
+
+    It is taken before the database's, never the other way round, and never held across a request.
+    """
 
     def profile(self, name: str | None) -> Path:
         """

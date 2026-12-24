@@ -1,11 +1,21 @@
 """Tests for the cloud copies' actions, as the commands and the browser call them."""
 
 import asyncio
+import threading
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from steam_manager.actions.cloud import ADAPTERS, list_copies, preview_export, run_export
+from steam_manager import profiles
+from steam_manager.actions.cloud import (
+    ADAPTERS,
+    add_copy,
+    list_copies,
+    preview_export,
+    remove_copy,
+    run_export,
+)
 from steam_manager.cloud.model import LISTS, STATUS, CloudCopy, CloudError, Names, Platform, Row
 from steam_manager.cloud.wanted import ALWAYS, STORE_PAGE
 from steam_manager.credentials import GOOGLE_SERVICE, NOTION_SERVICE, remember_notion_token
@@ -23,6 +33,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from steam_manager.cloud.model import Value
+    from steam_manager.profiles import Settings
     from tests._fakes import MemoryStore
 
 NOBODY: Final = GridPreset(where="appid < 0")
@@ -62,7 +73,8 @@ def test_a_removed_row_is_unknown_only_when_the_database_lacks_its_app(
     keep_copy(folder, "Games", copy)
 
     with open_profile(folder, skip_load=True) as opened:
-        plan = asyncio.run(preview_export(fake_context(tmp_path, fake, store), opened, "games"))
+        context = fake_context(tmp_path, fake, store)
+        plan = asyncio.run(preview_export(context, opened, "games")).plan
 
     assert len(plan.removing) == 2
     assert plan.unknown == ["999990 Not fetched"]
@@ -93,7 +105,8 @@ def test_a_second_row_of_a_wanted_app_names_its_edit(tmp_path: Path, store: Memo
     keep_copy(folder, "Games", copy)
 
     with open_profile(folder, skip_load=True) as opened:
-        plan = asyncio.run(preview_export(fake_context(tmp_path, fake, store), opened, "Games"))
+        context = fake_context(tmp_path, fake, store)
+        plan = asyncio.run(preview_export(context, opened, "Games")).plan
 
     assert plan.unknown == []
     assert "620 Portal 2: status played goes with the row" in plan.edits
@@ -120,6 +133,43 @@ def portal_copy(folder: Path, store: MemoryStore, target: str = PAGE) -> None:
     save_settings(folder, read_settings(folder).model_copy(update={"grid_presets": presets}))
     remember_notion_token(store, GABEN, "secret-notion-5d1f")
     keep_copy(folder, "Games", CloudCopy(platform=Platform.NOTION, target=target, preset="Portal"))
+
+
+def test_the_settings_are_saved_under_the_lock_alone(
+    tmp_path: Path, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A server's pages save the same file: each save holds its lock, and no request does."""
+    folder = portal_profile(tmp_path, GABEN)
+    portal_copy(folder, store)
+    lock = threading.Lock()
+    saves: list[bool] = []
+    requests: list[bool] = []
+    save = profiles.save_settings
+
+    def saving(folder: Path, settings: Settings) -> None:
+        saves.append(lock.locked())
+        save(folder, settings)
+
+    def asking(*_: object) -> None:
+        requests.append(lock.locked())
+
+    monkeypatch.setattr(profiles, "save_settings", saving)
+    fake = FakeNotion()
+    fake.fail = asking
+    context = replace(fake_context(tmp_path, fake, store), saving=lock)
+
+    with open_profile(folder, skip_load=True) as opened:
+        other = add_copy(
+            context, opened, "Other", platform=Platform.NOTION, target=PAGE, preset="Portal"
+        )
+        asyncio.run(other)
+        preview = asyncio.run(preview_export(context, opened, "Games"))
+        asyncio.run(run_export(context, opened, preview, progress=QUIET))
+        remove_copy(context, opened, "Games")
+
+    assert saves == [True, True, True]
+    assert requests
+    assert not any(requests)
 
 
 def test_a_first_export_checks_the_page_before_asking(tmp_path: Path, store: MemoryStore) -> None:
@@ -194,10 +244,10 @@ def test_a_token_forgotten_before_the_run_is_a_cloud_error(
     context = fake_context(tmp_path, fake, store)
 
     with open_profile(folder, skip_load=True) as opened:
-        plan = asyncio.run(preview_export(context, opened, "Games"))
+        preview = asyncio.run(preview_export(context, opened, "Games"))
         store.entries.clear()
         with pytest.raises(CloudError, match="no Notion token is kept"):
-            asyncio.run(run_export(context, opened, "Games", plan, progress=QUIET))
+            asyncio.run(run_export(context, opened, preview, progress=QUIET))
 
     assert not fake.writes
 
@@ -226,7 +276,8 @@ def test_a_tracked_app_no_sync_fetched_is_known(tmp_path: Path, store: MemorySto
 
     with open_profile(folder, skip_load=True) as opened:
         statuses.give(opened.engine, "backlog", [999_990], NOW.date())
-        plan = asyncio.run(preview_export(fake_context(tmp_path, fake, store), opened, "Games"))
+        context = fake_context(tmp_path, fake, store)
+        plan = asyncio.run(preview_export(context, opened, "Games")).plan
 
     assert len(plan.removing) == 1
     assert plan.unknown == []

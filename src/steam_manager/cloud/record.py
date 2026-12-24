@@ -22,6 +22,7 @@ __all__ = [
     "Record",
     "Sent",
     "drop_record",
+    "exported",
     "finish_record",
     "read_record",
     "record_apps",
@@ -62,8 +63,8 @@ def read_record(connection: Connection, copy: str) -> Record | None:
     :param copy: The cloud copy's name.
     :return: The record, or ``None`` when nothing was exported to it.
     """
-    exported = select(CloudExport.exported_at).where(CloudExport.cloud_copy == copy)
-    exported_at = connection.scalar(exported)
+    when = select(CloudExport.exported_at).where(CloudExport.cloud_copy == copy)
+    exported_at = connection.scalar(when)
     if exported_at is None:
         return None
     apps = select(
@@ -86,6 +87,18 @@ def read_record(connection: Connection, copy: str) -> Record | None:
             tuple(name for kind, name in found if kind == _LIST),
         ),
     )
+
+
+def exported(connection: Connection) -> dict[str, str]:
+    """
+    Tell when the last export to each cloud copy began.
+
+    :param connection: The profile database.
+    :return: Each copy's time, in UTC, as ``YYYY-MM-DD HH:MM:SS``; none for a copy nothing was
+        exported to.
+    """
+    rows = connection.execute(select(CloudExport.cloud_copy, CloudExport.exported_at))
+    return dict(rows.all())
 
 
 def record_names(connection: Connection, copy: str, names: Names) -> None:

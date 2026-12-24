@@ -73,6 +73,11 @@ class UserDataError(ValueError):
         super().__init__(message)
         self.advice = advice
 
+    @property
+    def told(self) -> str:
+        """The message, then its advice when it has any, as one line says them."""
+        return f"{self}: {self.advice}" if self.advice else str(self)
+
 
 class ImportFileError(UserDataError):
     """A file to import can't be: unreadable, not UTF-8, without a column, or with bad rows."""
