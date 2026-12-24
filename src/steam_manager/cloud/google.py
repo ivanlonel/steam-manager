@@ -20,7 +20,6 @@ from steam_manager.cloud.model import CloudError, printable
 
 if TYPE_CHECKING:
     from datetime import datetime
-    from pathlib import Path
 
     import httpx2
 
@@ -99,24 +98,19 @@ class ServiceKey(BaseModel):
         return value
 
 
-def read_key(path: Path) -> ServiceKey:
+def read_key(content: str | bytes, named: str) -> ServiceKey:
     """
     Read a service account's key from the JSON file the Google Cloud console downloads.
 
-    :param path: The file.
+    :param content: What the file holds.
+    :param named: What to call the file in the error, such as its path.
     :return: The key.
-    :raise CloudError: When the file can't be read, or isn't such a key; the message never quotes
-        it.
+    :raise CloudError: When the file isn't such a key; the message never quotes it.
     """
-    try:
-        content = path.read_bytes()
-    except OSError as error:
-        message = f"can't read {path} ({error.strerror})"
-        raise CloudError(message) from None
     try:
         return ServiceKey.model_validate_json(content)
     except ValidationError:
-        message = f"{path} isn't a service account's key: {_DOWNLOAD}"
+        message = f"{named} isn't a service account's key: {_DOWNLOAD}"
         raise CloudError(message) from None
 
 

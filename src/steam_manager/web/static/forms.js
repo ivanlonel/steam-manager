@@ -4,11 +4,11 @@
 // the run it started. When it is now disabled, another in its row does, and when the change took
 // its row away or renamed it, the first control of its section does. A form with data-confirm asks
 // first, and so does one whose answer holds a question: a Steam write's preview. A refusal shows
-// its reason, empties the form's password fields and is told to run.js. An answer's message shows
-// on the page that opens next: this one again when no app was to change. The button used stays
-// disabled while its request runs: a double click on Down would move a status twice. A form with
-// data-preview sends what the form of that id asked the page for, so it refuses while that one's
-// boxes hold something else.
+// its reason, empties the form's password and file boxes and is told to run.js. An answer's
+// message shows on the page that opens next: this one again when no app was to change. The button
+// used stays disabled while its request runs: a double click on Down would move a status twice. A
+// form with data-preview sends what the form of that id asked the page for, so it refuses while
+// that one's boxes hold something else.
 import { sendAsking } from "./request.js";
 
 const FOCUS = "steam-manager:focus";
@@ -16,12 +16,15 @@ const MESSAGE = "steam-manager:message";
 const error = document.getElementById("error");
 const message = document.getElementById("message");
 
-// The fields, the submitter's included; one a form names in data-arrays gives an array of numbers.
-function fields(form, submitter) {
+// The fields, the submitter's included; one a form names in data-arrays gives an array of numbers,
+// and a chosen file its text: of its first 64 KB, more than a key takes, since a wrong choice can
+// hold gigabytes. They are all taken before the first wait, whatever changes in the form after.
+async function fields(form, submitter) {
   const arrays = new Set((form.dataset.arrays ?? "").split(" "));
   const body = {};
   for (const [name, value] of new FormData(form, submitter)) {
-    body[name] = arrays.has(name) ? [...(body[name] ?? []), Number(value)] : value;
+    const text = value instanceof File ? await value.slice(0, 65536).text() : value;
+    body[name] = arrays.has(name) ? [...(body[name] ?? []), Number(text)] : text;
   }
   return body;
 }
@@ -58,7 +61,7 @@ for (const form of document.querySelectorAll("form[data-post]")) {
       button.disabled = true;
     }
     try {
-      const answer = await sendAsking(form.dataset.post, body);
+      const answer = await sendAsking(form.dataset.post, await body);
       if (answer === false) {
         release(button);
         return;
@@ -75,7 +78,7 @@ for (const form of document.querySelectorAll("form[data-post]")) {
       window.location.reload();
     } catch (failure) {
       error.textContent = failure.message;
-      for (const secret of form.querySelectorAll("input[type=password]")) {
+      for (const secret of form.querySelectorAll("input[type=password], input[type=file]")) {
         secret.value = ""; // the page keeps no key or token it was refused
       }
       release(button);

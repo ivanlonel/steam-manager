@@ -1,5 +1,7 @@
 """Tests for the Profile page: a profile's folder, settings, sign-in and keys."""
 
+# pylint: disable=too-many-lines  # one test module per source module; the page has many forms
+
 import json
 import threading
 from contextlib import ExitStack
@@ -18,7 +20,9 @@ from steam_manager.answers import Kind
 from steam_manager.credentials import (
     SignIn,
     recall,
+    recall_google_key,
     recall_itad_key,
+    recall_notion_token,
     recall_twitch_app,
     remember,
     remember_itad_key,
@@ -44,6 +48,8 @@ from tests.steam_manager._accounts import GABEN, NO_STORE, NOW, Auth
 from tests.steam_manager._locks import write_locked
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad
 from tests.steam_manager._tokens import MOBILE, fake_token
+from tests.steam_manager.cloud import _google
+from tests.steam_manager.cloud._notion import FakeNotion, refusal
 from tests.steam_manager.web.conftest import (
     LOCAL,
     STEAMID,
@@ -290,6 +296,8 @@ def test_an_unchanged_home_country_saves_while_another_program_writes(tmp_path: 
         ("organize", {"action": "clear-status", "appids": "secret-1"}),
         ("igdb/keep", {"client_id": ["secret-1"], "client_secret": "secret-1"}),
         ("itad/keep", {"key": ["secret-1"]}),
+        ("notion/keep", {"token": ["secret-1"]}),
+        ("google/keep", {"key": {"private_key": "secret-1"}}),
     ],
 )
 def test_a_body_the_server_cant_read_answers_400_without_its_input(
@@ -309,6 +317,21 @@ UNSEEN: Final = "secret-client-9b1c"
 """Its client secret."""
 KEY: Final = "secret-itad-4e2d"
 """An IsThereAnyDeal key."""
+NOTION: Final = "secret-notion-7c0b"
+"""A Notion token."""
+KEY_TEXT: Final = json.dumps(
+    {
+        "client_email": _google.EMAIL,
+        "private_key": _google.PEM,
+        "private_key_id": _google.KEY_ID,
+    }
+)
+"""What matters of a service account's key file, as the page sends its text."""
+NO_KEY: Final = (
+    "the file isn't a service account's key: in the Google Cloud console, open the service "
+    "account, then Keys, Add key, JSON"
+)
+"""What a chosen file that isn't a service account's key is refused with."""
 KEPT_TWITCH: Final = "Kept the Twitch app: each sync asks IGDB about every app in the catalog."
 """What keeping a Twitch app says."""
 TURN_ON: Final = " Turn IsThereAnyDeal on in the settings to have each sync ask for prices."
@@ -378,6 +401,113 @@ def test_forgetting_the_itad_key(
     ]
 
 
+def services(
+    first: Callable[[httpx2.Request], int | httpx2.Response | None] = lambda _request: None,
+) -> FakeSteam:
+    """
+    Make every service a key is checked by: Notion and Google too, which take any.
+
+    :param first: Asked before them, for a status or a whole answer to give instead.
+    :return: The fake, which keeps what it was asked.
+    """
+    notion = FakeNotion()
+
+    def answer(request: httpx2.Request) -> int | httpx2.Response | None:
+        said = first(request)
+        if said is None and request.url.host == "api.notion.com":
+            return notion(request)
+        if said is None and request.url.host == "oauth2.googleapis.com":
+            return _google.granted()
+        return said
+
+    return FakeSteam(fail=answer)
+
+
+@pytest.mark.parametrize(
+    ("answer", "reaches"),
+    [(None, ", which reaches the workspace Games"), (httpx2.Response(200, json={}), "")],
+    ids=["a workspace", "none named"],
+)
+def test_a_notion_token_is_kept_and_forgotten(
+    profile: WebProfile,
+    tmp_path: Path,
+    store: MemoryStore,
+    answer: httpx2.Response | None,
+    reaches: str,
+) -> None:
+    """Notion checks the token, which is then kept; the page says whether one is, never which."""
+    steam = services(lambda _request: answer)
+    with serving(profile, tmp_path, store, steam) as client:
+        kept = sent(client, "notion/keep", {"token": f" {NOTION}\n"}).json()
+        page = client.get(f"/p/{STEAMID}/profile").text
+        token = recall_notion_token(store, STEAMID)
+        forgotten = [sent(client, "notion/forget").json() for _ in range(2)]
+
+    assert kept == {"message": f"Kept the Notion token{reaches}."}
+    assert [path for path, _ in steam.asked] == ["/v1/users/me"]
+    assert "<p>Notion: a token is kept</p>" in page
+    assert token == NOTION
+    assert forgotten == [
+        {"message": "Forgot the Notion token. Notion still accepts it until you revoke it."},
+        {"message": "No Notion token was kept."},
+    ]
+    assert recall_notion_token(store, STEAMID) is None
+
+
+def test_a_google_key_is_kept_and_forgotten(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore
+) -> None:
+    """Google checks the file's key, which is then kept; the page says whose, to share with."""
+    steam = services()
+    content = _google.key_file(tmp_path).read_text(encoding="utf-8")
+    with serving(profile, tmp_path, store, steam) as client:
+        kept = sent(client, "google/keep", {"key": content}).json()
+        page = client.get(f"/p/{STEAMID}/profile").text
+        key = recall_google_key(store, STEAMID)
+        forgotten = [sent(client, "google/forget").json() for _ in range(2)]
+
+    assert kept["message"] == (
+        f"Kept the service account's key. Share each spreadsheet with {_google.EMAIL}, as an "
+        "editor."
+    )
+    assert [path for path, _ in steam.asked] == ["/token"]
+    assert f"<p>Google Sheets: the key of {_google.EMAIL} is kept</p>" in page
+    assert key == _google.KEY
+    assert [answer["message"] for answer in forgotten] == [
+        (
+            "Forgot the service account's key. Google accepts it until you delete it in the "
+            "Google Cloud console."
+        ),
+        "No service account's key was kept.",
+    ]
+    assert recall_google_key(store, STEAMID) is None
+
+
+@pytest.mark.parametrize(
+    "content",
+    ['{"installed": {"client_secret": "secret-oauth-6d2a"}}', _google.PEM[:900], "", "\0secret-"],
+    ids=["an OAuth client", "a cut key", "an empty file", "not text"],
+)
+def test_a_file_that_isnt_a_key_is_refused_unquoted(
+    profile: WebProfile,
+    tmp_path: Path,
+    store: MemoryStore,
+    caplog: pytest.LogCaptureFixture,
+    content: str,
+) -> None:
+    """Whatever file is chosen, it is refused by what to download, and shown nowhere."""
+    caplog.set_level("DEBUG")
+    steam = services()
+    with serving(profile, tmp_path, store, steam) as client:
+        answer = sent(client, "google/keep", {"key": content})
+
+    assert (answer.status_code, answer.json()) == (400, {"error": NO_KEY})
+    assert not steam.asked
+    assert recall_google_key(store, STEAMID) is None
+    assert "secret-" not in caplog.text
+    assert "PRIVATE KEY" not in caplog.text
+
+
 def refusing_twitch(request: httpx2.Request) -> httpx2.Response | None:
     """
     Answer a request for an app token as Twitch refuses a wrong secret.
@@ -390,7 +520,7 @@ def refusing_twitch(request: httpx2.Request) -> httpx2.Response | None:
 
 
 @pytest.mark.parametrize(
-    ("path", "body", "refusal", "message"),
+    ("path", "body", "refusing", "message"),
     [
         (
             "igdb/keep",
@@ -405,6 +535,18 @@ def refusing_twitch(request: httpx2.Request) -> httpx2.Response | None:
             "IsThereAnyDeal refused the API key (HTTP 403): nothing was kept",
         ),
         ("itad/keep", {"key": " "}, None, "no key was given"),
+        (
+            "notion/keep",
+            {"token": NOTION},
+            lambda _request: refusal(401, "unauthorized"),
+            "Notion refused the token: it is wrong, revoked or expired: nothing was kept",
+        ),
+        (
+            "google/keep",
+            {"key": KEY_TEXT},
+            lambda _request: httpx2.Response(400, json={"error": "invalid_grant"}),
+            "Google refused the service account's key (invalid_grant): nothing was kept",
+        ),
     ],
 )
 def test_a_refused_key_keeps_nothing(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # pytest passes them by name
@@ -413,23 +555,24 @@ def test_a_refused_key_keeps_nothing(  # pylint: disable=too-many-arguments,too-
     store: MemoryStore,
     path: str,
     body: Mapping[str, str],
-    refusal: Callable[[httpx2.Request], httpx2.Response | None] | None,
+    refusing: Callable[[httpx2.Request], httpx2.Response | None] | None,
     message: str,
 ) -> None:
     """A key its service refuses, or none, is never kept, and the page is told why."""
-    with serving(profile, tmp_path, store, FakeSteam(fail=refusal)) as client:
+    with serving(profile, tmp_path, store, FakeSteam(fail=refusing)) as client:
         answer = sent(client, path, body)
 
     assert (answer.status_code, answer.json()) == (400, {"error": message})
-    assert recall_twitch_app(store, STEAMID) is None
-    assert recall_itad_key(store, STEAMID) is None
+    assert not kept_keys(store)
 
 
 KEEPS: Final = [
     ("igdb/keep", {"client_id": CLIENT_ID, "secret": UNSEEN}),
     ("itad/keep", {"key": KEY}),
+    ("notion/keep", {"token": NOTION}),
+    ("google/keep", {"key": KEY_TEXT}),
 ]
-"""The two requests that keep a key."""
+"""The requests that keep a key."""
 
 
 def kept_keys(store: MemoryStore) -> list[object]:
@@ -439,8 +582,8 @@ def kept_keys(store: MemoryStore) -> list[object]:
     :param store: The credential store.
     :return: Those it keeps.
     """
-    found = (recall_twitch_app(store, STEAMID), recall_itad_key(store, STEAMID))
-    return [key for key in found if key is not None]
+    recalling = (recall_twitch_app, recall_itad_key, recall_notion_token, recall_google_key)
+    return [key for recalled in recalling if (key := recalled(store, STEAMID)) is not None]
 
 
 @pytest.mark.parametrize(("path", "body"), KEEPS)
@@ -456,7 +599,7 @@ def test_a_removal_waits_for_a_key_being_kept(
             removals.append(0)  # marked first: a removal let through asks Steam too
             removals[0] = sent(clients[0], "remove").status_code
 
-    with serving(profile, tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(profile, tmp_path, store, services(racing)) as client:
         clients.append(client)
         answer = sent(client, path, body)
 
@@ -508,7 +651,7 @@ def test_a_key_is_kept_while_the_profiles_sync_runs(
             answers.append(0)  # marked first: the key's check comes here too
             answers[0] = sent(clients[0], path, body).status_code
 
-    with serving(profile, tmp_path, store, FakeSteam(fail=racing)) as client:
+    with serving(profile, tmp_path, store, services(racing)) as client:
         clients.append(client)
         sent(client, "sync/run", {"steps": ["lookups"]})
         settled(client)
@@ -553,14 +696,14 @@ def test_a_key_gives_up_on_a_silent_service_after_one_retry(
     assert not kept_keys(store)
 
 
-@pytest.mark.parametrize("path", ["igdb/keep", "igdb/forget", "itad/keep", "itad/forget"])
+@pytest.mark.parametrize("way", ["keep", "forget"])
+@pytest.mark.parametrize(("path", "body"), KEEPS)
 def test_without_a_credential_store_keys_say_why(
-    profile: WebProfile, tmp_path: Path, path: str
+    profile: WebProfile, tmp_path: Path, path: str, body: Mapping[str, str], way: str
 ) -> None:
     """With no credential store, keeping or forgetting a key says there is none to use."""
-    body = {"client_id": CLIENT_ID, "secret": UNSEEN, "key": KEY}
     with serving(profile, tmp_path, NO_STORE) as client:
-        answer = sent(client, path, body)
+        answer = sent(client, path.replace("keep", way), body)
 
     assert answer.status_code == 400
     assert answer.json()["error"].startswith("this system has no credential store")
@@ -570,18 +713,17 @@ def test_no_secret_in_any_answer_or_page(
     profile: WebProfile, tmp_path: Path, store: MemoryStore
 ) -> None:
     """Neither a kept key nor a refused one comes back, in an answer or the page after."""
-    with serving(profile, tmp_path, store) as client:
-        answers = [
-            sent(client, "igdb/keep", {"client_id": CLIENT_ID, "secret": UNSEEN}),
-            sent(client, "itad/keep", {"key": KEY}),
-            client.get(f"/p/{STEAMID}/profile"),
-        ]
-    with serving(profile, tmp_path, MemoryStore(), FakeSteam(fail=refused_by_itad)) as client:
-        answers.append(sent(client, "itad/keep", {"key": KEY}))
+    with serving(profile, tmp_path, store, services()) as client:
+        kept = [sent(client, path, body) for path, body in KEEPS]
+        page = client.get(f"/p/{STEAMID}/profile")
+    with serving(profile, tmp_path, MemoryStore(), services(lambda _request: 403)) as client:
+        refused = [sent(client, path, body) for path, body in KEEPS]
 
-    assert "IGDB: on" in answers[2].text
-    for answer in answers:
+    assert [answer.status_code for answer in kept + refused] == [200] * 4 + [400] * 4
+    assert "IGDB: on" in page.text
+    for answer in [*kept, *refused, page]:
         assert "secret-" not in answer.text
+        assert "PRIVATE KEY" not in answer.text
 
 
 def test_profile_page_keeps_and_forgets_keys(client: TestClient) -> None:
@@ -599,8 +741,26 @@ def test_profile_page_keeps_and_forgets_keys(client: TestClient) -> None:
         f'<form data-post="{base}/itad/forget" data-confirm="Forget the IsThereAnyDeal key?'
         ' Each sync then stops asking IsThereAnyDeal.">'
     ) in page
-    assert '<input type="password" name="secret" autocomplete="off" required>' in page
-    assert '<input type="password" name="key" autocomplete="off" required>' in page
+    assert f'<form data-post="{base}/notion/keep">' in page
+    assert (
+        f'<form data-post="{base}/notion/forget" data-confirm="Forget the Notion token? The cloud'
+        ' copies in Notion are out of reach until another is kept.">'
+    ) in page
+    assert f'<form data-post="{base}/google/keep">' in page
+    assert (
+        f'<form data-post="{base}/google/forget" data-confirm="Forget the service account\'s'
+        ' key? The cloud copies in Google Sheets are out of reach until another is kept.">'
+    ) in page
+    for box in ('"password" name="secret"', '"password" name="key"', '"password" name="token"'):
+        assert f'<input type={box} autocomplete="off" required>' in page
+    assert '<input type="file" name="key" accept=".json,application/json" required>' in page
+
+
+def test_the_page_says_what_a_removal_leaves(client: TestClient) -> None:
+    """A removal deletes the folder and forgets the keys; the cloud copies stay where they are."""
+    page = client.get(f"/p/{STEAMID}/profile").text
+
+    assert "Its cloud copies stay in Notion and Google Sheets." in page
 
 
 ADD: Final = {"home_country": "US", "fallback_countries": "", "language": "english"}

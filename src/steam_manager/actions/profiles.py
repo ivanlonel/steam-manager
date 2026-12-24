@@ -158,7 +158,7 @@ def notion_line(store: Credentials, steamid: int) -> str:
 
     :param store: The credential store.
     :param steamid: The profile's SteamID64.
-    :return: The line ``profile show`` prints.
+    :return: The line ``profile show`` prints, and the Profile page shows.
     """
     try:
         token = recall_notion_token(store, steamid)
@@ -173,7 +173,8 @@ def google_line(store: Credentials, steamid: int) -> str:
 
     :param store: The credential store.
     :param steamid: The profile's SteamID64.
-    :return: The line ``profile show`` prints: the account's email, never the key.
+    :return: The line ``profile show`` prints, and the Profile page shows: the account's email,
+        never the key.
     """
     try:
         key = recall_google_key(store, steamid)

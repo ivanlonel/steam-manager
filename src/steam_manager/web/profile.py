@@ -12,18 +12,32 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
-from steam_manager.actions.keys import KeyRefusedError, keep_itad_key, keep_twitch_app
+from steam_manager.actions.keys import (
+    KeyRefusedError,
+    keep_google_key,
+    keep_itad_key,
+    keep_notion_token,
+    keep_twitch_app,
+)
 from steam_manager.actions.profiles import (
     ProfileChangeError,
     add_profile,
+    google_line,
     igdb_line,
     invalid,
     itad_line,
+    notion_line,
     remove_profile,
     sign_in_line,
 )
 from steam_manager.actions.signin import SCAN
-from steam_manager.credentials import CredentialStoreError, forget_itad_key, forget_twitch_app
+from steam_manager.credentials import (
+    CredentialStoreError,
+    forget_google_key,
+    forget_itad_key,
+    forget_notion_token,
+    forget_twitch_app,
+)
 from steam_manager.db.engine import BUSY, is_busy
 from steam_manager.db.reports import create_views
 from steam_manager.profiles import (
@@ -51,6 +65,7 @@ if TYPE_CHECKING:
     from fastapi.templating import Jinja2Templates
 
     from steam_manager.actions.context import Context
+    from steam_manager.credentials import Credentials
     from steam_manager.web.syncs import Runs
 
 __all__ = [
@@ -88,11 +103,18 @@ class _TwitchApp(BaseModel):
     """Its client secret."""
 
 
-class _ItadKey(BaseModel):
-    """An IsThereAnyDeal key to keep, as the IsThereAnyDeal section sends it."""
+class _Key(BaseModel):
+    """A key to keep: IsThereAnyDeal's, or the text of a Google service account's key file."""
 
     key: str
     """The key."""
+
+
+class _NotionToken(BaseModel):
+    """A Notion token to keep, as the Notion section sends it."""
+
+    token: str
+    """The token."""
 
 
 def form_settings(fields: Mapping[str, str], base: Settings) -> Settings:
@@ -188,6 +210,8 @@ def profile_routes(
                 "scan": SCAN,
                 "igdb": igdb_line(store, steamid),
                 "itad": itad_line(store, settings),
+                "notion": notion_line(store, steamid),
+                "google": google_line(store, steamid),
                 "languages": sorted(API_LANGUAGES),
                 "ages": ages,
             },
@@ -311,12 +335,13 @@ def _changing(
         return JSONResponse({"go": "/profiles", "message": said})
 
 
-def _checked_key(
+def _checked_key[T](
     served: Mapping[int, WebProfile],
     runs: Runs,
     steamid: int,
-    keep: Callable[[], Coroutine[object, object, None]],
-) -> Response | None:
+    keep: Callable[[], Coroutine[object, object, T]],
+    said: Callable[[T], str],
+) -> Response:
     """
     Keep a profile's key, holding the profile so that no removal leaves the key behind.
 
@@ -324,8 +349,9 @@ def _checked_key(
     :param runs: The syncs.
     :param steamid: The profile's SteamID64.
     :param keep: Checks the key with its service, then keeps it.
-    :return: Why it wasn't kept: the key refused, or a 409 while another change holds the profile;
-        ``None`` once it is.
+    :param said: Says that it was kept, from what the service told of it.
+    :return: What it says, or why the key wasn't kept: it was refused, or a 409 while another
+        change holds the profile.
     """
     with changing_profile(runs, steamid) as refusal:
         served_profile(served, steamid)  # once held: a removal may have just ended
@@ -333,15 +359,15 @@ def _checked_key(
         if refusal is not None and runs.running() != steamid:
             return refusal
         try:
-            asyncio.run(keep())
+            kept = asyncio.run(keep())
         except (KeyRefusedError, CredentialStoreError) as error:
             return refused(error)
-    return None
+    return JSONResponse({"message": said(kept)})
 
 
 def _keys(app: FastAPI, served: Mapping[int, WebProfile], context: Context, runs: Runs) -> None:
     """
-    Add the routes that keep and forget a profile's Twitch app and IsThereAnyDeal key.
+    Add the routes that keep and forget a profile's Twitch app, keys and token.
 
     Each key is checked by its service before it is kept, as the commands check it, and only
     the credential store holds it: no answer, and no page after, shows it.
@@ -355,42 +381,90 @@ def _keys(app: FastAPI, served: Mapping[int, WebProfile], context: Context, runs
 
     @app.post("/p/{steamid}/igdb/keep")
     def keep_igdb(steamid: int, asked: _TwitchApp) -> Response:
-        failed = _checked_key(
+        return _checked_key(
             served,
             runs,
             steamid,
             lambda: keep_twitch_app(context, steamid, asked.client_id, asked.secret),
-        )
-        return failed or JSONResponse({"message": KEPT_TWITCH_APP})
-
-    @app.post("/p/{steamid}/igdb/forget")
-    def forget_igdb(steamid: int) -> Response:
-        served_profile(served, steamid)
-        try:
-            forgot = forget_twitch_app(context.credentials(), steamid)
-        except CredentialStoreError as error:
-            return refused(error)
-        return JSONResponse(
-            {"message": "Forgot the Twitch app." if forgot else "No Twitch app was kept."}
+            lambda _: KEPT_TWITCH_APP,
         )
 
     @app.post("/p/{steamid}/itad/keep")
-    def keep_itad(steamid: int, asked: _ItadKey) -> Response:
-        profile = served_profile(served, steamid)
-        failed = _checked_key(
-            served, runs, steamid, lambda: keep_itad_key(context, steamid, asked.key)
+    def keep_itad(steamid: int, asked: _Key) -> Response:
+        hint = "" if served_profile(served, steamid).settings.itad else TURN_ON
+        return _checked_key(
+            served,
+            runs,
+            steamid,
+            lambda: keep_itad_key(context, steamid, asked.key),
+            lambda _: f"Kept the IsThereAnyDeal key.{hint}",
         )
-        hint = "" if profile.settings.itad else TURN_ON
-        return failed or JSONResponse({"message": f"Kept the IsThereAnyDeal key.{hint}"})
+
+    @app.post("/p/{steamid}/notion/keep")
+    def keep_notion(steamid: int, asked: _NotionToken) -> Response:
+        return _checked_key(
+            served,
+            runs,
+            steamid,
+            lambda: keep_notion_token(context, steamid, asked.token),
+            lambda workspace: (
+                "Kept the Notion token"
+                f"{f', which reaches the workspace {workspace}' if workspace else ''}."
+            ),
+        )
+
+    @app.post("/p/{steamid}/google/keep")
+    def keep_google(steamid: int, asked: _Key) -> Response:
+        return _checked_key(
+            served,
+            runs,
+            steamid,
+            lambda: keep_google_key(context, steamid, asked.key, named="the file"),
+            lambda email: (
+                "Kept the service account's key. Share each spreadsheet with "
+                f"{email}, as an editor."
+            ),
+        )
+
+    _forgetting(app, served, context)
+
+
+def _forgetting(app: FastAPI, served: Mapping[int, WebProfile], context: Context) -> None:
+    """
+    Add the routes that forget a profile's Twitch app, keys and token.
+
+    :param app: The application.
+    :param served: The profiles, by SteamID64.
+    :param context: What the server runs with: the credential store.
+    """
+
+    def forgotten(
+        steamid: int, forget: Callable[[Credentials, int], bool], what: str, then: str = ""
+    ) -> Response:
+        served_profile(served, steamid)
+        try:
+            forgot = forget(context.credentials(), steamid)
+        except CredentialStoreError as error:
+            return refused(error)
+        return JSONResponse(
+            {"message": f"Forgot the {what}.{then}" if forgot else f"No {what} was kept."}
+        )
+
+    @app.post("/p/{steamid}/igdb/forget")
+    def forget_igdb(steamid: int) -> Response:
+        return forgotten(steamid, forget_twitch_app, "Twitch app")
 
     @app.post("/p/{steamid}/itad/forget")
     def forget_itad(steamid: int) -> Response:
-        profile = served_profile(served, steamid)
-        try:
-            forgot = forget_itad_key(context.credentials(), steamid)
-        except CredentialStoreError as error:
-            return refused(error)
-        if not forgot:
-            return JSONResponse({"message": "No IsThereAnyDeal key was kept."})
-        hint = TURN_OFF if profile.settings.itad else ""
-        return JSONResponse({"message": f"Forgot the IsThereAnyDeal key.{hint}"})
+        hint = TURN_OFF if served_profile(served, steamid).settings.itad else ""
+        return forgotten(steamid, forget_itad_key, "IsThereAnyDeal key", hint)
+
+    @app.post("/p/{steamid}/notion/forget")
+    def forget_notion(steamid: int) -> Response:
+        stays = " Notion still accepts it until you revoke it."
+        return forgotten(steamid, forget_notion_token, "Notion token", stays)
+
+    @app.post("/p/{steamid}/google/forget")
+    def forget_google(steamid: int) -> Response:
+        stays = " Google accepts it until you delete it in the Google Cloud console."
+        return forgotten(steamid, forget_google_key, "service account's key", stays)

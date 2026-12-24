@@ -95,9 +95,33 @@
       <button type="submit">Forget</button>
     </form>
   </section>
+  <section id="notion" aria-labelledby="notion-title">
+    <h2 id="notion-title">Notion</h2>
+    <p>{{ notion }}</p>
+    <p>With a token of yours, the profile's <a href="{{ base }}/cloud">cloud copies</a> reach Notion: a personal access token, or an internal connection's token, which reaches the pages shared with it. Notion checks it, and it is then kept in the system's credential store, nowhere else.</p>
+    <form data-post="{{ base }}/notion/keep">
+      <label>Token <input type="password" name="token" autocomplete="off" required></label>
+      <button type="submit">Keep</button>
+    </form>
+    <form data-post="{{ base }}/notion/forget" data-confirm="Forget the Notion token? The cloud copies in Notion are out of reach until another is kept.">
+      <button type="submit">Forget</button>
+    </form>
+  </section>
+  <section id="google" aria-labelledby="google-title">
+    <h2 id="google-title">Google Sheets</h2>
+    <p>{{ google }}</p>
+    <p>With a service account's key, the profile's <a href="{{ base }}/cloud">cloud copies</a> reach the spreadsheets shared with the account. Choose the JSON file the Google Cloud console downloads. Google checks the key, and it is then kept in the system's credential store, nowhere else: the file can be deleted then.</p>
+    <form data-post="{{ base }}/google/keep">
+      <label>Key file <input type="file" name="key" accept=".json,application/json" required></label>
+      <button type="submit">Keep</button>
+    </form>
+    <form data-post="{{ base }}/google/forget" data-confirm="Forget the service account's key? The cloud copies in Google Sheets are out of reach until another is kept.">
+      <button type="submit">Forget</button>
+    </form>
+  </section>
   <section id="remove" aria-labelledby="remove-title">
     <h2 id="remove-title">Remove</h2>
-    <p>Removing the profile signs it out, forgets all that the system's credential store keeps for it, its keys and tokens included, and deletes its folder: its archive, which takes hours to fetch again, its database, and its tracking statuses, custom lists and write log.</p>
+    <p>Removing the profile signs it out, forgets all that the system's credential store keeps for it, its keys and tokens included, and deletes its folder: its archive, which takes hours to fetch again, its database, and its tracking statuses, custom lists and write log. Its cloud copies stay in Notion and Google Sheets.</p>
     <form data-post="{{ base }}/remove" data-confirm="Remove {{ folder }}, its archive, its database and its tracking statuses, custom lists and write log?">
       <button type="submit">Remove</button>
     </form>

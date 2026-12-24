@@ -50,7 +50,9 @@ def decoded(part: str) -> bytes:
 
 def test_read_key_takes_what_signs(tmp_path: Path) -> None:
     """A key file gives its email, private key and key id; its other fields are left out."""
-    assert read_key(key_file(tmp_path)) == KEY
+    content = key_file(tmp_path).read_bytes()
+
+    assert [read_key(content, "it"), read_key(content.decode(), "it")] == [KEY, KEY]
 
 
 def test_assertion_is_signed_by_the_key() -> None:
