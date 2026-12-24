@@ -96,8 +96,8 @@ def _serve(
         stopped.set()
         if opener.is_alive():
             opener.join()
-        # A second Ctrl-C ends the server without its shutdown, which stops a running sync. This
-        # also closes every profile it serves, those it added included.
+        # A second Ctrl-C ends the server without its shutdown, which stops what runs. This also
+        # closes every profile it serves, those it added included.
         app.state.close()
 
 
@@ -121,8 +121,9 @@ def register(app: App, context: Context) -> None:
         Each profile is opened first, which loads what its archive holds that's new; after
         that, the server changes your tracking statuses and custom lists, keeps each profile's
         settings, sign-in and keys, adds and removes profiles, and runs the syncs its Sync page
-        starts, one at a time. With no profile, it starts on the page that adds the first. Ctrl-C
-        stops it, and the sync it runs as the command's.
+        starts, one at a time, and the exports and imports its Cloud copies page starts, also one
+        at a time. With no profile, it starts on the page that adds the first. Ctrl-C stops it
+        and what it runs, as it stops the commands.
 
         :param port: The port to listen on.
         :param no_browser: Don't open the browser.
