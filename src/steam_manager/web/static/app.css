@@ -286,7 +286,8 @@ h1 {
   align-items: center;
 }
 
-#run {
+#run,
+#copies {
   outline-offset: 0.25rem;
 }
 
