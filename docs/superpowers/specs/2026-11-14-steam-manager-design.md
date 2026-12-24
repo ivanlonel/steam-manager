@@ -1502,6 +1502,13 @@ The builder's calls for part 4 (2026-12-23):
 - Deleting a preset answers `{"question": …}` until the request says `apply`, and the question names
   the copies that export it:
   `Delete the preset Couch? The cloud copies Games and Phone export it: give them another preset before their next export.`
+- A live check of part 4 (2026-12-24), on a copy of a real profile and the owner's test page and
+  spreadsheet, went through the pages alone. The token and the key were kept; a copy of 6 apps and 8
+  columns was added on each platform and exported, in 3.5 seconds to Notion and 6.6 to Google Sheets,
+  and a second export in a row changed nothing. A status edited on each platform came in with an
+  import. One copy was renamed. Both got another preset, whose export added a column and a row,
+  dropped a column and 2 rows and changed 4 rows, in 6.1 and 18.6 seconds. Then both were removed,
+  and the token and the key forgotten. The server asked no other host than Notion's and Google's.
 
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.

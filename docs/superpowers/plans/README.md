@@ -228,7 +228,7 @@ The owner's order (2026-12-18):
 |    1 | The live spike on Notion and Google Sheets, then the deferred minors          | #111         |
 |    2 | The engine, the export record and the `cloud` commands, with Notion's adapter | #113–#115    |
 |    3 | Google Sheets' adapter, with its service account                              | #117–#119    |
-|    4 | Cloud copies in the browser                                                   |              |
+|    4 | Cloud copies in the browser                                                   | #128–#131    |
 
 The owner's decisions of 2026-12-18, which the spec's *Cloud copies* gives in full: a cloud copy is
 a Notion database or a sheet of a Google spreadsheet, each behind an adapter so that Airtable or
@@ -346,6 +346,26 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   Saying it beside the QR code, as the command does, would lose nothing and remember nothing.
 - On Linux 5.4 and 5.10, a logon gives Steam's number for any 5.x kernel, where Steam has one for each and
   SteamKit sends it.
+
+### Cloud copies, part 4
+
+- A Stop during the very request that adds columns to a copy leaves them unknown to the settings, so the
+  next export takes them for the user's own and refuses to go on.
+- `cloud add` takes over an export record left under its name, as by a removal killed before its commit or a
+  copy taken out of `settings.json` by hand: the new copy reads as exported, and its first import compares
+  with the old one's.
+- A copy's change is saved without the database's lock, so another process's rename in the same
+  milliseconds can be undone. A rename killed between the settings and its commit leaves the copy
+  `never exported`.
+- What is typed in one form of the *Cloud copies* page is lost when another's answer loads the page again, as
+  on the older pages, and on Back from the Profile page, where a user with no token yet is sent. Saying on
+  the page whether a token or a key is kept would spare them the trip.
+- Nothing moves on the page while a preview reads a large copy.
+- `export to it first, with steam-manager cloud export <name>` doesn't quote a name that holds a space.
+- `gated_context`, in the web tests, waits for its gate without a deadline, so a run started where it should
+  be refused hangs `test_a_copy_doesnt_change_while_a_run_goes_on` instead of failing it. No test notices
+  when the previews' own lock goes, or when a change looks its profile up before it holds it: the runs'
+  lock and the engine's checks stand behind both.
 
 ## The owner's to-dos
 
