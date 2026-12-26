@@ -202,6 +202,11 @@ jobs = 1
 # report as an undeclared transitive dependency of itself.
 known_first_party = [ "steam_manager" ]
 
+[tool.pyproject-fmt]
+# Renovate writes full versions, such as `>=7.5.0`, and looks for that exact text in its branch.
+# If the hook shortened it, Renovate would rebuild the branch on every run and never merge it.
+keep_full_version = true
+
 [tool.typos]
 default.extend-words.optin = "optin"  # Steam's field names: include_optin_registration_tags
 default.extend-words.CPY = "CPY"  # ruff's flake8-copyright rules: CPY001
