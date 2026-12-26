@@ -18,6 +18,7 @@ from steam_manager.actions.writes import (
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.credentials import SignIn, remember
+from steam_manager.db.schema.licenses import License
 from steam_manager.db.user_tables import SteamWrite
 from steam_manager.organize.common import UserDataError
 from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE, open_profile
@@ -93,6 +94,19 @@ def test_run_write_renews_the_sign_in_then_tells_what_it_did(
     assert log_size(home) == 1
     assert next(iter(progress.totals)) == "sign-in"
     assert progress.totals["wishlist add"] == 1
+
+
+def test_a_write_that_renews_keeps_the_licenses(home: Path, store: MemoryStore) -> None:
+    """Its logon brings the licenses, which are kept; their packages wait for a sync."""
+    auth = Auth()
+    remember(store, GABEN, auth.sign_in)
+
+    outcome = ran(home, store, FakeSteam(auth=auth, token=ACCESS, wishlist=[]))
+
+    assert ": licenses 1, wishlist " in outcome.summary[1]
+    with open_profile(home / str(GABEN)) as opened, opened.engine.connect() as connection:
+        assert connection.scalar(select(func.count()).select_from(License)) == 2
+    assert not auth.packages_asked
 
 
 def test_run_write_ends_0_whatever_another_list_held(home: Path, store: MemoryStore) -> None:

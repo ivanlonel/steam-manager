@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - A run that has to renew the sign-in of an account Steam has locked says so, and asks nothing more with it: a sync runs the steps that need no sign-in and ends with code 1, and a Steam write changes nothing. The sign-in is kept, and tried again by the next run; `signout` can still end it.
+- Sync: signed in, the `licenses` step gathers what each package the account has a license of holds. Steam sends the licenses themselves, which say when, how and from which country the account got each package, whenever the sign-in is renewed, so the account asks for nothing more; the step asks about the packages without signing in, and again once a week. A pasted token brings no licenses, which the summary says.
+- Database schema: `license` keeps every license of the account, those that ended included, `package` what Steam says of each license's package, and `package_app` the apps a package holds. The schema changes, so the first open of this release rebuilds the database once.
 
 ### Changed
 

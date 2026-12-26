@@ -9,9 +9,10 @@ import json
 import logging
 import math
 import re
+import sqlite3
 import threading
 from collections import Counter
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, NoReturn
 
@@ -34,12 +35,19 @@ from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.igdb import IgdbApp
 from steam_manager.db.schema.itad import ItadApp
 from steam_manager.db.schema.library import AchievementProgress, GameNote, OwnedGame, PrivateApp
+from steam_manager.db.schema.licenses import Package, PackageApp
 from steam_manager.db.user_tables import CustomList, CustomListApp, SteamWrite, TrackedApp
 from steam_manager.igdb import IGDB, TwitchApp
 from steam_manager.itad import ITAD, ItadKey
 from steam_manager.loader import LOAD_BATCH
 from steam_manager.profiles import ARCHIVE_FILE, Settings, create_profile, open_profile
+from steam_manager.steam._client_pb2 import (
+    CMsgClientLicenseList,
+    CMsgClientPICSProductInfoResponse,
+)
+from steam_manager.steam.client import Anonymous
 from steam_manager.steam.community import INDIVIDUAL_BASE
+from steam_manager.steam.packages import licenses_answer
 from steam_manager.steam.webapi import STEAM
 from steam_manager.sync import Step, fetch_full_catalog, showing, stale, sync
 from steam_manager.transport import (
@@ -49,6 +57,9 @@ from steam_manager.transport import (
     RequestFailedError,
 )
 from tests._fakes import FakeClock, transport_for
+from tests.steam_manager._accounts import Auth
+from tests.steam_manager._cm import LOGON, informing, welcoming
+from tests.steam_manager._packages import contents
 from tests.steam_manager._progress import Recorder
 from tests.steam_manager._steam import (
     AUGMENTED,
@@ -139,7 +150,7 @@ def run(
     :param \*\*options: The sync's keyword arguments.
     :return: The sync's report.
     """
-    transport = transport_for(steam, clock or FakeClock())
+    transport = transport_for(steam, clock or FakeClock(), steam.servers.dial)
     return asyncio.run(sync(profile, transport, **options))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]  # each test passes the options it means
 
 
@@ -1655,6 +1666,154 @@ def test_a_refused_token_ends_the_applied_tags_step(profile: OpenProfile) -> Non
     assert set(steam.pages_asked()) == {400}
     assert (len(report.failed), report.stopped) == (1, [])
     assert votes_in(profile) == VOTES
+
+
+def licensed(profile: OpenProfile, *packageids: int) -> None:
+    r"""
+    Archive an account's licenses, as a logon brings them.
+
+    :param profile: The profile.
+    :param \*packageids: The packages it has a license of, each with its number as its token.
+    """
+    licenses = [
+        CMsgClientLicenseList.License(package_id=packageid, access_token=packageid)
+        for packageid in packageids
+    ]
+    sent = CMsgClientLicenseList(eresult=1, licenses=licenses)
+    profile.archive.put([licenses_answer(STEAMID, sent)])
+
+
+def test_packages_go_255_at_a_time(profile: OpenProfile) -> None:
+    """One logon, as the anonymous user, serves every request for what the packages hold."""
+    licensed(profile, *range(1, 257))
+    auth, progress = Auth(), Recorder()
+    auth.packages = {packageid: contents(packageid) for packageid in range(1, 257)}
+    steam = FakeSteam(auth=auth)
+
+    report = run(profile, steam, steps=[Step.LICENSES], access_token=TOKEN, progress=progress)
+
+    assert [len(asked) for asked in auth.packages_asked] == [255, 1]
+    assert auth.packages_asked[1] == {256: 256}
+    assert (steam.servers.numbers.count(LOGON), auth.logons) == (1, [])
+    assert (report.fetched, report.unlicensed) == (Counter({"package_info": 256}), False)
+    assert (progress.totals["packages"], progress.done["packages"]) == (256, 256)
+    assert appids_in(profile, Package.packageid) == set(range(1, 257))
+
+
+def ask_packages(profile: OpenProfile, auth: Auth, *, days: int = 0) -> None:
+    """
+    Run the step that asks what the licenses' packages hold.
+
+    :param profile: The profile, its licenses archived.
+    :param auth: Steam's client servers.
+    :param days: How many days from now it runs.
+    """
+    later = datetime.now(UTC) + timedelta(days=days)
+    steam = FakeSteam(auth=auth)
+    run(profile, steam, steps=[Step.LICENSES], access_token=TOKEN, now=lambda: later)
+
+
+def test_a_package_is_asked_about_again_after_a_week(profile: OpenProfile) -> None:
+    """What a package holds is fresh for a week; one a new license is for is asked at once."""
+    auth = Auth()
+    auth.packages = {packageid: contents(packageid) for packageid in (1, 2)}
+
+    licensed(profile, 1)
+    ask_packages(profile, auth)
+    licensed(profile, 1, 2)
+    ask_packages(profile, auth, days=6)
+    ask_packages(profile, auth, days=6)
+    assert auth.packages_asked == [{1: 1}, {2: 2}]
+
+    ask_packages(profile, auth, days=7)
+    assert auth.packages_asked[2:] == [{1: 1, 2: 2}]
+
+
+def test_a_package_steam_tells_no_more_of_keeps_its_apps(profile: OpenProfile) -> None:
+    """Were Steam to stop telling, no app would lose its license date; each sync asks again."""
+    auth = Auth()
+    auth.packages = {1: contents(1, 90)}
+    licensed(profile, 1)
+    ask_packages(profile, auth)
+    auth.packages = {}
+
+    ask_packages(profile, auth, days=8)
+    ask_packages(profile, auth, days=8)
+
+    assert auth.packages_asked == [{1: 1}] * 3
+    assert appids_in(profile, PackageApp.appid) == {90}
+
+
+def test_a_field_steam_adds_around_packages_is_logged_once_a_run(
+    profile: OpenProfile, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A run asks in batches, and the second brings no news of a field the first had too."""
+    licensed(profile, *range(1, 257))
+    added = CMsgClientPICSProductInfoResponse.FromString(b"\x98\x01\x05")
+    servers = welcoming(informing(added), account=Anonymous.steamid, locked=None, licenses=None)
+
+    run(profile, FakeSteam(auth=servers), steps=[Step.LICENSES], access_token=TOKEN)
+
+    news = [message for message in caplog.messages if "nothing stores" in message]
+    assert news == ["ClientPICSProductInfo sent fields nothing stores: 19"]
+
+
+def test_a_refused_anonymous_logon_ends_the_step_alone(profile: OpenProfile) -> None:
+    """Every batch would be refused alike, so one logon is sent; the steps after it run."""
+    licensed(profile, *range(1, 257))
+    auth, progress = Auth(), Recorder()
+    auth.anonymous_eresult = 84
+    steam = FakeSteam(auth=auth)
+
+    report = run(
+        profile,
+        steam,
+        steps=[Step.LICENSES, Step.CATALOG],
+        access_token=TOKEN,
+        progress=progress,
+    )
+
+    assert report.failed == [
+        "Steam refused the anonymous logon after too many attempts (EResult 84)"
+    ]
+    assert report.stopped == []
+    assert steam.servers.numbers.count(LOGON) == 1
+    assert progress.events[:3] == ["begin packages: 256", "fail", "end"]
+    assert report.fetched == Counter({"listing": 2})
+
+
+def test_three_failed_requests_in_a_row_end_the_step(profile: OpenProfile) -> None:
+    """Steam's servers failing one batch after another aren't asked about those left."""
+    licensed(profile, *range(1, 4 * 255 + 1))
+    dropping = welcoming(informing(None), account=Anonymous.steamid, locked=None, licenses=None)
+
+    report = run(profile, FakeSteam(auth=dropping), steps=[Step.LICENSES], access_token=TOKEN)
+
+    assert report.stopped == ["stopping Steam's batches: 3 failed in a row"]
+    assert len(report.failed) == 3
+    assert report.fetched == Counter()
+
+
+@pytest.mark.parametrize("damage", ["UPDATE answer SET body = x'6f6f7073'", "DELETE FROM answer"])
+def test_licenses_that_cant_be_read_count_as_none(profile: OpenProfile, damage: str) -> None:
+    """Damaged licenses, or none, ask about no package: the report says there are none."""
+    licensed(profile, 1)
+    with closing(sqlite3.connect(profile.folder / ARCHIVE_FILE)) as connection:
+        connection.execute(damage)
+        connection.commit()
+
+    report = run(profile, FakeSteam(), steps=[Step.LICENSES], access_token=TOKEN)
+
+    assert (report.unlicensed, report.failed, report.stopped) == (True, [], [])
+
+
+def test_licenses_of_an_unexpected_shape_count_as_none(profile: OpenProfile) -> None:
+    """Licenses a load skips, and reports, are none the step can ask about."""
+    put(profile.archive, Kind.LICENSES, str(STEAMID), "", '{"licenses": 1}')
+
+    report = run(profile, FakeSteam(), steps=[Step.LICENSES], access_token=TOKEN)
+
+    assert (report.unlicensed, report.failed, report.stopped) == (True, [], [])
 
 
 def test_the_signed_in_parts_count_their_requests(profile: OpenProfile) -> None:

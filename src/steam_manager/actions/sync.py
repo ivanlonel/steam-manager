@@ -1,6 +1,6 @@
 """A sync or a full catalog fetch as its command runs it, saying how it ended, printing nothing."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 # The docs read the annotations of run_sync and run_full_catalog.
@@ -11,17 +11,20 @@ from pydantic import ValidationError
 
 from steam_manager.actions.summaries import sync_summary
 from steam_manager.answers import Kind
+from steam_manager.archive import Archive
 from steam_manager.credentials import (
     CredentialStoreError,
     DamagedItadKeyError,
     DamagedTwitchAppError,
     NoCredentialStoreError,
     access_token,
+    recall,
     recall_itad_key,
     recall_twitch_app,
 )
-from steam_manager.profiles import SETTINGS_FILE, open_profile, read_settings
+from steam_manager.profiles import ARCHIVE_FILE, SETTINGS_FILE, open_profile, read_settings
 from steam_manager.steam.models.listing import ListingAnswer
+from steam_manager.steam.packages import licenses_answer
 from steam_manager.steam.signin import SignInError
 from steam_manager.steam.webapi import STEAM
 from steam_manager.sync import Progress, Step, fetch_full_catalog, showing
@@ -33,12 +36,13 @@ if TYPE_CHECKING:
     from steam_manager.igdb import TwitchApp
     from steam_manager.itad import ItadKey
     from steam_manager.profiles import OpenProfile
+    from steam_manager.steam.signin import Renewal
     from steam_manager.sync import SyncReport
     from steam_manager.transport import Transport
 
-__all__ = ["SyncOutcome", "access", "run_full_catalog", "run_sync"]
+__all__ = ["Access", "SyncOutcome", "access", "run_full_catalog", "run_sync"]
 
-_SIGNED_IN: Final = (Step.IGNORED, Step.LIBRARY, Step.APPLIED_TAGS)
+_SIGNED_IN: Final = (Step.IGNORED, Step.LIBRARY, Step.APPLIED_TAGS, Step.LICENSES)
 """The steps that need a sign-in."""
 _TOKENED: Final = frozenset({Step.WISHLIST, *_SIGNED_IN})
 """The steps that use an access token: the wishlist reads more with one."""
@@ -112,6 +116,20 @@ class SyncOutcome:
     """The lines for standard error, each whole, such as ``error: …`` or ``warning: …``."""
 
 
+@dataclass(frozen=True, slots=True)
+class Access:
+    """What a profile's sign-in gave a run: an access token, or why it gave none."""
+
+    token: str | None = field(default=None, repr=False)
+    """The access token, or ``None`` without a sign-in that serves."""
+    refused: SignInError | CredentialStoreError | FetchError | None = None
+    """Why the sign-in couldn't serve, or ``None`` when it served or there is none."""
+    pasted: bool = False
+    """Whether the profile keeps a pasted token, which logs nobody on and so brings no licenses."""
+    fetched: tuple[str, ...] = ()
+    """The kind of each answer the renewal brought, archived already, for the run's report."""
+
+
 def _failed(message: str) -> SyncOutcome:
     """
     End a run before it fetched anything, with one error.
@@ -125,19 +143,19 @@ def _failed(message: str) -> SyncOutcome:
 def _outcome(
     report: SyncReport,
     empty: Sequence[str],
-    sign_in: SignInError | CredentialStoreError | FetchError | None = None,
+    found: Access,
     igdb: CredentialStoreError | None = None,
     itad: str | None = None,
 ) -> SyncOutcome:
     """
     Say what a sync did, after a warning per country that listed nothing.
 
-    The ``IGDB:`` line, then the ``IsThereAnyDeal:`` line, come before the ``Sign-in:`` line,
-    which ends the summary.
+    The ``Licenses:`` line, the ``IGDB:`` line, then the ``IsThereAnyDeal:`` line, come before the
+    ``Sign-in:`` line, which ends the summary.
 
     :param report: What it did and found.
     :param empty: The countries whose listing holds no app.
-    :param sign_in: Why the profile's sign-in couldn't serve, or ``None``.
+    :param found: What the profile's sign-in gave the run.
     :param igdb: Why the profile's Twitch app couldn't be read, or ``None``.
     :param itad: Why the profile, which asks IsThereAnyDeal, has no key it can read, or ``None``.
     :return: The outcome. Its code is 1 when a host, or a step's batches, kept failing; when
@@ -153,6 +171,12 @@ def _outcome(
     ]
     summary = list(sync_summary(report))
     code = 1 if report.stopped else 0
+    if report.unlicensed:
+        summary.append(
+            "Licenses: a pasted token brings none."
+            if found.pasted
+            else "Licenses: Steam sends them when the sign-in is next renewed, within a day."
+        )
     if report.igdb_refused:
         summary.append(f"IGDB: {report.igdb_refused}; run steam-manager igdb keep.")
         code = 1
@@ -170,6 +194,7 @@ def _outcome(
         summary.append(f"IsThereAnyDeal: {itad}.")
         code = 1
     # With no store, no sign-in can have been kept: a public profile's sync, which is fine.
+    sign_in = found.refused
     if isinstance(sign_in, NoCredentialStoreError):
         summary.append(f"Sign-in: {sign_in}.")
     elif isinstance(sign_in, (FetchError, CredentialStoreError)):  # signing in won't help yet
@@ -182,30 +207,53 @@ def _outcome(
 
 
 async def access(
-    context: Context, transport: Transport, steamid: int, progress: Progress
-) -> tuple[str | None, SignInError | CredentialStoreError | FetchError | None]:
+    context: Context, transport: Transport, folder: Path, progress: Progress
+) -> Access:
     """
     Get an access token from the profile's sign-in, renewing it if it renews.
 
+    The licenses a renewal brings are archived at once, for the profile's next load: the run may be
+    cut short, and no other renewal comes for a day.
+
     :param context: What the run runs with.
     :param transport: Sends the renewal.
-    :param steamid: The profile's SteamID64.
+    :param folder: The profile's folder.
     :param progress: Shows the renewal, a part named ``sign-in``.
-    :return: The token, or ``None``; and why the sign-in couldn't serve, or ``None`` when it
-        served or there is none.
+    :return: What the sign-in gave.
+    :raise SettingsError: When the profile's settings can't be read.
+    :raise sqlalchemy.exc.OperationalError: When another program holds the profile's archive.
+    :raise sqlalchemy.exc.DatabaseError: When the profile's archive isn't SQLite.
+    :raise ArchiveVersionError: When a newer release wrote the profile's archive.
+    :raise ArchiveLayoutError: When the profile's archive holds tables an archive doesn't.
     """
+    steamid = read_settings(folder).steamid
+    renewals: list[Renewal] = []
     try:
         store = context.credentials()
+        kept = recall(store, steamid)
         token = await access_token(
             transport,
             store,
             steamid,
             now=context.now(),
             renewing=lambda: showing(progress, "sign-in", None),
+            renewed=renewals.append,
         )
     except (SignInError, CredentialStoreError, FetchError) as error:
-        return None, error
-    return token, None
+        return Access(refused=error)
+    brought = [
+        licenses_answer(steamid, renewal.licenses)
+        for renewal in renewals
+        if renewal.licenses is not None
+    ]
+    if brought:
+        with Archive(folder / ARCHIVE_FILE) as archive:
+            archive.put(brought)
+    return Access(
+        token,
+        pasted=kept is not None and not kept.renewable,
+        fetched=tuple(str(answer.kind) for answer in brought),
+    )
 
 
 def _twitch_app(
@@ -308,18 +356,17 @@ async def run_sync(  # pylint: disable=too-many-locals  # the command's options,
     if Step.ITAD in steps and itad is not None:
         return _failed(itad)
     async with context.connect() as transport:
-        token, sign_in = None, None
+        found = Access()
         if _TOKENED & set(steps or every):
-            steamid = read_settings(folder).steamid
-            token, sign_in = await access(context, transport, steamid, progress)
+            found = await access(context, transport, folder, progress)
         named = [str(step) for step in _SIGNED_IN if step in steps]
         if (
             named
-            and token is None
-            and (sign_in is None or isinstance(sign_in, NoCredentialStoreError))
+            and found.token is None
+            and (found.refused is None or isinstance(found.refused, NoCredentialStoreError))
         ):
             needs = "needs" if len(named) == 1 else "need"
-            why = f", and {sign_in}" if sign_in else ": run steam-manager signin"
+            why = f", and {found.refused}" if found.refused else ": run steam-manager signin"
             return _failed(f"{' and '.join(named)} {needs} a sign-in{why}")
         with open_profile(folder, opening=lambda: showing(progress, "opening", None)) as opened:
             report = await sync_profile(
@@ -331,15 +378,16 @@ async def run_sync(  # pylint: disable=too-many-locals  # the command's options,
                 augmented_all=augmented_all,
                 now=context.now,
                 progress=progress,
-                access_token=token,
+                access_token=found.token,
                 igdb=twitch_app,
                 itad=itad_key,
                 apps=appids,
             )
             # Opening loaded what an interrupted sync archived: its findings are reported too.
             report.load.merge(opened.report)
+            report.fetched.update(found.fetched)
             empty = _empty_listings(opened)
-    return _outcome(report, empty, sign_in, igdb, itad)
+    return _outcome(report, empty, found, igdb, itad)
 
 
 async def run_full_catalog(
@@ -370,4 +418,4 @@ async def run_full_catalog(
                 opened, transport, force=force, now=context.now, progress=progress
             )
         report.load.merge(opened.report)
-    return _outcome(report, ())
+    return _outcome(report, (), Access())

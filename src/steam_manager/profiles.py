@@ -84,6 +84,8 @@ MAX_AGES: Final[Mapping[Kind, timedelta]] = MappingProxyType(
         Kind.GAME_NOTES: timedelta(days=1),
         # A page per app, whose tags change only as the user votes.
         Kind.APPLIED_TAGS: timedelta(days=7),
+        # What a package holds rarely changes, and a new license's is asked at once.
+        Kind.PACKAGE_INFO: timedelta(days=7),
         Kind.LISTING: timedelta(days=7),
         Kind.STORE_ITEM: timedelta(days=1),
         Kind.CURRENT_PLAYERS: timedelta(days=1),
@@ -101,9 +103,9 @@ MAX_AGES: Final[Mapping[Kind, timedelta]] = MappingProxyType(
 """
 How old each kind of answer may grow before a sync fetches it again, unless a profile says.
 
-Light entries go stale with their listing, so they have no age of their own. Genre names are
-asked only for a genre that has no name; an app's answer covers the genres it holds while it is
-fresh.
+Light entries go stale with their listing, so they have no age of their own. Nor have the licenses,
+which come whenever the sign-in is renewed. Genre names are asked only for a genre that has no
+name; an app's answer covers the genres it holds while it is fresh.
 """
 SETTINGS_FILE: Final = "settings.json"
 """A profile's settings, inside its folder."""

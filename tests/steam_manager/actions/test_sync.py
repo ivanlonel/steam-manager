@@ -5,13 +5,15 @@ import io
 from typing import TYPE_CHECKING
 
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.exc import DatabaseError
 
 from steam_manager.actions.context import reported
-from steam_manager.actions.sync import run_full_catalog, run_sync
+from steam_manager.actions.sync import Access, run_full_catalog, run_sync
 from steam_manager.cli.output import PlainProgress
 from steam_manager.credentials import remember
-from steam_manager.profiles import DATABASE_FILE
+from steam_manager.db.schema.licenses import License
+from steam_manager.profiles import DATABASE_FILE, open_profile
 from steam_manager.sync import Step
 from tests.steam_manager._accounts import ACCESS, GABEN, Auth, add_profile, fake_context
 from tests.steam_manager._steam import FakeSteam
@@ -43,6 +45,30 @@ def test_a_run_of_chosen_apps_asks_them_alone(
     assert steam.items_asked("BR") == [620, 620]
     assert steam.pages_asked() == ([620, 620] if signed_in else [])
     assert "GetWishlist" not in steam.methods()
+    assert not auth.packages_asked
+
+
+def test_the_licenses_outlive_a_run_that_opens_no_profile(home: Path, store: MemoryStore) -> None:
+    """No other logon may come for a day, so its licenses are archived before anything can fail."""
+    folder = add_profile(home)
+    auth = Auth()
+    remember(store, GABEN, auth.sign_in)
+    (folder / DATABASE_FILE).write_bytes(b"not a database, though its name says so" * 100)
+    context = fake_context(home, FakeSteam(auth=auth, token=ACCESS), store)
+
+    with pytest.raises(DatabaseError):
+        asyncio.run(run_sync(context, folder, progress=PlainProgress(io.StringIO())))
+
+    (folder / DATABASE_FILE).unlink()
+    with open_profile(folder) as opened, opened.engine.connect() as connection:
+        assert connection.scalar(select(func.count()).select_from(License)) == 2
+
+
+def test_an_access_never_shows_its_token() -> None:
+    """What a sign-in gave a run, in a traceback, shows everything but the access token."""
+    assert repr(Access("secret-token", pasted=True)) == (
+        "Access(refused=None, pasted=True, fetched=())"
+    )
 
 
 @pytest.mark.parametrize("run", ["sync", "catalog"])

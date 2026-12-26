@@ -11,8 +11,18 @@ from steam_manager.actions.context import Context
 from steam_manager.credentials import SignIn
 from steam_manager.profiles import Settings, create_profile
 from steam_manager.steam import _client_pb2 as pb
+from steam_manager.steam.client import Anonymous
 from steam_manager.steam.signin import token_claims
-from tests.steam_manager._cm import CALLS, LOGON, reply, welcomed
+from tests.steam_manager._cm import (
+    CALLS,
+    LICENSES,
+    LOGON,
+    PRODUCT_INFO,
+    packed,
+    reply,
+    welcomed,
+)
+from tests.steam_manager._packages import contents, told
 from tests.steam_manager._steam import fake_transport
 from tests.steam_manager._tokens import CLIENT, MODULUS, fake_token
 
@@ -99,6 +109,14 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         """Each token revoked, in order."""
         self.revocation = 1
         """The result a revocation gets."""
+        self.licenses: pb.CMsgClientLicenseList | None = LICENSES
+        """The licenses each logon of the account brings; ``None`` when Steam sends none."""
+        self.packages = {17906: contents(17906, 90, 205)}
+        """What each package Steam knows holds, by its number."""
+        self.packages_asked: list[dict[int, int]] = []
+        """The packages each request asks about, with their access tokens, in order."""
+        self.anonymous_eresult = 1
+        """The result the anonymous user's logon gets."""
 
     @property
     def sign_in(self) -> SignIn:
@@ -107,12 +125,22 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
 
     def __call__(self, received: Received) -> list[bytes]:
         """
-        Answer a logon or a sign-in's call; any other message gets nothing back.
+        Answer a logon, a sign-in's call or a question about packages; nothing else.
 
         :param received: What a client sent.
         :return: The answer.
         :raise KeyboardInterrupt: When the poll answering is ``interrupt``.
         """
+        if received.number == PRODUCT_INFO:
+            return self._tell(received)
+        if received.number == LOGON and received.header.steamid == Anonymous.steamid:
+            answer = welcomed(
+                account=Anonymous.steamid,
+                eresult=self.anonymous_eresult,
+                locked=None,
+                licenses=None,
+            )
+            return [answer]
         if received.number == LOGON:
             logon = pb.CMsgClientLogon.FromString(received.body)
             self.logons.append((token_claims(logon.access_token).steamid, logon.access_token))
@@ -124,6 +152,7 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
                     eresult=self.logon_eresult,
                     cell_id=self.cell_id,
                     locked=self.locked,
+                    licenses=self.licenses,
                 )
             ]
         if received.number not in CALLS:
@@ -140,6 +169,28 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
             answers = {"GenerateAccessTokenForApp": self._renew, "RevokeToken": self._revoke}
         method = received.header.target_job_name.removeprefix("Authentication.").removesuffix("#1")
         return [reply(received, *answers[method](received.body))]
+
+    def _tell(self, received: Received) -> list[bytes]:
+        """
+        Tell the anonymous user, and nobody else, what packages hold.
+
+        :param received: The request.
+        :return: The answer.
+        """
+        assert received.header.steamid == Anonymous.steamid
+        request = pb.CMsgClientPICSProductInfoRequest.FromString(received.body)
+        asked = {package.packageid: package.access_token for package in request.packages}
+        self.packages_asked.append(asked)
+        answer = pb.CMsgClientPICSProductInfoResponse(
+            packages=[
+                told(package, self.packages[package])
+                for package in asked
+                if package in self.packages
+            ],
+            unknown_packageids=[package for package in asked if package not in self.packages],
+        )
+        header = pb.CMsgProtoBufHeader(jobid_target=received.header.jobid_source)
+        return [packed(8904, answer, header)]
 
     def _begin_qr(self, _sent: bytes) -> tuple[Message, int]:
         """

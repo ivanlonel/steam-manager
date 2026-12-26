@@ -51,10 +51,11 @@ from steam_manager.credentials import (
 from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
 from steam_manager.steam.client import AccountLockedError, LogonRefusedError
-from steam_manager.steam.signin import SignInError, token_claims
+from steam_manager.steam.signin import Renewal, SignInError, token_claims
 from steam_manager.transport import RequestFailedError
 from tests._fakes import FailingWrites, FakeClock, MemoryStore, transport_for
 from tests.steam_manager._accounts import ACCESS, REPLACEMENT, Auth
+from tests.steam_manager._cm import LICENSES
 from tests.steam_manager._steam import FakeSteam, fake_transport
 from tests.steam_manager._tokens import CLIENT, MOBILE, fake_token
 from tests.steam_manager.cloud._google import KEY
@@ -311,6 +312,23 @@ def test_a_kept_token_serves_without_a_logon() -> None:
     assert store.entries[ACCESS_SERVICE, str(STEAMID)] == ACCESS
     asked = [path for path, _ in steam.asked if "ISteamDirectory" not in path]
     assert asked == ["/IAccountPrivateAppsService/GetPrivateAppList/v1/"] * 2
+
+
+def test_a_renewal_is_told_once_it_is_kept() -> None:
+    """What it brought, such as the licenses, reaches the caller; a kept token brings nothing."""
+    store = MemoryStore()
+    remember(store, STEAMID, KEPT)
+    steam = FakeSteam(auth=Auth(), token=ACCESS)
+    told: list[tuple[Renewal, str]] = []
+
+    def renewed(renewal: Renewal) -> None:
+        told.append((renewal, store.entries[ACCESS_SERVICE, str(STEAMID)]))
+
+    for _ in range(2):
+        transport = fake_transport(steam)
+        asyncio.run(access_token(transport, store, STEAMID, now=EVENING, renewed=renewed))
+
+    assert told == [(Renewal(ACCESS, licenses=LICENSES), ACCESS)]
 
 
 @pytest.mark.parametrize(
@@ -671,12 +689,14 @@ def test_signing_out_or_in_during_a_renewal_isnt_undone(meanwhile: SignIn | None
                 remember(store, STEAMID, meanwhile)
         return answer
 
-    steam = FakeSteam(auth=another_command_runs)
-    token = asyncio.run(access_token(fake_transport(steam), store, STEAMID, now=NOW))
+    transport = fake_transport(FakeSteam(auth=another_command_runs))
+    told: list[Renewal] = []
+    token = asyncio.run(access_token(transport, store, STEAMID, now=NOW, renewed=told.append))
 
     assert token == (None if meanwhile is None else ACCESS)
     assert recall(store, STEAMID) == meanwhile
     assert auth.revoked == [REPLACEMENT]
+    assert len(told) == (0 if meanwhile is None else 1)  # none of the renewal that was ended
 
 
 def test_a_replacement_signed_out_of_that_steam_doesnt_end_is_to_be_removed_by_hand() -> None:
