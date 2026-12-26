@@ -121,6 +121,16 @@ _Avoid_: Detailed app, complete record
 A package or bundle, identified by its kind and id, which is what a price belongs to.
 _Avoid_: Purchase option (Steam's name for an offer listed under one app), product, item
 
+**Package**:
+What Steam grants a license for: a set of apps under one number. The store sells some as offers;
+others come only with a key or a gift.
+_Avoid_: Sub, subscription, product
+
+**App info**:
+What Steam tells its own client about an app: the size of its files, how it starts, where its saves
+are.
+_Avoid_: Product info, metadata, store data (that is the store's)
+
 **Home country**:
 The store country a profile asks first.
 _Avoid_: Region, locale, primary country
@@ -158,8 +168,14 @@ tracking status or custom list by the user.
 _Avoid_: My games, user apps, owned apps
 
 **Library**:
-The apps the account owns.
+The apps Steam lists as the account's own, almost all games and software. Its DLC is known by the
+licenses.
 _Avoid_: Collection, owned list, catalog
+
+**License**:
+What the account was granted for one package: when, how and from which country. Steam can end one, so
+only a license in force counts.
+_Avoid_: Purchase (many weren't bought), ownership, key
 
 **Wishlist category**:
 A grouping the user created on Steam for wishlist items.

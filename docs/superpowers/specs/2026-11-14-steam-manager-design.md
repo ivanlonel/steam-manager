@@ -281,9 +281,9 @@ The builder's calls (2026-11-28):
   - Answers are archived 1,000 at a time, then loaded. Importing the same files again replaces
     no answer.
 - **Steam client protocol**, implemented in-house: the sign-in first, ahead of milestone 5 (the owner,
-  2026-12-23), then licenses, PICS and library collections in milestone 5.
+  2026-12-23), then licenses, what their packages hold, and app info in milestone 5.
 - Steam Spy is never contacted. Delisted appids are known from: appids already seen (never
-  forgotten), the account's lists, an imported Kaggle catalog, and later the PICS change feed.
+  forgotten), the account's lists, an imported Kaggle catalog, and later the account's licenses.
 
 ### Catalog depth
 
@@ -1517,6 +1517,149 @@ The builder's calls for part 4 (2026-12-23):
 Left to the builder: how the engine batches and paces writes, how the summaries word each count,
 and the type of each report column not named above.
 
+### Licenses and app info (milestone 5)
+
+They come after the v0.5.0 release. Steam tells its own client two things it doesn't tell on the
+store's pages: which **licenses** the account holds, and how an app installs and runs, its **app
+info**. The interview with the owner was on 2026-12-26. Nothing in particular waits for this data:
+it is gathered so that it is there when a use for it comes, and the licenses are the most useful of
+it now.
+
+The owner's decisions:
+
+- **Licenses** say when and how the account got each app. `v_games` gains the date, the payment
+  method, the country and the number of licenses, which the grid hides until the user shows them. An
+  app under several licenses shows the earliest. The database keeps every license, with its package
+  and what Steam says of it, an expired or refunded one too.
+- `owned` keeps its meaning, an app Steam lists in the library, so presets and cloud copies don't
+  change. DLC the account owns is DLC with a license date.
+- The account sends Steam nothing new. Steam sends the licenses at each logon without being asked,
+  and what a package holds is asked without signing in.
+- When Steam has locked the account, a sync says so and asks nothing that needs the sign-in.
+- **App info** is kept whole, in one table that SQL can query, so that a later use needs a new
+  column, not a new download. `v_games` gains the installed size and the download size, no more.
+- **Library collections** move to milestone 6. Reading them from Steam would be a signed-in request
+  that ArchiSteamFarm never makes, while the Steam client keeps them in a file on the computer, among
+  the local data that milestone reads.
+- Steam's change feed is dropped. It reaches back about 5,000 changes, says node-steam-user's
+  documentation, which is a few hours' worth: a daily sync would miss most. Milestone 6's change
+  feed is another one, of this application's own **change events** (ADR 0004), and stays.
+
+The ways to ask what a package holds and what app info says (ADR 0008):
+
+- **A. A connection that isn't signed in (chosen).** It serves every user, signed in or not, and the
+  account's connection sends what it sent before. It costs a second short connection, and an app
+  that tells everything only to its owners stays incomplete.
+- **B. The account's connection, as ArchiSteamFarm asks for packages.** One connection, and nothing
+  held back; but every request is then the account's, for data that isn't.
+- **C. The Steam client's files on the computer.** No request; but only beside a Steam client signed
+  in to the same account, and in formats that nobody documents and that change: app info was one
+  file and is now 256, in a new layout.
+
+A is the builder's pick, which the owner's third decision calls for.
+
+The builder's calls (2026-12-26). *To check* marks what only a connection to Steam can show, and what
+it takes to check it:
+
+- **At a logon:** Steam's answer holds the account's flags (`account_flags`). Right after it, Steam
+  sends `ClientIsLimitedAccount` (message 5430) and `ClientLicenseList` (780) unasked, the list being
+  what ArchiSteamFarm reads. That this logon, whose fields are the same, gets both is *to check*, with
+  the account. The connection waits for them before it renews anything, for as long as a server may
+  take to answer (10 s). One that doesn't come fails nothing: the licenses archived before stay, and a
+  warning says `Steam didn't send the account's licenses`.
+- **How often:** no logon is made for the licenses, so they are as recent as the last renewal, about a
+  day. The run that renews archives them, a sync or a Steam write alike, and they load with its next
+  load, or when the profile is next opened. A pasted token logs nothing on, so it brings none.
+- **A locked account** is one whose flags hold `Lockdown` (0x800000), as ArchiSteamFarm tells one;
+  or whose `ClientIsLimitedAccount` says `bis_locked_account`; or whose logon is refused with 73
+  (AccountLockedDown). Nothing is renewed then, and the run goes on as one whose sign-in can't serve,
+  with code 1: a sync's other steps run, and a Steam write sends nothing. It says
+  `Steam has locked this account; the Steam client says why`. The sign-in is kept, and the next run
+  that needs it logs on again, which is how the lock's end is noticed. A run that the kept access
+  token still serves doesn't log on, so a lock can go unnoticed for up to a day, unless Steam refuses
+  the token first, which leads to a logon. A limited account and a community ban change nothing here,
+  so nothing is said of them.
+- **The anonymous session** logs on as Steam's anonymous user, with the protocol's version, the system,
+  the language and the cell ID. It holds no machine ID and no logon ID, as node-steam-user's doesn't,
+  so nothing in it names the profile or the account. A run opens it only once the account's
+  connection is closed, and it waits its turn among the run's logons, 10 s apart. A server that fails
+  is left for another, as for any call.
+- **What it asks:** `ClientPICSProductInfoRequest` (8903), 255 packages or apps at a time, as many as
+  ArchiSteamFarm asks for, 1 s apart, each package with the access token its license brought. An
+  answer (8904) can come in several messages (`response_pending`). *To check*, with no account: that
+  Steam gives an anonymous session a package's contents for its token, and how many apps come
+  incomplete (`missing_token`). Should it refuse the packages, the choice between A and B goes back to
+  the owner. For the apps that come incomplete, the session asks for their access tokens
+  (`ClientPICSAccessTokenRequest`, 8905), then for those apps once more; one that Steam gives no token
+  for stays incomplete.
+- **The step `licenses`**, after `applied-tags`, asks what each package of the archived licenses holds.
+  An answer's maximum age is 7 days, for as long as ArchiSteamFarm keeps one, and 7,000 packages take
+  about 30 requests. It is one of the steps that need the sign-in, as `library` is: it doesn't run
+  without one that serves, and named without one it is refused. A run logs on for it only when the
+  access token is due, as for those steps. When Steam hasn't sent any licenses yet, since the kept
+  access token still serves, the summary says
+  `Licenses: Steam sends them when the sign-in is next renewed, within a day.`, or, for a pasted token,
+  `Licenses: a pasted token brings none.`, and the code stays 0.
+- **The step `app-info`** follows it, for every profile. It asks for the account apps, and for the apps
+  of every license, which is the builder's addition: the store names only half of those the library
+  leaves out, and app info names the rest. The owner's 15,000 apps take about 60 requests. Its
+  maximum age is 7 days. It is one of the steps a sync of chosen apps runs, for those apps.
+- **In the raw archive** there are three new kinds of answers: `licenses`, one for the account;
+  `package_info`, one per package; and `app_info`, one per app. The archive holds JSON, so each is
+  protobuf's own JSON form of the message, by its fields' names, and a field `_client.proto` doesn't
+  declare goes in under its number, for a load to report. What the message carries inside, in Steam's
+  KeyValues format, goes in unread: an app's as the text it is, and a package's, which is binary, in
+  base64. A load reads it, so a mistake in reading is mended by a rebuild (ADR 0002). A package or an
+  app Steam doesn't know is archived as such.
+- **A package's access token** comes with its license. Everyone who holds the package gets the same
+  one, says node-steam-user's documentation, so it is no secret of the account's, but it is a token all
+  the same: the archive keeps it, since a later run may have to ask again, and the database, an
+  export, a message or a log never holds it.
+- **In the database:** `license`, a row per license, since Steam can list a package twice; `package`, a
+  row per package, with the whole of its contents as JSON; `package_app`, a row per app of a package;
+  and `app_info`, a row per app, with its name, its type, its two sizes, whether Steam held something
+  back, and the whole of it as JSON text. `v_games` shows the sizes alone, an exception to its showing
+  every column of a table with a row per app (*Reports*).
+- **An app that only a license names** gets a blank row in `app`, as any app nothing describes does, so
+  `v_games` lists it, with blank license columns when that license has ended. Its name and its type
+  come from its app info when neither the store nor the library has them, the type as the store's
+  number for it, so that a filter for DLC also finds the DLC the store no longer describes. Its page
+  takes its title from there too. It isn't an account app, so its store page isn't fetched for that;
+  `igdb` asks about it as about every app the database has.
+- **A license in force** is the account's own (not `Borrowed`, 0x4000) and neither `Pending` (0x4),
+  `Expired` (0x8), cancelled (0x10, 0x20, 0x400 and 0x40000) nor `NotActivated` (0x800). `license` has a
+  column that says so, and `v_games` counts only these. *To check*, with the account: that their
+  packages are the ones the store's userdata lists as owned (`rgOwnedPackages`), which a sync archives
+  already.
+- **License columns of `v_games`:** `license_date`, a day, in UTC; `license_payment`, in words;
+  `license_country`, the code Steam gives; and `license_count`. The first three are the earliest
+  license's. The words are `key` (1), `card` (2), `PayPal` (4), `gift` (8), `automatic` (64), `wallet` (128),
+  `promotion` (131), `subscription` (134) and `free` (1024); another method has Steam's own name for it,
+  and one this release doesn't know shows its number. A publisher can add an app to a package later,
+  so a date can be older than the app itself, which the docs say.
+- **Size columns of `v_games`:** `install_mb` and `download_mb`, in millions of bytes: the size of what
+  Steam would install on Windows, in English. They add up the public branch's **depots**, the sets of
+  files an app is made of, that are for Windows or name no system, for 64 bits or name no width, and
+  in English or name no language, whatever the profile's own: the JSON has the others. A DLC's depots,
+  a low-violence version's and those that apps share, such as redistributables, don't count. An app
+  with nothing for Windows gets its Linux size, or else its macOS one. A DLC's row stays blank, as its
+  files are listed under its game. *To check*, with no account: against what the Steam client says of
+  the games installed on a computer.
+- **The parts of the progress** are `packages` and `app info`, counting each.
+- **In the browser** the grids, the presets and the Sync page show the new columns, tables and steps by
+  themselves. The app page gains the licenses and the packages that hold the app, which its tables
+  alone wouldn't bring, and shows the JSON folded. The grids of `package` and `app_info` hide it until
+  the user shows it.
+
+It comes in three parts, each a pull request with its docs: the locked account, which protects the
+checks after it; the licenses; and app info. The second begins with the check that needs no account.
+What needs the account waits for one of the owner's own syncs, on their word, and the v0.6.0 release
+for that check.
+
+Left to the builder: the tables' other columns and their keys; whether `v_games` works out the
+license columns and the sizes itself or a load does, measured on a copy of a real database; and how
+the JSON of a KeyValues block shows a key that repeats.
+
 ### Later milestones
 
 Each starts with its own interview with the owner before any of its code.
@@ -1534,10 +1677,10 @@ Each starts with its own interview with the owner before any of its code.
    [Cloud copies](#cloud-copies) of the tracking statuses and custom lists come after them, still
    before milestone 5 (the owner, 2026-12-17 and 2026-12-18). The sign-in as a Steam client, over the
    client protocol, comes before their last part (the owner, 2026-12-23).
-1. Client protocol: licenses, PICS app and package info, PICS change feed, **library
-   collections** (read-only).
-1. Extras: change feed, bundle advisor, local Steam client data, MCP server, scheduled sync and
-   notifications, family-sharing library.
+1. Client protocol: licenses, what their packages hold, and app info
+   ([Licenses and app info](#licenses-and-app-info-milestone-5)).
+1. Extras: change feed, bundle advisor, local Steam client data (**library collections** among it,
+   read-only), MCP server, scheduled sync and notifications, family-sharing library.
 
 ## Milestone 1 in detail
 

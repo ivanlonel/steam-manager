@@ -9,7 +9,8 @@ milestone 5; they are done, and v0.4.0 is the release of both. Cloud copies of t
 statuses and custom lists came next, still ahead of milestone 5 (the owner, 2026-12-18); their
 interview with the owner on 2026-12-18 set their parts below, which are done. The sign-in part of
 milestone 5 came before their last part (the owner, 2026-12-23), and its live check is done; v0.5.0
-is the release of both. The rest of milestone 5 follows.
+is the release of both. The rest of milestone 5, licenses and app info, began with its interview with
+the owner on 2026-12-26, which set its parts below.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -286,6 +287,22 @@ same day, before the live check, the owner had each logon hold every field Archi
 left out the account's name, the cell ID and three more, and named the account in the logon's header,
 which ArchiSteamFarm doesn't. On 2026-12-26 the owner cut the week of syncs short after that day's, the
 third.
+
+## Licenses and app info
+
+The rest of milestone 5, in the builder's order (2026-12-26):
+
+| Part | Stage                                                                    | Pull request |
+| ---: | ------------------------------------------------------------------------ | ------------ |
+|    1 | A locked account ends what needs the sign-in                             |              |
+|    2 | Licenses and what their packages hold, asked without the account         |              |
+|    3 | App info, whole, with the two sizes in `v_games`                         |              |
+|    4 | The check on the owner's account, on their word, then the v0.6.0 release |              |
+
+The owner's decisions of 2026-12-26, which the spec's *Licenses and app info* gives in full: the data
+is gathered so that it is there when a use comes, licenses first; the account sends Steam nothing new;
+`owned` keeps its meaning; library collections move to milestone 6, read from the Steam client's file;
+and Steam's change feed is dropped.
 
 ## How a stage runs
 
