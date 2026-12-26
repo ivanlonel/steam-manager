@@ -57,6 +57,7 @@ from steam_manager.db.schema.library import (
     Playtime,
     PrivateApp,
 )
+from steam_manager.db.schema.licenses import License, PackageApp
 from steam_manager.db.schema.lookups import StoreCategory
 from steam_manager.db.schema.progress import LoadedAnswer, LoadedArchive, LoadedCountry
 from steam_manager.db.schema.relations import AppRelated
@@ -75,7 +76,9 @@ from steam_manager.loader import (
     details,
     igdb,
     itad,
+    keyvalues,
     library,
+    licenses,
     lookups,
     media,
     offers,
@@ -105,6 +108,7 @@ from steam_manager.steam.models.account import (
     WishlistCategoriesAnswer,
     WishlistMembership,
 )
+from steam_manager.steam.models.licenses import LicensesAnswer, PackageInfo
 from steam_manager.steam.models.listing import ListingAnswer
 from steam_manager.steam.models.lookups import (
     AppDetailsGenresAnswer,
@@ -145,7 +149,9 @@ __all__ = [
     "details",
     "igdb",
     "itad",
+    "keyvalues",
     "library",
+    "licenses",
     "load",
     "lookups",
     "media",
@@ -487,6 +493,8 @@ class _Load:
         self._replace_list(Kind.STORE_USERDATA, StoreUserdataAnswer, ignored, IgnoredApp)
         self._categories()
         self._applied_tags()
+        self._packages()
+        self._replace_list(Kind.LICENSES, LicensesAnswer, licenses.licenses, License)
         self._achievements()
         self._notes()
         if self._known.listed is not None:
@@ -604,6 +612,9 @@ class _Load:
             turn(answer, new, findings)
         except MalformedAnswerError as error:
             self._malformed(stamp, str(error))
+            return None
+        except ValidationError as error:  # of what the answer carries packed
+            self._malformed(stamp, _reason(error))
             return None
         self._report.add(findings)
         return new
@@ -1201,6 +1212,18 @@ class _Load:
                 appids.append(int(key))
                 new.extend(found)
         self._writer.clear([AppliedTag], appids)
+        self._writer.write(new, home=True)
+
+    def _packages(self) -> None:
+        """Replace what is known of each package Steam was asked about again, and its apps."""
+        new = Rows()
+        packageids = []
+        for key, stamp in self._latest_changed(Kind.PACKAGE_INFO).items():
+            found = self._turn(stamp, PackageInfo, licenses.package)
+            if found is not None:
+                packageids.append(int(key))
+                new.extend(found)
+        self._writer.clear([PackageApp], packageids, by="packageid")
         self._writer.write(new, home=True)
 
     def _achievements(self) -> None:

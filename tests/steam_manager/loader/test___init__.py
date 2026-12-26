@@ -37,6 +37,7 @@ from steam_manager.db.schema.library import (
     Playtime,
     PrivateApp,
 )
+from steam_manager.db.schema.licenses import License, Package, PackageApp
 from steam_manager.db.schema.lookups import Genre, Language, StoreCategory, Tag
 from steam_manager.db.schema.offers import OfferApp, OfferPrice
 from steam_manager.db.schema.progress import LoadedAnswer
@@ -59,11 +60,15 @@ from steam_manager.loader import (
     store_item,
 )
 from steam_manager.loader import write as writing
+from steam_manager.steam._client_pb2 import CMsgClientLicenseList
+from steam_manager.steam.packages import licenses_answer
 from tests.steam_manager._locks import write_locked
+from tests.steam_manager._packages import archived, contents
 from tests.steam_manager.loader._archive import AT, changed, damage, put, recorded
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping, Sequence
+    from datetime import datetime
     from pathlib import Path
 
     from sqlalchemy import Engine
@@ -1393,6 +1398,8 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
     put(archive, Kind.REVIEW_TOTALS, "620", "", countless, at=AT + MONTH, source=KAGGLE)
     put(archive, Kind.AUGMENTED_APP, "620", "", '{"hltb":', source=AUGMENTED_STEAM)
     put(archive, Kind.APPLIED_TAGS, "620", "", "{}")
+    put(archive, Kind.LICENSES, "1", "", '{"licenses": [{"package_id": "x"}]}')
+    put(archive, Kind.PACKAGE_INFO, "5", "", "{}")
 
     report = load(archive, engine, countries=COUNTRIES)
 
@@ -1406,6 +1413,8 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
         "review_totals",
         "augmented_app",
         "applied_tags",
+        "licenses",
+        "package_info",
     }
     assert named(engine)[620] == ("Portal 2", "BR", 1)
     assert wishlisted(engine) == []
@@ -1894,6 +1903,156 @@ def test_a_library_game_the_loader_cant_store_is_malformed(
         ("owned_games", "owned_game needs appid")
     ]
     assert sorted_values(engine, OwnedGame.appid) == [570, 620, 108600]
+
+
+TOKEN: Final = 1234567890123456789
+"""A package's access token, which a column of numbers could hold."""
+
+
+def put_licenses(archive: Archive, *packageids: int, at: datetime = AT) -> None:
+    r"""
+    Archive the account's licenses, as the run that logs on does.
+
+    :param archive: The archive.
+    :param \*packageids: The package each license is for, in Steam's order.
+    :param at: When they arrived.
+    """
+    sent = CMsgClientLicenseList(
+        licenses=[
+            CMsgClientLicenseList.License(package_id=packageid, access_token=TOKEN)
+            for packageid in packageids
+        ]
+    )
+    put(archive, Kind.LICENSES, STEAMID, "", licenses_answer(int(STEAMID), sent).body, at=at)
+
+
+def put_package(archive: Archive, packageid: int, held: bytes, *, at: datetime = AT) -> None:
+    """
+    Archive what a package holds.
+
+    :param archive: The archive.
+    :param packageid: The package.
+    :param held: Its contents, packed as Steam packs them.
+    :param at: When they arrived.
+    """
+    put(archive, Kind.PACKAGE_INFO, str(packageid), "", archived(packageid, held), at=at)
+
+
+def pairs(
+    engine: Engine, first: InstrumentedAttribute[object], second: InstrumentedAttribute[object]
+) -> list[tuple[object, object]]:
+    """
+    Read two columns of a table, sorted.
+
+    :param engine: The profile database.
+    :param first: The first column.
+    :param second: The second.
+    :return: Both values of each row, in order.
+    """
+    with engine.connect() as connection:
+        rows = connection.execute(select(first, second).order_by(first, second))
+        return [(row[0], row[1]) for row in rows]
+
+
+def test_the_licenses_and_their_packages_load(archive: Archive, engine: Engine) -> None:
+    """A package licensed twice is one row with its apps, and one not asked about yet is blank."""
+    put_licenses(archive, 17906, 17906, 5)
+    put_package(archive, 17906, contents(17906, 90, 205))
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert pairs(engine, License.position, License.packageid) == [(0, 17906), (1, 17906), (2, 5)]
+    assert pairs(engine, Package.packageid, Package.change_number) == [(5, None), (17906, 7)]
+    assert pairs(engine, PackageApp.packageid, PackageApp.appid) == [(17906, 90), (17906, 205)]
+    assert report.unknown == Counter()
+    assert not +report.mismatches
+    assert not report.malformed
+    assert report.blank_parents["package"] == 1
+
+
+def test_a_package_told_of_later_fills_its_blank_row(archive: Archive, engine: Engine) -> None:
+    """The licenses load as they come, before Steam is asked what their packages hold."""
+    put_licenses(archive, 17906)
+    load(archive, engine, countries=COUNTRIES)
+    assert pairs(engine, Package.packageid, Package.change_number) == [(17906, None)]
+    put_package(archive, 17906, contents(17906, 90), at=LATER)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert pairs(engine, Package.packageid, Package.change_number) == [(17906, 7)]
+    assert pairs(engine, License.position, License.packageid) == [(0, 17906)]
+
+
+def test_an_app_only_a_package_names_has_a_blank_row(archive: Archive, engine: Engine) -> None:
+    """The app of a license is in the database, even when no answer of the store describes it."""
+    put_package(archive, 17906, contents(17906, 205))
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert pairs(engine, App.appid, App.name) == [(205, None)]
+
+
+def test_a_packages_apps_are_replaced_alone(archive: Archive, engine: Engine) -> None:
+    """An app that leaves a package leaves that one alone, whichever others hold it."""
+    put_package(archive, 17906, contents(17906, 90, 205))
+    put_package(archive, 5, contents(5, 90))
+    load(archive, engine, countries=COUNTRIES)
+    put_package(archive, 17906, contents(17906, 205), at=LATER)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert pairs(engine, PackageApp.packageid, PackageApp.appid) == [(5, 90), (17906, 205)]
+
+
+@pytest.mark.parametrize(
+    ("held", "reason"),
+    [
+        (contents(17906, 205)[:-1], "its KeyValues end early"),
+        (contents(17906, 205, status="soon"), "status: int_parsing"),
+    ],
+    ids=["cut short", "a text for a number"],
+)
+def test_a_package_that_cant_be_read_keeps_its_rows(
+    archive: Archive, engine: Engine, held: bytes, reason: str
+) -> None:
+    """Its answer is named, what it held before stays, and the other packages load."""
+    put_package(archive, 17906, contents(17906, 90))
+    load(archive, engine, countries=COUNTRIES)
+    put_package(archive, 17906, held, at=LATER)
+    put_package(archive, 5, contents(5, 205), at=LATER)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert pairs(engine, PackageApp.packageid, PackageApp.appid) == [(5, 205), (17906, 90)]
+    assert [(problem.key, problem.reason) for problem in report.malformed] == [("17906", reason)]
+
+
+def test_a_license_steam_no_longer_lists_goes(archive: Archive, engine: Engine) -> None:
+    """The licenses follow the latest list, and a package without one keeps what it holds."""
+    put_licenses(archive, 17906, 5)
+    put_package(archive, 17906, contents(17906, 90))
+    load(archive, engine, countries=COUNTRIES)
+    put_licenses(archive, 5, at=LATER)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert pairs(engine, License.position, License.packageid) == [(0, 5)]
+    assert pairs(engine, PackageApp.packageid, PackageApp.appid) == [(17906, 90)]
+
+
+def test_no_table_holds_a_packages_token(archive: Archive, engine: Engine) -> None:
+    """A package's access token stays in the archive, so nothing made of the database has it."""
+    put_licenses(archive, 17906)
+    put_package(archive, 17906, contents(17906, 90))
+
+    load(archive, engine, countries=COUNTRIES)
+
+    with engine.connect() as connection:
+        database = connection.connection.driver_connection
+        assert database is not None
+        dump = "\n".join(database.iterdump())
+    assert "17906" in dump
+    assert str(TOKEN) not in dump
 
 
 def test_merge_adds_every_field() -> None:

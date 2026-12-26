@@ -27,7 +27,7 @@ __all__ = ["FILLED_PARENTS", "ForeignKeyViolationError", "Writer", "check_foreig
 
 FILLED_PARENTS: Final = frozenset(
     {"app", "creator", "offer", "app_package_group", "store_category", "tag", "genre"}
-    | {"language", "review_score", "rating_agency", "age_rating", "anticheat"}
+    | {"language", "review_score", "rating_agency", "age_rating", "anticheat", "package"}
 )
 """The tables a reference to a missing row gives a blank row, as the notebook's did."""
 
@@ -37,7 +37,7 @@ CHUNK: Final = 500
 _SHARED: Final = frozenset({"offer", "offer_price", "creator", "trailer"})
 _WHOLE: Final = frozenset({"offer_price"})  # an answer sends all of it: a blank is a value
 _TIMES: Final = frozenset({"fetched_at", "home_fetched_at"})
-_REPLACED: Final = frozenset({"store_category", "tag", "genre", "language"})
+_REPLACED: Final = frozenset({"store_category", "tag", "genre", "language", "package"})
 _KNOWN: Final = frozenset({"review_score", "rating_agency", "age_rating", "anticheat"})
 # Each group's key columns, and the shared row whose time guards it. An offer's apps are
 # guarded by the offer, which every answer naming them writes, unlike a price in their country;
@@ -226,20 +226,27 @@ class Writer:
         self.blank_parents: Counter[str] = Counter()
         """Blank rows added for references to missing rows, by table."""
 
-    def clear(self, tables: Iterable[type[SteamBase]], appids: Collection[int] | None) -> None:
+    def clear(
+        self,
+        tables: Iterable[type[SteamBase]],
+        keys: Collection[int] | None,
+        *,
+        by: str = "appid",
+    ) -> None:
         """
-        Delete the rows of some apps, or every row, of some tables.
+        Delete the rows of some apps or packages, or every row, of some tables.
 
         :param tables: The tables.
-        :param appids: The apps whose rows go, or ``None`` for every row.
+        :param keys: The apps or packages whose rows go, or ``None`` for every row.
+        :param by: The column that names them.
         """
         for model in tables:
             table = cast("Table", model.__table__)
-            if appids is None:
+            if keys is None:
                 self._connection.execute(delete(table))
                 continue
-            for chunk in itertools.batched(appids, CHUNK, strict=False):
-                self._connection.execute(delete(table).where(table.c.appid.in_(chunk)))
+            for chunk in itertools.batched(keys, CHUNK, strict=False):
+                self._connection.execute(delete(table).where(table.c[by].in_(chunk)))
 
     def apps(self, batch: Sequence[tuple[Described, str, str]]) -> None:
         """
