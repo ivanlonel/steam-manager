@@ -1570,8 +1570,10 @@ it takes to check it:
   sends `ClientIsLimitedAccount` (message 5430) and `ClientLicenseList` (780) unasked, the list being
   what ArchiSteamFarm reads. That this logon, whose fields are the same, gets both is *to check*, with
   the account. The connection waits for them before it renews anything, for as long as a server may
-  take to answer (10 s). One that doesn't come fails nothing: the licenses archived before stay, and a
-  warning says `Steam didn't send the account's licenses`.
+  take to answer (10 s, for both together). One that doesn't come fails nothing: the licenses archived
+  before stay, and a warning says `Steam didn't send the account's licenses`. So it does of a list
+  that Steam refuses, that can't be read, or that names none, which ArchiSteamFarm takes for an error
+  too.
 - **How often:** no logon is made for the licenses, so they are as recent as the last renewal, about a
   day. The run that renews archives them, a sync or a Steam write alike, and they load with its next
   load, or when the profile is next opened. A pasted token logs nothing on, so it brings none.
@@ -1579,8 +1581,8 @@ it takes to check it:
   or whose `ClientIsLimitedAccount` says `bis_locked_account`; or whose logon is refused with 73
   (AccountLockedDown). Nothing is renewed then, and the run goes on as one whose sign-in can't serve,
   with code 1: a sync's other steps run, and a Steam write sends nothing. It says
-  `Steam has locked this account; the Steam client says why`. The sign-in is kept, and the next run
-  that needs it logs on again, which is how the lock's end is noticed. A run that the kept access
+  `Steam has locked this account, as the Steam client explains`. The sign-in is kept, and the next
+  run that needs it logs on again, which is how the lock's end is noticed. A run that the kept access
   token still serves doesn't log on, so a lock can go unnoticed for up to a day, unless Steam refuses
   the token first, which leads to a logon. A limited account and a community ban change nothing here,
   so nothing is said of them.

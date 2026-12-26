@@ -22,6 +22,7 @@ from steam_manager.steam._client_pb2 import (
     CMsgClientHeartBeat,
     CMsgClientHello,
     CMsgClientIsLimitedAccount,
+    CMsgClientLicenseList,
     CMsgClientLoggedOff,
     CMsgClientLogOff,
     CMsgClientLogon,
@@ -116,6 +117,7 @@ class _Kind(IntEnum):
     LOG_OFF = 706
     LOGON_ANSWER = 751  # ClientLogOnResponse
     LOGGED_OFF = 757
+    LICENSES = 780  # ClientLicenseList
     ACCOUNT_STATE = 5430  # ClientIsLimitedAccount
     LOGON = 5514
     CALL = 9804  # ServiceMethodCallFromClientNonAuthed
@@ -142,7 +144,7 @@ class AccountLockedError(FetchError):
 
     def __init__(self) -> None:
         """Say so, and where to look."""
-        super().__init__("Steam has locked this account; the Steam client says why")
+        super().__init__("Steam has locked this account, as the Steam client explains")
 
 
 class _LostError(Exception):
@@ -325,6 +327,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
 
     It sends what it is asked to and nothing else: no online status and no game. When Steam has
     locked the account, it isn't asked even that, unless the call is meant for a locked one too.
+    What Steam sends unasked right after a logon is kept: the account's state and its licenses.
     Closing it is final, so that no call under way begins a session nobody would end.
     """
 
@@ -353,6 +356,8 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         self._session = CMsgProtoBufHeader()
         # Whether Steam has locked the account logged on, or None until it is known.
         self._locked: bool | None = None
+        # What Steam sent unasked since the logon, whatever was waited for when it came.
+        self._told: dict[int, tuple[CMsgProtoBufHeader, bytes]] = {}
         self._beating: asyncio.Task[None] | None = None
         self._turn = asyncio.Lock()
         self._closed = False
@@ -361,6 +366,21 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
     def cell_id(self) -> int:
         """The cell ID the next logon names: Steam's last answer, else the account's own."""
         return self._logon.cell_id if self._logon else 0
+
+    @property
+    def licenses(self) -> CMsgClientLicenseList | None:
+        """
+        The licenses of the account logged on, once a call was made and until this client closes.
+
+        ``None`` when Steam sent none that can be read, refused, or listed none at all: every
+        account has some. It holds their packages' access tokens, so it is never shown.
+        """
+        _, body = self._told.get(_Kind.LICENSES, (None, b""))
+        try:
+            sent = CMsgClientLicenseList.FromString(body)
+        except DecodeError:
+            return None
+        return sent if sent.eresult == _OK and sent.licenses else None
 
     async def __aenter__(self) -> Self:
         """
@@ -398,7 +418,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         socket, self._socket = self._socket, None
         beating, self._beating = self._beating, None
         session, self._session = self._session, CMsgProtoBufHeader()
-        self._unread = iter(())
+        self._unread, self._told = iter(()), {}
         if beating is not None:
             beating.cancel()
         if socket is not None:
@@ -484,10 +504,11 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
 
     async def _is_locked(self, socket: Socket) -> bool:
         """
-        Tell whether Steam has locked the account logged on.
+        Tell whether Steam has locked the account logged on, and hear its licenses if not.
 
-        Its flags said so at the logon, or its state does, which Steam sends unasked right after.
-        A state that doesn't come in time is no loss: the account counts as not locked.
+        Its flags said so at the logon, or its state does, which Steam sends unasked right after,
+        as it does the licenses. What doesn't come in time is no loss: an account without a state
+        counts as not locked, and the next logon brings the licenses.
 
         :param socket: The connection.
         :return: Whether it has.
@@ -497,7 +518,13 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
             async with self._patiently(needed=False):
                 _, body = await self._wait(socket, _Kind.ACCOUNT_STATE)
                 locked = CMsgClientIsLimitedAccount.FromString(body).bis_locked_account
-            _LOGGER.debug("the account's state says locked: %s (None: it never came)", locked)
+                if not locked:
+                    await self._wait(socket, _Kind.LICENSES)
+            _LOGGER.debug(
+                "the account's state says locked: %s (None: it never came); its licenses came: %s",
+                locked,
+                _Kind.LICENSES in self._told,
+            )
             self._locked = bool(locked)
         return self._locked
 
@@ -507,14 +534,20 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         """
         Wait for one message, passing over every other before it.
 
+        What Steam sends unasked after a logon is kept, so waiting for it later finds it.
+
         :param socket: The connection.
         :param wanted: Its number.
         :param job: The call it answers, or ``None`` for a message that answers none.
         :return: Its header and body.
         :raise _LostError: When Steam ends the session instead, or says that the server is failing.
         """
+        if wanted in self._told:
+            return self._told[wanted]
         while True:
             for kind, header, body in self._unread:
+                if kind in {_Kind.ACCOUNT_STATE, _Kind.LICENSES}:
+                    self._told[kind] = header, body
                 if kind == _Kind.LOGGED_OFF:
                     over = CMsgClientLoggedOff.FromString(body)
                     message = f"logged off, EResult {over.eresult}"

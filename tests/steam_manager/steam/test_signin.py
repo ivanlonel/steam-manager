@@ -3,6 +3,7 @@
 import asyncio
 import base64
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Final
 lazy from collections.abc import Awaitable, Callable, Iterator
 
@@ -34,7 +35,16 @@ from steam_manager.steam.signin import (
 )
 from steam_manager.transport import RequestFailedError
 from tests._fakes import FakeClock
-from tests.steam_manager._cm import CALLS, FakeCM, answering, packed, reply, sending, welcoming
+from tests.steam_manager._cm import (
+    CALLS,
+    LICENSES,
+    FakeCM,
+    answering,
+    packed,
+    reply,
+    sending,
+    welcoming,
+)
 from tests.steam_manager._tokens import MODULUS, P, Q, fake_token
 
 if TYPE_CHECKING:
@@ -461,13 +471,16 @@ def test_poll_raises_when_the_session_is_over() -> None:
         signing_in(FakeCM(answering(b"", eresult=9)), lambda client: poll_qr(client, CHALLENGE))
 
 
-def test_renew_access_logs_on_and_returns_a_new_access_token() -> None:
+def test_renew_access_logs_on_and_returns_a_new_access_token(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """The refresh token logs on, buys an access token, and stays as it is (renewal type 0)."""
     servers = FakeCM(welcoming(answering(RENEWED)))
 
     renewal = asyncio.run(renew_access(servers.transport(), LOGON))
 
-    assert renewal == Renewal(ACCESS)
+    assert renewal == Renewal(ACCESS, licenses=LICENSES)
+    assert not caplog.messages
     assert servers.numbers == [9805, 5514, 151, 706]  # hello, log on, call, log off
     assert pb.CMsgClientLogon.FromString(servers.received[1].body).access_token == REFRESH
     ((name, body),) = servers.calls
@@ -486,7 +499,7 @@ def test_renew_access_returns_the_refresh_token_that_replaces_it() -> None:
 
     renewal = asyncio.run(renew_access(servers.transport(), LOGON, replace=True))
 
-    assert renewal == Renewal(ACCESS, REPLACEMENT)
+    assert renewal == Renewal(ACCESS, REPLACEMENT, licenses=LICENSES)
     kind = pb.CAuthentication_AccessToken_GenerateForApp_Request
     assert kind.FromString(servers.calls[0][1]).renewal_type == 1
 
@@ -497,7 +510,34 @@ def test_renew_access_returns_the_cell_id_its_logon_was_answered_with() -> None:
 
     renewal = asyncio.run(renew_access(servers.transport(), LOGON))
 
-    assert renewal == Renewal(ACCESS, cell_id=31)
+    assert renewal == Renewal(ACCESS, cell_id=31, licenses=LICENSES)
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [
+        None,
+        pb.CMsgClientLicenseList(eresult=2, licenses=LICENSES.licenses),
+        pb.CMsgClientLicenseList(eresult=1),
+        b"\xff",
+    ],
+    ids=["never", "refused", "empty", "unreadable"],
+)
+def test_a_renewal_without_licenses_says_so(
+    sent: pb.CMsgClientLicenseList | bytes | None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A logon that brings no licenses costs the renewal nothing: a warning tells of it."""
+    # Only the first case waits, ten seconds with the usual patience.
+    hurried = partial(SteamClient, patience=0.05)
+    monkeypatch.setattr("steam_manager.steam.signin.SteamClient", hurried)
+    servers = FakeCM(welcoming(answering(RENEWED), licenses=sent))
+
+    renewal = asyncio.run(renew_access(servers.transport(), LOGON))
+
+    assert renewal == Renewal(ACCESS)
+    assert caplog.messages == ["Steam didn't send the account's licenses"]
 
 
 def test_a_replacement_steam_doesnt_give_is_none() -> None:
@@ -506,7 +546,7 @@ def test_a_replacement_steam_doesnt_give_is_none() -> None:
 
     renewal = asyncio.run(renew_access(servers.transport(), LOGON, replace=True))
 
-    assert renewal == Renewal(ACCESS, None)
+    assert renewal == Renewal(ACCESS, None, licenses=LICENSES)
 
 
 @pytest.mark.parametrize("eresult", OVER)

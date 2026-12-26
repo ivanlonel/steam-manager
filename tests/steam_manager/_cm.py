@@ -13,6 +13,7 @@ from websockets.exceptions import ConnectionClosedError
 
 from steam_manager.steam._client_pb2 import (
     CMsgClientIsLimitedAccount,
+    CMsgClientLicenseList,
     CMsgClientLogonResponse,
     CMsgMulti,
     CMsgProtoBufHeader,
@@ -38,6 +39,30 @@ SESSION: Final = 4321
 """The session number each logon gets."""
 ACCOUNT: Final = 76561197960287930
 """The account a server says is logged on, unless a test names another."""
+LICENSES: Final = CMsgClientLicenseList(
+    eresult=1,
+    licenses=[
+        CMsgClientLicenseList.License(
+            package_id=17906,
+            time_created=1_325_376_000,
+            payment_method=1024,
+            flags=8,
+            purchase_country_code="BR",
+            license_type=1,
+            access_token=2**63 + 5,
+        ),
+        CMsgClientLicenseList.License(
+            package_id=17906,
+            time_created=1_400_023_800,
+            payment_method=1,
+            flags=0,
+            purchase_country_code="BR",
+            license_type=1,
+            access_token=2**63 + 5,
+        ),
+    ],
+)
+"""The account's licenses, unless a test names others: two of one package, the first expired."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +153,7 @@ def welcomed(
     cell_id: int = 0,
     flags: int = 0,
     locked: bool | None = False,
+    licenses: CMsgClientLicenseList | bytes | None = LICENSES,
 ) -> bytes:
     """
     Pack a logon's answer, with what a server sends unasked right after it.
@@ -140,6 +166,7 @@ def welcomed(
     :param flags: The account's flags (``EAccountFlags``).
     :param locked: Whether the account's state, sent after its licenses, says that Steam has
         locked it; ``None`` sends no state.
+    :param licenses: The account's licenses; ``None`` sends none.
     :return: The frame.
     """
     header = CMsgProtoBufHeader(steamid=account, client_sessionid=SESSION)
@@ -149,7 +176,9 @@ def welcomed(
         account_flags=flags,
         cell_id=cell_id or None,
     )
-    frames = [packed(751, answer, header), packed(780, b"the account's licenses")]
+    frames = [packed(751, answer, header)]
+    if licenses is not None:
+        frames.append(packed(780, licenses))
     if locked is not None:
         frames.append(packed(5430, CMsgClientIsLimitedAccount(bis_locked_account=locked)))
     return bundled(*frames)
@@ -164,6 +193,7 @@ def welcoming(
     cell_id: int = 0,
     flags: int = 0,
     locked: bool | None = False,
+    licenses: CMsgClientLicenseList | bytes | None = LICENSES,
 ) -> Reaction:
     """
     Answer a logon, then react to what follows.
@@ -176,6 +206,7 @@ def welcoming(
     :param flags: The account's flags (``EAccountFlags``).
     :param locked: Whether the account's state, which follows, says that Steam has locked it;
         ``None`` for a server that sends no state.
+    :param licenses: The account's licenses; ``None`` for a server that sends none.
     :return: The reaction.
     """
 
@@ -190,6 +221,7 @@ def welcoming(
                 cell_id=cell_id,
                 flags=flags,
                 locked=locked,
+                licenses=licenses,
             )
         ]
 
