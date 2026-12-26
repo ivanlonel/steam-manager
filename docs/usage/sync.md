@@ -175,13 +175,14 @@ It can also hold:
 - `Sign-in: <reason>…`: see [above](#signed-in).
 
 A sync exits with code 0 when it ran to the end, even when some requests failed. It exits 1
-when a host stopped, when the profile's sign-in no longer works, when Twitch refused its Twitch
-app or the credential store failed to give it, when IsThereAnyDeal refused its key or a profile
-that turned IsThereAnyDeal on keeps none, and when it couldn't start: a command line it can't
-read, no profile it can choose, a `settings.json` with a mistake, `augmented` or
-`--augmented-all` asked of a profile that hasn't turned Augmented Steam on, `ignored`,
-`library` or `applied-tags` asked of a profile that isn't signed in, `itad` asked of a profile that
-hasn't turned IsThereAnyDeal on or keeps no key, or `igdb` asked of a profile that keeps no Twitch app.
+when a host stopped, when the profile's sign-in no longer works or Steam has locked its account,
+when Twitch refused its Twitch app or the credential store failed to give it, when IsThereAnyDeal
+refused its key or a profile that turned IsThereAnyDeal on keeps none, and when it couldn't start:
+a command line it can't read, no profile it can choose, a `settings.json` with a mistake,
+`augmented` or `--augmented-all` asked of a profile that hasn't turned Augmented Steam on,
+`ignored`, `library` or `applied-tags` asked of a profile that isn't signed in, `itad` asked of a
+profile that hasn't turned IsThereAnyDeal on or keeps no key, or `igdb` asked of a profile that
+keeps no Twitch app.
 
 A store that lists no app at all is warned about after the sync: Steam answers a country code it
 doesn't know, such as `UK` (the United Kingdom is `GB`), with an empty store rather than an error.

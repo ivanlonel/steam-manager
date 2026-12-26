@@ -248,7 +248,8 @@ test files that quote `Steam refused the logon (EResult 84)`.
 ## After the tasks
 
 - [ ] `just check`, a fresh docs build, and `git diff main...HEAD | wc -c` under 150,000. If the live check's documentation is
-  merged by then, rebase on it first: both change the roadmap's introduction and the spec's *The account*.
+  merged by then, rebase on it first: both change the roadmap's introduction and the spec's *The account*. Then move
+  this part's two changelog entries under the new *Unreleased*: a clean rebase leaves them under 0.5.0.
 - [ ] Open the pull request, `feat(signin): say when Steam has locked the account`; one fresh reviewer; its findings; the pull
   request's number in the roadmap; merge by rebase on green CI, after the v0.5.0 tag.
 - [ ] Left for part 4's check, with the account: that Steam sends the state after this logon, which the debug lines show.

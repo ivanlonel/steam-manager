@@ -125,9 +125,9 @@ hand, is reported as `the sign-in kept for <steamid> is damaged: run steam-manag
 
 ## When Steam locks the account
 
-Only Steam locks an account, and only Steam lifts the lock: its client says why. While it lasts,
-steam-manager asks Steam nothing with the account's sign-in. A sync runs the steps that need none,
-exits 1 and ends:
+Steam can lock an account. Its client says why, and steam-manager can't lift the lock. A run that
+has to renew the sign-in logs on, hears of the lock and asks nothing more with it. A sync then runs
+only the steps that need no sign-in, exits 1 and ends:
 
 ```text
 Sign-in: Steam has locked this account; the Steam client says why.
@@ -139,9 +139,9 @@ A command that changes a list on Steam changes nothing, and says so too:
 error: wishlist add needs a sign-in: Steam has locked this account; the Steam client says why
 ```
 
-steam-manager learns of a lock when it logs on, about once a day, so nothing here shows one sooner.
-The sign-in stays kept, and once the lock ends the next sync uses it again. `signout` can still end
-it meanwhile, unless Steam refuses even the logon.
+The sign-in is renewed about once a day. Until then the token it gave can go on serving, and nothing
+here shows the lock. The sign-in stays kept, and each later sync tries it again. `signout` can still
+end it meanwhile, unless Steam refuses even the logon.
 
 ## What is kept
 

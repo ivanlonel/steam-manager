@@ -31,8 +31,8 @@ account sees, and to change the account's lists.
 _Avoid_: Login, session, token (for the sign-in itself)
 
 **Locked account**:
-An account Steam has closed to its owner until the lock is lifted. Its sign-in is kept, and serves
-nothing meanwhile.
+An account Steam has closed until the lock is lifted. Its sign-in is kept, and isn't renewed
+meanwhile.
 _Avoid_: Banned, limited or suspended account (Steam uses each for something else)
 
 **Machine ID**:

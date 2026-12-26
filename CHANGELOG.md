@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Signed in, a run on an account Steam has locked says so, and asks Steam nothing with its sign-in: a sync runs the steps that need none and ends with code 1, and a Steam write changes nothing. The sign-in is kept for when the lock ends, and `signout` can still end it.
+- A run that has to renew the sign-in of an account Steam has locked says so, and asks nothing more with it: a sync runs the steps that need no sign-in and ends with code 1, and a Steam write changes nothing. The sign-in is kept, and tried again by the next run; `signout` can still end it.
 
 ### Changed
 
