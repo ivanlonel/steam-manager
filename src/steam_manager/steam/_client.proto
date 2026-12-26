@@ -64,6 +64,7 @@ message CMsgClientLogon {
 message CMsgClientLogonResponse {
   optional int32 eresult = 1 [default = 2];
   optional int32 heartbeat_seconds = 3;
+  optional uint32 account_flags = 6; // EAccountFlags
   optional uint32 cell_id = 7;
 }
 
@@ -71,6 +72,12 @@ message CMsgClientLogOff {}
 
 message CMsgClientLoggedOff {
   optional int32 eresult = 1 [default = 2];
+}
+
+// steammessages_clientserver.proto
+
+message CMsgClientIsLimitedAccount {
+  optional bool bis_locked_account = 3;
 }
 
 // steammessages_auth.steamclient.proto

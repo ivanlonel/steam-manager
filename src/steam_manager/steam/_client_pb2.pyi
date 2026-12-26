@@ -85,14 +85,16 @@ class CMsgClientLogon(_message.Message):
     def __init__(self, protocol_version: _Optional[int] = ..., deprecated_obfustucated_private_ip: _Optional[int] = ..., cell_id: _Optional[int] = ..., client_package_version: _Optional[int] = ..., client_language: _Optional[str] = ..., client_os_type: _Optional[int] = ..., should_remember_password: _Optional[bool] = ..., obfuscated_private_ip: _Optional[_Union[CMsgIPAddress, _Mapping]] = ..., machine_id: _Optional[bytes] = ..., ui_mode: _Optional[int] = ..., chat_mode: _Optional[int] = ..., account_name: _Optional[str] = ..., steam2_ticket_request: _Optional[bool] = ..., machine_name: _Optional[str] = ..., supports_rate_limit_response: _Optional[bool] = ..., access_token: _Optional[str] = ..., gaming_device_type: _Optional[int] = ...) -> None: ...
 
 class CMsgClientLogonResponse(_message.Message):
-    __slots__ = ("eresult", "heartbeat_seconds", "cell_id")
+    __slots__ = ("eresult", "heartbeat_seconds", "account_flags", "cell_id")
     ERESULT_FIELD_NUMBER: _ClassVar[int]
     HEARTBEAT_SECONDS_FIELD_NUMBER: _ClassVar[int]
+    ACCOUNT_FLAGS_FIELD_NUMBER: _ClassVar[int]
     CELL_ID_FIELD_NUMBER: _ClassVar[int]
     eresult: int
     heartbeat_seconds: int
+    account_flags: int
     cell_id: int
-    def __init__(self, eresult: _Optional[int] = ..., heartbeat_seconds: _Optional[int] = ..., cell_id: _Optional[int] = ...) -> None: ...
+    def __init__(self, eresult: _Optional[int] = ..., heartbeat_seconds: _Optional[int] = ..., account_flags: _Optional[int] = ..., cell_id: _Optional[int] = ...) -> None: ...
 
 class CMsgClientLogOff(_message.Message):
     __slots__ = ()
@@ -103,6 +105,12 @@ class CMsgClientLoggedOff(_message.Message):
     ERESULT_FIELD_NUMBER: _ClassVar[int]
     eresult: int
     def __init__(self, eresult: _Optional[int] = ...) -> None: ...
+
+class CMsgClientIsLimitedAccount(_message.Message):
+    __slots__ = ("bis_locked_account",)
+    BIS_LOCKED_ACCOUNT_FIELD_NUMBER: _ClassVar[int]
+    bis_locked_account: bool
+    def __init__(self, bis_locked_account: _Optional[bool] = ...) -> None: ...
 
 class CAuthentication_GetPasswordRSAPublicKey_Request(_message.Message):
     __slots__ = ("account_name",)

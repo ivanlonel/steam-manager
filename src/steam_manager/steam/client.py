@@ -21,6 +21,7 @@ from websockets.exceptions import WebSocketException
 from steam_manager.steam._client_pb2 import (
     CMsgClientHeartBeat,
     CMsgClientHello,
+    CMsgClientIsLimitedAccount,
     CMsgClientLoggedOff,
     CMsgClientLogOff,
     CMsgClientLogon,
@@ -45,6 +46,7 @@ __all__ = [
     "MOST_SERVERS",
     "PATIENCE_SECONDS",
     "PROTOCOL_VERSION",
+    "AccountLockedError",
     "Logon",
     "LogonRefusedError",
     "Reply",
@@ -72,6 +74,10 @@ _LOGONS: Final = "Steam logons"
 """What the logons take turns of."""
 _OK: Final = 1
 """The result of a logon Steam accepted."""
+_LOCKED_DOWN: Final = 73
+"""The result of a logon refused because Steam has locked the account: AccountLockedDown."""
+_LOCKDOWN: Final = 0x0080_0000
+"""The account flag (``EAccountFlags``) of a locked account, the one ArchiSteamFarm goes by."""
 _WINDOWS_11: Final = 22_000
 """The first build of Windows 11; an older one is Windows 10's."""
 _MACOS: Final = {
@@ -108,6 +114,7 @@ class _Kind(IntEnum):
     LOG_OFF = 706
     LOGON_ANSWER = 751  # ClientLogOnResponse
     LOGGED_OFF = 757
+    ACCOUNT_STATE = 5430  # ClientIsLimitedAccount
     LOGON = 5514
     CALL = 9804  # ServiceMethodCallFromClientNonAuthed
     HELLO = 9805
@@ -125,6 +132,14 @@ class LogonRefusedError(FetchError):
         super().__init__(f"Steam refused the logon (EResult {eresult})")
         self.eresult: int = eresult
         """Steam's result (``EResult``)."""
+
+
+class AccountLockedError(FetchError):
+    """Steam has locked the account. Its sign-in is kept, and serves nothing until that ends."""
+
+    def __init__(self) -> None:
+        """Say so, and where to look."""
+        super().__init__("Steam has locked this account; the Steam client says why")
 
 
 class _LostError(Exception):
@@ -304,8 +319,9 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
     sends what can't be read is left for another, and the call is made again: three servers at
     most, or two when the transport is told to retry once. Calls take turns.
 
-    It sends what it is asked to and nothing else: no online status and no game. Closing it is
-    final, so that no call under way begins a session nobody would end.
+    It sends what it is asked to and nothing else: no online status and no game. When Steam has
+    locked the account, it isn't asked even that, unless the call is meant for a locked one too.
+    Closing it is final, so that no call under way begins a session nobody would end.
     """
 
     def __init__(
@@ -327,8 +343,12 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         self._patience = patience
         self._servers: list[str] = []
         self._socket: Socket | None = None
+        # What the last wait left of the frame it ended in: Steam puts several messages in one.
+        self._unread: Iterator[tuple[int, CMsgProtoBufHeader, bytes]] = iter(())
         # What every message names once an account is logged on: it and its session.
         self._session = CMsgProtoBufHeader()
+        # Whether Steam has locked the account logged on, or None until it is known.
+        self._locked: bool | None = None
         self._beating: asyncio.Task[None] | None = None
         self._turn = asyncio.Lock()
         self._closed = False
@@ -374,6 +394,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         socket, self._socket = self._socket, None
         beating, self._beating = self._beating, None
         session, self._session = self._session, CMsgProtoBufHeader()
+        self._unread = iter(())
         if beating is not None:
             beating.cancel()
         if socket is not None:
@@ -383,7 +404,13 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
                 await socket.close()
 
     async def call[M: Message](
-        self, method: str, request: Message, answer: type[M], *, interval: float
+        self,
+        method: str,
+        request: Message,
+        answer: type[M],
+        *,
+        interval: float,
+        even_locked: bool = False,
     ) -> Reply[M]:
         """
         Call one of Steam's methods.
@@ -392,8 +419,12 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         :param request: What it takes.
         :param answer: The kind of message it answers with.
         :param interval: The seconds to leave after the previous call ended.
+        :param even_locked: Whether to ask although Steam has locked the account, without waiting
+            to hear whether it has.
         :return: What it answered, a refusal included.
-        :raise LogonRefusedError: When Steam refuses to log the account on.
+        :raise AccountLockedError: When Steam has locked the account, unless *even_locked*, or
+            refuses its logon for that.
+        :raise LogonRefusedError: When Steam refuses to log the account on for another reason.
         :raise RequestFailedError: When no server answered, or this client was closed.
         :raise FailureStreakError: When Steam's list of servers fails after too many failures.
         """
@@ -404,7 +435,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
                 attempt += 1
                 try:
                     async with self._transport.paced(_TURNS, interval):
-                        reply = await self._ask(method, request, answer)
+                        reply = await self._ask(method, request, answer, even_locked=even_locked)
                 except _LostError as lost:
                     reason = str(lost)
                 else:
@@ -419,17 +450,23 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
                     "%s: %s, trying another server (%d of %d)", method, reason, attempt, most - 1
                 )
 
-    async def _ask[M: Message](self, method: str, request: Message, answer: type[M]) -> Reply[M]:
+    async def _ask[M: Message](
+        self, method: str, request: Message, answer: type[M], *, even_locked: bool
+    ) -> Reply[M]:
         """
         Call a method on the open connection, opening one first when there is none.
 
         :param method: The method.
         :param request: What it takes.
         :param answer: The kind of message it answers with.
+        :param even_locked: Whether to ask although Steam has locked the account.
         :return: What it answered.
+        :raise AccountLockedError: When Steam has locked the account, unless *even_locked*.
         :raise _LostError: When this server is of no use.
         """
         socket = self._socket or await self._connect()
+        if self._logon is not None and not even_locked and await self._is_locked(socket):
+            raise AccountLockedError
         asking = CMsgProtoBufHeader(
             jobid_source=secrets.randbits(63), target_job_name=f"{method}#1"
         )
@@ -441,11 +478,30 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
             _check_here(header.eresult)
             return Reply(header.eresult, answer.FromString(body))
 
+    async def _is_locked(self, socket: Socket) -> bool:
+        """
+        Tell whether Steam has locked the account logged on.
+
+        Its flags said so at the logon, or its state does, which Steam sends unasked right after.
+        A state that doesn't come in time is no loss: the account counts as not locked.
+
+        :param socket: The connection.
+        :return: Whether it has.
+        """
+        if self._locked is None:
+            locked = False
+            async with self._patiently(silence_loses=False):
+                _, body = await self._wait(socket, _Kind.ACCOUNT_STATE)
+                locked = CMsgClientIsLimitedAccount.FromString(body).bis_locked_account
+                _LOGGER.debug("the account's state came: locked %s", locked)
+            self._locked = locked
+        return self._locked
+
     async def _wait(
         self, socket: Socket, wanted: _Kind, job: int | None = None
     ) -> tuple[CMsgProtoBufHeader, bytes]:
         """
-        Wait for one message, passing over every other.
+        Wait for one message, passing over every other before it.
 
         :param socket: The connection.
         :param wanted: Its number.
@@ -454,7 +510,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         :raise _LostError: When Steam ends the session instead, or says that the server is failing.
         """
         while True:
-            for kind, header, body in _unpacked(await socket.recv(decode=False)):
+            for kind, header, body in self._unread:
                 if kind == _Kind.LOGGED_OFF:
                     over = CMsgClientLoggedOff.FromString(body)
                     message = f"logged off, EResult {over.eresult}"
@@ -465,6 +521,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
                     failing = CMsgClientLogonResponse.FromString(body)
                     message = f"EResult {failing.eresult}"
                     raise _LostError(message)
+            self._unread = _unpacked(await socket.recv(decode=False))
 
     async def _connect(self) -> Socket:
         """
@@ -510,7 +567,8 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
 
         :param socket: The connection, after its hello.
         :param logon: The account.
-        :raise LogonRefusedError: When Steam refuses.
+        :raise AccountLockedError: When Steam refuses because it has locked the account.
+        :raise LogonRefusedError: When Steam refuses for another reason.
         """
         # The name and the token, in the body, say whose logon it is.
         asking = CMsgProtoBufHeader(steamid=_NO_ACCOUNT, client_sessionid=0)
@@ -518,8 +576,12 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         header, body = await self._wait(socket, _Kind.LOGON_ANSWER)
         answer = CMsgClientLogonResponse.FromString(body)
         _check_here(answer.eresult)
+        if answer.eresult == _LOCKED_DOWN:
+            raise AccountLockedError
         if answer.eresult != _OK:
             raise LogonRefusedError(answer.eresult)
+        # Flags without a lock aren't the last word: the account's state, which follows, is.
+        self._locked = bool(answer.account_flags & _LOCKDOWN) or None
         if answer.cell_id:  # an answer without one leaves the last
             self._logon = replace(logon, cell_id=answer.cell_id)
         self._session = CMsgProtoBufHeader(
@@ -527,7 +589,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
             steamid=header.steamid or logon.steamid,
             client_sessionid=header.client_sessionid,
         )
-        _LOGGER.debug("logged on")
+        _LOGGER.debug("logged on, account flags %#x", answer.account_flags)
         if answer.heartbeat_seconds > 0:  # without it, a heartbeat would follow the other at once
             beat = _packed(_Kind.HEARTBEAT, CMsgClientHeartBeat(), self._session)
             self._beating = asyncio.create_task(
@@ -558,10 +620,11 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         return servers
 
     @contextlib.asynccontextmanager
-    async def _patiently(self) -> AsyncGenerator[None]:
+    async def _patiently(self, *, silence_loses: bool = True) -> AsyncGenerator[None]:
         """
         Turn silence, and whatever a lost connection or a wrong message raises, into one error.
 
+        :param silence_loses: Whether silence is an error; else a block that takes too long ends.
         :yield: Once, for the block that talks to the server.
         :raise _LostError: When the block raised one of those, or took too long.
         """
@@ -572,4 +635,5 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
             message = "an unreadable message"
             raise _LostError(message) from None
         except (WebSocketException, OSError) as error:
-            raise _LostError(type(error).__name__) from None
+            if silence_loses or not isinstance(error, TimeoutError):
+                raise _LostError(type(error).__name__) from None
