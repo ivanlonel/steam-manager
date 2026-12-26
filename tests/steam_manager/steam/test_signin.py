@@ -540,9 +540,10 @@ def test_a_locked_accounts_sign_in_isnt_renewed() -> None:
     assert not servers.calls
 
 
-def test_a_locked_accounts_sign_in_can_be_ended() -> None:
+@pytest.mark.parametrize("flags", [0x0080_0000, 0], ids=["locked by its flags", "not known yet"])
+def test_a_locked_accounts_sign_in_can_be_ended(flags: int) -> None:
     """A sign-out ends the sign-in of a locked account too, without waiting for its state."""
-    servers = FakeCM(welcoming(answering(b""), flags=0x0080_0000, locked=None))
+    servers = FakeCM(welcoming(answering(b""), flags=flags, locked=None))
 
     # Well under the ten seconds the state would be waited for.
     asyncio.run(asyncio.wait_for(revoke(servers.transport(), LOGON), 3))

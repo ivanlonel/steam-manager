@@ -1,6 +1,7 @@
 """Tests for the connection to Steam's client servers: calls, and what a lost server does."""
 
 import asyncio
+import contextlib
 import gc
 import gzip
 import hashlib
@@ -645,13 +646,43 @@ def test_the_state_is_read_wherever_it_comes(*, together: bool) -> None:
         polled(servers, logon=LOGON)
 
 
-def test_a_state_that_never_comes_holds_up_no_call() -> None:
-    """A server that doesn't send the account's state is asked all the same, once waited for."""
-    servers = FakeCM(welcoming(answering(OURS), locked=None))
+@pytest.mark.parametrize("instead", [(), (b"junk",)], ids=["nothing", "an unreadable message"])
+def test_a_state_that_never_comes_holds_up_no_call(instead: Iterable[bytes]) -> None:
+    """Without the account's state, a server is asked all the same, over the same connection."""
+    welcome = bundled(packed(751, CMsgClientLogonResponse(eresult=1)), *instead)
+    answer = answering(OURS)
+    servers = FakeCM(lambda received: [welcome] if received.number == 5514 else answer(received))
 
     assert polled(servers, logon=LOGON).body == OURS
 
     assert servers.numbers == [9805, 5514, 151, 706]
+
+
+def test_the_state_is_waited_for_once() -> None:
+    """A session's later calls go by what the first one heard, and wait for nothing."""
+    servers = FakeCM(welcoming(answering(OURS)))
+
+    async def twice() -> Reply[PollAnswer]:
+        async with SteamClient(servers.transport(), LOGON) as client:
+            await poll(client)
+            return await poll(client)
+
+    # Well under the ten seconds another state would be waited for.
+    assert asyncio.run(asyncio.wait_for(twice(), 3)).body == OURS
+
+
+@pytest.mark.parametrize("locked", [True, False, None])
+def test_the_debug_log_tells_what_steam_says_of_a_lock(
+    *, locked: bool | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """It holds the account's flags, and tells a state that came from one that never did."""
+    servers = FakeCM(welcoming(answering(OURS), flags=0x200, locked=locked))
+
+    with caplog.at_level(logging.DEBUG), contextlib.suppress(AccountLockedError):
+        polled(servers, logon=LOGON)
+
+    assert "account flags 0x200" in caplog.text
+    assert f"locked: {locked}" in caplog.text
 
 
 def test_a_server_lost_before_the_state_is_left_for_another() -> None:
@@ -678,9 +709,10 @@ def test_a_lost_server_leaves_nothing_for_the_next() -> None:
     assert polled(servers, logon=LOGON).body == OURS
 
 
-def test_a_locked_account_can_be_asked_all_the_same() -> None:
+@pytest.mark.parametrize("flags", [LOCKDOWN, 0], ids=["locked by its flags", "not known yet"])
+def test_a_locked_account_can_be_asked_all_the_same(flags: int) -> None:
     """A call meant for a locked account too is made, without waiting for the state."""
-    servers = FakeCM(welcoming(answering(OURS), flags=LOCKDOWN, locked=None))
+    servers = FakeCM(welcoming(answering(OURS), flags=flags, locked=None))
 
     async def ask() -> Reply[PollAnswer]:
         async with SteamClient(servers.transport(), LOGON) as client:

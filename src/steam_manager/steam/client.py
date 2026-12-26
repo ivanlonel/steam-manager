@@ -138,7 +138,7 @@ class LogonRefusedError(FetchError):
 
 
 class AccountLockedError(FetchError):
-    """Steam has locked the account. Its sign-in is kept, and serves nothing until that ends."""
+    """Steam has locked the account. Its sign-in isn't over: it is kept, to be tried again."""
 
     def __init__(self) -> None:
         """Say so, and where to look."""
@@ -494,7 +494,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         """
         if self._locked is None:
             locked = None
-            async with self._patiently(silence_loses=False):
+            async with self._patiently(needed=False):
                 _, body = await self._wait(socket, _Kind.ACCOUNT_STATE)
                 locked = CMsgClientIsLimitedAccount.FromString(body).bis_locked_account
             _LOGGER.debug("the account's state says locked: %s (None: it never came)", locked)
@@ -624,20 +624,22 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         return servers
 
     @contextlib.asynccontextmanager
-    async def _patiently(self, *, silence_loses: bool = True) -> AsyncGenerator[None]:
+    async def _patiently(self, *, needed: bool = True) -> AsyncGenerator[None]:
         """
         Turn silence, and whatever a lost connection or a wrong message raises, into one error.
 
-        :param silence_loses: Whether silence is an error; else a block that takes too long ends.
+        :param needed: Whether the block has to get its message. If not, it ends where it fails,
+            and the next one finds out whether the connection is lost.
         :yield: Once, for the block that talks to the server.
-        :raise _LostError: When the block raised one of those, or took too long.
+        :raise _LostError: When a block that has to raised one of those, or took too long.
         """
         try:
             async with asyncio.timeout(self._patience):
                 yield
         except _UNREADABLE:
             message = "an unreadable message"
-            raise _LostError(message) from None
+            if needed:
+                raise _LostError(message) from None
         except (WebSocketException, OSError) as error:
-            if silence_loses or not isinstance(error, TimeoutError):
+            if needed:
                 raise _LostError(type(error).__name__) from None
