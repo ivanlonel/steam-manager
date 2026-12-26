@@ -630,7 +630,7 @@ def test_a_locked_account_still_syncs_the_public_steps(
     assert "GetOwnedGames" not in steam.methods()
     assert not any("access_token" in params for _, params in steam.asked)
     assert capsys.readouterr().out.splitlines()[-1] == (
-        "Sign-in: Steam has locked this account; the Steam client says why."
+        "Sign-in: Steam has locked this account, as the Steam client explains."
     )
 
 

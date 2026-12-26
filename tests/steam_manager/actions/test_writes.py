@@ -180,8 +180,8 @@ def test_run_write_on_a_locked_account_sends_nothing(home: Path, store: MemorySt
 
     assert (outcome.code, outcome.summary) == (1, [])
     assert " ".join(outcome.notes) == (
-        "error: wishlist add needs a sign-in: Steam has locked this account; "
-        "the Steam client says why"
+        "error: wishlist add needs a sign-in: Steam has locked this account, "
+        "as the Steam client explains"
     )
     assert steam.wishlist == []
 

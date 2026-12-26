@@ -38,8 +38,9 @@ nitpicky: Final[bool] = True
 # which only its own documentation resolves.
 nitpick_ignore_regex: Final[list[tuple[str, str]]] = [
     ("py:class", r"httpx2\..*"),
-    # Protobuf publishes no inventory either.
+    # Protobuf publishes no inventory either, and its messages of _client.proto have no page.
     ("py:class", r"google\.protobuf\..*"),
+    ("py:class", r"steam_manager\.steam\._client_pb2\..*"),
     # A class's own type parameter, which the type of one of its attributes can name.
     ("py:class", r"[A-Z]"),
     # FastAPI and Starlette document themselves with MkDocs, which publishes no inventory.

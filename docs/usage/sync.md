@@ -91,7 +91,7 @@ When Steam has locked the account, the steps that need no sign-in still run, the
 the summary ends:
 
 ```text
-Sign-in: Steam has locked this account; the Steam client says why.
+Sign-in: Steam has locked this account, as the Steam client explains.
 ```
 
 The sign-in is kept, and the next sync tries again

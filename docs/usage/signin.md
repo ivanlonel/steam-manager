@@ -130,13 +130,13 @@ has to renew the sign-in logs on, hears of the lock and asks nothing more with i
 only the steps that need no sign-in, exits 1 and ends:
 
 ```text
-Sign-in: Steam has locked this account; the Steam client says why.
+Sign-in: Steam has locked this account, as the Steam client explains.
 ```
 
 A command that changes a list on Steam changes nothing, and says so too:
 
 ```text
-error: wishlist add needs a sign-in: Steam has locked this account; the Steam client says why
+error: wishlist add needs a sign-in: Steam has locked this account, as the Steam client explains
 ```
 
 The sign-in is renewed about once a day. Until then the token it gave can go on serving, and nothing

@@ -2,6 +2,7 @@
 
 import base64
 import json
+import logging
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -58,6 +59,8 @@ _REFUSALS: Final = {
     _THROTTLED: "Steam refused: too many sign-in attempts from this address; try again later",
 }
 """What a refused sign-in says, by its result."""
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 
 class SignInError(Exception):
@@ -131,6 +134,8 @@ class Renewal:
     """The refresh token that replaces the one sent, when Steam gave one."""
     cell_id: int = 0
     """The cell ID its logon was answered with, for the next one to name."""
+    licenses: pb.CMsgClientLicenseList | None = field(default=None, repr=False)
+    """The account's licenses, which its logon brought, with their packages' access tokens."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -385,7 +390,8 @@ async def renew_access(transport: Transport, logon: Logon, *, replace: bool = Fa
     :param transport: Reaches Steam.
     :param logon: The sign-in, on this computer.
     :param replace: Whether Steam may replace the refresh token; else it stays as it is.
-    :return: The access token, the new refresh token when Steam gave one, and the cell ID.
+    :return: The access token, the new refresh token when Steam gave one, the cell ID, and the
+        licenses unless Steam sent none, which a warning says.
     :raise SignInError: When Steam no longer accepts the sign-in: it expired or was revoked.
     :raise AccountLockedError: When Steam has locked the account. The sign-in may still be good.
     :raise LogonRefusedError: When Steam refuses to log on for another reason, such as too many
@@ -407,6 +413,7 @@ async def renew_access(transport: Transport, logon: Logon, *, replace: bool = Fa
                 pb.CAuthentication_AccessToken_GenerateForApp_Response,
                 interval=INTERVAL,
             )
+            licenses = client.licenses
     except LogonRefusedError as error:
         if error.eresult in OVER:
             raise SignInError(over) from None
@@ -418,7 +425,11 @@ async def renew_access(transport: Transport, logon: Logon, *, replace: bool = Fa
         raise RequestFailedError(
             method="CALL", endpoint=method, status=None, reason=reason, attempts=1
         )
-    return Renewal(reply.body.access_token, reply.body.refresh_token or None, client.cell_id)
+    if licenses is None:
+        _LOGGER.warning("Steam didn't send the account's licenses")
+    return Renewal(
+        reply.body.access_token, reply.body.refresh_token or None, client.cell_id, licenses
+    )
 
 
 async def revoke(transport: Transport, logon: Logon) -> None:

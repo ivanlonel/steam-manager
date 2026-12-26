@@ -106,6 +106,53 @@ class CMsgClientLoggedOff(_message.Message):
     eresult: int
     def __init__(self, eresult: _Optional[int] = ...) -> None: ...
 
+class CMsgClientLicenseList(_message.Message):
+    __slots__ = ("eresult", "licenses")
+    class License(_message.Message):
+        __slots__ = ("package_id", "time_created", "time_next_process", "minute_limit", "minutes_used", "payment_method", "flags", "purchase_country_code", "license_type", "territory_code", "change_number", "owner_id", "initial_period", "initial_time_unit", "renewal_period", "renewal_time_unit", "access_token", "master_package_id")
+        PACKAGE_ID_FIELD_NUMBER: _ClassVar[int]
+        TIME_CREATED_FIELD_NUMBER: _ClassVar[int]
+        TIME_NEXT_PROCESS_FIELD_NUMBER: _ClassVar[int]
+        MINUTE_LIMIT_FIELD_NUMBER: _ClassVar[int]
+        MINUTES_USED_FIELD_NUMBER: _ClassVar[int]
+        PAYMENT_METHOD_FIELD_NUMBER: _ClassVar[int]
+        FLAGS_FIELD_NUMBER: _ClassVar[int]
+        PURCHASE_COUNTRY_CODE_FIELD_NUMBER: _ClassVar[int]
+        LICENSE_TYPE_FIELD_NUMBER: _ClassVar[int]
+        TERRITORY_CODE_FIELD_NUMBER: _ClassVar[int]
+        CHANGE_NUMBER_FIELD_NUMBER: _ClassVar[int]
+        OWNER_ID_FIELD_NUMBER: _ClassVar[int]
+        INITIAL_PERIOD_FIELD_NUMBER: _ClassVar[int]
+        INITIAL_TIME_UNIT_FIELD_NUMBER: _ClassVar[int]
+        RENEWAL_PERIOD_FIELD_NUMBER: _ClassVar[int]
+        RENEWAL_TIME_UNIT_FIELD_NUMBER: _ClassVar[int]
+        ACCESS_TOKEN_FIELD_NUMBER: _ClassVar[int]
+        MASTER_PACKAGE_ID_FIELD_NUMBER: _ClassVar[int]
+        package_id: int
+        time_created: int
+        time_next_process: int
+        minute_limit: int
+        minutes_used: int
+        payment_method: int
+        flags: int
+        purchase_country_code: str
+        license_type: int
+        territory_code: int
+        change_number: int
+        owner_id: int
+        initial_period: int
+        initial_time_unit: int
+        renewal_period: int
+        renewal_time_unit: int
+        access_token: int
+        master_package_id: int
+        def __init__(self, package_id: _Optional[int] = ..., time_created: _Optional[int] = ..., time_next_process: _Optional[int] = ..., minute_limit: _Optional[int] = ..., minutes_used: _Optional[int] = ..., payment_method: _Optional[int] = ..., flags: _Optional[int] = ..., purchase_country_code: _Optional[str] = ..., license_type: _Optional[int] = ..., territory_code: _Optional[int] = ..., change_number: _Optional[int] = ..., owner_id: _Optional[int] = ..., initial_period: _Optional[int] = ..., initial_time_unit: _Optional[int] = ..., renewal_period: _Optional[int] = ..., renewal_time_unit: _Optional[int] = ..., access_token: _Optional[int] = ..., master_package_id: _Optional[int] = ...) -> None: ...
+    ERESULT_FIELD_NUMBER: _ClassVar[int]
+    LICENSES_FIELD_NUMBER: _ClassVar[int]
+    eresult: int
+    licenses: _containers.RepeatedCompositeFieldContainer[CMsgClientLicenseList.License]
+    def __init__(self, eresult: _Optional[int] = ..., licenses: _Optional[_Iterable[_Union[CMsgClientLicenseList.License, _Mapping]]] = ...) -> None: ...
+
 class CMsgClientIsLimitedAccount(_message.Message):
     __slots__ = ("bis_locked_account",)
     BIS_LOCKED_ACCOUNT_FIELD_NUMBER: _ClassVar[int]

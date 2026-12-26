@@ -27,6 +27,7 @@ from steam_manager.steam._client_pb2 import (
 from steam_manager.steam._client_pb2 import (
     CMsgClientHello,
     CMsgClientIsLimitedAccount,
+    CMsgClientLicenseList,
     CMsgClientLoggedOff,
     CMsgClientLogon,
     CMsgClientLogonResponse,
@@ -44,6 +45,7 @@ from steam_manager.transport import FetchError, RequestFailedError
 from tests._fakes import FakeClock
 from tests.steam_manager._cm import (
     ACCOUNT,
+    LICENSES,
     SESSION,
     FakeCM,
     answering,
@@ -615,7 +617,7 @@ def test_a_locked_account_is_asked_nothing(reaction: Reaction) -> None:
     with pytest.raises(AccountLockedError) as caught:
         polled(servers, logon=LOGON)
 
-    assert str(caught.value) == "Steam has locked this account; the Steam client says why"
+    assert str(caught.value) == "Steam has locked this account, as the Steam client explains"
     assert isinstance(caught.value, FetchError)
     assert servers.numbers == [9805, 5514, 706]
     assert servers.open == 0
@@ -683,6 +685,7 @@ def test_the_debug_log_tells_what_steam_says_of_a_lock(
 
     assert "account flags 0x200" in caplog.text
     assert f"locked: {locked}" in caplog.text
+    assert "its licenses came: True" in caplog.text
 
 
 def test_a_server_lost_before_the_state_is_left_for_another() -> None:
@@ -722,6 +725,71 @@ def test_a_locked_account_can_be_asked_all_the_same(flags: int) -> None:
 
     # Well under the ten seconds the state would be waited for.
     assert asyncio.run(asyncio.wait_for(ask(), 3)).body == OURS
+
+
+def test_a_state_passed_over_is_remembered() -> None:
+    """A lock Steam told of during a call for a locked account too stops the next call."""
+    servers = FakeCM(welcoming(answering(OURS), locked=True))
+
+    async def twice() -> None:
+        async with SteamClient(servers.transport(), LOGON) as client:
+            await client.call(METHOD, PollRequest(), PollAnswer, interval=0.0, even_locked=True)
+            with pytest.raises(AccountLockedError):
+                await poll(client)
+
+    # Well under the ten seconds another state would be waited for.
+    asyncio.run(asyncio.wait_for(twice(), 3))
+
+    assert servers.numbers == [9805, 5514, 151, 706]
+
+
+def licenses_after_a_call(servers: FakeCM) -> CMsgClientLicenseList | None:
+    """
+    Log on, call a method once and read the licenses.
+
+    :param servers: The servers.
+    :return: The licenses the connection keeps.
+    """
+
+    async def run() -> CMsgClientLicenseList | None:
+        async with SteamClient(servers.transport(), LOGON) as client:
+            assert client.licenses is None
+            assert (await poll(client)).body == OURS
+            return client.licenses
+
+    # Well under the ten seconds either message would be waited for.
+    return asyncio.run(asyncio.wait_for(run(), 3))
+
+
+@pytest.mark.parametrize("together", [True, False])
+@pytest.mark.parametrize("first", [780, 5430])
+def test_a_logon_brings_the_licenses(first: int, *, together: bool) -> None:
+    """Steam sends the licenses unasked, before the account's state or after it."""
+    unasked = [packed(780, LICENSES), packed(5430, CMsgClientIsLimitedAccount())]
+    if first == 5430:
+        unasked.reverse()
+    welcome = [packed(751, CMsgClientLogonResponse(eresult=1)), *unasked]
+    frames = [bundled(*welcome)] if together else welcome
+    answer = answering(OURS)
+    servers = FakeCM(lambda received: frames if received.number == 5514 else answer(received))
+
+    assert licenses_after_a_call(servers) == LICENSES
+
+    assert servers.numbers == [9805, 5514, 151, 706]
+
+
+def test_a_call_waits_for_the_licenses() -> None:
+    """Licenses that come well after the account's state still come before the call is made."""
+    answer = answering(OURS)
+
+    def late(received: Received) -> Iterable[bytes | None]:
+        return [packed(780, LICENSES)] if received.number == 703 else answer(received)
+
+    servers = FakeCM(welcoming(late, heartbeat=1, licenses=None))
+
+    assert licenses_after_a_call(servers) == LICENSES
+
+    assert servers.numbers == [9805, 5514, 703, 151, 706]
 
 
 def test_a_logon_nobody_answers_goes_elsewhere() -> None:
