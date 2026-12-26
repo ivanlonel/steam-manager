@@ -442,6 +442,22 @@ def test_app_page_shows_what_the_database_holds(client: TestClient) -> None:
     assert f'href="/p/{STEAMID}/app/323180"' in page
 
 
+def test_an_apps_page_folds_a_packages_contents(client: TestClient, profile: WebProfile) -> None:
+    """All that Steam tells of a package that holds the app is folded, as it can be long."""
+    with profile.writer.begin() as connection:
+        connection.exec_driver_sql(
+            'INSERT INTO package (packageid, contents) VALUES (7877, \'{"appids": {"0": 620}}\')'
+        )
+        connection.exec_driver_sql("INSERT INTO package_app VALUES (7877, 620)")
+
+    page = client.get(f"/p/{STEAMID}/app/620").text
+
+    assert "<h2>package <small>of the packages that hold it</small></h2>" in page
+    assert (
+        "<details><summary>JSON</summary>{&#34;appids&#34;: {&#34;0&#34;: 620}}</details>" in page
+    )
+
+
 def test_app_page_escapes_store_text(tmp_path: Path) -> None:
     """Text a store sent shows as text on an app's page, never as markup."""
     profile = web_profile(tmp_path, name="<img src=x onerror=alert(1)>")

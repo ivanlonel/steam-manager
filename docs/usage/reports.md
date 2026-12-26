@@ -29,9 +29,10 @@ its price, its release date, whether it is on the wishlist, owned, ignored or fo
 tracking status and custom lists. Then every column the database holds once per app: its store
 data, its short texts (not the long descriptions, which its page in the web interface shows), its
 three review summaries, its best offer (`offer_*`) and home price, the other sources' figures, its
-play times, achievements (`achievements_*`), wishlist entry (`wishlist_*`) and why it is ignored
-(`ignored_reason`), each blank where the database has nothing. Last come its lists: its tags, the
-heaviest first, the ones you applied, its genres, store categories and content descriptors, the languages of its
+play times, achievements (`achievements_*`), wishlist entry (`wishlist_*`), why it is ignored
+(`ignored_reason`) and [when and how you got it](#licenses) (`license_*`), each blank where the
+database has nothing. Last come its lists: its tags, the heaviest first, the ones you applied, its
+genres, store categories and content descriptors, the languages of its
 interface, full audio and subtitles, its wishlist categories, its best offer's discounts, its publishers,
 developers, franchises and manufacturers, its demos and playtests, what its age rating warns of, its Steam
 awards, and more. A game you own and never played shows 0 minutes, and an app you don't own a blank, so
@@ -52,6 +53,35 @@ The reports show the home country's prices only, in its currency. `price` in `v_
 price before any discount. An app the home store doesn't sell shows no price, and in
 `v_games` and `v_wishlist` the store that described it, in `store_country`: prices from the fallback stores are in the database
 (`offer_price`), never in a report.
+
+### Licenses
+
+Signed in, `v_games` says when and how you got each app, from your account's **licenses**:
+
+| Column            | What it holds                                                          |
+| ----------------- | ---------------------------------------------------------------------- |
+| `license_date`    | The day you got it, in UTC                                             |
+| `license_payment` | How it was paid for, such as `key`, `card`, `wallet`, `gift` or `free` |
+| `license_country` | The code of the country it was got from, such as `BR`                  |
+| `license_count`   | How many of your licenses hold it                                      |
+
+Only licenses in force count: one that is pending, that expired or was cancelled, or that you only
+borrow, doesn't. When several hold an app, the first three columns are the earliest one's. All four
+are blank for an app none of them holds, such as one your family shares with you.
+
+A license is for a **package**, a set of apps, and a publisher can add an app to one it has already
+sold. So a date can be older than the app itself.
+
+The licenses also cover what the library leaves out, such as DLC. `owned` still says only what the
+library lists, so this filter finds the DLC you have, of those the store describes (4 is Steam's
+number for DLC):
+
+```text
+type = 4 AND license_date IS NOT NULL
+```
+
+Three tables hold the rest, ended licenses included, to export or to open in the web interface:
+`license`, `package` and `package_app`, which says what apps each package holds.
 
 ### Scores
 

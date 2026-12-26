@@ -530,7 +530,8 @@ The builder's calls (2026-12-12):
   and a page passes its data to its script as JSON, never as inline script, so text from a store
   or a filter can't run as script.
 - The default columns: about a dozen for each report (`DEFAULT_COLUMNS` in
-  `browse/grid.py`); a grid with no defaults shows every column. A column's kind, which shapes
+  `browse/grid.py`); a grid with no defaults shows every column. The `package` table's are all but its
+  contents, a long JSON object (milestone 5, part 2). A column's kind, which shapes
   its header filter, comes from the report's or the table's type: a flag, a number, a list
   (`genres`, `store_categories`, `custom_lists`, `wishlist_categories`, `tags`,
   `interface_languages`, `full_audio_languages`, `subtitle_languages`) or text.
@@ -562,9 +563,10 @@ The builder's calls (2026-12-12):
   page listed 333 children whole. A table keyed by an offer (`offer_price`,
   `offer_discount`, `offer_category`, `offer_content_descriptor`) gives a section of the rows of
   the offers the app's store page sells, which `app_offer` lists, so the page shows the app's
-  prices. An app no table names answers 404. One row shows as names
-  and values, several as a table, and every column whose name ends in `appid` links to that app's
-  page, in the grid too. The images are addressed on Steam's image server,
+  prices. A table with a `packageid` and no appid (`license`, `package`) gives one of the packages
+  that hold the app, which `package_app` lists (milestone 5, part 2). An app no table names answers 404.
+  One row shows as names and values, several as a table, and every column whose name ends in
+  `appid` links to that app's page, in the grid too. The images are addressed on Steam's image server,
   `https://shared.akamai.steamstatic.com/store_item_assets/` (checked 2026-12-12), followed by the
   path the tables hold: `app_asset`'s `header` file in the app's asset folder, and each
   `app_screenshot`'s filename, the mature ones included, after the others. IsThereAnyDeal's best
@@ -1674,6 +1676,11 @@ Left to the builder: the tables' other columns and their keys; whether `v_games`
 license columns and the sizes itself or a load does, measured on a copy of a real database; and how
 the JSON of a KeyValues block shows a key that repeats.
 
+The builder's calls for the licenses (2026-12-26): `v_games` works out the license columns itself, by
+the keys of `package_app` and `license`. Two licenses of one moment go by their place in Steam's list,
+one without a date comes last, and `license_count` is blank, not 0, where no license in force holds
+the app.
+
 ### Later milestones
 
 Each starts with its own interview with the owner before any of its code.
@@ -2581,9 +2588,10 @@ The owner's decisions of 2026-12-15 (milestone 3, part 6):
   reports' names but `fetched_at`, which is `price_fetched_at`, the rest of `augmented_app`,
   `igdb_app` and `itad_app` (`itad_game_id`; not `country`), `owned_game`, `playtime`, whether the
   app is private (`is_private`), `achievement_progress` as `achievements_*`, `wishlist_item` as
-  `wishlist_*` and `ignored_app` as `ignored_*`. Values show as stored, blank where the table has
-  no row. Two sets of columns naming the same column fail the build, never
-  one replacing the other (builder's calls: the order, the prefixes).
+  `wishlist_*` and `ignored_app` as `ignored_*`, then the license columns
+  ([milestone 5](#licenses-and-app-info-milestone-5), part 2). Values show as stored, blank where the
+  table has no row. Two sets of columns naming the same column fail the build, never one replacing
+  the other (builder's calls: the order, the prefixes).
 - `v_games` ends with the lists the owner chose, each blank when the app has none: `tags`, a JSON
   array of the tags' names, the heaviest first (then by `tagid`); `applied_tags`, the same of the tags the user
   applied, by name and without the reported ones (milestone 4, part 4); `genres`, `store_categories` and

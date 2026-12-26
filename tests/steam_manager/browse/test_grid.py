@@ -43,6 +43,7 @@ from steam_manager.browse.grid import (
 )
 from steam_manager.browse.sql import FragmentError, QueryError
 from steam_manager.db.reports import create_views, reports
+from steam_manager.db.schema import SteamBase
 from steam_manager.presets import GridPreset
 from steam_manager.profiles import Settings
 from steam_manager.steam.community import INDIVIDUAL_BASE
@@ -487,11 +488,26 @@ def test_list_columns_are_report_columns() -> None:
 
 
 def test_default_columns_exist() -> None:
-    """Every default column is a column of its report, named once."""
-    every = reports(home_country="BR")
+    """Every default column is a column of its report or its table, named once."""
+    every = {name: table.columns for name, table in SteamBase.metadata.tables.items()} | {
+        name: report.selected_columns for name, report in reports(home_country="BR").items()
+    }
     for name, defaults in DEFAULT_COLUMNS.items():
-        assert set(defaults) <= {column.name for column in every[name].selected_columns}, name
+        assert set(defaults) <= {column.name for column in every[name]}, name
         assert len(set(defaults)) == len(defaults), name
+
+
+def test_the_package_grid_hides_the_contents_at_first(tmp_path: Path) -> None:
+    """All that Steam tells of a package is long: it shows once the user asks for it."""
+    path = tmp_path / "steam.sqlite"
+    with first_opened(path):
+        reader = open_reader(path)
+        columns = grid_columns(reader, "package", report=None)
+        reader.dispose()
+
+    names = [column.name for column in columns]
+    assert shown_columns("package", columns, ["contents"]) == ["contents"]
+    assert [*shown_columns("package", columns, None), "contents"] == names
 
 
 def test_shown_columns() -> None:

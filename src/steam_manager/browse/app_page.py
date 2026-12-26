@@ -5,7 +5,8 @@ Every table of the Steam and user schemas that names an app, by an ``appid`` col
 key to ``app.appid``, gives a section: its rows naming the app there. A table naming apps in two
 columns, such as ``app_dlc``, gives a section for each, so a DLC's page shows the app listing it.
 A table keyed by an offer, such as ``offer_price``, gives a section of the rows of the offers the
-app's store page sells, which ``app_offer`` lists.
+app's store page sells, which ``app_offer`` lists. A table about packages, such as ``license``,
+gives one of the packages that hold the app, which ``package_app`` lists.
 """
 
 from dataclasses import dataclass
@@ -58,7 +59,10 @@ class Section:
     table: str
     """The table."""
     column: str | None
-    """The column naming the app; ``None`` for a table keyed by the offers its store page sells."""
+    """
+    The column naming the app; ``packageid`` for a table about the packages that hold it, and
+    ``None`` for one keyed by the offers its store page sells.
+    """
     columns: list[str]
     """
     The columns shown, in order: the table's, or ``appid``, ``name`` and ``type`` for a brief
@@ -102,10 +106,10 @@ class SteamList:
 
 def _naming() -> tuple[tuple[Table, str | None], ...]:
     """
-    Find every table and column that names an app, and every other table keyed by an offer.
+    Find every table that names an app, a package or an offer, with the column naming the app.
 
-    :return: Each table with its column, ``None`` for one keyed by an offer; the app's own row
-        first, then by table and column.
+    :return: Each table with its column, ``packageid`` for one about packages and ``None`` for one
+        keyed by an offer; the app's own row first, then by table and column.
     """
     found: list[tuple[Table, str | None]] = []
     for metadata in (SteamBase.metadata, UserBase.metadata):
@@ -118,6 +122,11 @@ def _naming() -> tuple[tuple[Table, str | None], ...]:
             }
             found += [(table, column) for column in columns]
     naming = {table for table, _ in found}
+    found += [
+        (table, "packageid")
+        for table in SteamBase.metadata.tables.values()
+        if table not in naming and "packageid" in table.c
+    ]
     found += [
         (table, None)
         for table in SteamBase.metadata.tables.values()
@@ -140,8 +149,10 @@ whole row is on its own page, and a parent can have hundreds of children.
 """
 _APP_OFFER: Final = SteamBase.metadata.tables["app_offer"]
 """The offers each app's store page sells."""
+_PACKAGE_APP: Final = SteamBase.metadata.tables["package_app"]
+"""The apps each package holds."""
 _NAMING: Final = _naming()
-"""Every table and column that names an app, in the order a page shows them."""
+"""Every table that names an app, a package or an offer, in the order a page shows them."""
 
 
 def app_sections(engine: Engine, appid: int) -> list[Section]:
@@ -150,12 +161,14 @@ def app_sections(engine: Engine, appid: int) -> list[Section]:
 
     :param engine: The profile database.
     :param appid: The app.
-    :return: A section per table and column naming the app, and per table keyed by the offers
-        its store page sells, empty ones left out; the app's own row first when the database has
-        it. A row naming the app in two columns shows once, in its ``appid`` section, and an
-        ``app`` row naming it in another column shows only its appid, name and type.
+    :return: A section per table and column naming the app, per table about the packages that hold
+        it and per table keyed by the offers its store page sells, empty ones left out; the app's
+        own row first when the database has it. A row naming the app in two columns shows once, in
+        its ``appid`` section, and an ``app`` row naming it in another column shows only its
+        appid, name and type.
     """
     offers = select(_APP_OFFER.c.kind, _APP_OFFER.c.id).where(_APP_OFFER.c.appid == appid)
+    packages = select(_PACKAGE_APP.c.packageid).where(_PACKAGE_APP.c.appid == appid)
     sections: list[Section] = []
     with engine.connect() as connection:
         for table, column in _NAMING:
@@ -163,6 +176,8 @@ def app_sections(engine: Engine, appid: int) -> list[Section]:
             brief = False
             if column is None:
                 naming = tuple_(table.c.kind, table.c.id).in_(offers)
+            elif column == "packageid":
+                naming = table.c.packageid.in_(packages)
             else:
                 naming = table.c[column] == appid
                 if column != "appid" and "appid" in table.c:
