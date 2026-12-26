@@ -732,7 +732,8 @@ async def access_token(
         refresh token, which is then ended at Steam.
     :raise SignInError: When Steam no longer accepts the sign-in, or an earlier version made it,
         or a pasted token can't serve.
-    :raise FetchError: When Steam doesn't answer, or refuses for now; the sign-in is kept.
+    :raise FetchError: When Steam doesn't answer, refuses for now, or has locked the account; the
+        sign-in is kept.
     """
     while (sign_in := recall(store, steamid)) is not None and sign_in.renewable:
         if sign_in.old:

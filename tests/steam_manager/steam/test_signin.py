@@ -9,7 +9,13 @@ lazy from collections.abc import Awaitable, Callable, Iterator
 import pytest
 
 from steam_manager.steam import _client_pb2 as pb
-from steam_manager.steam.client import Logon, LogonRefusedError, SteamClient, os_type
+from steam_manager.steam.client import (
+    AccountLockedError,
+    Logon,
+    LogonRefusedError,
+    SteamClient,
+    os_type,
+)
 from steam_manager.steam.signin import (
     Approval,
     Guard,
@@ -522,6 +528,26 @@ def test_a_renewal_refused_for_good_is_a_sign_in_error(eresult: int) -> None:
 
     with pytest.raises(SignInError, match=r"expired or was revoked$"):
         asyncio.run(renew_access(servers.transport(), LOGON))
+
+
+def test_a_locked_accounts_sign_in_isnt_renewed() -> None:
+    """The refresh token of an account Steam has locked is neither renewed nor replaced."""
+    servers = FakeCM(welcoming(answering(RENEWED), locked=True))
+
+    with pytest.raises(AccountLockedError):
+        asyncio.run(renew_access(servers.transport(), LOGON, replace=True))
+
+    assert not servers.calls
+
+
+def test_a_locked_accounts_sign_in_can_be_ended() -> None:
+    """A sign-out ends the sign-in of a locked account too, without waiting for its state."""
+    servers = FakeCM(welcoming(answering(b""), flags=0x0080_0000, locked=None))
+
+    # Well under the ten seconds the state would be waited for.
+    asyncio.run(asyncio.wait_for(revoke(servers.transport(), LOGON), 3))
+
+    assert [name for name, _ in servers.calls] == ["Authentication.RevokeToken#1"]
 
 
 @pytest.mark.parametrize("act", [renew_access, revoke])

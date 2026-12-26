@@ -614,6 +614,26 @@ def test_an_old_sign_in_says_to_sign_in_again(
     )
 
 
+def test_a_locked_account_still_syncs_the_public_steps(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A sync of an account Steam has locked reads what needs no sign-in, and says why no more."""
+    add_profile(home)
+    auth = Auth()
+    auth.locked = True
+    remember(store, GABEN, auth.sign_in)
+    steam = FakeSteam(auth=auth, token=ACCESS)
+
+    assert run("sync", "wishlist", "library", steam=steam) == 1
+
+    assert "GetWishlist" in steam.methods()
+    assert "GetOwnedGames" not in steam.methods()
+    assert not any("access_token" in params for _, params in steam.asked)
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Sign-in: Steam has locked this account; the Steam client says why."
+    )
+
+
 def test_a_logon_refused_for_now_doesnt_advise_signin(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:

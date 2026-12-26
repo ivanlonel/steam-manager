@@ -87,6 +87,8 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         self._clients = count(FIRST_CLIENT)
         self.logon_eresult = 1
         """The result a logon gets."""
+        self.locked = False
+        """Whether Steam has locked the account, as the state it sends after a logon says."""
         self.logons: list[tuple[int, str]] = []
         """Each logon's account and refresh token, in order."""
         self.cell_id = 0
@@ -116,7 +118,14 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
             self.logons.append((token_claims(logon.access_token).steamid, logon.access_token))
             self.named.append((logon.account_name, logon.cell_id))
             # It names no account, as Steam's at times: the calls then show whose we take it for.
-            return [welcomed(account=None, eresult=self.logon_eresult, cell_id=self.cell_id)]
+            return [
+                welcomed(
+                    account=None,
+                    eresult=self.logon_eresult,
+                    cell_id=self.cell_id,
+                    locked=self.locked,
+                )
+            ]
         if received.number not in CALLS:
             return []
         answers: dict[str, Callable[[bytes], tuple[Message, int]]] = {

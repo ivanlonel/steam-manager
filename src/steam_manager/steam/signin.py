@@ -379,13 +379,15 @@ async def renew_access(transport: Transport, logon: Logon, *, replace: bool = Fa
     Steam renews a client's sign-in only over a connection it logged on. It decides when to
     replace the refresh token. The one sent then stops working, as DoctorMcKay/node-steam-session
     found, so the new one must be kept. When the answer that holds it is lost, Steam can refuse
-    the old one the retry logs on with; giving up would lose the sign-in too.
+    the old one the retry logs on with; giving up would lose the sign-in too. The sign-in of an
+    account Steam has locked is neither renewed nor replaced.
 
     :param transport: Reaches Steam.
     :param logon: The sign-in, on this computer.
     :param replace: Whether Steam may replace the refresh token; else it stays as it is.
     :return: The access token, the new refresh token when Steam gave one, and the cell ID.
     :raise SignInError: When Steam no longer accepts the sign-in: it expired or was revoked.
+    :raise AccountLockedError: When Steam has locked the account. The sign-in may still be good.
     :raise LogonRefusedError: When Steam refuses to log on for another reason, such as too many
         attempts. The sign-in may still be good.
     :raise RequestFailedError: When Steam doesn't answer, or refuses the renewal for another
@@ -424,11 +426,13 @@ async def revoke(transport: Transport, logon: Logon) -> None:
     End a sign-in at Steam, so its refresh token renews nothing any more.
 
     A sign-in Steam no longer accepts is over already, and is left as it is. So is one whose
-    session Steam ends before it answers: the next logon finds the sign-in over.
+    session Steam ends before it answers: the next logon finds the sign-in over. The sign-in of an
+    account Steam has locked is ended all the same.
 
     :param transport: Reaches Steam.
     :param logon: The sign-in, on this computer.
     :raise SignInError: When Steam doesn't revoke a sign-in it still accepts.
+    :raise AccountLockedError: When Steam refuses the logon because it has locked the account.
     :raise LogonRefusedError: When Steam refuses to log on for another reason, such as too many
         attempts.
     """
@@ -441,6 +445,7 @@ async def revoke(transport: Transport, logon: Logon) -> None:
                 ),  # EAuthTokenRevokeAction: permanent
                 pb.CAuthentication_Token_Revoke_Response,
                 interval=INTERVAL,
+                even_locked=True,
             )
     except LogonRefusedError as error:
         if error.eresult in OVER:

@@ -123,6 +123,26 @@ An entry in the credential store that steam-manager can't read as a sign-in, suc
 hand, is reported as `the sign-in kept for <steamid> is damaged: run steam-manager signout`.
 `signout` forgets it, and `signin` replaces it.
 
+## When Steam locks the account
+
+Only Steam locks an account, and only Steam lifts the lock: its client says why. While it lasts,
+steam-manager asks Steam nothing with the account's sign-in. A sync runs the steps that need none,
+exits 1 and ends:
+
+```text
+Sign-in: Steam has locked this account; the Steam client says why.
+```
+
+A command that changes a list on Steam changes nothing, and says so too:
+
+```text
+error: wishlist add needs a sign-in: Steam has locked this account; the Steam client says why
+```
+
+steam-manager learns of a lock when it logs on, about once a day, so nothing here shows one sooner.
+The sign-in stays kept, and once the lock ends the next sync uses it again. `signout` can still end
+it meanwhile, unless Steam refuses even the logon.
+
 ## What is kept
 
 The credential store holds up to four entries for a profile's sign-in, each under its SteamID64:
