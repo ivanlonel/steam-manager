@@ -568,6 +568,19 @@ def test_a_refused_logon_says_its_result() -> None:
     assert servers.open == 0
 
 
+@pytest.mark.parametrize("eresult", [84, 87])
+def test_a_throttled_logon_says_so(eresult: int) -> None:
+    """A logon refused for too many attempts says that, since waiting is then what helps."""
+    servers = FakeCM(welcoming(answering(OURS), eresult=eresult))
+
+    with pytest.raises(LogonRefusedError) as caught:
+        polled(servers, logon=LOGON)
+
+    assert str(caught.value) == (
+        f"Steam refused the logon after too many attempts (EResult {eresult})"
+    )
+
+
 def test_a_call_after_a_refused_logon_logs_on_again() -> None:
     """A refused logon leaves nothing behind that a later call would take for a session."""
     servers = FakeCM(welcoming(answering(OURS), eresult=84), welcoming(answering(OURS), eresult=1))
@@ -788,6 +801,8 @@ def test_a_logon_cut_short_leaves_no_connection() -> None:
         ("darwin", "15.2", -71),
         ("darwin", "26.0", -69),
         ("darwin", "99.0", -102),
+        ("linux", "5.4.0-216-generic", -185),
+        ("linux", "5.10.0-36-amd64", -182),
         ("linux", "5.15.0-91-generic", -186),
         ("linux", "6.8.0", -184),
         ("linux", "7.1-rc2", -183),

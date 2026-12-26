@@ -217,8 +217,9 @@ def test_signin_says_that_the_previous_sign_in_is_the_one_kept(
     assert run("signin", steam=FakeSteam(auth=auth)) == 1
 
     assert capsys.readouterr().err == (
-        "error: Steam refused the logon (EResult 84), so the profile's sign-in is still kept: try "
-        "again later, or remove steam-manager from the account's authorized devices on Steam\n"
+        "error: Steam refused the logon after too many attempts (EResult 84), so the profile's "
+        "sign-in is still kept: try again later, or remove steam-manager from the account's "
+        "authorized devices on Steam\n"
     )
     assert recall(store, GABEN) == EARLIER
 

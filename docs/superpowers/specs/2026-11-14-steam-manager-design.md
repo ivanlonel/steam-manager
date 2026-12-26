@@ -352,8 +352,9 @@ mobile app's.
   is the machine ID's CRC-32: Steam ends an account's session when another logs on with the same
   logon ID, and neither the Steam client nor ArchiSteamFarm has this one. The sign-in is over when
   Steam refuses the logon, or the renewal, with 5 (InvalidPassword), 15 (AccessDenied), 26
-  (Revoked), 27 (Expired) or 121 (InvalidSignature). Any other refusal, such as 84
-  (RateLimitExceeded), is an error that keeps it: `Steam refused the logon (EResult <n>)`.
+  (Revoked), 27 (Expired) or 121 (InvalidSignature). Any other refusal is an error that keeps it:
+  `Steam refused the logon (EResult <n>)`, or, for 84 (RateLimitExceeded) and 87
+  (AccountLoginDeniedThrottle), `Steam refused the logon after too many attempts (EResult <n>)`.
 - **Tokens** are JWTs. A client's refresh token has the audience `client`, `derive`, `renew` and
   `web` and, by its own dates, lasts about 210 days, as the mobile app's did. Its access token has the
   audience `client` and `web` and lasts a day (both read on 2026-12-23). `GenerateAccessTokenForApp`
@@ -419,7 +420,7 @@ mobile app's.
   nothing is sent to Steam with it, not even to end it. A run that needs a sign-in says
   `the sign-in kept is an earlier version's, which steam-manager no longer uses` and to run
   `signin`. `signin`, `signout` and `profile remove` forget it, and say
-  `Forgot an earlier version's sign-in, which Steam still accepts: remove that steam-manager from the account's authorized devices on Steam.`
+  `Forgot an earlier version's sign-in, which Steam may still accept: remove that steam-manager from the account's authorized devices on Steam.`
   A pasted token an earlier version kept still serves.
 - **Pasted token** (checked on 2026-12-02): `store.steampowered.com/pointssummary/ajaxgetasyncconfig`,
   whose `webapi_token` the account-data notebook used from 2026-11-05, now serves the points

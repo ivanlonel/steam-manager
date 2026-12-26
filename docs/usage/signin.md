@@ -31,7 +31,7 @@ Run `steam-manager signin` again. It forgets the earlier sign-in, but can't end 
 says so:
 
 ```text
-Forgot an earlier version's sign-in, which Steam still accepts: remove that steam-manager from the account's authorized devices on Steam.
+Forgot an earlier version's sign-in, which Steam may still accept: remove that steam-manager from the account's authorized devices on Steam.
 ```
 
 Removing it before you approve the new one saves telling them apart: Steam lists both as

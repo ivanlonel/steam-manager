@@ -55,7 +55,7 @@ def test_sign_out_revokes_then_forgets(home: Path, store: MemoryStore) -> None:
     ("logon", "revocation", "why"),
     [
         (1, 2, "Steam didn't revoke the sign-in (EResult 2)"),
-        (84, 1, "Steam refused the logon (EResult 84)"),
+        (84, 1, "Steam refused the logon after too many attempts (EResult 84)"),
         (
             None,
             1,

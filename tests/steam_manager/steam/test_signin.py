@@ -560,7 +560,7 @@ def test_a_logon_refused_for_now_says_its_result(
     async def run() -> None:
         await act(servers.transport(), LOGON)
 
-    with pytest.raises(LogonRefusedError, match=r"^Steam refused the logon \(EResult 84\)$"):
+    with pytest.raises(LogonRefusedError, match=r"too many attempts \(EResult 84\)$"):
         asyncio.run(run())
 
 

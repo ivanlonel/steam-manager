@@ -76,6 +76,8 @@ _OK: Final = 1
 """The result of a logon Steam accepted."""
 _LOCKED_DOWN: Final = 73
 """The result of a logon refused because Steam has locked the account: AccountLockedDown."""
+_TOO_MANY: Final = (84, 87)
+"""The results of a logon refused for now: RateLimitExceeded and AccountLoginDeniedThrottle."""
 _LOCKDOWN: Final = 0x0080_0000
 """The account flag (``EAccountFlags``) of a locked account, the one ArchiSteamFarm goes by."""
 _WINDOWS_11: Final = 22_000
@@ -90,8 +92,8 @@ _MACOS: Final = {
     "28": -65,
 }
 """Each macOS's number among Steam's ``EOSType``, by its major version."""
-_LINUX: Final = {"5": -186, "6": -184, "7": -183}
-"""Each Linux kernel's number among Steam's ``EOSType``, by its major version."""
+_LINUX: Final = {"5": -186, "5.4": -185, "5.10": -182, "6": -184, "7": -183}
+"""Each Linux kernel's number among Steam's ``EOSType``, by its version or its major one."""
 _NO_ACCOUNT: Final = 0x0110_0001_0000_0000
 """The SteamID64 of no account, which the header of ArchiSteamFarm's logons names."""
 _CALL: Final = "CALL"
@@ -129,7 +131,8 @@ class LogonRefusedError(FetchError):
 
         :param eresult: Steam's result (``EResult``).
         """
-        super().__init__(f"Steam refused the logon (EResult {eresult})")
+        why = " after too many attempts" if eresult in _TOO_MANY else ""
+        super().__init__(f"Steam refused the logon{why} (EResult {eresult})")
         self.eresult: int = eresult
         """Steam's result (``EResult``)."""
 
@@ -184,7 +187,8 @@ def os_type() -> int:
     elif sys.platform == "darwin":
         number = _MACOS.get(platform.mac_ver()[0].partition(".")[0], -102)
     elif sys.platform == "linux":
-        number = _LINUX.get(platform.release().partition(".")[0], -203)
+        version = platform.release().split(".")
+        number = _LINUX.get(".".join(version[:2]), _LINUX.get(version[0], -203))
     return number
 
 
