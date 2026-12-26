@@ -12,6 +12,7 @@ from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosedError
 
 from steam_manager.steam._client_pb2 import (
+    CMsgClientIsLimitedAccount,
     CMsgClientLogonResponse,
     CMsgMulti,
     CMsgProtoBufHeader,
@@ -120,23 +121,38 @@ def sending(*frames: bytes | None) -> Reaction:
 
 
 def welcomed(
-    *, account: int | None, eresult: int = 1, heartbeat: int = 0, cell_id: int = 0
+    *,
+    account: int | None,
+    eresult: int = 1,
+    heartbeat: int = 0,
+    cell_id: int = 0,
+    flags: int = 0,
+    locked: bool | None = False,
 ) -> bytes:
     """
-    Pack a logon's answer, among others as a server sends it.
+    Pack a logon's answer, with what a server sends unasked right after it.
 
     :param account: The account it names, whose the logon's token is; ``None`` for none, as
         Steam's at times does.
     :param eresult: Its result.
     :param heartbeat: The seconds between two heartbeats the server asks for; 0 for none.
     :param cell_id: The cell ID it gives; 0 for none.
+    :param flags: The account's flags (``EAccountFlags``).
+    :param locked: Whether the account's state, sent after its licenses, says that Steam has
+        locked it; ``None`` sends no state.
     :return: The frame.
     """
     header = CMsgProtoBufHeader(steamid=account, client_sessionid=SESSION)
     answer = CMsgClientLogonResponse(
-        eresult=eresult, heartbeat_seconds=heartbeat, cell_id=cell_id or None
+        eresult=eresult,
+        heartbeat_seconds=heartbeat,
+        account_flags=flags,
+        cell_id=cell_id or None,
     )
-    return bundled(packed(751, answer, header), packed(780, b"the account's licenses"))
+    frames = [packed(751, answer, header), packed(780, b"the account's licenses")]
+    if locked is not None:
+        frames.append(packed(5430, CMsgClientIsLimitedAccount(bis_locked_account=locked)))
+    return bundled(*frames)
 
 
 def welcoming(
@@ -146,6 +162,8 @@ def welcoming(
     eresult: int = 1,
     heartbeat: int = 0,
     cell_id: int = 0,
+    flags: int = 0,
+    locked: bool | None = False,
 ) -> Reaction:
     """
     Answer a logon, then react to what follows.
@@ -155,13 +173,25 @@ def welcoming(
     :param eresult: The logon's result.
     :param heartbeat: The seconds between two heartbeats the server asks for; 0 for none.
     :param cell_id: The cell ID the answer gives; 0 for none.
+    :param flags: The account's flags (``EAccountFlags``).
+    :param locked: Whether the account's state, which follows, says that Steam has locked it;
+        ``None`` for a server that sends no state.
     :return: The reaction.
     """
 
     def react(received: Received) -> Iterable[bytes | None]:
         if received.number != LOGON:
             return reaction(received)
-        return [welcomed(account=account, eresult=eresult, heartbeat=heartbeat, cell_id=cell_id)]
+        return [
+            welcomed(
+                account=account,
+                eresult=eresult,
+                heartbeat=heartbeat,
+                cell_id=cell_id,
+                flags=flags,
+                locked=locked,
+            )
+        ]
 
     return react
 

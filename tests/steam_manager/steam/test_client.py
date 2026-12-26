@@ -25,13 +25,20 @@ from steam_manager.steam._client_pb2 import (
 )
 from steam_manager.steam._client_pb2 import (
     CMsgClientHello,
+    CMsgClientIsLimitedAccount,
     CMsgClientLoggedOff,
     CMsgClientLogon,
     CMsgClientLogonResponse,
     CMsgMulti,
     CMsgProtoBufHeader,
 )
-from steam_manager.steam.client import Logon, LogonRefusedError, SteamClient, os_type
+from steam_manager.steam.client import (
+    AccountLockedError,
+    Logon,
+    LogonRefusedError,
+    SteamClient,
+    os_type,
+)
 from steam_manager.transport import FetchError, RequestFailedError
 from tests._fakes import FakeClock
 from tests.steam_manager._cm import (
@@ -43,6 +50,7 @@ from tests.steam_manager._cm import (
     packed,
     reply,
     sending,
+    welcomed,
     welcoming,
 )
 from tests.steam_manager.test_transport import SECRETS, everything_shown
@@ -572,6 +580,103 @@ def test_a_call_after_a_refused_logon_logs_on_again() -> None:
 
     assert asyncio.run(twice()).body == OURS
     assert servers.numbers == [9805, 5514, 9805, 5514, 151, 706]
+
+
+LOCKDOWN: Final = 0x0080_0000
+"""The account flag (``EAccountFlags``) of an account Steam has locked."""
+
+
+@pytest.mark.parametrize(
+    "reaction",
+    [
+        welcoming(answering(OURS), flags=LOCKDOWN, locked=None),
+        welcoming(answering(OURS), locked=True),
+    ],
+    ids=["by its flags", "by its state"],
+)
+def test_a_locked_account_is_asked_nothing(reaction: Reaction) -> None:
+    """An account Steam has locked is logged off again, and its call is never made."""
+    servers = FakeCM(reaction)
+
+    with pytest.raises(AccountLockedError) as caught:
+        polled(servers, logon=LOGON)
+
+    assert str(caught.value) == "Steam has locked this account; the Steam client says why"
+    assert isinstance(caught.value, FetchError)
+    assert servers.numbers == [9805, 5514, 706]
+    assert servers.open == 0
+
+
+def test_a_logon_refused_to_a_locked_account_says_so() -> None:
+    """A logon refused with 73 (AccountLockedDown) tells of the lock, not of a refusal."""
+    servers = FakeCM(welcoming(answering(OURS), eresult=73))
+
+    with pytest.raises(AccountLockedError):
+        polled(servers, logon=LOGON)
+
+    assert servers.numbers == [9805, 5514]
+
+
+@pytest.mark.parametrize("together", [True, False])
+def test_the_state_is_read_wherever_it_comes(*, together: bool) -> None:
+    """The state counts beside the logon's answer or later, behind megabytes of licenses."""
+    welcome = [
+        packed(751, CMsgClientLogonResponse(eresult=1)),
+        packed(780, bytes(2**22)),
+        packed(5430, CMsgClientIsLimitedAccount(bis_locked_account=True)),
+    ]
+    frames = [bundled(*welcome)] if together else welcome
+    servers = FakeCM(lambda received: frames if received.number == 5514 else ())
+
+    with pytest.raises(AccountLockedError):
+        polled(servers, logon=LOGON)
+
+
+def test_a_state_that_never_comes_holds_up_no_call() -> None:
+    """A server that doesn't send the account's state is asked all the same, once waited for."""
+    servers = FakeCM(welcoming(answering(OURS), locked=None))
+
+    assert polled(servers, logon=LOGON).body == OURS
+
+    assert servers.numbers == [9805, 5514, 151, 706]
+
+
+def test_a_server_lost_before_the_state_is_left_for_another() -> None:
+    """A connection dropped right after the logon goes elsewhere, ten seconds after it."""
+
+    def lost(received: Received) -> list[bytes | None]:
+        return [welcomed(account=ACCOUNT, locked=None), None] if received.number == 5514 else []
+
+    clock = FakeClock()
+    servers = FakeCM(lost, welcoming(answering(OURS)))
+
+    assert polled(servers, servers.transport(clock), LOGON).body == OURS
+
+    assert servers.numbers.count(5514) == 2
+    assert clock.sleeps == [10.0]
+
+
+def test_a_lost_server_leaves_nothing_for_the_next() -> None:
+    """The rest of a frame goes with its server: the next logon waits for its own answer."""
+    over = packed(757, CMsgClientLoggedOff(eresult=34))
+    stale = packed(751, CMsgClientLogonResponse(eresult=5))
+    servers = FakeCM(welcoming(sending(bundled(over, stale))), welcoming(answering(OURS)))
+
+    assert polled(servers, logon=LOGON).body == OURS
+
+
+def test_a_locked_account_can_be_asked_all_the_same() -> None:
+    """A call meant for a locked account too is made, without waiting for the state."""
+    servers = FakeCM(welcoming(answering(OURS), flags=LOCKDOWN, locked=None))
+
+    async def ask() -> Reply[PollAnswer]:
+        async with SteamClient(servers.transport(), LOGON) as client:
+            return await client.call(
+                METHOD, PollRequest(), PollAnswer, interval=0.0, even_locked=True
+            )
+
+    # Well under the ten seconds the state would be waited for.
+    assert asyncio.run(asyncio.wait_for(ask(), 3)).body == OURS
 
 
 def test_a_logon_nobody_answers_goes_elsewhere() -> None:
