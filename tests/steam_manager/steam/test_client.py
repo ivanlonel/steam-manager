@@ -1,5 +1,7 @@
 """Tests for the connection to Steam's client servers: calls, and what a lost server does."""
 
+# pylint: disable=too-many-lines  # tests mirror src one module to one, and client.py is one
+
 import asyncio
 import contextlib
 import gc
@@ -12,7 +14,7 @@ import struct
 import sys
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal, cast
 lazy from collections.abc import Iterable, Iterator
 
 import pytest
@@ -31,11 +33,14 @@ from steam_manager.steam._client_pb2 import (
     CMsgClientLoggedOff,
     CMsgClientLogon,
     CMsgClientLogonResponse,
+    CMsgClientPICSProductInfoRequest,
+    CMsgClientPICSProductInfoResponse,
     CMsgMulti,
     CMsgProtoBufHeader,
 )
 from steam_manager.steam.client import (
     AccountLockedError,
+    Anonymous,
     Logon,
     LogonRefusedError,
     SteamClient,
@@ -46,10 +51,12 @@ from tests._fakes import FakeClock
 from tests.steam_manager._cm import (
     ACCOUNT,
     LICENSES,
+    PRODUCT_INFO,
     SESSION,
     FakeCM,
     answering,
     bundled,
+    informing,
     packed,
     reply,
     sending,
@@ -712,6 +719,16 @@ def test_a_lost_server_leaves_nothing_for_the_next() -> None:
     assert polled(servers, logon=LOGON).body == OURS
 
 
+def test_what_a_lost_server_told_doesnt_stand_for_the_next() -> None:
+    """Each logon hears the account's state anew: a lock can have come since the last."""
+    servers = FakeCM(welcoming(sending(None)), welcoming(answering(OURS), locked=True))
+
+    with pytest.raises(AccountLockedError):
+        polled(servers, logon=LOGON)
+
+    assert servers.numbers == [9805, 5514, 151, 9805, 5514, 706]
+
+
 @pytest.mark.parametrize("flags", [LOCKDOWN, 0], ids=["locked by its flags", "not known yet"])
 def test_a_locked_account_can_be_asked_all_the_same(flags: int) -> None:
     """A call meant for a locked account too is made, without waiting for the state."""
@@ -790,6 +807,150 @@ def test_a_call_waits_for_the_licenses() -> None:
     assert licenses_after_a_call(servers) == LICENSES
 
     assert servers.numbers == [9805, 5514, 703, 151, 706]
+
+
+TOKEN: Final = 2**63 + 5
+"""A package's access token."""
+PACKAGES: Final = CMsgClientPICSProductInfoRequest(
+    packages=[CMsgClientPICSProductInfoRequest.PackageInfo(packageid=17906, access_token=TOKEN)]
+)
+"""A request for what a package holds."""
+WHOLE: Final = CMsgClientPICSProductInfoResponse(
+    packages=[
+        CMsgClientPICSProductInfoResponse.PackageInfo(packageid=number) for number in (1, 2, 3)
+    ]
+)
+"""An answer about three packages."""
+PARTS: Final = [
+    CMsgClientPICSProductInfoResponse(packages=[package], response_pending=pending)
+    for package, pending in zip(WHOLE.packages, [True, True, None], strict=True)
+]
+""":data:`WHOLE` in three parts, each but the last saying that another follows."""
+
+
+async def ask_info(
+    transport: Transport, patience: float = 0.05
+) -> CMsgClientPICSProductInfoResponse:
+    """
+    Log on as Steam's anonymous user, ask what a package holds and close.
+
+    :param transport: Reaches the servers.
+    :param patience: The seconds a server may take.
+    :return: The answer.
+    """
+    async with (
+        asyncio.timeout(10),
+        SteamClient(transport, Anonymous(), patience=patience) as client,
+    ):
+        return await client.product_info(PACKAGES, interval=0.0)
+
+
+def test_an_anonymous_logon_names_nobody() -> None:
+    """The anonymous user's logon tells nothing of an account, nor of this computer's own."""
+    # The server also speaks of a locked account, which is none of this session's business.
+    welcome = welcoming(informing(WHOLE), account=Anonymous.steamid, flags=LOCKDOWN, locked=True)
+    servers = FakeCM(welcome)
+
+    assert asyncio.run(ask_info(servers.transport())) == WHOLE
+
+    assert servers.numbers == [9805, 5514, 8903, 706]
+    logon, asked = servers.received[1], servers.received[2]
+    assert logon.header == CMsgProtoBufHeader(steamid=0x01A0000000000000, client_sessionid=0)
+    assert CMsgClientLogon.FromString(logon.body) == CMsgClientLogon(
+        protocol_version=65581,
+        cell_id=0,
+        client_os_type=os_type() % 2**32,
+        client_language="english",
+    )
+    assert (asked.header.steamid, asked.header.client_sessionid) == (Anonymous.steamid, SESSION)
+    assert CMsgClientPICSProductInfoRequest.FromString(asked.body) == PACKAGES
+
+
+def test_an_anonymous_logon_waits_its_turn() -> None:
+    """It leaves the ten seconds between two logons after an account's, as another would."""
+    clock = FakeClock()
+    servers = FakeCM(welcoming(answering(OURS)), welcoming(informing(WHOLE)))
+    transport = servers.transport(clock)
+
+    async def both() -> None:
+        async with SteamClient(transport, LOGON) as client:
+            await poll(client)
+        await ask_info(transport)
+
+    asyncio.run(both())
+
+    assert clock.sleeps == [10.0]
+
+
+@pytest.mark.parametrize(
+    ("eresult", "why"),
+    [
+        (5, "Steam refused the anonymous logon (EResult 5)"),
+        (73, "Steam refused the anonymous logon (EResult 73)"),
+        (84, "Steam refused the anonymous logon after too many attempts (EResult 84)"),
+    ],
+)
+def test_a_refused_anonymous_logon_says_whose_it_was(eresult: int, why: str) -> None:
+    """Its refusal can't be taken for the account's, nor 73 for a lock of the account."""
+    servers = FakeCM(welcoming(informing(WHOLE), eresult=eresult))
+
+    with pytest.raises(LogonRefusedError) as caught:
+        asyncio.run(ask_info(servers.transport()))
+
+    assert (caught.value.eresult, str(caught.value)) == (eresult, why)
+    assert servers.numbers == [9805, 5514]
+
+
+def test_an_answer_in_parts_is_put_together() -> None:
+    """Steam sends a long answer in several messages, each saying whether another follows."""
+    servers = FakeCM(welcoming(informing(*PARTS)))
+
+    assert asyncio.run(ask_info(servers.transport())) == WHOLE
+
+
+def test_an_answer_to_another_request_is_passed_over() -> None:
+    """Each answer names the request it is for: another's isn't put together with this one's."""
+
+    def react(received: Received) -> list[bytes]:
+        if received.number != PRODUCT_INFO:
+            return []
+        job, others = received.header.jobid_source, CMsgClientPICSProductInfoResponse()
+        others.packages.add(packageid=4)
+        return [
+            packed(8904, others, CMsgProtoBufHeader(jobid_target=job + 1)),
+            packed(8904, WHOLE, CMsgProtoBufHeader(jobid_target=job)),
+        ]
+
+    assert asyncio.run(ask_info(FakeCM(welcoming(react)).transport())) == WHOLE
+
+
+def test_a_server_lost_between_two_parts_is_left_for_another() -> None:
+    """Half an answer isn't taken for the whole: another server is asked for all of it."""
+    servers = FakeCM(welcoming(informing(PARTS[0], None)), welcoming(informing(*PARTS)))
+
+    assert asyncio.run(ask_info(servers.transport())) == WHOLE
+
+    assert servers.numbers == [9805, 5514, 8903, 9805, 5514, 8903, 706]
+
+
+def test_each_part_of_an_answer_may_take_as_long_as_a_whole_one() -> None:
+    """A long answer over a slow line isn't cut short while its parts keep coming."""
+    servers = FakeCM(welcoming(informing(*PARTS)))
+
+    async def dial(url: str) -> Socket:
+        socket = await servers.dial(url)
+        receive = socket.recv
+
+        async def slowly(decode: Literal[False]) -> bytes:
+            await asyncio.sleep(0.4)
+            return await receive(decode=decode)
+
+        return cast("Socket", SimpleNamespace(send=socket.send, recv=slowly, close=socket.close))
+
+    # Three parts take 1.2 seconds, and a server may take one.
+    assert asyncio.run(ask_info(servers.transport(dial=dial), patience=1.0)) == WHOLE
+
+    assert servers.numbers == [9805, 5514, 8903, 706]
 
 
 def test_a_logon_nobody_answers_goes_elsewhere() -> None:
@@ -951,3 +1112,12 @@ def test_nothing_a_call_carries_ever_shows(secret: str) -> None:
     assert "refused the logon" in shown[1]
     assert all("after 3 attempts" in text for text in shown[2:])
     assert secret not in "".join(shown)
+
+
+def test_a_packages_token_never_shows() -> None:
+    """No log line or error holds the token a package is asked about with."""
+    shown = everything_shown(ask_info(FakeCM(welcoming(sending())).transport()))
+
+    assert "CALL ClientPICSProductInfo" in shown
+    assert "after 3 attempts" in shown
+    assert str(TOKEN) not in shown

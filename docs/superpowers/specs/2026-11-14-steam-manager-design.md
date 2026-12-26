@@ -1587,18 +1587,19 @@ it takes to check it:
   the token first, which leads to a logon. A limited account and a community ban change nothing here,
   so nothing is said of them.
 - **The anonymous session** logs on as Steam's anonymous user, with the protocol's version, the system,
-  the language and the cell ID. It holds no machine ID and no logon ID, as node-steam-user's doesn't,
+  the language and a cell ID: 0 at first, since the one kept came with the account's sign-in, then the
+  one Steam answers with. It holds no machine ID and no logon ID, as node-steam-user's doesn't,
   so nothing in it names the profile or the account. A run opens it only once the account's
   connection is closed, and it waits its turn among the run's logons, 10 s apart. A server that fails
   is left for another, as for any call.
 - **What it asks:** `ClientPICSProductInfoRequest` (8903), 255 packages or apps at a time, as many as
   ArchiSteamFarm asks for, 1 s apart, each package with the access token its license brought. An
-  answer (8904) can come in several messages (`response_pending`). *To check*, with no account: that
-  Steam gives an anonymous session a package's contents for its token, and how many apps come
-  incomplete (`missing_token`). Should it refuse the packages, the choice between A and B goes back to
-  the owner. For the apps that come incomplete, the session asks for their access tokens
+  answer (8904) can come in several messages (`response_pending`), each with as long to come as a
+  whole answer has. Checked on 2026-12-26, with no account: Steam gave 255 of 255 packages whole for
+  their tokens, and 60 of them incomplete (`missing_token`) without, so the choice of A stands. Of some
+  15,000 apps, 7% came incomplete. For those, the session asks for their access tokens
   (`ClientPICSAccessTokenRequest`, 8905), then for those apps once more; one that Steam gives no token
-  for stays incomplete.
+  for, as was nearly every one of them, stays incomplete.
 - **The step `licenses`**, after `applied-tags`, asks what each package of the archived licenses holds.
   An answer's maximum age is 7 days, for as long as ArchiSteamFarm keeps one, and 7,000 packages take
   about 30 requests. It is one of the steps that need the sign-in, as `library` is: it doesn't run
@@ -1614,10 +1615,13 @@ it takes to check it:
 - **In the raw archive** there are three new kinds of answers: `licenses`, one for the account;
   `package_info`, one per package; and `app_info`, one per app. The archive holds JSON, so each is
   protobuf's own JSON form of the message, by its fields' names, and a field `_client.proto` doesn't
-  declare goes in under its number, for a load to report. What the message carries inside, in Steam's
+  declare goes in under its number, as a list of its values, for a load to report. What the message carries inside, in Steam's
   KeyValues format, goes in unread: an app's as the text it is, and a package's, which is binary, in
-  base64. A load reads it, so a mistake in reading is mended by a rebuild (ADR 0002). A package or an
-  app Steam doesn't know is archived as such.
+  base64. A load reads it, so a mistake in reading is mended by a rebuild (ADR 0002). A package is
+  archived only when its contents came. An answer without them, as of a package Steam doesn't know or
+  holds back, would replace one that has them, and the apps would lose their license dates: a warning
+  names the package instead, and the next sync asks again. An app Steam doesn't know is archived as its
+  number alone.
 - **A package's access token** comes with its license. Everyone who holds the package gets the same
   one, says node-steam-user's documentation, so it is no secret of the account's, but it is a token all
   the same: the archive keeps it, since a later run may have to ask again, and the database, an

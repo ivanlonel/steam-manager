@@ -186,23 +186,27 @@ def report_unknown(
         _LOGGER.warning("%s sent fields nothing stores: %s", method, ", ".join(new))
 
 
-def report_left_out(asking: str, asked: Iterable[int], answered: Collection[int]) -> None:
+def report_left_out(
+    asking: str, asked: Iterable[int], answered: Collection[int], *, what: str = "apps"
+) -> None:
     """
     Log the apps a batched answer left out, naming the first few, so a gap never passes unseen.
 
     :param asking: What asked them, such as ``GetItems in BR``.
     :param asked: The apps asked.
     :param answered: The apps the answer holds.
+    :param what: What they are, when they aren't apps.
     """
     asked = set(asked)
     if missing := sorted(asked - set(answered)):
         named = ", ".join(map(str, missing[:NAMED_APPS]))
         more = len(missing) - NAMED_APPS
         _LOGGER.warning(
-            "%s left out %d of %d apps asked: %s%s",
+            "%s left out %d of %d %s asked: %s%s",
             asking,
             len(missing),
             len(asked),
+            what,
             named,
             f" and {more} more" if more > 0 else "",
         )

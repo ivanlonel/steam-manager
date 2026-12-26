@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
 LOGON: Final = 5514
 """The number of a logon."""
+PRODUCT_INFO: Final = 8903
+"""The number of a request for what packages hold."""
 PROTOBUF: Final = 0x8000_0000
 """The bit of a message's number that says its header and body are protobuf."""
 CALLS: Final = frozenset({151, 9804})
@@ -133,6 +135,23 @@ def answering(body: Message | bytes, eresult: int = 1) -> Reaction:
     :return: The reaction.
     """
     return lambda received: [reply(received, body, eresult)] if received.number in CALLS else []
+
+
+def informing(*parts: Message | None) -> Reaction:
+    r"""
+    Answer every request for product info the same way.
+
+    :param \*parts: The parts of the answer, a message each; ``None`` drops the connection.
+    :return: The reaction.
+    """
+
+    def react(received: Received) -> list[bytes | None]:
+        if received.number != PRODUCT_INFO:
+            return []
+        header = CMsgProtoBufHeader(jobid_target=received.header.jobid_source)
+        return [None if part is None else packed(8904, part, header) for part in parts]
+
+    return react
 
 
 def sending(*frames: bytes | None) -> Reaction:

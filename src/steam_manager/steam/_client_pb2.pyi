@@ -159,6 +159,46 @@ class CMsgClientIsLimitedAccount(_message.Message):
     bis_locked_account: bool
     def __init__(self, bis_locked_account: _Optional[bool] = ...) -> None: ...
 
+class CMsgClientPICSProductInfoRequest(_message.Message):
+    __slots__ = ("packages",)
+    class PackageInfo(_message.Message):
+        __slots__ = ("packageid", "access_token")
+        PACKAGEID_FIELD_NUMBER: _ClassVar[int]
+        ACCESS_TOKEN_FIELD_NUMBER: _ClassVar[int]
+        packageid: int
+        access_token: int
+        def __init__(self, packageid: _Optional[int] = ..., access_token: _Optional[int] = ...) -> None: ...
+    PACKAGES_FIELD_NUMBER: _ClassVar[int]
+    packages: _containers.RepeatedCompositeFieldContainer[CMsgClientPICSProductInfoRequest.PackageInfo]
+    def __init__(self, packages: _Optional[_Iterable[_Union[CMsgClientPICSProductInfoRequest.PackageInfo, _Mapping]]] = ...) -> None: ...
+
+class CMsgClientPICSProductInfoResponse(_message.Message):
+    __slots__ = ("packages", "unknown_packageids", "meta_data_only", "response_pending")
+    class PackageInfo(_message.Message):
+        __slots__ = ("packageid", "change_number", "missing_token", "sha", "buffer", "size")
+        PACKAGEID_FIELD_NUMBER: _ClassVar[int]
+        CHANGE_NUMBER_FIELD_NUMBER: _ClassVar[int]
+        MISSING_TOKEN_FIELD_NUMBER: _ClassVar[int]
+        SHA_FIELD_NUMBER: _ClassVar[int]
+        BUFFER_FIELD_NUMBER: _ClassVar[int]
+        SIZE_FIELD_NUMBER: _ClassVar[int]
+        packageid: int
+        change_number: int
+        missing_token: bool
+        sha: bytes
+        buffer: bytes
+        size: int
+        def __init__(self, packageid: _Optional[int] = ..., change_number: _Optional[int] = ..., missing_token: _Optional[bool] = ..., sha: _Optional[bytes] = ..., buffer: _Optional[bytes] = ..., size: _Optional[int] = ...) -> None: ...
+    PACKAGES_FIELD_NUMBER: _ClassVar[int]
+    UNKNOWN_PACKAGEIDS_FIELD_NUMBER: _ClassVar[int]
+    META_DATA_ONLY_FIELD_NUMBER: _ClassVar[int]
+    RESPONSE_PENDING_FIELD_NUMBER: _ClassVar[int]
+    packages: _containers.RepeatedCompositeFieldContainer[CMsgClientPICSProductInfoResponse.PackageInfo]
+    unknown_packageids: _containers.RepeatedScalarFieldContainer[int]
+    meta_data_only: bool
+    response_pending: bool
+    def __init__(self, packages: _Optional[_Iterable[_Union[CMsgClientPICSProductInfoResponse.PackageInfo, _Mapping]]] = ..., unknown_packageids: _Optional[_Iterable[int]] = ..., meta_data_only: _Optional[bool] = ..., response_pending: _Optional[bool] = ...) -> None: ...
+
 class CAuthentication_GetPasswordRSAPublicKey_Request(_message.Message):
     __slots__ = ("account_name",)
     ACCOUNT_NAME_FIELD_NUMBER: _ClassVar[int]
