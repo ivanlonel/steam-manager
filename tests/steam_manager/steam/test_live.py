@@ -2,19 +2,21 @@
 Live checks of every Steam endpoint against the real Steam: run with ``pytest -m live``.
 
 They never run in CI. Each test module mirrors one source module, except this one: these checks
-span store.py, reviews.py, community.py, client.py and signin.py, and what they share is the
-network.
+span store.py, reviews.py, community.py, client.py, signin.py and packages.py, and what they share
+is the network.
 """
 
 import asyncio
 import contextlib
 import json
+from base64 import b64decode
+from typing import TYPE_CHECKING
 lazy from collections.abc import Awaitable, Callable
 
 import pytest
 
 from steam_manager.loader import LISTED_TYPES
-from steam_manager.steam.client import SteamClient
+from steam_manager.steam.client import Anonymous, SteamClient
 from steam_manager.steam.community import followed_apps, resolve_steamid, wishlist
 from steam_manager.steam.models.account import FollowedAppsAnswer, WishlistAnswer
 from steam_manager.steam.models.base import unknown_fields
@@ -25,6 +27,7 @@ from steam_manager.steam.models.reviews import (
     ReviewHistogramAnswer,
 )
 from steam_manager.steam.models.store_item import StoreItem
+from steam_manager.steam.packages import package_info
 from steam_manager.steam.reviews import exact_review_answers, review_histogram
 from steam_manager.steam.signin import QrChallenge, begin_qr
 from steam_manager.steam.store import (
@@ -37,6 +40,9 @@ from steam_manager.steam.store import (
 )
 from steam_manager.steam.webapi import call
 from steam_manager.transport import Transport, make_client
+
+if TYPE_CHECKING:
+    from steam_manager.answers import Answer
 
 pytestmark = pytest.mark.live
 
@@ -186,6 +192,25 @@ def test_the_listing_type_filters_match_the_type_codes() -> None:
 
     assert found == {"include_games": {0}, "include_mods": {2}, "include_software": {6}}
     assert set().union(*found.values()) == LISTED_TYPES
+
+
+def test_a_package_is_told_without_an_account() -> None:
+    """Steam's anonymous user is told what a package holds: the one of the dedicated servers."""
+    reported: set[str] = set()
+
+    async def fetch(transport: Transport) -> list[Answer]:
+        async with SteamClient(transport, Anonymous()) as client:
+            return await package_info(client, {17906: 0}, reported=reported)
+
+    (answer,) = live(fetch)
+
+    told = json.loads(answer.body)
+    assert told["packageid"] == 17906
+    assert told["size"] == len(b64decode(told["buffer"]))
+    assert not told.get("missing_token")
+    # A field that _client.proto doesn't declare goes by its number.
+    assert [name for name in told if name.isdigit()] == []
+    assert not reported
 
 
 def test_a_client_server_begins_a_sign_in() -> None:

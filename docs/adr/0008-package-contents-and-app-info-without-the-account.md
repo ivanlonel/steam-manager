@@ -25,5 +25,6 @@ being asked for.
 - A sync that asks for either logs on once more, as nobody, once its account's connection is closed.
 - An app whose info Steam gives in part to a stranger, even with the access token it hands out, stays
   incomplete, and its row says so.
-- Should Steam stop answering anonymous users about packages, licenses would name packages and no
-  apps, until the owner of the project decides whether the account may ask.
+- Should Steam stop answering anonymous users about packages, what it told before stays, and new
+  licenses would name packages and no apps, until the owner of the project decides whether the account
+  may ask.

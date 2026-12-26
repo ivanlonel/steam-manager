@@ -13,7 +13,7 @@ import sys
 import zlib
 from dataclasses import dataclass, field, replace
 from enum import IntEnum
-from typing import TYPE_CHECKING, Final, Self
+from typing import TYPE_CHECKING, ClassVar, Final, Self
 
 from google.protobuf.message import DecodeError, Message
 from websockets.exceptions import WebSocketException
@@ -27,6 +27,7 @@ from steam_manager.steam._client_pb2 import (
     CMsgClientLogOff,
     CMsgClientLogon,
     CMsgClientLogonResponse,
+    CMsgClientPICSProductInfoResponse,
     CMsgIPAddress,
     CMsgMulti,
     CMsgProtoBufHeader,
@@ -35,10 +36,11 @@ from steam_manager.steam.webapi import call
 from steam_manager.transport import FetchError, RequestFailedError
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Iterator
+    from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
 
     import httpx2
 
+    from steam_manager.steam._client_pb2 import CMsgClientPICSProductInfoRequest
     from steam_manager.transport import Socket, Transport
 
 __all__ = [
@@ -46,8 +48,10 @@ __all__ = [
     "LOGON_INTERVAL",
     "MOST_SERVERS",
     "PATIENCE_SECONDS",
+    "PRODUCT_INFO",
     "PROTOCOL_VERSION",
     "AccountLockedError",
+    "Anonymous",
     "Logon",
     "LogonRefusedError",
     "Reply",
@@ -59,6 +63,8 @@ DEVICE_NAME: Final = "steam-manager"
 """The name this program gives itself at Steam."""
 PROTOCOL_VERSION: Final = 65581
 """The version of the protocol spoken, the one SteamKit speaks."""
+PRODUCT_INFO: Final = "ClientPICSProductInfo"
+"""What a request for product info goes by in a message, as a call goes by its method."""
 PATIENCE_SECONDS: Final = 10.0
 """How long a server may take to answer before another is asked."""
 MOST_SERVERS: Final = 3
@@ -120,21 +126,25 @@ class _Kind(IntEnum):
     LICENSES = 780  # ClientLicenseList
     ACCOUNT_STATE = 5430  # ClientIsLimitedAccount
     LOGON = 5514
+    PRODUCT_INFO = 8903  # ClientPICSProductInfoRequest
+    PRODUCT_INFO_ANSWER = 8904  # ClientPICSProductInfoResponse
     CALL = 9804  # ServiceMethodCallFromClientNonAuthed
     HELLO = 9805
 
 
 class LogonRefusedError(FetchError):
-    """Steam refused to log an account on. The message holds the result, never the token."""
+    """Steam refused a logon. The message holds the result, never the token."""
 
-    def __init__(self, eresult: int) -> None:
+    def __init__(self, eresult: int, *, anonymous: bool = False) -> None:
         """
         Describe the refusal.
 
         :param eresult: Steam's result (``EResult``).
+        :param anonymous: Whether the logon was the anonymous user's, not an account's.
         """
+        whose = "anonymous logon" if anonymous else "logon"
         why = " after too many attempts" if eresult in _TOO_MANY else ""
-        super().__init__(f"Steam refused the logon{why} (EResult {eresult})")
+        super().__init__(f"Steam refused the {whose}{why} (EResult {eresult})")
         self.eresult: int = eresult
         """Steam's result (``EResult``)."""
 
@@ -168,6 +178,16 @@ class Logon:
 
 
 @dataclass(frozen=True, slots=True)
+class Anonymous:
+    """Steam's anonymous user, to log on for what Steam tells anybody."""
+
+    cell_id: int = 0
+    """Steam's number for the area this computer connects from, as it last gave it; 0 before."""
+    steamid: ClassVar[int] = 0x01A0_0000_0000_0000
+    """What its logon names: the SteamID64 of an anonymous user, which Steam then numbers."""
+
+
+@dataclass(frozen=True, slots=True)
 class Reply[M: Message]:
     """What a method answered."""
 
@@ -194,13 +214,23 @@ def os_type() -> int:
     return number
 
 
-def _logon_message(logon: Logon) -> CMsgClientLogon:
+def _logon_message(logon: Logon | Anonymous) -> CMsgClientLogon:
     """
     Write a logon that holds the fields ArchiSteamFarm's does, which SteamKit writes.
 
-    :param logon: The account.
-    :return: The message, which holds its refresh token and its name.
+    The anonymous user's leaves out the machine ID, which SteamKit sends for it too: nothing in it
+    tells of an account, or of this computer among others.
+
+    :param logon: The account, or the anonymous user.
+    :return: The message, which holds an account's refresh token and its name.
     """
+    if isinstance(logon, Anonymous):
+        return CMsgClientLogon(
+            protocol_version=PROTOCOL_VERSION,
+            cell_id=logon.cell_id,
+            client_language="english",
+            client_os_type=os_type() % 2**32,
+        )
     # The Steam client sends three hashes of the computer's parts, in a binary KeyValues object.
     machine = logon.machine_id.encode()
     hashes = b"".join(
@@ -318,8 +348,8 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
     """
     A connection to one of Steam's client servers, opened by the first call that needs it.
 
-    Given an account, it logs it on before the first call, keeps the session alive, and logs it
-    off before closing.
+    Given an account, or the anonymous user, it logs it on before the first call, keeps the session
+    alive, and logs it off before closing.
 
     A server that can't be reached, drops the connection, stays silent, says to go elsewhere or
     sends what can't be read is left for another, and the call is made again: three servers at
@@ -334,7 +364,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
     def __init__(
         self,
         transport: Transport,
-        logon: Logon | None = None,
+        logon: Logon | Anonymous | None = None,
         *,
         patience: float = PATIENCE_SECONDS,
     ) -> None:
@@ -342,7 +372,8 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         Prepare a connection, without opening it.
 
         :param transport: Lists the servers and reaches them.
-        :param logon: The account to log on, or ``None`` for the calls that need none.
+        :param logon: The account to log on, or the anonymous user, or ``None`` for the calls that
+            need neither.
         :param patience: The seconds a server may take to answer.
         """
         self._transport = transport
@@ -452,6 +483,70 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         :raise RequestFailedError: When no server answered, or this client was closed.
         :raise FailureStreakError: When Steam's list of servers fails after too many failures.
         """
+
+        async def ask(socket: Socket) -> Reply[M]:
+            if self._logon is not None and not even_locked and await self._is_locked(socket):
+                raise AccountLockedError
+            asking = CMsgProtoBufHeader(
+                jobid_source=secrets.randbits(63), target_job_name=f"{method}#1"
+            )
+            asking.MergeFrom(self._session)
+            kind = _Kind.CALL if self._logon is None else _Kind.ACCOUNT_CALL
+            async with self._patiently():
+                await socket.send(_packed(kind, request, asking))
+                header, body = await self._wait(socket, _Kind.ANSWER, asking.jobid_source)
+                _check_here(header.eresult)
+                return Reply(header.eresult, answer.FromString(body))
+
+        reply = await self._served(method, interval, ask)
+        _LOGGER.debug("%s -> EResult %d", method, reply.eresult)
+        return reply
+
+    async def product_info(
+        self, request: CMsgClientPICSProductInfoRequest, *, interval: float
+    ) -> CMsgClientPICSProductInfoResponse:
+        """
+        Ask what packages hold.
+
+        :param request: The packages, each with its access token.
+        :param interval: The seconds to leave after the previous call ended.
+        :return: The answer, the parts Steam sent it in put together.
+        :raise LogonRefusedError: When Steam refuses the logon.
+        :raise RequestFailedError: When no server answered, or this client was closed.
+        :raise FailureStreakError: When Steam's list of servers fails after too many failures.
+        """
+
+        async def ask(socket: Socket) -> CMsgClientPICSProductInfoResponse:
+            asking = CMsgProtoBufHeader(jobid_source=secrets.randbits(63))
+            asking.MergeFrom(self._session)
+            async with self._patiently():
+                await socket.send(_packed(_Kind.PRODUCT_INFO, request, asking))
+            whole, pending = CMsgClientPICSProductInfoResponse(), True
+            while pending:
+                async with self._patiently():
+                    _, body = await self._wait(
+                        socket, _Kind.PRODUCT_INFO_ANSWER, asking.jobid_source
+                    )
+                    part = CMsgClientPICSProductInfoResponse.FromString(body)
+                whole.MergeFrom(part)
+                pending = part.response_pending
+            whole.ClearField("response_pending")
+            return whole
+
+        return await self._served(PRODUCT_INFO, interval, ask)
+
+    async def _served[R](
+        self, what: str, interval: float, ask: Callable[[Socket], Awaitable[R]]
+    ) -> R:
+        """
+        Ask a server something over the open connection, and another when that one is of no use.
+
+        :param what: What is asked, for a warning or an error to name.
+        :param interval: The seconds to leave after the previous call ended.
+        :param ask: Asks it, over a connection opened first when there is none.
+        :return: What *ask* returned.
+        :raise RequestFailedError: When no server answered, or this client was closed.
+        """
         most = min(1 + self._transport.retries, MOST_SERVERS)
         attempt = 0
         async with self._turn:
@@ -459,48 +554,19 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
                 attempt += 1
                 try:
                     async with self._transport.paced(_TURNS, interval):
-                        reply = await self._ask(method, request, answer, even_locked=even_locked)
+                        answer = await ask(self._socket or await self._connect())
                 except _LostError as lost:
                     reason = str(lost)
                 else:
-                    _LOGGER.debug("%s -> EResult %d", method, reply.eresult)
-                    return reply
+                    return answer
                 await self._leave()
                 if self._closed or attempt >= most:
                     raise RequestFailedError(
-                        _CALL, method, status=None, reason=reason, attempts=attempt
+                        _CALL, what, status=None, reason=reason, attempts=attempt
                     )
                 _LOGGER.warning(
-                    "%s: %s, trying another server (%d of %d)", method, reason, attempt, most - 1
+                    "%s: %s, trying another server (%d of %d)", what, reason, attempt, most - 1
                 )
-
-    async def _ask[M: Message](
-        self, method: str, request: Message, answer: type[M], *, even_locked: bool
-    ) -> Reply[M]:
-        """
-        Call a method on the open connection, opening one first when there is none.
-
-        :param method: The method.
-        :param request: What it takes.
-        :param answer: The kind of message it answers with.
-        :param even_locked: Whether to ask although Steam has locked the account.
-        :return: What it answered.
-        :raise AccountLockedError: When Steam has locked the account, unless *even_locked*.
-        :raise _LostError: When this server is of no use.
-        """
-        socket = self._socket or await self._connect()
-        if self._logon is not None and not even_locked and await self._is_locked(socket):
-            raise AccountLockedError
-        asking = CMsgProtoBufHeader(
-            jobid_source=secrets.randbits(63), target_job_name=f"{method}#1"
-        )
-        asking.MergeFrom(self._session)
-        kind = _Kind.CALL if self._logon is None else _Kind.ACCOUNT_CALL
-        async with self._patiently():
-            await socket.send(_packed(kind, request, asking))
-            header, body = await self._wait(socket, _Kind.ANSWER, asking.jobid_source)
-            _check_here(header.eresult)
-            return Reply(header.eresult, answer.FromString(body))
 
     async def _is_locked(self, socket: Socket) -> bool:
         """
@@ -562,7 +628,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
 
     async def _connect(self) -> Socket:
         """
-        Open a connection, leaving the interval between two logons when there is an account.
+        Open a connection, leaving the interval between two logons when it logs on.
 
         :return: The connection.
         """
@@ -573,7 +639,7 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
 
     async def _open(self) -> Socket:
         """
-        Reach a server not tried yet, say hello, and log on when there is an account.
+        Reach a server not tried yet, say hello, and log on when there is somebody to.
 
         :return: The connection.
         :raise _LostError: When this server can't be reached, or can't serve now.
@@ -598,25 +664,28 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
             raise
         return socket
 
-    async def _log_on(self, socket: Socket, logon: Logon) -> None:
+    async def _log_on(self, socket: Socket, logon: Logon | Anonymous) -> None:
         """
-        Log the account on, and keep its session alive from then on.
+        Log on, and keep the session alive from then on.
 
         :param socket: The connection, after its hello.
-        :param logon: The account.
+        :param logon: The account, or the anonymous user.
         :raise AccountLockedError: When Steam refuses because it has locked the account.
         :raise LogonRefusedError: When Steam refuses for another reason.
         """
-        # The name and the token, in the body, say whose logon it is.
-        asking = CMsgProtoBufHeader(steamid=_NO_ACCOUNT, client_sessionid=0)
+        anonymous = isinstance(logon, Anonymous)
+        # An account's name and token, in the body, say whose logon it is.
+        asking = CMsgProtoBufHeader(
+            steamid=logon.steamid if anonymous else _NO_ACCOUNT, client_sessionid=0
+        )
         await socket.send(_packed(_Kind.LOGON, _logon_message(logon), asking))
         header, body = await self._wait(socket, _Kind.LOGON_ANSWER)
         answer = CMsgClientLogonResponse.FromString(body)
         _check_here(answer.eresult)
-        if answer.eresult == _LOCKED_DOWN:
+        if answer.eresult == _LOCKED_DOWN and not anonymous:
             raise AccountLockedError
         if answer.eresult != _OK:
-            raise LogonRefusedError(answer.eresult)
+            raise LogonRefusedError(answer.eresult, anonymous=anonymous)
         # Flags without a lock aren't the last word: the account's state, which follows, is.
         self._locked = bool(answer.account_flags & _LOCKDOWN) or None
         if answer.cell_id:  # an answer without one leaves the last

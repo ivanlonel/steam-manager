@@ -36,6 +36,8 @@ def test_kinds_are_the_archive_names() -> None:
         "applied_tags",
         "igdb_app",
         "itad_app",
+        "licenses",
+        "package_info",
     ]
 
 

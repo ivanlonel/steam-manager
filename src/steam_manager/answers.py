@@ -61,6 +61,10 @@ class Kind(StrEnum):
     """One app's IGDB games, which its appid names, with their times to beat."""
     ITAD_APP = "itad_app"
     """One app's IsThereAnyDeal game, with its prices and its historical low."""
+    LICENSES = "licenses"
+    """A signed-in account's licenses, which Steam sends at each logon."""
+    PACKAGE_INFO = "package_info"
+    """What one package of the account's licenses holds, its apps among it."""
 
 
 @dataclass(frozen=True, slots=True)
