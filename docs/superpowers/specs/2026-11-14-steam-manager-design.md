@@ -373,6 +373,9 @@ mobile app's.
   the `jti`, it answers 8 and the sign-in goes on. It worked once in the spike, and not again.
   `EnumerateTokens` lists the account's sign-ins with numeric ids, the caller's as
   `requesting_token`.
+- **A locked account** renews nothing until Steam lifts the lock, and its sign-in is kept
+  ([*Licenses and app info*](#licenses-and-app-info-milestone-5) says how a run tells one).
+  `signout` asks for the revocation all the same.
 - **Reading:** the access token reads every method in *Signed in* below as the `access_token`
   parameter, and the store's userdata as the cookie
   `steamLoginSecure=<steamid>%7C%7C<access token>`. A client's access token reads each of them
@@ -1938,7 +1941,7 @@ The builder's calls:
   when it must; other steps leave the sign-in alone. A sign-in that can't serve leaves the
   public steps to run. When it is over (expired, revoked), or an earlier version's, the summary ends
   `Sign-in: <why>; run steam-manager signin.` with code 1. A credential store that failed, a
-  damaged sign-in, or Steam failing to answer the renewal or refusing it for now ends it `Sign-in: <why>.`, also with
+  damaged sign-in, a locked account, or Steam failing to answer the renewal or refusing it for now ends it `Sign-in: <why>.`, also with
   code 1, since signing in again wouldn't help yet. When the store failed to keep a refresh token
   Steam had just given in place of the old one, `<why>` also says whether the sign-in was ended at
   Steam; signing in again is then what helps, once the store works. A system with no credential

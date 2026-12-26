@@ -87,6 +87,16 @@ store that failed is named the same way, without the advice to sign in. If it fa
 sign-in Steam had just extended, the summary says whether that sign-in was ended at Steam: sign in
 again once the store works.
 
+When Steam has locked the account, the steps that need no sign-in still run, the sync exits 1, and
+the summary ends:
+
+```text
+Sign-in: Steam has locked this account; the Steam client says why.
+```
+
+The sign-in is kept, and the next sync tries again
+([When Steam locks the account](signin.md#when-steam-locks-the-account)).
+
 Naming `ignored`, `library` or `applied-tags` for a profile that isn't signed in exits 1 before asking anything. On
 a system with no credential store, which can't keep a sign-in, the summary ends `Sign-in: …` with the reason and the sync exits 0.
 

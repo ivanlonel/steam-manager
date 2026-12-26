@@ -50,7 +50,7 @@ from steam_manager.credentials import (
 )
 from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
-from steam_manager.steam.client import LogonRefusedError
+from steam_manager.steam.client import AccountLockedError, LogonRefusedError
 from steam_manager.steam.signin import SignInError, token_claims
 from steam_manager.transport import RequestFailedError
 from tests._fakes import FailingWrites, FakeClock, MemoryStore, transport_for
@@ -340,6 +340,25 @@ def test_a_kept_token_steam_refuses_is_renewed(status: int) -> None:
     assert token == ACCESS
     assert steam.asked[0][1] == {"access_token": ACCESS}
     assert auth.logons == [(STEAMID, TOKEN)]
+
+
+def test_a_lock_that_ends_needs_no_new_sign_in() -> None:
+    """The sign-in of an account Steam has locked is kept as it is, and serves once that ends."""
+    auth = Auth()
+    auth.locked = True
+    steam = FakeSteam(auth=auth)
+    store = MemoryStore()
+    remember(store, STEAMID, KEPT)
+
+    with pytest.raises(AccountLockedError):
+        asyncio.run(access_token(fake_transport(steam), store, STEAMID, now=NOW))
+    assert recall(store, STEAMID) == KEPT
+    assert (ACCESS_SERVICE, str(STEAMID)) not in store.entries
+
+    auth.locked = False
+    token = asyncio.run(access_token(fake_transport(steam), store, STEAMID, now=NOW))
+    assert token == ACCESS
+    assert recall(store, STEAMID) == KEPT
 
 
 def test_a_sign_in_ended_at_steam_is_noticed_at_once() -> None:

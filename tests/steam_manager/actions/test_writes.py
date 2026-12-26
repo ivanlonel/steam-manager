@@ -169,6 +169,23 @@ def test_run_write_says_to_sign_in_again_when_steam_ended_the_sign_in(
     assert steam.wishlist == []
 
 
+def test_run_write_on_a_locked_account_sends_nothing(home: Path, store: MemoryStore) -> None:
+    """Nothing is changed for an account Steam has locked, and no new sign-in is advised."""
+    auth = Auth()
+    auth.locked = True
+    remember(store, GABEN, auth.sign_in)
+    steam = FakeSteam(auth=auth, wishlist=[])
+
+    outcome = ran(home, store, steam)
+
+    assert (outcome.code, outcome.summary) == (1, [])
+    assert " ".join(outcome.notes) == (
+        "error: wishlist add needs a sign-in: Steam has locked this account; "
+        "the Steam client says why"
+    )
+    assert steam.wishlist == []
+
+
 def test_run_write_without_a_credential_store_says_so(home: Path) -> None:
     """With nowhere to keep a sign-in, signing in wouldn't help, so it isn't advised."""
     outcome = ran(home, NO_STORE, FakeSteam(wishlist=[]))

@@ -30,6 +30,11 @@ The permission a profile keeps, in the system's credential store, to read what o
 account sees, and to change the account's lists.
 _Avoid_: Login, session, token (for the sign-in itself)
 
+**Locked account**:
+An account Steam has closed to its owner until the lock is lifted. Its sign-in is kept, and serves
+nothing meanwhile.
+_Avoid_: Banned, limited or suspended account (Steam uses each for something else)
+
 **Machine ID**:
 Random characters a profile keeps in the system's credential store, by which Steam tells this computer
 from the account's others.
