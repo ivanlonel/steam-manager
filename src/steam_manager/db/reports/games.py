@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import (
+    Integer,
     Text,
     aggregate_order_by,
     and_,
@@ -45,6 +46,7 @@ from steam_manager.db.schema.classification import AppLanguage, AppTag
 from steam_manager.db.schema.igdb import IgdbApp
 from steam_manager.db.schema.itad import ItadApp
 from steam_manager.db.schema.library import AchievementProgress, OwnedGame, Playtime, PrivateApp
+from steam_manager.db.schema.licenses import License, PackageApp
 from steam_manager.db.schema.lookups import Language, Tag
 from steam_manager.db.schema.reviews import (
     AppReviewHistogram,
@@ -179,6 +181,30 @@ def _languages(
     )
 
 
+def _licenses(appid: SQLColumnExpression[int]) -> dict[str, ColumnElement[Any]]:
+    """
+    Say when and how the account first got an app, from its licenses in force.
+
+    :param appid: The app's appid in the report.
+    :return: The earliest license's day, payment method and country, then how many there are, by
+        name; each blank when there is none.
+    """
+    held = (
+        select()
+        .select_from(join(PackageApp, License, PackageApp.packageid == License.packageid))
+        .where(PackageApp.appid == appid, License.in_force.is_(True))
+    )
+    # One license gives all three: its place in Steam's list settles two of one moment.
+    first = held.order_by(License.time_created.nulls_last(), License.position).limit(1)
+    columns = {
+        "license_date": first.add_columns(func.substr(License.time_created, 1, 10, type_=Text)),
+        "license_payment": first.add_columns(License.payment_method),
+        "license_country": first.add_columns(License.purchase_country_code),
+        "license_count": held.add_columns(func.nullif(func.count(), 0, type_=Integer)),
+    }
+    return {name: query.scalar_subquery() for name, query in columns.items()}
+
+
 def _play_times(library: type[OwnedGame]) -> dict[str, SQLColumnExpression[Any]]:
     """
     Name an app's play times: 0 minutes for a game owned and never played, to be filtered by.
@@ -202,10 +228,11 @@ def games(home_country: str) -> Report:
     the short texts but not the BBCode ones, then its tags, the user's own among them, genres,
     store categories, content descriptors and languages, then what else the account's own lists
     say of an app, such as its credits and demos. The price shows only for apps the home
-    store described, in its currency, as the notebook showed only Brazilian prices. The library and
-    ignored apps are known only to a sync signed in. The tracking status and custom lists are
-    the user's own data. The account apps the store no longer describes are there too, under the
-    name the library gives them, and so is one the user organized that no sync has fetched.
+    store described, in its currency, as the notebook showed only Brazilian prices. The library,
+    the licenses and the ignored apps are known only to a sync signed in. The tracking status and
+    custom lists are the user's own data. The account apps the store no longer describes are there
+    too, under the name the library gives them, and so is one the user organized that no sync has
+    fetched.
 
     :param home_country: The profile's home country.
     :return: The query behind ``v_games``.
@@ -273,6 +300,7 @@ def games(home_country: str) -> Report:
         _every_column(AchievementProgress, prefix="achievements_"),
         _every_column(wished, prefix="wishlist_"),
         _every_column(ignored, prefix="ignored_"),
+        _licenses(appid),
         {
             "tags": _tags(appid),
             "applied_tags": _applied_tags(appid),

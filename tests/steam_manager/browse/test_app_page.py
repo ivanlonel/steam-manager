@@ -209,6 +209,32 @@ def test_app_sections_show_another_apps_row_briefly(tmp_path: Path) -> None:
     assert [record["appid"] for record in rows(children)] == [DLC]
 
 
+def test_an_apps_page_shows_its_licenses_and_packages(tmp_path: Path) -> None:
+    """The packages that hold an app show, and the licenses of them, those that ended included."""
+    engine = changed(
+        tmp_path,
+        "INSERT INTO package (packageid) VALUES (10), (20), (30)",
+        "INSERT INTO package_app (packageid, appid) VALUES (10, 620), (20, 620), (30, 323180)",
+        "INSERT INTO license (position, packageid, in_force)"
+        " VALUES (0, 20, 0), (1, 30, 1), (2, 10, 1), (3, 20, 1)",
+    )
+
+    found = {
+        (section.table, section.column): section for section in app_sections(engine, PORTAL_2)
+    }
+    engine.dispose()
+
+    assert {table for table, column in found if column == "packageid"} == {"license", "package"}
+    licenses = rows(found["license", "packageid"])
+    assert [(record["position"], record["packageid"]) for record in licenses] == [
+        (0, 20),
+        (2, 10),
+        (3, 20),
+    ]
+    packages = rows(found["package", "packageid"])
+    assert [record["packageid"] for record in packages] == [10, 20]
+
+
 def test_app_images_use_the_assets_owner(tmp_path: Path) -> None:
     """An app whose store assets belong to another app finds its header in that app's folder."""
     folder = portal_profile(tmp_path, INDIVIDUAL_BASE + 1234)

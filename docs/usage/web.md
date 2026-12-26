@@ -129,8 +129,9 @@ those with none. To keep those too, write `"tracking_status" IS NOT 'played'` in
 **Up** and **Down** move it; dragging a header moves it too. Each change is kept in the profile's
 `settings.json`, under `columns`, and the grid opens with it next time; with a preset open, the
 change stays in the page's address instead, until **Save** ([Presets](#presets)). Hiding every column
-returns the grid to its default columns. A page holds only the shown columns, so showing one
-reads the page again, which clears the ticks and says so.
+returns the grid to its default columns. The `package` table hides `contents`, a long text, until you
+show it. A page holds only the shown columns, so showing one reads the page again, which clears the
+ticks and says so.
 
 ## Charts
 
@@ -310,7 +311,9 @@ such as `app_dlc`, gives a section for each, so a DLC's page shows the game that
 `app`, another app's row, such as a DLC naming this game as its parent, shows only its appid, name
 and type: its own page has the rest. The
 prices and discounts of the offers its store page sells, such as the game alone or a bundle,
-follow too. Every appid on the page links to that app's page too.
+follow too, and so do your licenses that hold the app and their packages
+([Licenses](reports.md#licenses)): **JSON** unfolds all that Steam says of a package. Every appid on
+the page links to that app's page too.
 
 Under the links, **Organize** shows the app's tracking status and custom lists. It sets the status
 or clears it, takes the app out of a list or adds it to one, at once. Its boxes offer the

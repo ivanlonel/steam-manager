@@ -158,9 +158,19 @@ DEFAULT_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "outcome",
             "before",
         ),
+        # All but its contents, whose JSON is long.
+        "package": (
+            "packageid",
+            "change_number",
+            "billing_type",
+            "license_type",
+            "status",
+        ),
     }
 )
-"""The columns a report shows until the user chooses; a grid not named here shows them all."""
+"""
+The columns a report or a table shows until the user chooses; a grid not named here shows all.
+"""
 
 BUILT_IN: Final[Mapping[str, Mapping[str, GridPreset]]] = MappingProxyType(
     {

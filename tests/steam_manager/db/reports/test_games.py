@@ -690,6 +690,115 @@ def test_games_lists_tags_heaviest_first(tmp_path: Path) -> None:
     assert rows[70]["tags"] is None
 
 
+LICENSE_COLUMNS: Final = ("license_date", "license_payment", "license_country", "license_count")
+"""What the licenses say of an app."""
+
+type _Granted = tuple[int, str | None, str, str | None, bool]
+"""A license's package, date, payment method and country, and whether it is in force."""
+
+ENDED: Final[_Granted] = (10, "2011-04-19 10:00:00", "card", "US", False)
+"""A license older than any other here, which ended."""
+BY_KEY: Final[_Granted] = (40, "2014-05-13 23:30:00", "key", "BR", True)
+"""A license got with a key late in the day."""
+
+
+def _licensed(*licenses: _Granted) -> Sample:
+    r"""
+    Give Portal 2 licenses beside the games report's three apps.
+
+    :param \*licenses: The licenses, in Steam's order, each of a package that holds the game.
+    :return: The rows.
+    """
+    columns = ("packageid", "time_created", "payment_method", "purchase_country_code", "in_force")
+    packages = sorted(license_[0] for license_ in licenses)
+    return {
+        **GAMES,
+        "package": [{"packageid": packageid} for packageid in packages],
+        "license": [
+            {"position": position, **dict(zip(columns, license_, strict=True))}
+            for position, license_ in enumerate(licenses)
+        ],
+        "package_app": [{"packageid": packageid, "appid": 620} for packageid in packages],
+    }
+
+
+@pytest.mark.parametrize(
+    ("licenses", "expected"),
+    [
+        pytest.param(
+            [
+                ENDED,
+                (20, None, "automatic", None, True),
+                (30, "2016-07-02 08:00:00", "free", "US", True),
+                BY_KEY,
+            ],
+            ("2014-05-13", "key", "BR", 3),
+            id="the earliest in force",
+        ),
+        pytest.param(
+            [BY_KEY, (30, BY_KEY[1], "free", "US", True)],
+            ("2014-05-13", "key", "BR", 2),
+            id="the first in Steam's list of two of one moment",
+        ),
+        pytest.param(
+            [(20, None, "automatic", None, True)],
+            (None, "automatic", None, 1),
+            id="the only one, without a date",
+        ),
+    ],
+)
+def test_v_games_shows_an_apps_earliest_license(
+    tmp_path: Path, licenses: list[_Granted], expected: tuple[object, ...]
+) -> None:
+    """The day, the method and the country are one license's; the count is of all in force."""
+    rows = report_view(tmp_path, "v_games", _licensed(*licenses)).rows
+
+    (row,) = (row for row in rows if row["appid"] == 620)
+    assert tuple(row[column] for column in LICENSE_COLUMNS) == expected
+
+
+@pytest.mark.parametrize("licenses", [[], [ENDED]], ids=["no license", "one that ended"])
+def test_v_games_shows_no_license_where_none_is_in_force(
+    tmp_path: Path, licenses: list[_Granted]
+) -> None:
+    """The four columns are blank, the count too, and the library alone says what is owned."""
+    rows = report_view(tmp_path, "v_games", _licensed(*licenses)).rows
+
+    assert [
+        (row["appid"], row["owned"], *(row[column] for column in LICENSE_COLUMNS)) for row in rows
+    ] == [
+        (70, 0, None, None, None, None),
+        (400, 1, None, None, None, None),
+        (620, 0, None, None, None, None),
+    ]
+
+
+def test_v_games_shows_the_licenses_after_why_an_app_is_ignored(tmp_path: Path) -> None:
+    """The license columns follow the other facts of the account's lists, before the tags."""
+    columns = report_view(tmp_path, "v_games", {}).columns
+
+    first = columns.index("ignored_reason") + 1
+    assert columns[first : first + 5] == [*LICENSE_COLUMNS, "tags"]
+
+
+def test_v_games_looks_an_apps_licenses_up_by_key(tmp_path: Path) -> None:
+    """No read of the license columns goes through every license or every package for each app."""
+    report_view(tmp_path, "v_games", _licensed(ENDED, BY_KEY))
+    query = (
+        "EXPLAIN QUERY PLAN SELECT license_date, license_payment, license_country, license_count"
+        " FROM v_games"
+    )
+
+    with closing(sqlite3.connect(tmp_path / "steam.sqlite")) as connection:
+        steps = [str(row[3]) for row in connection.execute(query)]
+
+    # Without its index, SQLite would make one of the licenses for each app, and drop it.
+    assert {step for step in steps if " package_app " in step or " license " in step} == {
+        "SEARCH package_app USING COVERING INDEX ix_package_app_appid (appid=?)",
+        "SEARCH license USING INDEX ix_license_packageid (packageid=?)",
+    }
+
+
 def test_games_lists_languages_by_how_each_is_supported(tmp_path: Path) -> None:
     """The interface's, full audio's and subtitles' languages are JSON lists, in Steam's order."""
     sample: Sample = {

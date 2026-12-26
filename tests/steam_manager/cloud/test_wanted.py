@@ -93,6 +93,7 @@ def test_every_date_and_link_column_of_v_games_is_known(games: Engine) -> None:
         "last_mac_playtime",
         "last_playtime",
         "last_windows_playtime",
+        "license_date",
         "linux_release_date",
         "mac_release_date",
         "offer_fetched_at",
