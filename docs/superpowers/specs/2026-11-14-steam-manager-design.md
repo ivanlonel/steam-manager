@@ -355,6 +355,7 @@ mobile app's.
   (Revoked), 27 (Expired) or 121 (InvalidSignature). Any other refusal is an error that keeps it:
   `Steam refused the logon (EResult <n>)`, or, for 84 (RateLimitExceeded) and 87
   (AccountLoginDeniedThrottle), `Steam refused the logon after too many attempts (EResult <n>)`.
+  One with 73 (AccountLockedDown) tells of *a locked account*, below.
 - **Tokens** are JWTs. A client's refresh token has the audience `client`, `derive`, `renew` and
   `web` and, by its own dates, lasts about 210 days, as the mobile app's did. Its access token has the
   audience `client` and `web` and lasts a day (both read on 2026-12-23). `GenerateAccessTokenForApp`
@@ -374,7 +375,7 @@ mobile app's.
   the `jti`, it answers 8 and the sign-in goes on. It worked once in the spike, and not again.
   `EnumerateTokens` lists the account's sign-ins with numeric ids, the caller's as
   `requesting_token`.
-- **A locked account** renews nothing until Steam lifts the lock, and its sign-in is kept
+- **A locked account** renews nothing until the lock is lifted, and its sign-in is kept
   ([*Licenses and app info*](#licenses-and-app-info-milestone-5) says how a run tells one).
   `signout` asks for the revocation all the same.
 - **Reading:** the access token reads every method in *Signed in* below as the `access_token`
@@ -1606,7 +1607,7 @@ it takes to check it:
   `Licenses: a pasted token brings none.`, and the code stays 0.
 - **The step `app-info`** follows it, for every profile. It asks for the account apps, and for the apps
   of every license, which is the builder's addition: the store names only half of those the library
-  leaves out, and app info names the rest. The owner's 15,000 apps take about 60 requests. Its
+  leaves out, and app info names the rest. 15,000 apps take about 60 requests. Its
   maximum age is 7 days. It is one of the steps a sync of chosen apps runs, for those apps.
 - **In the raw archive** there are three new kinds of answers: `licenses`, one for the account;
   `package_info`, one per package; and `app_info`, one per app. The archive holds JSON, so each is
