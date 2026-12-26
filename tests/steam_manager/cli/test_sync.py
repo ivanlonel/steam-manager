@@ -646,7 +646,7 @@ def test_a_logon_refused_for_now_doesnt_advise_signin(
     assert run("sync", "wishlist", steam=FakeSteam(auth=auth)) == 1
 
     last = capsys.readouterr().out.splitlines()[-1]
-    assert last == "Sign-in: Steam refused the logon (EResult 84)."
+    assert last == "Sign-in: Steam refused the logon after too many attempts (EResult 84)."
 
 
 TWITCH: Final = TwitchApp("secret-id", "secret-client")

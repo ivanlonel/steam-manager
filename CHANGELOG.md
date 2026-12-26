@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Signed in, a run on an account Steam has locked says so, and asks Steam nothing with its sign-in: a sync runs the steps that need none and ends with code 1, and a Steam write changes nothing. The sign-in is kept for when the lock ends, and `signout` can still end it.
 
+### Changed
+
+- A logon Steam refuses after too many attempts now says so, beside the number of Steam's result.
+
 ## [0.5.0] - 2026-12-27
 
 ### Added

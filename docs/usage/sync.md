@@ -81,11 +81,11 @@ Sign-in: Steam no longer accepts this sign-in, which expired or was revoked; run
 
 and the sync exits 1, so a scheduled sync shows it. The library and the ignored apps stay as the
 last sync loaded them. When Steam doesn't answer the renewal at all, the summary names the request
-that failed instead, or says `Steam refused the logon (EResult 84)` when Steam refuses for now,
-here after too many attempts, and the sync also exits 1; the next sync tries again. A credential
-store that failed is named the same way, without the advice to sign in. If it failed to keep a
-sign-in Steam had just extended, the summary says whether that sign-in was ended at Steam: sign in
-again once the store works.
+that failed instead, or says why when Steam refuses for now, such as
+`Steam refused the logon after too many attempts (EResult 84)`, and the sync also exits 1; the next
+sync tries again. A credential store that failed is named the same way, without the advice to sign
+in. If it failed to keep a sign-in Steam had just extended, the summary says whether that sign-in
+was ended at Steam: sign in again once the store works.
 
 When Steam has locked the account, the steps that need no sign-in still run, the sync exits 1, and
 the summary ends:

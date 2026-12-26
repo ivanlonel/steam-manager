@@ -64,8 +64,8 @@ SIGNED_IN: Final = "Signed in; the sign-in is kept in the system's credential st
 SIGNED_OUT: Final = "Signed out."
 """What a sign-out says once the sign-in is forgotten."""
 LEFT_BEHIND: Final = (
-    "Forgot an earlier version's sign-in, which Steam still accepts: remove that steam-manager "
-    "from the account's authorized devices on Steam."
+    "Forgot an earlier version's sign-in, which Steam may still accept: remove that "
+    "steam-manager from the account's authorized devices on Steam."
 )
 """What forgetting a sign-in an earlier version made says: only its owner can end it."""
 
