@@ -493,12 +493,12 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         :return: Whether it has.
         """
         if self._locked is None:
-            locked = False
+            locked = None
             async with self._patiently(silence_loses=False):
                 _, body = await self._wait(socket, _Kind.ACCOUNT_STATE)
                 locked = CMsgClientIsLimitedAccount.FromString(body).bis_locked_account
-                _LOGGER.debug("the account's state came: locked %s", locked)
-            self._locked = locked
+            _LOGGER.debug("the account's state says locked: %s (None: it never came)", locked)
+            self._locked = bool(locked)
         return self._locked
 
     async def _wait(
