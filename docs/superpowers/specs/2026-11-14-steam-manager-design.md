@@ -1604,10 +1604,13 @@ it takes to check it:
   An answer's maximum age is 7 days, for as long as ArchiSteamFarm keeps one, and 7,000 packages take
   about 30 requests. It is one of the steps that need the sign-in, as `library` is: it doesn't run
   without one that serves, and named without one it is refused. A run logs on for it only when the
-  access token is due, as for those steps. When Steam hasn't sent any licenses yet, since the kept
+  access token is due, as for those steps. A refused anonymous logon ends it, as one of its `Failed:`
+  lines, and three failed requests in a row do, with `stopping Steam's batches: 3 failed in a row`;
+  the steps after it run. When Steam hasn't sent any licenses yet, since the kept
   access token still serves, the summary says
   `Licenses: Steam sends them when the sign-in is next renewed, within a day.`, or, for a pasted token,
-  `Licenses: a pasted token brings none.`, and the code stays 0.
+  `Licenses: a pasted token brings none.`, and the code stays 0. Archived licenses that can't be read
+  count as none here, and the load reports them.
 - **The step `app-info`** follows it, for every profile. It asks for the account apps, and for the apps
   of every license, which is the builder's addition: the store names only half of those the library
   leaves out, and app info names the rest. 15,000 apps take about 60 requests. Its
@@ -1710,8 +1713,8 @@ steam-manager igdb keep | forget            # the Twitch app a profile asks IGDB
 steam-manager itad keep | forget            # the key a profile asks IsThereAnyDeal with
 steam-manager notion keep | forget          # the token a profile reaches its cloud copies in Notion with
 steam-manager google keep <key file> | forget   # the service account's key, for those in Google Sheets
-steam-manager sync [lookups | wishlist | followed | ignored | library | augmented | catalog | apps
-                   | itad | igdb | reviews | applied-tags] [--force] [--augmented-all]
+steam-manager sync [lookups | wishlist | followed | ignored | library | applied-tags | licenses
+                   | augmented | catalog | apps | itad | igdb | reviews] [--force] [--augmented-all]
 steam-manager catalog fetch --full          # every listed app as a full entry; resumable
 steam-manager catalog import <folder>       # Kaggle steam-games files
 steam-manager rebuild                       # replay the archive through the loader
@@ -2782,6 +2785,7 @@ The builder's calls (2026-11-28):
 
 - **Steps** run in this order, whatever order they are given in, with a load after each:
   `lookups`, `wishlist`, `followed`, `ignored`, `library`, `applied-tags` (milestone 4, part 4),
+  `licenses` (milestone 5, part 2: [*Licenses and app info*](#licenses-and-app-info-milestone-5)),
   `augmented`, `catalog`, `apps`, `itad` (milestone 2, part 5), `igdb`, `reviews`. The loader
   checks store categories while it reads apps, the apps step reads the account lists from the
   database, and the reviews step reads review summaries from it. A load runs only when the step
@@ -2875,7 +2879,8 @@ The builder's calls (2026-11-28):
   play times, private apps, userdata, wishlist categories and their memberships, and the list of
   games with notes 1 hour, achievement progress and each game's notes 1 day. Light entries go
   stale with their listing, and genre names are asked only for a genre without one. The tags applied
-  to an app known to have one 7 days, as only the user's votes change them (milestone 4, part 4).
+  to an app known to have one 7 days, as only the user's votes change them (milestone 4, part 4). What
+  a package holds 7 days, and the licenses have no age, as they come with a logon (milestone 5, part 2).
 - **Failures:** a request that fails after its retries skips its unit (one batch of 100, one
   app, one listing, one lookup), is reported by its endpoint alone, and the step goes on. A
   listing that strays from Steam's total is reported and its `listing` answer isn't archived.

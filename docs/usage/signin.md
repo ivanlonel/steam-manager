@@ -3,14 +3,16 @@
 Without a sign-in, steam-manager reads what anyone can see of an account: its public wishlist and
 the apps it follows. A **sign-in** lets it also read what only the account's owner sees: the
 library with its play times, achievement progress, the apps marked private, game notes, the
-ignored apps, the wishlist's categories and the tags they applied to apps, and a private profile's wishlist. It also lets you change
-the wishlist, the followed and the ignored apps, and the tags you apply to apps, from here
+ignored apps, the wishlist's categories, the tags they applied to apps, the **licenses** that say when
+and how they got each app, and a private profile's wishlist. It also lets you change the wishlist, the
+followed and the ignored apps, and the tags you apply to apps, from here
 ([Changing your lists on Steam](steam-writes.md)). Syncs renew it on their own
 ([Syncing](sync.md#signed-in)).
 
 steam-manager signs in as a Steam client, over the protocol Steam's own client speaks. It logs on
 for a few seconds, to get a token that reads the account for a day or to sign out, and does nothing
-else there: it shows no online status and plays no game.
+else there: it shows no online status and plays no game. At each logon Steam sends the account's
+licenses unasked, and a sync or a Steam write keeps them.
 
 A sign-in belongs to a profile, and is kept in the system's credential store (Windows Credential
 Manager, the macOS Keychain, or the Secret Service on Linux), never in the profile's folder.
@@ -79,7 +81,7 @@ password leaves it as it was, and so does a Steam Guard confirmation steam-manag
 ## By pasting a token
 
 Where the mobile app isn't at hand, a browser signed in to the Steam store holds a token that
-lasts at most a day and isn't renewed, in its `steamLoginSecure` cookie:
+lasts at most a day, isn't renewed and brings no licenses, in its `steamLoginSecure` cookie:
 
 1. On <https://store.steampowered.com>, open the browser's developer tools (F12).
 1. Open **Application** (Chrome, Edge) or **Storage** (Firefox), then **Cookies**, then

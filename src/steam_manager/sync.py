@@ -22,9 +22,11 @@ from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Final, Protocol, Self, override
 
+from pydantic import ValidationError
 from sqlalchemy import func, select, union
 
 from steam_manager.answers import Answer, Kind
+from steam_manager.archive import CorruptAnswerError
 from steam_manager.augmented_steam import (
     AUGMENTED_ALL_INTERVAL,
     AUGMENTED_INTERVAL,
@@ -67,8 +69,11 @@ from steam_manager.steam.account import (
     wishlist_categories,
     wishlist_memberships,
 )
+from steam_manager.steam.client import Anonymous, LogonRefusedError, SteamClient
 from steam_manager.steam.community import followed_apps, wishlist
+from steam_manager.steam.models.licenses import LicensesAnswer
 from steam_manager.steam.models.listing import ListingAnswer
+from steam_manager.steam.packages import PACKAGES_BATCH, package_info
 from steam_manager.steam.reviews import exact_review_answers, review_histogram
 from steam_manager.steam.store import (
     API_LANGUAGES,
@@ -119,8 +124,8 @@ ARCHIVE_CHUNK: Final = 100
 """Answers asked one app at a time that are archived together, so a stop loses few."""
 FAILED_BATCHES: Final = 3
 """
-Failed batches in a row that end the itad and igdb steps: each batch's requests are retried, and
-a host failing every one would otherwise add its backoff to each batch left.
+Failed batches in a row that end the licenses, itad and igdb steps: each batch's requests are
+retried, and a host failing every one would otherwise add its backoff to each batch left.
 """
 _NEVER: Final = datetime.min.replace(tzinfo=UTC)
 """When an answer never archived was fetched, for ordering: before any other."""
@@ -171,6 +176,11 @@ class Step(StrEnum):
     """
     The tags the user applied or reported, from the store page of each app known to have one, or
     of each chosen app; only when signed in.
+    """
+    LICENSES = "licenses"
+    """
+    What each package the account has a license of holds, asked without the account; only when
+    signed in, as the licenses themselves come whenever the sign-in is renewed.
     """
     AUGMENTED = "augmented"
     """
@@ -326,6 +336,11 @@ class SyncReport:  # pylint: disable=too-many-instance-attributes  # a field per
     """
     The seconds of the pause Augmented Steam's server asked for, longer than its hour, that ended
     the augmented step; 0 when none did.
+    """
+    unlicensed: bool = False
+    """
+    Whether the licenses step asked nothing because the archive holds no licenses it can read, as
+    when the sign-in wasn't renewed yet.
     """
     igdb_refused: str = ""
     """Why Twitch refused the Twitch app's client ID and secret, which ended the igdb step."""
@@ -865,6 +880,47 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
                     self._add([answer])
                 part.advance(1)
 
+    def _package_tokens(self) -> dict[int, int]:
+        """
+        Read which packages the account has licenses of, from the licenses last archived.
+
+        :return: Each package's access token, by its number; none when no licenses can be read.
+        """
+        steamid = str(self._profile.settings.steamid)
+        try:
+            answer = self._profile.archive.get(STEAM, Kind.LICENSES, steamid)
+            licenses = LicensesAnswer.model_validate_json(answer.body).licenses if answer else ()
+        except CorruptAnswerError, ValidationError:
+            return {}  # the load reports it
+        return {license_.package_id: license_.access_token for license_ in licenses}
+
+    async def licenses(self) -> None:
+        """
+        Ask what the packages of the account's licenses hold, in batches, as the anonymous user.
+
+        The licenses aren't asked for: the last renewal of the sign-in brought them. A refused
+        logon ends the step: every batch after would be refused too.
+        """
+        tokens = self._package_tokens()
+        self.report.unlicensed = not tokens
+        keys = self._stale(Kind.PACKAGE_INFO, map(str, sorted(tokens)))
+        with self._part("packages", len(keys)) as part:
+            failed = 0
+            try:
+                async with SteamClient(self._transport, Anonymous()) as client:
+                    for batch in itertools.batched(map(int, keys), PACKAGES_BATCH, strict=False):
+                        asked = {packageid: tokens[packageid] for packageid in batch}
+                        answered = await self._one(
+                            package_info(client, asked, reported=self._reported)
+                        )
+                        part.advance(len(batch))
+                        failed = self._counted(failed, "Steam", part, answered=answered)
+                        if failed == FAILED_BATCHES:
+                            return
+            except LogonRefusedError as error:
+                part.fail()
+                self._failed(error)
+
     async def catalog(self) -> None:
         """List each country whose listing is stale, the home country first."""
         settings = self._profile.settings
@@ -1342,9 +1398,9 @@ async def sync(  # noqa: PLR0913  # pylint: disable=too-many-locals  # one keywo
     :param profile: The open profile.
     :param transport: Sends the requests.
     :param steps: The steps to run; they run in :class:`Step`'s order, whatever order this is.
-        ``augmented`` runs only when the profile opted in, ``ignored``, ``library`` and
-        ``applied-tags`` only with *access_token*, ``itad`` only with *itad* for a profile that
-        turned it on, and ``igdb`` only with *igdb*.
+        ``augmented`` runs only when the profile opted in, ``ignored``, ``library``,
+        ``applied-tags`` and ``licenses`` only with *access_token*, ``itad`` only with *itad*
+        for a profile that turned it on, and ``igdb`` only with *igdb*.
     :param force: Whether to fetch fresh answers too.
     :param catalog_reviews: Whether to fetch exact review totals for every app with enough
         reviews, not only for the account apps.
@@ -1382,6 +1438,7 @@ async def sync(  # noqa: PLR0913  # pylint: disable=too-many-locals  # one keywo
             Step.IGNORED: partial(run.ignored, access_token),
             Step.LIBRARY: partial(run.library, access_token),
             Step.APPLIED_TAGS: partial(run.applied_tags, access_token),
+            Step.LICENSES: run.licenses,
         }
     )
     actions: dict[Step, Callable[[], Awaitable[None]]] = {

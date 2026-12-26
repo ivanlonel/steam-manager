@@ -713,6 +713,7 @@ async def access_token(
     *,
     now: datetime,
     renewing: Callable[[], AbstractContextManager[object]] = nullcontext,
+    renewed: Callable[[Renewal], object] = lambda _renewal: None,
 ) -> str | None:
     """
     Get an access token for a profile's sync, from its sign-in.
@@ -727,6 +728,7 @@ async def access_token(
     :param steamid: The profile's SteamID64.
     :param now: The current time, in UTC.
     :param renewing: Gives the block a renewal runs in, as a progress shows it.
+    :param renewed: Told what a renewal brought, the licenses among it, once its token is kept.
     :return: The access token, or ``None`` when the profile isn't signed in.
     :raise CredentialStoreError: When the store is missing or failed, such as at keeping a new
         refresh token, which is then ended at Steam.
@@ -751,6 +753,7 @@ async def access_token(
             logon = replace(logon, refresh_token=new, cell_id=renewal.cell_id)
             if new == sign_in.token or await keep(transport, store, logon, replaces=sign_in):
                 _keep_renewal(store, steamid, renewal, replace(sign_in, token=new))
+                renewed(renewal)
                 return renewal.access_token
         # Another command signed the profile out, or in again, meanwhile: look again.
     if sign_in is None:

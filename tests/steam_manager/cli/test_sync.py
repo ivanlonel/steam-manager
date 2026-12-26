@@ -10,12 +10,15 @@ from typing import TYPE_CHECKING, Final, NoReturn, override
 
 import httpx2
 import pytest
+from sqlalchemy import func, select
 
+from steam_manager.actions.summaries import HEALTHY
 from steam_manager.actions.sync import SyncOutcome, run_sync
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.cli.output import PlainProgress
 from steam_manager.credentials import (
+    ACCESS_SERVICE,
     IGDB_SERVICE,
     ITAD_SERVICE,
     MACHINE_SERVICE,
@@ -25,10 +28,11 @@ from steam_manager.credentials import (
     remember_itad_key,
     remember_twitch_app,
 )
+from steam_manager.db.schema.licenses import License, PackageApp
 from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
 from steam_manager.kaggle import RAW_FILE
-from steam_manager.profiles import ARCHIVE_FILE
+from steam_manager.profiles import ARCHIVE_FILE, open_profile
 from steam_manager.sync import Step
 from tests._fakes import FailingWrites, LockedServiceStore, MemoryStore
 from tests.steam_manager._accounts import (
@@ -41,6 +45,7 @@ from tests.steam_manager._accounts import (
     add_profile,
     fake_context,
 )
+from tests.steam_manager._cm import LOGON
 from tests.steam_manager._kaggle import write_notebook
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad, sold
 from tests.steam_manager._tokens import MOBILE, fake_token
@@ -649,6 +654,86 @@ def test_a_logon_refused_for_now_doesnt_advise_signin(
     assert last == "Sign-in: Steam refused the logon after too many attempts (EResult 84)."
 
 
+def test_a_sync_gathers_the_licenses_and_their_packages(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The sign-in's renewal brings the licenses, whose packages are asked with their tokens."""
+    folder = add_profile(home)
+    auth = Auth()
+    remember(store, GABEN, auth.sign_in)
+
+    assert run("sync", "licenses", steam=FakeSteam(auth=auth, token=ACCESS)) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Fetched 2 answers: licenses 1, package_info 1."
+    assert lines[-1] == HEALTHY
+    assert auth.packages_asked == [{17906: 2**63 + 5}]
+    with open_profile(folder) as opened, opened.engine.connect() as connection:
+        assert connection.scalar(select(func.count()).select_from(License)) == 2
+        assert set(connection.scalars(select(PackageApp.appid))) == {90, 205}
+
+
+def test_a_second_sync_asks_for_no_license_and_no_package(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """While the access token serves, nobody logs on: what the packages hold is fresh."""
+    add_profile(home)
+    auth = Auth()
+    remember(store, GABEN, auth.sign_in)
+    steam = FakeSteam(auth=auth, token=ACCESS)
+    assert run("sync", "licenses", steam=steam) == 0
+    capsys.readouterr()
+
+    assert run("sync", "licenses", steam=steam) == 0
+
+    assert capsys.readouterr().out.splitlines()[0] == "Fetched 0 answers."
+    assert steam.servers.numbers.count(LOGON) == 2  # the first sync's: the account, and nobody
+    assert len(auth.packages_asked) == 1
+
+
+def test_licenses_that_havent_come_yet_are_no_failure(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A kept access token that serves brings none: the summary says when they come, code 0."""
+    add_profile(home)
+    remember(store, GABEN, Auth().sign_in)
+    store.entries[ACCESS_SERVICE, str(GABEN)] = ACCESS
+
+    assert run("sync", "licenses", steam=FakeSteam(token=ACCESS)) == 0
+
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Licenses: Steam sends them when the sign-in is next renewed, within a day."
+    )
+
+
+def test_a_pasted_token_brings_no_licenses(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It logs nobody on, which the step's summary says, code 0; other steps say nothing of it."""
+    add_profile(home)
+    remember(store, GABEN, SignIn(ACCESS, renewable=False))
+    steam = FakeSteam(token=ACCESS)
+
+    assert run("sync", "wishlist", steam=steam) == 0
+    assert "Licenses" not in capsys.readouterr().out
+
+    assert run("sync", "licenses", steam=steam) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "Licenses: a pasted token brings none."
+
+
+def test_the_licenses_need_a_sign_in(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Naming the step for a profile that isn't signed in ends 1 before any request."""
+    add_profile(home)
+    steam = FakeSteam()
+
+    assert run("sync", "licenses", steam=steam) == 1
+
+    assert not steam.asked
+    assert capsys.readouterr().err == "error: licenses needs a sign-in: run steam-manager signin\n"
+
+
 TWITCH: Final = TwitchApp("secret-id", "secret-client")
 """A Twitch app a profile keeps."""
 NO_TWITCH_APP: Final = "error: the profile has no Twitch app for IGDB"
@@ -826,6 +911,20 @@ def test_the_igdb_line_comes_before_the_sign_in_line(
     last_two = capsys.readouterr().out.splitlines()[-2:]
     assert last_two[0].startswith("IGDB: Twitch refused")
     assert last_two[1].startswith("Sign-in: ")
+
+
+def test_the_licenses_line_comes_before_igdb(
+    run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The summary's lines about the steps follow the steps' order."""
+    add_profile(home)
+    remember(store, GABEN, SignIn(ACCESS, renewable=False))
+    remember_twitch_app(store, GABEN, TWITCH)
+
+    assert run("sync", "licenses", "igdb", steam=FakeSteam(token=ACCESS)) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.partition(":")[0] for line in lines[-2:]] == ["Licenses", "IGDB"]
 
 
 def test_a_failed_store_ends_the_summary_with_igdb_why(

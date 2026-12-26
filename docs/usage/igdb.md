@@ -58,9 +58,10 @@ The web interface's Profile page keeps and forgets the Twitch app too
 
 Each sync's `igdb` step runs after `apps` ([Syncing](sync.md#steps)) and asks IGDB about every
 app in the catalog whose answer is older than 30 days ([Maximum ages](profiles.md#maximum-ages)):
-the account apps, every app a listing named, and the apps they point at. IGDB gets only appids,
-250 to a request, at most four requests a second. The first sync of a large catalog sends a few
-thousand requests; after that, the whole catalog goes stale together once a month.
+the account apps, every app a listing named, the apps they point at, and those the packages of your
+licenses hold. IGDB gets only appids, 250 to a request, at most four requests a second. The first sync
+of a large catalog sends a few thousand requests; after that, the whole catalog goes stale together
+once a month.
 
 Until a sync has listed a store's catalog (the `catalog` step, which a plain
 `steam-manager sync` runs before `igdb`), the step asks nothing: IGDB would get the account's

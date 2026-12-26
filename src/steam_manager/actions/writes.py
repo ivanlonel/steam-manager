@@ -145,20 +145,21 @@ async def _signed_in(
     :param progress: Shows the sign-in's renewal and the profile's opening.
     :return: What the run ended with.
     """
-    steamid = read_settings(folder).steamid
     async with context.connect() as transport:
-        token, why = await access(context, transport, steamid, progress)
-        if token is None:
+        found = await access(context, transport, folder, progress)
+        if found.token is None:
             # Signing in helps when there is no sign-in, or Steam ended it; no other failure.
+            why = found.refused
             parts = [str(why)] if why else []
             if why is None or isinstance(why, SignInError):
                 parts.append("run steam-manager signin")
             return SyncOutcome(1, [], [f"error: {what} needs a sign-in: {'; '.join(parts)}"])
         with open_profile(folder, opening=lambda: showing(progress, "opening", None)) as opened:
-            complete, lines, fetches = await send(opened, transport, token)
+            complete, lines, fetches = await send(opened, transport, found.token)
             # Opening loaded what an interrupted sync archived: its findings are reported too,
             # but another list's answers don't change the code.
             fetches.load.merge(opened.report)
+            fetches.fetched.update(found.fetched)
     return SyncOutcome(0 if complete else 1, [*lines, *sync_summary(fetches)], [])
 
 

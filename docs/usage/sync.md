@@ -26,6 +26,13 @@ notes; then each owned app's achievement progress and each game's notes.
 no list of them, so this step reads the store page of each app known to have one, about a second and a half
 a page. It learns of an app when you [sync that app](web.md#syncing-chosen-apps).
 
+`licenses`
+: Signed in only: which apps each package you have a **license** of holds, so that the database says
+when and how you got each app. Steam sends the licenses themselves whenever the sign-in is renewed
+([below](#signed-in)). This step asks about their packages without signing in, 255 at a time: about 30
+requests for an account with 7,000. A package that Steam tells nothing of keeps what it told before, and
+the next sync asks about it again.
+
 The wishlist's, the followed, the library's and the ignored apps, and those you gave a tracking
 status or put in a custom list, are the **account apps**.
 
@@ -69,9 +76,9 @@ The first signed-in sync takes much longer than the ones before it: the library'
 apps are account apps too, so it asks their players and full entries, about 6,000 more apps for
 a large library.
 
-A sync that runs `wishlist`, `ignored`, `library` or `applied-tags` first renews the profile's
-sign-in: it logs on to Steam for a token that reads the account for a day, or takes the one an
-earlier sync kept, once Steam says that it still serves. When the sign-in no longer works (it
+A sync that runs `wishlist`, `ignored`, `library`, `applied-tags` or `licenses` first renews the
+profile's sign-in: it logs on to Steam for a token that reads the account for a day, or takes the one
+an earlier sync kept, once Steam says that it still serves. When the sign-in no longer works (it
 expired, or was ended at Steam, or a pasted token's day is over, or an earlier version made it),
 the steps that need none still run, and the summary ends with why:
 
@@ -97,8 +104,20 @@ Sign-in: Steam has locked this account, as the Steam client explains.
 The sign-in is kept, and the next sync tries again
 ([When Steam locks the account](signin.md#when-steam-locks-the-account)).
 
-Naming `ignored`, `library` or `applied-tags` for a profile that isn't signed in exits 1 before asking anything. On
-a system with no credential store, which can't keep a sign-in, the summary ends `Sign-in: …` with the reason and the sync exits 0.
+Each logon also brings the account's licenses, which a sync or a [Steam write](steam-writes.md)
+archives at once. No request asks for them, not even with `--force`, so they are as recent as the last
+renewal, about a day. While the token an earlier version got still serves, there may be none yet: the
+`licenses` step then asks nothing, the sync still exits 0, and the summary says
+
+```text
+Licenses: Steam sends them when the sign-in is next renewed, within a day.
+```
+
+A pasted token logs nobody on, so the line is `Licenses: a pasted token brings none.`
+
+Naming `ignored`, `library`, `applied-tags` or `licenses` for a profile that isn't signed in exits 1
+before asking anything. On a system with no credential store, which can't keep a sign-in, the summary
+ends `Sign-in: …` with the reason and the sync exits 0.
 
 ## What is stale
 
@@ -110,8 +129,8 @@ last [Steam write](steam-writes.md) was cut off before it fetched the result.
 `steam-manager status` shows what the archive holds: for each kind of answer and country, how
 many, the newest one's time, and how many are stale. It counts every stale answer, including
 some a sync won't need again, such as the full entry of an app no longer on your lists. A `-`
-in the stale column marks a kind fetched only with another, such as light entries, which go
-stale with their listing.
+in the stale column marks a kind that comes only with something else: light entries, which go stale
+with their listing, and the licenses, which come when the sign-in is renewed.
 
 ## Stopping and resuming
 
@@ -150,9 +169,12 @@ It can also hold:
 - `Stopped: stopping requests to <host>: <reason> (<n> failed requests in a row)`: ten requests
   in a row failed on that host, three got no answer at all, or it asked for a longer pause than
   the retries allow, so the sync asked it nothing more. The steps that use other hosts still ran.
-- `Stopped: stopping IsThereAnyDeal's batches: 3 failed in a row`, or `IGDB's`: three batches in
-  a row failed, so the step asked about no more apps; each failed batch has its `Failed:` line.
-  The steps after it still ran, and the next sync asks for those apps again.
+- `Failed: Steam refused the anonymous logon…`: Steam wouldn't answer the `licenses` step for now,
+  so it asked nothing more. The steps after it still ran, and the next sync asks again.
+- `Stopped: stopping IsThereAnyDeal's batches: 3 failed in a row`, or `IGDB's`, or `Steam's` for the
+  `licenses` step: three batches in a row failed, so the step asked about no more apps, or packages;
+  each failed batch has its `Failed:` line. The steps after it still ran, and the next sync asks for
+  those left again.
 - `Stopped: stopping requests to every host: <reason> (<n> failed requests in a row)`: requests
   in a row to more than one host got no answer at all, so the network looks down, and the sync
   asked nothing more. Sync again once it is back.
@@ -164,6 +186,7 @@ It can also hold:
   [issue](https://github.com/ivanlonel/steam-manager/issues).
 - `Skipped <kind> <key> <country>: <reason>`: an answer that can't be loaded, which the sync asks
   for again once it is stale.
+- `Licenses: …`: none came yet, or none comes, which isn't a failure: see [above](#signed-in).
 - `IGDB: <reason>.`: Twitch refused the profile's Twitch app, so IGDB wasn't asked
   ([IGDB's time to beat](igdb.md#what-a-sync-asks)), or the credential store failed to give it;
   either exits 1. `IGDB: the catalog isn't listed yet; run steam-manager sync catalog.` says
@@ -180,9 +203,9 @@ when Twitch refused its Twitch app or the credential store failed to give it, wh
 refused its key or a profile that turned IsThereAnyDeal on keeps none, and when it couldn't start:
 a command line it can't read, no profile it can choose, a `settings.json` with a mistake,
 `augmented` or `--augmented-all` asked of a profile that hasn't turned Augmented Steam on,
-`ignored`, `library` or `applied-tags` asked of a profile that isn't signed in, `itad` asked of a
-profile that hasn't turned IsThereAnyDeal on or keeps no key, or `igdb` asked of a profile that
-keeps no Twitch app.
+`ignored`, `library`, `applied-tags` or `licenses` asked of a profile that isn't signed in, `itad`
+asked of a profile that hasn't turned IsThereAnyDeal on or keeps no key, or `igdb` asked of a profile
+that keeps no Twitch app.
 
 A store that lists no app at all is warned about after the sync: Steam answers a country code it
 doesn't know, such as `UK` (the United Kingdom is `GB`), with an empty store rather than an error.
@@ -279,8 +302,10 @@ and the home country, with the key in a header. Signed in, the sign-in's token g
 server alone, with the name the account signs in with, hashes of the profile's machine ID, the cell
 ID Steam last gave ([What is kept](signin.md#what-is-kept)), the kind of system, such as Windows 11,
 and `steam-manager` as the computer's name. The request to `api.steampowered.com` for the list of
-client servers carries the cell ID too. The requests that read the account carry the access token
-the client server answers, to Steam alone: the store's userdata page in its login cookie, the others
-as a parameter. The profile's files stay in its folder; an export is written only where you ask.
+client servers carries the cell ID too. What packages hold is asked over another such connection,
+which logs on as Steam's anonymous user: it names neither the account nor the profile, but the
+packages it asks about are the account's, each with the token its license brought. The requests that
+read the account carry the access token the client server answers, to Steam alone: the store's
+userdata page in its login cookie, the others as a parameter. The profile's files stay in its folder; an export is written only where you ask.
 
 [Commands](../reference/generated/commands.rst) lists every command and its options.

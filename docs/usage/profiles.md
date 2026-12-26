@@ -168,6 +168,7 @@ Each age is an ISO 8601 duration: `PT30M` is 30 minutes, `PT12H` 12 hours, `P3D`
 | `achievement_progress`     | `P1D`   | An app's achievement progress, signed in                   |
 | `game_notes`               | `P1D`   | A game's notes, signed in                                  |
 | `applied_tags`             | `P7D`   | The tags you applied to an app, signed in                  |
+| `package_info`             | `P7D`   | What a package you have a license of holds, signed in      |
 | `listing`                  | `P7D`   | The apps a country's store lists, with their light entries |
 | `store_item`               | `P1D`   | An app's full entry                                        |
 | `current_players`          | `P1D`   | An app's current player count                              |
@@ -179,7 +180,8 @@ Each age is an ISO 8601 duration: `PT30M` is 30 minutes, `PT12H` 12 hours, `P3D`
 | `app_genres`               | `P30D`  | An app's genre names, asked only for a genre with none     |
 
 The wishlist, the followed apps and the signed-in lists are one request each, so their hour
-mostly means that a sync run again right after an interruption skips them.
+mostly means that a sync run again right after an interruption skips them. The licenses have no
+maximum age, as they come whenever the sign-in is renewed ([Syncing](sync.md#signed-in)).
 
 ## Augmented Steam
 
