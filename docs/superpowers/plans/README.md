@@ -294,7 +294,7 @@ The rest of milestone 5, in the builder's order (2026-12-26):
 
 | Part | Stage                                                                    | Pull request |
 | ---: | ------------------------------------------------------------------------ | ------------ |
-|    1 | A locked account ends what needs the sign-in                             |              |
+|    1 | A locked account ends what needs the sign-in                             | #133         |
 |    2 | Licenses and what their packages hold, asked without the account         |              |
 |    3 | App info, whole, with the two sizes in `v_games`                         |              |
 |    4 | The check on the owner's account, on their word, then the v0.6.0 release |              |
@@ -356,6 +356,13 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
+
+### Licenses and app info, part 1
+
+- `signout`, a `signin` over an earlier sign-in and `profile remove` put a refusal into a longer sentence, where
+  one with 73 reads badly: `Steam has locked this account; the Steam client says why, so the profile's sign-in is still kept: …`. "Steam has locked this account, as the Steam client explains" would fit everywhere.
+- A wait passes over an account's state it isn't waiting for, so a call after an `even_locked` one on the same
+  connection wouldn't hear of a lock. Nothing makes two such calls yet. Part 2 reads the licenses in the same place.
 
 ### Cloud copies, part 4
 
