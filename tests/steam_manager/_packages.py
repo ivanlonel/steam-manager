@@ -1,7 +1,10 @@
 """Packages as Steam tells of them, for the tests that ask about them or load them."""
 
 import hashlib
+import json
 import struct
+
+from google.protobuf.json_format import MessageToDict
 
 from steam_manager.steam._client_pb2 import CMsgClientPICSProductInfoResponse
 
@@ -67,3 +70,14 @@ def told(packageid: int, held: bytes) -> CMsgClientPICSProductInfoResponse.Packa
         buffer=held,
         size=len(held),
     )
+
+
+def archived(packageid: int, held: bytes) -> str:
+    """
+    Write what the raw archive keeps of a package.
+
+    :param packageid: The package.
+    :param held: What it holds, as :func:`contents` packs it.
+    :return: The answer's text.
+    """
+    return json.dumps(MessageToDict(told(packageid, held), preserving_proto_field_name=True))

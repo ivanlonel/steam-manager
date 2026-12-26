@@ -2118,7 +2118,10 @@ The builder's calls, where the owner set no value:
     `achievement_progress` (one app's share of a request for up to 100), keyed by appid, in no
     country; `game_notes`, keyed by appid, or `shortcut-<id>` for a non-Steam game; and
     `applied_tags` (milestone 4, part 4), `{"user_tags": [...]}`, keyed by appid: the one list taken
-    from the app's store page, never the page itself.
+    from the app's store page, never the page itself;
+  - over the client protocol (milestone 5, part 2): `licenses`, keyed by SteamID, and
+    `package_info`, keyed by packageid, each the JSON form of Steam's message
+    ([*Licenses and app info*](#licenses-and-app-info-milestone-5)).
 - **Profiles:** a person's SteamID64 is 76561197960265728 plus a 32-bit account id. A vanity
   URL, or its bare name (letters, digits, `_` and `-`, not digits alone), resolves through
   `steamcommunity.com/id/<name>?xml=1`; a missing one answers 200 with an `<error>` element.
@@ -2392,6 +2395,30 @@ The builder's calls:
   are named `*_amount_int`, not `*_in_cents` as Steam's, which count hundredths in every
   currency (builder's call). It is a Steam table filled from archived answers, so the first
   open of that release rebuilds the Steam tables once (builder's call).
+
+- Milestone 5's part 2 adds three tables (builder's calls, 2026-12-26), STRICT and filled from
+  archived answers, so the first open of that release rebuilds the Steam tables once:
+
+  - `license`, a row per license of Steam's latest list, ended ones included, keyed by
+    `position`, its place there, from 0: `packageid`; `time_created` and `time_next_process`, as dates;
+    `payment_method`, in words; `in_force`; `purchase_country_code`; and, as Steam's numbers,
+    `minute_limit`, `minutes_used`, `flags`, `license_type`, `territory_code`, `change_number`,
+    `owner_id`, `initial_period`, `initial_time_unit`, `renewal_period`, `renewal_time_unit` and
+    `master_package_id`. A package, a payment method or flags that Steam leaves out are 0, as the
+    protocol has it;
+  - `package`, a row per package, keyed by `packageid`: `change_number`; `billing_type`,
+    `license_type` and `status`, as Steam's numbers; and `contents`, all that they say, as a JSON
+    object. Their `size`, their `sha` and `missing_token`, which would say that Steam held them back,
+    are checked against them, not stored;
+  - `package_app`, a row per app of a package, keyed by `packageid` and `appid`.
+
+  A license Steam no longer lists loses its row. Its package keeps its own, and its apps, as the
+  archive keeps the answer. A package not asked about yet has a blank row. One whose contents
+  can't be read is a malformed answer, and what was stored of it stays: contents that end early or
+  go on after their end, that hold a kind of value nobody has described or give two the same name,
+  that don't start with the number 1, that go under another package's number, or that have no
+  `appids` or a text for a number. A text that isn't UTF-8 is kept, with its odd bytes as numbers
+  (`\xe9`).
 
 - Steam tables are never migrated: when their schema changes they are dropped and rebuilt from
   the archive. Tables holding the user's own data are migrated with Alembic, whose baseline

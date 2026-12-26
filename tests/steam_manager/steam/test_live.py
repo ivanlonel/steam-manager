@@ -9,17 +9,19 @@ is the network.
 import asyncio
 import contextlib
 import json
-from base64 import b64decode
 from typing import TYPE_CHECKING
 lazy from collections.abc import Awaitable, Callable
 
 import pytest
 
 from steam_manager.loader import LISTED_TYPES
+from steam_manager.loader.licenses import package
+from steam_manager.loader.rows import Findings, Rows
 from steam_manager.steam.client import Anonymous, SteamClient
 from steam_manager.steam.community import followed_apps, resolve_steamid, wishlist
 from steam_manager.steam.models.account import FollowedAppsAnswer, WishlistAnswer
 from steam_manager.steam.models.base import unknown_fields
+from steam_manager.steam.models.licenses import PackageInfo
 from steam_manager.steam.models.lookups import StoreCategoriesAnswer, TagListAnswer
 from steam_manager.steam.models.reviews import (
     AppReviewsAnswer,
@@ -204,12 +206,13 @@ def test_a_package_is_told_without_an_account() -> None:
 
     (answer,) = live(fetch)
 
-    told = json.loads(answer.body)
-    assert told["packageid"] == 17906
-    assert told["size"] == len(b64decode(told["buffer"]))
-    assert not told.get("missing_token")
-    # A field that _client.proto doesn't declare goes by its number.
-    assert [name for name in told if name.isdigit()] == []
+    info, rows, findings = PackageInfo.model_validate_json(answer.body), Rows(), Findings()
+    package(info, rows, findings)
+    assert not info.missing_token
+    assert {row["packageid"] for row in rows.tables["package_app"]} == {17906}
+    # A field that _client.proto doesn't declare goes by its number, and no model has that.
+    assert not findings.unknown
+    assert not +findings.mismatches
     assert not reported
 
 
