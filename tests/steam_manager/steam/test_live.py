@@ -29,7 +29,7 @@ from steam_manager.steam.models.reviews import (
     ReviewHistogramAnswer,
 )
 from steam_manager.steam.models.store_item import StoreItem
-from steam_manager.steam.packages import package_info
+from steam_manager.steam.packages import app_info, package_info
 from steam_manager.steam.reviews import exact_review_answers, review_histogram
 from steam_manager.steam.signin import QrChallenge, begin_qr
 from steam_manager.steam.store import (
@@ -213,6 +213,23 @@ def test_a_package_is_told_without_an_account() -> None:
     # A field that _client.proto doesn't declare goes by its number, and no model has that.
     assert not findings.unknown
     assert not +findings.mismatches
+    assert not reported
+
+
+def test_an_app_is_told_without_an_account() -> None:
+    """Steam's anonymous user is told of an app what the Steam client is, in Steam's own text."""
+    reported: set[str] = set()
+
+    async def fetch(transport: Transport) -> list[Answer]:
+        async with SteamClient(transport, Anonymous()) as client:
+            return await app_info(client, [620], reported=reported)
+
+    (answer,) = live(fetch)
+
+    told = json.loads(answer.body)
+    assert told["buffer"].startswith('"appinfo"\n{\n\t"appid"\t\t"620"\n')
+    # A field that _client.proto doesn't declare goes by its number.
+    assert not [name for name in told if name.isdigit()]
     assert not reported
 
 

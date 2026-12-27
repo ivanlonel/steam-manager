@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 LOGON: Final = 5514
 """The number of a logon."""
 PRODUCT_INFO: Final = 8903
-"""The number of a request for what packages hold."""
+"""The number of a request for what packages hold, or what Steam tells of apps."""
 PROTOBUF: Final = 0x8000_0000
 """The bit of a message's number that says its header and body are protobuf."""
 CALLS: Final = frozenset({151, 9804})

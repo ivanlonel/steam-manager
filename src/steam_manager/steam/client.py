@@ -506,9 +506,9 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         self, request: CMsgClientPICSProductInfoRequest, *, interval: float
     ) -> CMsgClientPICSProductInfoResponse:
         """
-        Ask what packages hold.
+        Ask what Steam tells its own client of packages and apps.
 
-        :param request: The packages, each with its access token.
+        :param request: The packages, each with its access token, and the apps.
         :param interval: The seconds to leave after the previous call ended.
         :return: The answer, the parts Steam sent it in put together.
         :raise LogonRefusedError: When Steam refuses the logon.

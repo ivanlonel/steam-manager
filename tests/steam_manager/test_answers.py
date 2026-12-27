@@ -38,6 +38,7 @@ def test_kinds_are_the_archive_names() -> None:
         "itad_app",
         "licenses",
         "package_info",
+        "app_info",
     ]
 
 
