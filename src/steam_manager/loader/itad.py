@@ -1,11 +1,14 @@
-"""Turn IsThereAnyDeal's answer about an app into the app's row: its best deal and its lows."""
+"""Turn IsThereAnyDeal's answer about an app into its best deal, its lows and its shops' prices."""
 
+import json
 from typing import TYPE_CHECKING, Final
 
-from steam_manager.db.schema.itad import ItadApp
+from steam_manager.db.schema.itad import ItadApp, ItadShopPrice
 from steam_manager.loader.rows import MalformedAnswerError
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from steam_manager.itad import ItadAmount, ItadAppAnswer, ItadDeal, ItadLow
     from steam_manager.loader.rows import Findings, Rows
 
@@ -35,19 +38,20 @@ def prices(
     appid: int, country: str, answer: ItadAppAnswer, rows: Rows, findings: Findings
 ) -> None:
     """
-    Turn IsThereAnyDeal's answer about an app into its one row, or none when it names no game.
+    Turn IsThereAnyDeal's answer about an app into rows, or into none when it names no game.
 
-    The best deal is the lowest price, then the lowest shop id. Not stored: the prices' and the
+    The app gets one row, with its best deal and its lows, and one for each price of a shop. The
+    best deal is the lowest price, then the lowest shop id. Not stored: the prices' and the
     historical low's ``id``, the game the answer names; each shop's ``id``, which breaks ties,
     as its name is stored; each amount's ``amount``, which ``amount_int`` repeats; each deal's
-    ``store_low``, ``flag``, ``drm``, ``platforms``, ``timestamp`` and ``expiry``; and the
-    prices' ``all_time`` low, which the historical low repeats with its shop and date. A deal's
-    ``voucher`` is reported: none comes by default, and nothing stores it.
+    ``flag``, ``platforms``, ``timestamp`` and ``expiry``; and the prices' ``all_time`` low, which
+    the historical low repeats with its shop and date. A deal's ``voucher`` is reported: none
+    comes by default, and nothing stores it.
 
     :param appid: The app.
     :param country: The home country the prices were asked for.
     :param answer: IsThereAnyDeal's game for the appid, its prices and its historical low.
-    :param rows: Where the row goes.
+    :param rows: Where the rows go.
     :param findings: Where fields nothing stores are counted.
     :raise MalformedAnswerError: When the amounts come in more than one currency.
     """
@@ -95,6 +99,32 @@ def prices(
         itad_low_1y_amount_int=None if y1 is None else y1.amount_int,
         itad_low_3m_amount_int=None if m3 is None else m3.amount_int,
     )
+    if found is not None:
+        _shop_prices(appid, found.deals, rows)
+
+
+def _shop_prices(appid: int, deals: Iterable[ItadDeal], rows: Rows) -> None:
+    """
+    Add what each shop asks for an app.
+
+    :param appid: The app.
+    :param deals: The shops' deals, in the answer's order.
+    :param rows: Where the rows go.
+    """
+    for position, deal in enumerate(deals):
+        drms = [drm.name for drm in deal.drm]
+        rows.add(
+            ItadShopPrice,
+            appid=appid,
+            position=position,
+            shop=deal.shop.name,
+            drm=json.dumps(drms, ensure_ascii=False) if drms else None,
+            price_amount_int=deal.price.amount_int,
+            regular_amount_int=deal.regular.amount_int,
+            cut=deal.cut,
+            low_amount_int=None if deal.store_low is None else deal.store_low.amount_int,
+            url=deal.url,
+        )
 
 
 def _deal(deal: ItadDeal, findings: Findings) -> list[ItadAmount]:

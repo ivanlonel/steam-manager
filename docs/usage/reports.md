@@ -196,6 +196,39 @@ An app IsThereAnyDeal doesn't know shows blanks in every column. One no shop sel
 blank best and period columns, and one without a historical low, blank low columns. After the
 home country changes, the prices show blank until a sync asks them for the new country.
 
+The `itad_shop_price` table holds what each shop asks for an app now, in the same currency and
+units, a row for each price:
+
+| Column               | What it holds                                                                     |
+| -------------------- | --------------------------------------------------------------------------------- |
+| `appid`              | The app                                                                           |
+| `position`           | The price's place in IsThereAnyDeal's list, from 0                                |
+| `shop`               | The shop                                                                          |
+| `drm`                | The DRMs of the copy it sells, as a JSON array of names; blank when none is given |
+| `price_amount_int`   | Its price now                                                                     |
+| `regular_amount_int` | Its price without its cut                                                         |
+| `cut`                | Its cut, in percent                                                               |
+| `low_amount_int`     | The lowest price IsThereAnyDeal recorded there; blank when it recorded none       |
+| `url`                | The link to the price, through IsThereAnyDeal                                     |
+
+A shop can ask two prices for one app, as for keys of two platforms. After the home country
+changes, this table keeps the former country's prices until a sync asks for the new one's.
+
+No report shows this table, but a [filter](web.md#filtering-and-ordering) can read it, to look
+only at the shops you buy from. In `v_wishlist`, this one keeps the apps with a cut at Steam or
+Nuuvem whose price at the cheaper of the two is as low as any recorded at either:
+
+```sql
+(SELECT max(cut) > 0 AND min(price_amount_int) <= min(low_amount_int)
+ FROM itad_shop_price AS sold
+ WHERE sold.appid = v_wishlist.appid AND shop IN ('Steam', 'Nuuvem'))
+```
+
+Without `max(cut) > 0`, it would also keep every app that never cost less, free ones included. Only
+shops that sell the app now have a row: a lower price at a shop that sells it no more isn't
+compared, though `itad_low_shop` names that shop when it is the lowest price of all. The shops' names
+are IsThereAnyDeal's, capitals included; the grid of `itad_shop_price` shows them.
+
 ### Tracking statuses and custom lists
 
 `v_games` and `v_wishlist` show how you organized each app:

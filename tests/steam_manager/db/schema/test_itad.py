@@ -1,8 +1,8 @@
-"""Tests for the table of IsThereAnyDeal's prices, which the notebooks lack."""
+"""Tests for the tables of IsThereAnyDeal's prices, which the notebooks lack."""
 
 from sqlalchemy import Table, inspect
 
-from steam_manager.db.schema.itad import ItadApp
+from steam_manager.db.schema.itad import ItadApp, ItadShopPrice
 
 
 def test_itad_app_columns() -> None:
@@ -36,6 +36,35 @@ def test_itad_app_keys_and_references() -> None:
     mapper = inspect(ItadApp)
 
     assert [column.name for column in mapper.primary_key] == ["appid"]
+    assert {(key.parent.name, key.target_fullname) for key in mapper.local_table.foreign_keys} == {
+        ("appid", "app.appid"),
+    }
+
+
+def test_itad_shop_price_columns() -> None:
+    """One row per price a shop asks: now, without its cut, and the lowest it ever asked."""
+    table = ItadShopPrice.__table__
+    assert isinstance(table, Table)
+
+    assert [(column.name, str(column.type), column.nullable) for column in table.columns] == [
+        ("appid", "INTEGER", False),
+        ("position", "INTEGER", False),
+        ("shop", "TEXT", False),
+        ("drm", "TEXT", True),
+        ("price_amount_int", "INTEGER", False),
+        ("regular_amount_int", "INTEGER", False),
+        ("cut", "INTEGER", False),
+        ("low_amount_int", "INTEGER", True),
+        ("url", "TEXT", False),
+    ]
+    assert table.dialect_options["sqlite"]["strict"] is True
+
+
+def test_itad_shop_price_keys_and_references() -> None:
+    """A price is known by its place in the app's list, and needs only the app itself."""
+    mapper = inspect(ItadShopPrice)
+
+    assert [column.name for column in mapper.primary_key] == ["appid", "position"]
     assert {(key.parent.name, key.target_fullname) for key in mapper.local_table.foreign_keys} == {
         ("appid", "app.appid"),
     }

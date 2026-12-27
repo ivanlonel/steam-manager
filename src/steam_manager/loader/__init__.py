@@ -50,7 +50,7 @@ from steam_manager.db.schema.app_info import AppInfo
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.igdb import IgdbApp
-from steam_manager.db.schema.itad import ItadApp
+from steam_manager.db.schema.itad import ItadApp, ItadShopPrice
 from steam_manager.db.schema.library import (
     AchievementProgress,
     GameNote,
@@ -1122,7 +1122,7 @@ class _Load:
             if found is not None:
                 appids.append(int(key))
                 new.extend(found)
-        self._writer.clear([ItadApp], appids)
+        self._writer.clear([ItadShopPrice, ItadApp], appids)
         self._writer.write(new, home=True)
 
     def _replace_list[M: BaseModel](

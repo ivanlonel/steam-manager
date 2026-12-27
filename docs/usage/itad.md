@@ -76,7 +76,7 @@ about every account app whose answer is older than a day
 home country, 200 apps at a time, at most two requests a second, three requests for each 200:
 
 1. which IsThereAnyDeal game each appid is;
-1. the games' best prices now and their lows of the last year and three months;
+1. what each shop asks for the games now, and their lows of the last year and three months;
 1. their historical lows, with the shop and the date.
 
 IsThereAnyDeal gets the account apps' appids, the home country and the key, which travels in a
@@ -111,9 +111,13 @@ year and three months. The reports show them right after Steam's price, and
 [Reports](reports.md#isthereanydeals-prices) explains their units. They are what IsThereAnyDeal
 said when a sync last asked: a sale that began since shows after the next sync.
 
+The `itad_shop_price` table holds what every shop asks for those apps: its price, regular price,
+cut and link, and the lowest price recorded there. A filter can so look only at the shops you buy
+from, as [the example in Reports](reports.md#isthereanydeals-prices) does.
+
 Each link is IsThereAnyDeal's, kept as it sent it: it goes through IsThereAnyDeal's redirect and
-carries a tag naming your IsThereAnyDeal app (`?app=…`). An export of a report holding links
-carries that tag too.
+carries a tag naming your IsThereAnyDeal app (`?app=…`). An export that holds links, of a report
+or of a table, carries that tag too.
 
 ## Forgetting it
 
