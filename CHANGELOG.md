@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
 ### Added
 
 - A run that has to renew the sign-in of an account Steam has locked says so, and asks nothing more with it: a sync runs the steps that need no sign-in and ends with code 1, and a Steam write changes nothing. The sign-in is kept, and tried again by the next run; `signout` can still end it.
