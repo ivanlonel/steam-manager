@@ -1698,6 +1698,9 @@ that repeats in a block, as in 16 of 15,000 apps, has a list of its values. Cont
 go on after their end, nest more than 100 blocks deep or are another app's are malformed. So is, in
 any source's answer, a whole number that SQLite can't hold or a time that no calendar reaches: what
 the answer before it told stays.
+`v_games` shows the sizes to one decimal, and takes a name from the store, else from the library, else
+from app info, which the app's page does too. In a database of 280,000 apps, 15,000 of them with app
+info, every filter and order tried gave the grid's first page in under 0.7 s.
 
 ### Later milestones
 
@@ -2607,8 +2610,8 @@ The owner's decisions of 2026-12-15 (milestone 3, part 6):
   reports' names but `fetched_at`, which is `price_fetched_at`, the rest of `augmented_app`,
   `igdb_app` and `itad_app` (`itad_game_id`; not `country`), `owned_game`, `playtime`, whether the
   app is private (`is_private`), `achievement_progress` as `achievements_*`, `wishlist_item` as
-  `wishlist_*` and `ignored_app` as `ignored_*`, then the license columns
-  ([milestone 5](#licenses-and-app-info-milestone-5), part 2). Values show as stored, blank where the
+  `wishlist_*` and `ignored_app` as `ignored_*`, then the license columns and the sizes, all that it
+  shows of `app_info` ([milestone 5](#licenses-and-app-info-milestone-5), parts 2 and 3). Values show as stored, blank where the
   table has no row. Two sets of columns naming the same column fail the build, never one replacing
   the other (builder's calls: the order, the prefixes).
 - `v_games` ends with the lists the owner chose, each blank when the app has none: `tags`, a JSON
@@ -2622,7 +2625,7 @@ The owner's decisions of 2026-12-17 ([Presets](#presets)), by which `v_games` ca
 
 - It lists every **account app**, with review totals or without, such as one the store no longer describes or no sync has
   fetched. Since 2026-12-21 it lists every app the store described too, those without review totals and on no list
-  included, and so replaces `v_app_scores`, whose figures it holds; `create_views` drops that view (owner's call). One without a name in the store takes the one its library gives. `review_count` is blank,
+  included, and so replaces `v_app_scores`, whose figures it holds; `create_views` drops that view (owner's call). One without a name in the store takes the one its library gives, or else app info's (milestone 5, part 3). `review_count` is blank,
   not 0, where there are no totals.
 - After the languages come the facts only the lists had, each with its values: `wishlist_categories`, `hist_positive`,
   `hist_negative`, `active_discounts`, `publishers`, `developers`, `franchises`, `manufacturers`, `demos`,

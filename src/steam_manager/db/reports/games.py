@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import (
+    Float,
     Integer,
     Text,
     aggregate_order_by,
@@ -40,6 +41,7 @@ from steam_manager.db.reports.store_columns import (
     wishlist_categories,
 )
 from steam_manager.db.schema.account import AppliedTag, FollowedApp, IgnoredApp, WishlistItem
+from steam_manager.db.schema.app_info import AppInfo
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import AppLanguage, AppTag
@@ -205,6 +207,33 @@ def _licenses(appid: SQLColumnExpression[int]) -> dict[str, ColumnElement[Any]]:
     return {name: query.scalar_subquery() for name, query in columns.items()}
 
 
+def _app_info(
+    appid: SQLColumnExpression[int], column: SQLColumnExpression[Any]
+) -> ColumnElement[Any]:
+    """
+    Look up a fact of an app's app info, by the table's key.
+
+    :param appid: The app's appid in the report.
+    :param column: The fact's column of ``app_info``.
+    :return: The fact; blank for an app without app info.
+    """
+    return select(column).where(AppInfo.appid == appid).scalar_subquery()
+
+
+def _sizes(appid: SQLColumnExpression[int]) -> dict[str, ColumnElement[Any]]:
+    """
+    Say how large an app is, in millions of bytes to one decimal.
+
+    :param appid: The app's appid in the report.
+    :return: What Steam installs, then what it downloads for that, by name.
+    """
+    sizes = {"install_mb": AppInfo.install_bytes, "download_mb": AppInfo.download_bytes}
+    return {
+        name: func.round(_app_info(appid, size) / 1_000_000.0, 1, type_=Float)
+        for name, size in sizes.items()
+    }
+
+
 def _play_times(library: type[OwnedGame]) -> dict[str, SQLColumnExpression[Any]]:
     """
     Name an app's play times: 0 minutes for a game owned and never played, to be filtered by.
@@ -230,9 +259,9 @@ def games(home_country: str) -> Report:
     say of an app, such as its credits and demos. The price shows only for apps the home
     store described, in its currency, as the notebook showed only Brazilian prices. The library,
     the licenses and the ignored apps are known only to a sync signed in. The tracking status and
-    custom lists are the user's own data. The account apps the store no longer describes are there
-    too, under the name the library gives them, and so is one the user organized that no sync has
-    fetched.
+    custom lists are the user's own data. The apps of the account the store no longer describes are
+    there too, under the name the library gives them, or else the one Steam's client shows, and so
+    is one the user organized that no sync has fetched.
 
     :param home_country: The profile's home country.
     :return: The query behind ``v_games``.
@@ -255,8 +284,9 @@ def games(home_country: str) -> Report:
         "name": func.coalesce(
             app.name,
             select(OwnedGame.library_name).where(OwnedGame.appid == appid).scalar_subquery(),
+            _app_info(appid, AppInfo.name),
         ),
-        "type": app.type,
+        "type": func.coalesce(app.type, _app_info(appid, AppInfo.type)),
         "is_listed": app.is_listed,
         "review_count": case(
             (totals.appid.is_not(None), func.coalesce(summary.review_count, 0)),
@@ -301,6 +331,7 @@ def games(home_country: str) -> Report:
         _every_column(wished, prefix="wishlist_"),
         _every_column(ignored, prefix="ignored_"),
         _licenses(appid),
+        _sizes(appid),
         {
             "tags": _tags(appid),
             "applied_tags": _applied_tags(appid),

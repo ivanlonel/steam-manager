@@ -158,13 +158,22 @@ DEFAULT_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "outcome",
             "before",
         ),
-        # All but its contents, whose JSON is long.
+        # All but the contents of these two, whose JSON is long.
         "package": (
             "packageid",
             "change_number",
             "billing_type",
             "license_type",
             "status",
+        ),
+        "app_info": (
+            "appid",
+            "change_number",
+            "name",
+            "type",
+            "install_bytes",
+            "download_bytes",
+            "missing_token",
         ),
     }
 )
