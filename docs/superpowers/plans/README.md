@@ -297,13 +297,13 @@ The rest of milestone 5, in the builder's order (2026-12-26):
 |    1 | A locked account ends what needs the sign-in                             | #133         |
 |    2 | Licenses and what their packages hold, asked without the account         | #136–#138    |
 |    3 | App info, whole, with the two sizes in `v_games`                         | #139, #140   |
-|    4 | The check on the owner's account, on their word, then the v0.6.0 release |              |
+|    4 | The check on the owner's account, on their word, then the v0.6.0 release | #142         |
 
 The owner's decisions of 2026-12-26, which the spec's *Licenses and app info* gives in full: the data
 is gathered so that it is there when a use comes, licenses first; the account sends Steam nothing new;
 `owned` keeps its meaning; library collections move to milestone 6, read from the Steam client's file;
 and Steam's change feed is dropped. On 2026-12-27 the owner asked for each shop's price, ahead of the
-release: `itad_shop_price`, filled from the answers a sync already keeps.
+release: `itad_shop_price`, filled from the answers a sync already keeps (#141).
 
 ## How a stage runs
 
