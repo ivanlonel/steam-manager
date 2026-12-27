@@ -53,6 +53,16 @@ def test_a_row_without_a_required_value_is_refused() -> None:
         Rows().add(AppScreenshot, appid=620, is_mature=False)
 
 
+@pytest.mark.parametrize("number", [2**63, -(2**63) - 1])
+def test_a_number_sqlite_cant_hold_is_refused(number: int) -> None:
+    """It makes the answer malformed, at once: SQLite would refuse it only as the load writes."""
+    rows = Rows()
+    rows.add(Tag, tagid=2**63 - 1)
+
+    with pytest.raises(MalformedAnswerError, match=r"^tag\.tagid is too large for SQLite$"):
+        rows.add(Tag, tagid=number)
+
+
 def test_a_blank_key_is_refused_where_sqlite_would_number_it() -> None:
     """SQLite would invent an id for a blank INTEGER PRIMARY KEY; a trailer has Steam's own."""
     with pytest.raises(MalformedAnswerError, match=r"trailer needs trailer_base_id"):
@@ -133,6 +143,13 @@ def test_iso_writes_the_notebooks_text() -> None:
     assert iso(1302566400) == "2011-04-12 00:00:00"
     assert iso(0) is None
     assert iso(None) is None
+
+
+@pytest.mark.parametrize("seconds", [1_700_000_000_000, 2**63, -(2**63)])
+def test_a_date_no_calendar_has_is_malformed(seconds: int) -> None:
+    """Such as one in milliseconds: Python's dates end with the year 9999, and begin with 1."""
+    with pytest.raises(MalformedAnswerError, match=rf"^{seconds} seconds from 1970 is no date$"):
+        iso(seconds)
 
 
 def test_a_group_is_replaced_even_with_no_rows_left() -> None:

@@ -1,11 +1,23 @@
 """The base of every payload model, and the report of the fields nothing declares."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
-from pydantic import BaseModel, ConfigDict, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 if TYPE_CHECKING:
     from collections.abc import MutableSet
+
+__all__ = ["SteamModel", "StoredInt", "unknown_fields"]
+
+type StoredInt = Annotated[int, Field(ge=-(2**63), lt=2**63)]
+"""
+A whole number that SQLite can hold: a larger one makes the answer malformed as it is read.
+
+For the fields that a load doesn't turn into ``Rows`` one answer at a time. ``Rows`` checks the
+others.
+
+:meta hide-value:
+"""
 
 
 class SteamModel(BaseModel):

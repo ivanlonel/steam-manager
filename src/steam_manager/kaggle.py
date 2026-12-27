@@ -17,7 +17,7 @@ from steam_manager.answers import Answer, Kind
 from steam_manager.db.schema.apps import App
 from steam_manager.loader import LoadReport, load
 from steam_manager.loader.reviews import EXACT_UP_TO
-from steam_manager.steam.models.base import SteamModel
+from steam_manager.steam.models.base import SteamModel, StoredInt
 from steam_manager.sync import QUIET, showing
 
 if TYPE_CHECKING:
@@ -61,9 +61,9 @@ class ImportInputError(ValueError):
 class ReviewTotalsAnswer(SteamModel):
     """An app's exact review totals, as an import archives them from the notebook's table."""
 
-    positive: int
+    positive: StoredInt
     """Its positive reviews."""
-    negative: int
+    negative: StoredInt
     """Its negative reviews."""
 
 

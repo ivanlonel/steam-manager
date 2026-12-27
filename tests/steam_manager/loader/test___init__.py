@@ -1423,6 +1423,84 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
     assert estimate[2] is False
 
 
+@pytest.mark.parametrize(
+    ("kind", "key", "country", "body", "reason"),
+    [
+        (
+            Kind.CURRENT_PLAYERS,
+            "620",
+            "",
+            {"response": {"player_count": 2**63, "result": 1}},
+            "response.player_count: less_than",
+        ),
+        (
+            Kind.APP_REVIEWS,
+            "620:0",
+            "",
+            {
+                "response": {
+                    "query_summary": {
+                        "review_score": 2**63,
+                        "total_positive": 2**63,
+                        "total_negative": 2**63,
+                    }
+                }
+            },
+            (
+                "response.query_summary.review_score: less_than;"
+                " response.query_summary.total_positive: less_than;"
+                " response.query_summary.total_negative: less_than"
+            ),
+        ),
+        (
+            Kind.REVIEW_TOTALS,
+            "620",
+            "",
+            {"positive": 2**63, "negative": 2**63},
+            "positive: less_than; negative: less_than",
+        ),
+        (
+            Kind.STORE_ITEM,
+            "620",
+            "BR",
+            {
+                "id": 620,
+                "basic_info": {
+                    "publishers": [{"name": "Valve", "creator_clan_account_id": 2**63}]
+                },
+            },
+            "basic_info.publishers.0.creator_clan_account_id: less_than",
+        ),
+        (
+            Kind.REVIEW_HISTOGRAM,
+            "620",
+            "",
+            {"success": 1, "results": {"start_date": 1_700_000_000_000}},
+            "1700000000000 seconds from 1970 is no date",
+        ),
+    ],
+    ids=["players", "review counts", "imported review counts", "a creator", "a date"],
+)
+def test_a_number_no_row_can_hold_is_its_answers_fault(  # the answer, and what the load says of it
+    archive: Archive,
+    engine: Engine,
+    *,
+    kind: Kind,
+    key: str,
+    country: str,
+    body: Mapping[str, object],
+    reason: str,
+) -> None:
+    """The load names the answer and goes on: one that failed would fail again at each opening."""
+    put(archive, kind, key, country, json.dumps(body))
+    put(archive, Kind.CURRENT_PLAYERS, "570", "", recorded("current_players-570.json"))
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert [(problem.key, problem.reason) for problem in report.malformed] == [(key, reason)]
+    assert dict(pairs(engine, App.appid, App.current_players))[570] is not None
+
+
 def test_an_unchanged_listing_or_figure_writes_nothing_new(
     archive: Archive, engine: Engine
 ) -> None:
@@ -2009,8 +2087,9 @@ def test_a_packages_apps_are_replaced_alone(archive: Archive, engine: Engine) ->
     [
         (contents(17906, 205)[:-1], "its KeyValues end early"),
         (contents(17906, 205, status="soon"), "status: int_parsing"),
+        (contents(17906, 205, status=2**63), "package.status is too large for SQLite"),
     ],
-    ids=["cut short", "a text for a number"],
+    ids=["cut short", "a text for a number", "a number too large"],
 )
 def test_a_package_that_cant_be_read_keeps_its_rows(
     archive: Archive, engine: Engine, held: bytes, reason: str
