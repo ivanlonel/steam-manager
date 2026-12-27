@@ -66,6 +66,8 @@ from tests.steam_manager._cm import (
 from tests.steam_manager.test_transport import SECRETS, everything_shown
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from steam_manager.steam.client import Reply
     from steam_manager.transport import Socket, Transport
     from tests.steam_manager._cm import Reaction, Received
@@ -901,9 +903,10 @@ def test_a_refused_anonymous_logon_says_whose_it_was(eresult: int, why: str) -> 
     assert servers.numbers == [9805, 5514]
 
 
-def test_an_answer_in_parts_is_put_together() -> None:
+@pytest.mark.parametrize("eresult", [None, 1])
+def test_an_answer_in_parts_is_put_together(eresult: int | None) -> None:
     """Steam sends a long answer in several messages, each saying whether another follows."""
-    servers = FakeCM(welcoming(informing(*PARTS)))
+    servers = FakeCM(welcoming(informing(*PARTS, eresult=eresult)))
 
     assert asyncio.run(ask_info(servers.transport())) == WHOLE
 
@@ -931,6 +934,35 @@ def test_a_server_lost_between_two_parts_is_left_for_another() -> None:
     assert asyncio.run(ask_info(servers.transport())) == WHOLE
 
     assert servers.numbers == [9805, 5514, 8903, 9805, 5514, 8903, 706]
+
+
+def test_product_info_from_a_failing_server_is_asked_elsewhere() -> None:
+    """An answer whose header says that its server can't serve now isn't taken for Steam's."""
+    failing = informing(CMsgClientPICSProductInfoResponse(), eresult=20)
+    servers = FakeCM(welcoming(failing), welcoming(informing(WHOLE)))
+
+    assert asyncio.run(ask_info(servers.transport())) == WHOLE
+
+    assert servers.numbers == [9805, 5514, 8903, 706] * 2  # each left with a word: 706 logs off
+
+
+@pytest.mark.parametrize("before", [(), PARTS[:1]], ids=["at once", "after a part"])
+def test_product_info_that_steam_refuses_is_an_error(
+    before: Sequence[CMsgClientPICSProductInfoResponse],
+) -> None:
+    """It isn't taken for an answer about nothing, and no other server is asked the same."""
+    refused = informing(CMsgClientPICSProductInfoResponse(), eresult=84)
+    servers = FakeCM(
+        welcoming(lambda received: [*informing(*before)(received), *refused(received)])
+    )
+
+    with pytest.raises(
+        RequestFailedError,
+        match=r"^CALL ClientPICSProductInfo failed: EResult 84 after 1 attempt$",
+    ):
+        asyncio.run(ask_info(servers.transport()))
+
+    assert servers.numbers == [9805, 5514, 8903, 706]
 
 
 def test_each_part_of_an_answer_may_take_as_long_as_a_whole_one() -> None:

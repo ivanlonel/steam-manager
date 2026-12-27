@@ -1593,7 +1593,7 @@ it takes to check it:
   one Steam answers with. It holds no machine ID and no logon ID, as node-steam-user's doesn't,
   so nothing in it names the profile or the account. A run opens it only once the account's
   connection is closed, and it waits its turn among the run's logons, 10 s apart. A server that fails
-  is left for another, as for any call.
+  is left for another, as for any call; one that refuses a request isn't, and the request has failed.
 - **What it asks:** `ClientPICSProductInfoRequest` (8903), 255 packages or apps at a time, as many as
   ArchiSteamFarm asks for, 1 s apart, each package with the access token its license brought. An
   answer (8904) can come in several messages (`response_pending`), each with as long to come as a
