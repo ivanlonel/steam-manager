@@ -296,7 +296,7 @@ The rest of milestone 5, in the builder's order (2026-12-26):
 | ---: | ------------------------------------------------------------------------ | ------------ |
 |    1 | A locked account ends what needs the sign-in                             | #133         |
 |    2 | Licenses and what their packages hold, asked without the account         | #136–#138    |
-|    3 | App info, whole, with the two sizes in `v_games`                         |              |
+|    3 | App info, whole, with the two sizes in `v_games`                         | #139, #140   |
 |    4 | The check on the owner's account, on their word, then the v0.6.0 release |              |
 
 The owner's decisions of 2026-12-26, which the spec's *Licenses and app info* gives in full: the data
@@ -356,6 +356,17 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 ## Deferred minors
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
+
+### Licenses and app info, part 3
+
+- App info that Steam cuts short, as it does except to an app's owners, replaces whole app info got before:
+  the app loses its name and type from app info along with its sizes, and `docs/usage/reports.md` says only
+  that it has no size. An answer with neither `common` nor `depots` could leave the earlier one in place.
+- An empty name from the library would hide app info's in `v_games`; the library's loader could store none
+  instead. No answer seen has one.
+- No test takes contents that end early through a whole load: the reader's own tests cover them.
+- `tracking show` and `lists show` say `(not fetched yet)` of an app that only the library or app info names,
+  as they read the store's name alone.
 
 ### Cloud copies, part 4
 
