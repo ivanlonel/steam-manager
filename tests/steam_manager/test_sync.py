@@ -1668,16 +1668,17 @@ def test_a_refused_token_ends_the_applied_tags_step(profile: OpenProfile) -> Non
     assert votes_in(profile) == VOTES
 
 
-def licensed(profile: OpenProfile, *packageids: int) -> None:
+def licensed(profile: OpenProfile, *packageids: int, tokens: Sequence[int] | None = None) -> None:
     r"""
     Archive an account's licenses, as a logon brings them.
 
     :param profile: The profile.
-    :param \*packageids: The packages it has a license of, each with its number as its token.
+    :param \*packageids: The package of each license.
+    :param tokens: The access token of each license; its package's number when ``None``.
     """
     licenses = [
-        CMsgClientLicenseList.License(package_id=packageid, access_token=packageid)
-        for packageid in packageids
+        CMsgClientLicenseList.License(package_id=packageid, access_token=token)
+        for packageid, token in zip(packageids, tokens or packageids, strict=True)
     ]
     sent = CMsgClientLicenseList(eresult=1, licenses=licenses)
     profile.archive.put([licenses_answer(STEAMID, sent)])
@@ -1727,6 +1728,20 @@ def test_a_package_is_asked_about_again_after_a_week(profile: OpenProfile) -> No
 
     ask_packages(profile, auth, days=7)
     assert auth.packages_asked[2:] == [{1: 1, 2: 2}]
+
+
+@pytest.mark.parametrize("tokens", [(5, 0), (0, 5)])
+def test_a_package_is_asked_about_with_the_token_a_license_has(
+    profile: OpenProfile, tokens: Sequence[int]
+) -> None:
+    """Of two licenses of a package, one can come without the token that Steam asks for."""
+    auth = Auth()
+    auth.packages = {1: contents(1, 90)}
+    licensed(profile, 1, 1, tokens=tokens)
+
+    ask_packages(profile, auth)
+
+    assert auth.packages_asked == [{1: 5}]
 
 
 def test_a_package_steam_tells_no_more_of_keeps_its_apps(profile: OpenProfile) -> None:
