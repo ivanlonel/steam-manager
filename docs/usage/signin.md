@@ -35,8 +35,8 @@ Forgot an earlier version's sign-in, which Steam still accepts: remove that stea
 ```
 
 Removing it before you approve the new one saves telling them apart: Steam lists both as
-**steam-manager**. `signout` and `profile remove` forget an earlier sign-in the same way. A pasted
-token still serves until it expires.
+**steam-manager**, the new one as a Steam client. `signout` and `profile remove` forget an
+earlier sign-in the same way. A pasted token still serves until it expires.
 
 ## By QR code
 
@@ -49,8 +49,8 @@ and approve. Steam renews the code every 20 seconds or so; the new one replaces 
 screen. Once approved, the command prints `Signed in`, and Steam lists **steam-manager** among
 the account's authorized devices.
 
-This sign-in lasts for months, and longer when Steam extends it during a sync. When it does
-is up to Steam; `steam-manager profile show` says until when the sign-in lasts.
+This sign-in lasts about seven months, and longer when Steam extends it during a sync. When it
+does is up to Steam; `steam-manager profile show` says until when the sign-in lasts.
 
 The account that approves must be the profile's: another one is refused, and its sign-in ended at
 Steam. Signing in again ends the profile's earlier sign-in first.

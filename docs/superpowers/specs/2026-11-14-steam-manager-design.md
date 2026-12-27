@@ -310,18 +310,21 @@ The builder's calls (2026-11-28):
 
 A profile signs in as a Steam client, as ArchiSteamFarm does (the owner, 2026-12-23; ADR 0007): the
 calls below go to one of [Steam's client servers](#transport), in protobuf. Until then it signed in
-as the mobile app, with the same methods over HTTPS, so what milestone 2 checked live it checked
-that way. The client's sign-in has a live check of its own before its release; *to check* marks
-what only that can show.
+as the mobile app, with the same methods over HTTPS, so what milestones 2 and 4 checked live they
+checked that way. The client's sign-in was checked live from 2026-12-23 to 2026-12-27: one sign-in by
+QR code, every read below but a game's notes, which the account checked has none of, a signed-in sync
+a day for three days, and an app put on the wishlist and taken off again. Its password sign-in, its
+sign-out and the other Steam writes weren't tried as a client: the answers given for them are the
+mobile app's.
 
-- **QR sign-in** (checked on 2026-12-01): `Authentication.BeginAuthSessionViaQR` takes `website_id`
-  `Client` and `device_details`: `device_friendly_name` `steam-manager`, `platform_type` 1, the
-  Steam client, and `os_type`, the system's number at Steam (`EOSType`). It answers `client_id`,
-  `challenge_url`, `request_id` and `interval` (5 s). `PollAuthSessionStatus` (`client_id` and
-  `request_id`) is asked every interval. While nobody has approved, it answers only
-  `had_remote_interaction`. About every 20 s it adds a `new_challenge_url` and a `new_client_id`,
-  which later polls send. Once approved, it answers `refresh_token`, `account_name` and
-  `access_token`, of which the last isn't used.
+- **QR sign-in** (checked on 2026-12-01, and as a client on 2026-12-23):
+  `Authentication.BeginAuthSessionViaQR` takes `website_id` `Client` and `device_details`:
+  `device_friendly_name` `steam-manager`, `platform_type` 1, the Steam client, and `os_type`, the
+  system's number at Steam (`EOSType`). It answers `client_id`, `challenge_url`, `request_id` and
+  `interval` (5 s). `PollAuthSessionStatus` (`client_id` and `request_id`) is asked every interval.
+  While nobody has approved, it answers only `had_remote_interaction`. About every 20 s it adds a
+  `new_challenge_url` and a `new_client_id`, which later polls send. Once approved, it answers
+  `refresh_token`, `account_name` and `access_token`, of which the last isn't used.
 - **Password sign-in** (milestone 2, part 2; checked on 2026-12-06): `GetPasswordRSAPublicKey`
   (`account_name`) answers `publickey_mod`, `publickey_exp` (hexadecimal) and `timestamp`. The
   password goes encrypted by that key, padded by PKCS #1 v1.5, in base64.
@@ -351,15 +354,15 @@ what only that can show.
   Steam refuses the logon, or the renewal, with 5 (InvalidPassword), 15 (AccessDenied), 26
   (Revoked), 27 (Expired) or 121 (InvalidSignature). Any other refusal, such as 84
   (RateLimitExceeded), is an error that keeps it: `Steam refused the logon (EResult <n>)`.
-- **Tokens** are JWTs. A client's refresh token has `client` in its audience, says
-  node-steam-session's documentation; the mobile app's had
-  web, renew, derive and mobile, and lasted about 210 days. That audience, and how long a client's lasts, are *to
-  check*. An access token lasts a day. `GenerateAccessTokenForApp` (`refresh_token`, `steamid`,
-  `renewal_type`) answers a new one, and since 2025-04-30 a client gets it only over a connection
-  it is logged on to (DoctorMcKay/node-steam-session).
+- **Tokens** are JWTs. A client's refresh token has the audience `client`, `derive`, `renew` and
+  `web` and, by its own dates, lasts about 210 days, as the mobile app's did. Its access token has the
+  audience `client` and `web` and lasts a day (both read on 2026-12-23). `GenerateAccessTokenForApp`
+  (`refresh_token`, `steamid`, `renewal_type`) answers a new one, and since 2025-04-30 a client gets
+  it only over a connection it is logged on to (DoctorMcKay/node-steam-session).
 - **Replacing the refresh token** (milestone 2, part 1c): with `renewal_type` 1 (`Allow`; 0 is
   `None`) the answer can also hold a new `refresh_token`. Checked on 2026-12-04: Steam accepts 1
-  for a sign-in just made and gives it no new token, at once or a minute later. When it gives one
+  for a sign-in just made and gives it no new token, at once or a minute later; nor did a client's
+  get one from three renewals in its first three days (2026-12-26). When it gives one
   is up to Steam: "nearly expired", says node-steam-user's documentation, and node-steam-session's
   adds that the old one then stops working. Neither was seen here yet.
 - **Sign-out:** `RevokeToken` (`token` the refresh token itself, `revoke_action` 1) answers EResult
@@ -372,9 +375,10 @@ what only that can show.
   `requesting_token`.
 - **Reading:** the access token reads every method in *Signed in* below as the `access_token`
   parameter, and the store's userdata as the cookie
-  `steamLoginSecure=<steamid>%7C%7C<access token>`. A refused token gets a 401 from the Web API,
-  but a 200 with empty lists from the userdata. This was seen with the mobile app's tokens; that a
-  client's reads each of them is *to check*, and one it can't read stops the stage for a decision.
+  `steamLoginSecure=<steamid>%7C%7C<access token>`. A client's access token reads each of them
+  (checked on 2026-12-23), as the mobile app's did, but for a game's notes, which neither was tried on.
+  A refused token gets a 401 from the Web API, but a 200 with empty lists from the userdata (seen in
+  milestone 2).
 - **Keeping it** (builder's calls, 2026-12-01 and 2026-12-23): up to four entries per profile in
   the credential store, whose user name is the SteamID64. Nothing else is written anywhere, and no
   token, machine ID or account name is printed. A credential store's own error message is never

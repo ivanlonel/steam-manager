@@ -8,8 +8,8 @@ the owner on 2026-12-14, which set its parts below; it is done. Presets followed
 milestone 5; they are done, and v0.4.0 is the release of both. Cloud copies of the tracking
 statuses and custom lists came next, still ahead of milestone 5 (the owner, 2026-12-18); their
 interview with the owner on 2026-12-18 set their parts below, which are done. The sign-in part of
-milestone 5 came before their last part (the owner, 2026-12-23), and its live check goes on; the
-release of both follows it. The rest of milestone 5 begins with its own interview with the owner.
+milestone 5 came before their last part (the owner, 2026-12-23), and its live check is done; the
+release of both, v0.5.0, comes next. The rest of milestone 5 follows it.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -274,7 +274,7 @@ The owner's order (2026-12-23), ahead of part 4 of the cloud copies:
 | ---: | ---------------------------------------------------------------------------------- | ------------ |
 |    A | The connection to Steam's client servers, which nothing uses yet                   | #125         |
 |    B | The sign-in over it, the machine ID and the kept access token, the old sign-in out | #126, #127   |
-|    C | The live check, only when the owner says go, then the release                      |              |
+|    C | The live check on a real account, then the release                                 | #134         |
 
 The owner's decisions of 2026-12-23: a profile signs in as a Steam client, as ArchiSteamFarm does, no
 longer as the mobile app; an old sign-in is never used again, and the commands say to run `signin`; the
@@ -284,7 +284,8 @@ passes; and part 4 of the cloud copies can go ahead meanwhile, as it needs nothi
 PICS and library collections stay in milestone 5. Its plan is `2026-12-23-steam-client-signin.md`. The
 same day, before the live check, the owner had each logon hold every field ArchiSteamFarm's does: #126
 left out the account's name, the cell ID and three more, and named the account in the logon's header,
-which ArchiSteamFarm doesn't.
+which ArchiSteamFarm doesn't. On 2026-12-26 the owner cut the week of syncs short after that day's, the
+third.
 
 ## How a stage runs
 
@@ -318,15 +319,22 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 **Milestone 2**
 
-- Nobody here has seen Steam replace a refresh token yet. In the last two months of the sign-in the
-  Steam client sign-in's live check makes, see whether a sync moved the date `profile show` gives,
-  and correct the spec and `docs/usage/signin.md` either way.
+- Nobody here has seen Steam replace a refresh token yet. The sign-in the live check made on
+  2026-12-23 lasts about 210 days: in its last two months, from the end of May 2027, see whether a
+  sync moved the date `profile show` gives, and correct the spec, `docs/usage/signin.md` and the
+  docstring of `access_token` either way.
 - The first migration that alters a user table: SQLite refuses to rename a table while any view
   names a missing one, the user's own views included, so it runs its batch operations with
   `PRAGMA legacy_alter_table = ON`, as CONTRIBUTING says; the open writes the reports' views
   again. A release that retires a report drops its view by name.
 - Check `docs/usage/tracking.md`'s Excel advice (*Data, From Text/CSV*, UTF-8): nobody has tried
   it in Excel, and the machine the owner works on has none.
+
+**Steam client sign-in**
+
+- The password sign-in and `signout` haven't been tried on a real account as a Steam client: the live
+  check was one sign-in by QR code. Try both, sign-out last, as it ends the sign-in that milestone 2's
+  first item waits for.
 
 ## Deferred minors
 
@@ -338,8 +346,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   was removed at Steam or can't be read. "which Steam may still accept" would always be true.
 - `Steam refused the logon (EResult 84)` gives a sync's reader no next step, where a sign-in refused with
   the same result says to try again later.
-- `access_token`'s docstring says that a sign-in never renewed ends after about seven months. That was the
-  mobile app's; how long a client's lasts, the live check shows.
 - A removal that forgets an earlier version's sign-in and then fails, as at a locked credential store, doesn't
   say what that leaves at Steam, and the next try finds nothing to name.
 - In the browser, that line is lost too when the first sign-in fails and `web` restarts before the next.
