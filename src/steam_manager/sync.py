@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import partial
+from operator import attrgetter
 from typing import TYPE_CHECKING, Final, Protocol, Self, override
 
 from pydantic import ValidationError
@@ -892,7 +893,9 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             licenses = LicensesAnswer.model_validate_json(answer.body).licenses if answer else ()
         except CorruptAnswerError, ValidationError:
             return {}  # the load reports it
-        return {license_.package_id: license_.access_token for license_ in licenses}
+        # One of a package's licenses can come without the token: any that has it is read after.
+        ordered = sorted(licenses, key=attrgetter("access_token"))
+        return {license_.package_id: license_.access_token for license_ in ordered}
 
     async def licenses(self) -> None:
         """
