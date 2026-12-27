@@ -1599,9 +1599,8 @@ it takes to check it:
   answer (8904) can come in several messages (`response_pending`), each with as long to come as a
   whole answer has. Checked on 2026-12-26, with no account: Steam gave 255 of 255 packages whole for
   their tokens, and 60 of them incomplete (`missing_token`) without, so the choice of A stands. Of some
-  15,000 apps, 7% came incomplete. For those, the session asks for their access tokens
-  (`ClientPICSAccessTokenRequest`, 8905), then for those apps once more; one that Steam gives no token
-  for, as was nearly every one of them, stays incomplete.
+  15,000 apps, 7% came incomplete, and Steam gave an access token (`ClientPICSAccessTokenRequest`,
+  8905\) for 4 of those. So none is asked for, and an incomplete app stays so (the owner, 2026-12-26).
 - **The step `licenses`**, after `applied-tags`, asks what each package of the archived licenses holds.
   An answer's maximum age is 7 days, for as long as ArchiSteamFarm keeps one, and 7,000 packages take
   about 30 requests. It is one of the steps that need the sign-in, as `library` is: it doesn't run
@@ -1622,11 +1621,13 @@ it takes to check it:
   protobuf's own JSON form of the message, by its fields' names, and a field `_client.proto` doesn't
   declare goes in under its number, as a list of its values, for a load to report. What the message carries inside, in Steam's
   KeyValues format, goes in unread: an app's as the text it is, and a package's, which is binary, in
-  base64. A load reads it, so a mistake in reading is mended by a rebuild (ADR 0002). A package is
-  archived only when its contents came. An answer without them, as of a package Steam doesn't know or
-  holds back, would replace one that has them, and the apps would lose their license dates: a warning
-  names the package instead, and the next sync asks again. An app Steam doesn't know is archived as its
-  number alone.
+  base64. The text goes in without the zero byte that ends it, and a byte in it that isn't UTF-8, as two
+  apps in 15,000 have, as its number (`\xe9`). A load reads it, so a mistake in reading is mended by a
+  rebuild (ADR 0002). A package or an app is archived only when its contents came. An answer without
+  them, as of one that Steam doesn't know or holds back, would replace one that has them, and the apps
+  would lose their license dates or their sizes: a warning names it instead, and the next sync asks
+  again. An incomplete app does come with contents, so it is archived as it came, and what it told
+  before goes.
 - **A package's access token** comes with its license. Everyone who holds the package gets the same
   one, says node-steam-user's documentation, so it is no secret of the account's, but it is a token all
   the same: the archive keeps it, since a later run may have to ask again, and the database, an

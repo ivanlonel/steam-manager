@@ -23,8 +23,8 @@ being asked for.
 
 - A profile that isn't signed in gets app info too.
 - A sync that asks for either logs on once more, as nobody, once its account's connection is closed.
-- An app whose info Steam gives in part to a stranger, even with the access token it hands out, stays
-  incomplete, and its row says so.
+- An app whose info Steam gives in part to a stranger stays incomplete, and its row says so. Steam
+  hands out an access token for very few of these, so none is asked for.
 - Should Steam stop answering anonymous users about packages, what it told before stays, and new
   licenses would name packages and no apps, until the owner of the project decides whether the account
   may ask.

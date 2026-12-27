@@ -1,8 +1,9 @@
-"""Packages as Steam tells of them, for the tests that ask about them or load them."""
+"""Packages and apps as Steam tells its client of them, for the tests that ask or load them."""
 
 import hashlib
 import json
 import struct
+from collections.abc import Mapping
 
 from google.protobuf.json_format import MessageToDict
 
@@ -81,3 +82,48 @@ def archived(packageid: int, held: bytes) -> str:
     :return: The answer's text.
     """
     return json.dumps(MessageToDict(told(packageid, held), preserving_proto_field_name=True))
+
+
+def written(name: str, held: object, depth: int = 0) -> str:
+    """
+    Write a value or a block of Steam's KeyValues text.
+
+    :param name: Its name.
+    :param held: The value, or what the block holds, by name.
+    :param depth: How many blocks it is in.
+    :return: The text.
+    """
+    tabs = "\t" * depth
+    if isinstance(held, Mapping):
+        inside = "".join(written(key, within, depth + 1) for key, within in held.items())
+        return f'{tabs}"{name}"\n{tabs}{{\n{inside}{tabs}}}\n'
+    escaped = str(held).replace("\\", "\\\\").replace('"', '\\"')
+    return f'{tabs}"{name}"\t\t"{escaped}"\n'
+
+
+def app_text(appid: int, **blocks: object) -> bytes:
+    r"""
+    Write what Steam tells of an app.
+
+    :param appid: The app.
+    :param \**blocks: What the text holds beside the app's number, such as ``common``.
+    :return: The app in KeyValues text, then a zero byte, as Steam sends it.
+    """
+    return written("appinfo", {"appid": appid, **blocks}).encode() + b"\x00"
+
+
+def told_app(appid: int, held: bytes) -> CMsgClientPICSProductInfoResponse.AppInfo:
+    """
+    Tell of an app, with the size and the hash Steam gives.
+
+    :param appid: The app.
+    :param held: Its text, as :func:`app_text` writes it.
+    :return: Its part of an answer.
+    """
+    return CMsgClientPICSProductInfoResponse.AppInfo(
+        appid=appid,
+        change_number=7,
+        sha=hashlib.sha1(held[:-1], usedforsecurity=False).digest(),
+        buffer=held,
+        size=len(held),
+    )

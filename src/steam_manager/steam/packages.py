@@ -1,4 +1,4 @@
-"""Archive an account's licenses, and ask Steam what the packages they are for hold."""
+"""Archive an account's licenses, and ask Steam what their packages hold and of its apps."""
 
 from base64 import b64encode
 from collections import defaultdict
@@ -14,19 +14,22 @@ from steam_manager.steam.client import PRODUCT_INFO
 from steam_manager.steam.webapi import item_answer, report_left_out, report_unknown
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, MutableSet
+    from collections.abc import Collection, Mapping, MutableSet
 
     from google.protobuf.message import Message
 
     from steam_manager.answers import Answer
-    from steam_manager.steam._client_pb2 import CMsgClientLicenseList
+    from steam_manager.steam._client_pb2 import (
+        CMsgClientLicenseList,
+        CMsgClientPICSProductInfoResponse,
+    )
     from steam_manager.steam.client import SteamClient
 
-__all__ = ["PACKAGES_BATCH", "PACKAGES_INTERVAL", "licenses_answer", "package_info"]
+__all__ = ["PRODUCTS_BATCH", "PRODUCTS_INTERVAL", "app_info", "licenses_answer", "package_info"]
 
-PACKAGES_BATCH: Final = 255
-"""The most packages one request asks about, as ArchiSteamFarm does."""
-PACKAGES_INTERVAL: Final = 1.0
+PRODUCTS_BATCH: Final = 255
+"""The most packages or apps one request asks about, as ArchiSteamFarm does."""
+PRODUCTS_INTERVAL: Final = 1.0
 """The seconds to leave between two such requests."""
 
 
@@ -70,6 +73,45 @@ def licenses_answer(steamid: int, sent: CMsgClientLicenseList) -> Answer:
     )
 
 
+async def _told(
+    client: SteamClient, request: CMsgClientPICSProductInfoRequest, reported: MutableSet[str]
+) -> CMsgClientPICSProductInfoResponse:
+    """
+    Ask about packages or apps, and log once a run what Steam adds around them.
+
+    :param client: A connection that logs on.
+    :param request: What is asked about.
+    :param reported: The fields nothing stores that this run logged so far; new ones are added.
+    :return: What Steam told.
+    """
+    told = await client.product_info(request, interval=PRODUCTS_INTERVAL)
+    report_unknown(PRODUCT_INFO, _undeclared(told), (), reported)
+    return told
+
+
+def _answers(
+    kind: Kind, asked: Collection[int], found: Mapping[int, Mapping[str, object]], *, what: str
+) -> list[Answer]:
+    """
+    Make an answer of each package or app whose contents came, and log the others.
+
+    Be the others left out, unknown to Steam or held back, an answer without contents would
+    replace one that has them.
+
+    :param kind: What the answers are about.
+    :param asked: The numbers of those asked about.
+    :param found: What Steam told of each whose contents came, by its number.
+    :param what: What they are.
+    :return: The answers, each keyed by its number.
+    """
+    now = datetime.now(UTC)
+    report_left_out(PRODUCT_INFO, asked, found, what=what)
+    return [
+        item_answer(kind, item, key=str(number), country="", fetched_at=now)
+        for number, item in found.items()
+    ]
+
+
 async def package_info(
     client: SteamClient, tokens: Mapping[int, int], *, reported: MutableSet[str]
 ) -> list[Answer]:
@@ -78,11 +120,10 @@ async def package_info(
 
     :param client: A connection that logs on, as the anonymous user or as an account.
     :param tokens: Each package's access token, or 0 for none, by packageid; at most
-        :data:`PACKAGES_BATCH`.
+        :data:`PRODUCTS_BATCH`.
     :param reported: The fields nothing stores that this run logged so far; new ones are added.
-    :return: One answer per package whose contents came, keyed by packageid. The others are only
-        logged, be they left out, unknown to Steam or held back: an answer without contents would
-        replace one that has them.
+    :return: One answer per package whose contents came, keyed by packageid; the others are only
+        logged.
     """
     request = CMsgClientPICSProductInfoRequest(
         packages=[
@@ -90,12 +131,34 @@ async def package_info(
             for packageid, token in tokens.items()
         ]
     )
-    told = await client.product_info(request, interval=PACKAGES_INTERVAL)
-    now = datetime.now(UTC)
-    report_unknown(PRODUCT_INFO, _undeclared(told), (), reported)
+    told = await _told(client, request, reported)
     found = {package.packageid: _named(package) for package in told.packages if package.buffer}
-    report_left_out(PRODUCT_INFO, tokens, found, what="packages")
-    return [
-        item_answer(Kind.PACKAGE_INFO, item, key=str(packageid), country="", fetched_at=now)
-        for packageid, item in found.items()
-    ]
+    return _answers(Kind.PACKAGE_INFO, tokens, found, what="packages")
+
+
+async def app_info(
+    client: SteamClient, appids: Collection[int], *, reported: MutableSet[str]
+) -> list[Answer]:
+    r"""
+    Ask what Steam tells its own client of apps.
+
+    No access token is asked for: Steam gives next to none for the apps it tells little of.
+
+    :param client: A connection that logs on, as the anonymous user or as an account.
+    :param appids: The apps; at most :data:`PRODUCTS_BATCH`.
+    :param reported: The fields nothing stores that this run logged so far; new ones are added.
+    :return: One answer per app whose text came, keyed by appid; the others are only logged. The
+        text goes in as it is, without the zero byte that ends it; a byte that isn't UTF-8 shows
+        as its number, such as ``\xe9``.
+    """
+    request = CMsgClientPICSProductInfoRequest(
+        apps=[CMsgClientPICSProductInfoRequest.AppInfo(appid=appid) for appid in appids]
+    )
+    told = await _told(client, request, reported)
+    found = {
+        app.appid: _named(app)
+        | {"buffer": app.buffer.removesuffix(b"\x00").decode(errors="backslashreplace")}
+        for app in told.apps
+        if app.buffer
+    }
+    return _answers(Kind.APP_INFO, appids, found, what="apps")

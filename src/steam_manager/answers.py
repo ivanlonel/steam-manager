@@ -65,6 +65,8 @@ class Kind(StrEnum):
     """A signed-in account's licenses, which Steam sends at each logon."""
     PACKAGE_INFO = "package_info"
     """What one package of the account's licenses holds, its apps among it."""
+    APP_INFO = "app_info"
+    """What Steam tells its own client of one app."""
 
 
 @dataclass(frozen=True, slots=True)

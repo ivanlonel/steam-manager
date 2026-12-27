@@ -73,7 +73,7 @@ from steam_manager.steam.client import Anonymous, LogonRefusedError, SteamClient
 from steam_manager.steam.community import followed_apps, wishlist
 from steam_manager.steam.models.licenses import LicensesAnswer
 from steam_manager.steam.models.listing import ListingAnswer
-from steam_manager.steam.packages import PACKAGES_BATCH, package_info
+from steam_manager.steam.packages import PRODUCTS_BATCH, package_info
 from steam_manager.steam.reviews import exact_review_answers, review_histogram
 from steam_manager.steam.store import (
     API_LANGUAGES,
@@ -908,7 +908,7 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             failed = 0
             try:
                 async with SteamClient(self._transport, Anonymous()) as client:
-                    for batch in itertools.batched(map(int, keys), PACKAGES_BATCH, strict=False):
+                    for batch in itertools.batched(map(int, keys), PRODUCTS_BATCH, strict=False):
                         asked = {packageid: tokens[packageid] for packageid in batch}
                         answered = await self._one(
                             package_info(client, asked, reported=self._reported)
