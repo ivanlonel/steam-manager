@@ -3,7 +3,7 @@
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from itertools import count
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, override
 
 from keyring.backends.fail import Keyring as NoStore
 
@@ -13,16 +13,8 @@ from steam_manager.profiles import Settings, create_profile
 from steam_manager.steam import _client_pb2 as pb
 from steam_manager.steam.client import Anonymous
 from steam_manager.steam.signin import token_claims
-from tests.steam_manager._cm import (
-    CALLS,
-    LICENSES,
-    LOGON,
-    PRODUCT_INFO,
-    packed,
-    reply,
-    welcomed,
-)
-from tests.steam_manager._packages import contents, told
+from tests.steam_manager._cm import CALLS, LICENSES, LOGON, reply, welcomed
+from tests.steam_manager._packages import Products
 from tests.steam_manager._steam import fake_transport
 from tests.steam_manager._tokens import CLIENT, MODULUS, fake_token
 
@@ -55,7 +47,7 @@ CODE_URL: Final = "https://s.team/q/1/{}"
 """What a QR code holds, given its client id."""
 
 
-class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one answer
+class Auth(Products):  # pylint: disable=too-many-instance-attributes  # each scripts one answer
     """Answers logons and sign-ins as Steam's client servers do, as FakeSteam's ``auth``."""
 
     def __init__(
@@ -74,6 +66,7 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         :param account: The account that approves, or whose account name is typed.
         :param confirmations: The Steam Guard confirmations a password sign-in is offered.
         """
+        super().__init__()
         self.polls = list(polls)
         """The answers to the polls still to come."""
         self.account = account
@@ -111,36 +104,23 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
         """The result a revocation gets."""
         self.licenses: pb.CMsgClientLicenseList | None = LICENSES
         """The licenses each logon of the account brings; ``None`` when Steam sends none."""
-        self.packages = {17906: contents(17906, 90, 205)}
-        """What each package Steam knows holds, by its number."""
-        self.packages_asked: list[dict[int, int]] = []
-        """The packages each request asks about, with their access tokens, in order."""
-        self.anonymous_eresult = 1
-        """The result the anonymous user's logon gets."""
 
     @property
     def sign_in(self) -> SignIn:
         """What a profile keeps of the sign-in an approval gives."""
         return SignIn(self.refresh, renewable=True, account_name=self.account_name)
 
+    @override
     def __call__(self, received: Received) -> list[bytes]:
         """
-        Answer a logon, a sign-in's call or a question about packages; nothing else.
+        Answer a logon, a sign-in's call or a question of the anonymous user's; nothing else.
 
         :param received: What a client sent.
         :return: The answer.
         :raise KeyboardInterrupt: When the poll answering is ``interrupt``.
         """
-        if received.number == PRODUCT_INFO:
-            return self._tell(received)
-        if received.number == LOGON and received.header.steamid == Anonymous.steamid:
-            answer = welcomed(
-                account=Anonymous.steamid,
-                eresult=self.anonymous_eresult,
-                locked=None,
-                licenses=None,
-            )
-            return [answer]
+        if received.header.steamid == Anonymous.steamid:
+            return super().__call__(received)
         if received.number == LOGON:
             logon = pb.CMsgClientLogon.FromString(received.body)
             self.logons.append((token_claims(logon.access_token).steamid, logon.access_token))
@@ -156,7 +136,7 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
                 )
             ]
         if received.number not in CALLS:
-            return []
+            return super().__call__(received)
         answers: dict[str, Callable[[bytes], tuple[Message, int]]] = {
             "BeginAuthSessionViaQR": self._begin_qr,
             "GetPasswordRSAPublicKey": self._key,
@@ -169,28 +149,6 @@ class Auth:  # pylint: disable=too-many-instance-attributes  # each scripts one 
             answers = {"GenerateAccessTokenForApp": self._renew, "RevokeToken": self._revoke}
         method = received.header.target_job_name.removeprefix("Authentication.").removesuffix("#1")
         return [reply(received, *answers[method](received.body))]
-
-    def _tell(self, received: Received) -> list[bytes]:
-        """
-        Tell the anonymous user, and nobody else, what packages hold.
-
-        :param received: The request.
-        :return: The answer.
-        """
-        assert received.header.steamid == Anonymous.steamid
-        request = pb.CMsgClientPICSProductInfoRequest.FromString(received.body)
-        asked = {package.packageid: package.access_token for package in request.packages}
-        self.packages_asked.append(asked)
-        answer = pb.CMsgClientPICSProductInfoResponse(
-            packages=[
-                told(package, self.packages[package])
-                for package in asked
-                if package in self.packages
-            ],
-            unknown_packageids=[package for package in asked if package not in self.packages],
-        )
-        header = pb.CMsgProtoBufHeader(jobid_target=received.header.jobid_source)
-        return [packed(8904, answer, header)]
 
     def _begin_qr(self, _sent: bytes) -> tuple[Message, int]:
         """

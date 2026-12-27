@@ -169,6 +169,7 @@ Each age is an ISO 8601 duration: `PT30M` is 30 minutes, `PT12H` 12 hours, `P3D`
 | `game_notes`               | `P1D`   | A game's notes, signed in                                  |
 | `applied_tags`             | `P7D`   | The tags you applied to an app, signed in                  |
 | `package_info`             | `P7D`   | What a package you have a license of holds, signed in      |
+| `app_info`                 | `P7D`   | What Steam tells its own client about an app               |
 | `listing`                  | `P7D`   | The apps a country's store lists, with their light entries |
 | `store_item`               | `P1D`   | An app's full entry                                        |
 | `current_players`          | `P1D`   | An app's current player count                              |

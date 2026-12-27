@@ -1616,7 +1616,8 @@ it takes to check it:
 - **The step `app-info`** follows it, for every profile. It asks for the account apps, and for the apps
   of every license, which is the builder's addition: the store names only half of those the library
   leaves out, and app info names the rest. 15,000 apps take about 60 requests. Its
-  maximum age is 7 days. It is one of the steps a sync of chosen apps runs, for those apps.
+  maximum age is 7 days. It is one of the steps a sync of chosen apps runs, for those apps. It logs on
+  for itself, and a refused logon or three failed requests in a row end it as they end `licenses`.
 - **In the raw archive** there are three new kinds of answers: `licenses`, one for the account;
   `package_info`, one per package; and `app_info`, one per app. The archive holds JSON, so each is
   protobuf's own JSON form of the message, by its fields' names, and a field `_client.proto` doesn't
@@ -1738,7 +1739,8 @@ steam-manager itad keep | forget            # the key a profile asks IsThereAnyD
 steam-manager notion keep | forget          # the token a profile reaches its cloud copies in Notion with
 steam-manager google keep <key file> | forget   # the service account's key, for those in Google Sheets
 steam-manager sync [lookups | wishlist | followed | ignored | library | applied-tags | licenses
-                   | augmented | catalog | apps | itad | igdb | reviews] [--force] [--augmented-all]
+                   | app-info | augmented | catalog | apps | itad | igdb | reviews]
+                   [--force] [--augmented-all]
 steam-manager catalog fetch --full          # every listed app as a full entry; resumable
 steam-manager catalog import <folder>       # Kaggle steam-games files
 steam-manager rebuild                       # replay the archive through the loader
@@ -2811,7 +2813,7 @@ The builder's calls (2026-11-28):
 - **Steps** run in this order, whatever order they are given in, with a load after each:
   `lookups`, `wishlist`, `followed`, `ignored`, `library`, `applied-tags` (milestone 4, part 4),
   `licenses` (milestone 5, part 2: [*Licenses and app info*](#licenses-and-app-info-milestone-5)),
-  `augmented`, `catalog`, `apps`, `itad` (milestone 2, part 5), `igdb`, `reviews`. The loader
+  `app-info` (milestone 5, part 3), `augmented`, `catalog`, `apps`, `itad` (milestone 2, part 5), `igdb`, `reviews`. The loader
   checks store categories while it reads apps, the apps step reads the account lists from the
   database, and the reviews step reads review summaries from it. A load runs only when the step
   archived something. `augmented` starts once the account lists are loaded and runs alongside
@@ -2906,6 +2908,7 @@ The builder's calls (2026-11-28):
   stale with their listing, and genre names are asked only for a genre without one. The tags applied
   to an app known to have one 7 days, as only the user's votes change them (milestone 4, part 4). What
   a package holds 7 days, and the licenses have no age, as they come with a logon (milestone 5, part 2).
+  An app's app info 7 days (part 3).
 - **Failures:** a request that fails after its retries skips its unit (one batch of 100, one
   app, one listing, one lookup), is reported by its endpoint alone, and the step goes on. A
   listing that strays from Steam's total is reported and its `listing` answer isn't archived.
@@ -2920,7 +2923,8 @@ The builder's calls (2026-11-28):
 - **Full catalog:** `catalog fetch --full` runs the country passes over every app with
   `is_listed` 1, and resumes through staleness.
 - **Chosen apps** (milestone 3, part 3; the owner's decisions of 2026-12-13): a sync given
-  chosen apps runs its per-app steps (`applied-tags` when signed in, `apps`, `augmented`, `itad`, `igdb`, `reviews`) on them
+  chosen apps runs its per-app steps (`applied-tags` when signed in, `app-info`, `apps`, `augmented`,
+  `itad`, `igdb`, `reviews`) on them
   instead of the account apps. `apps` asks no app they point at; `igdb` asks them though no
   catalog is listed, since the owner chose to tell IGDB which apps were chosen; `reviews` gets
   exact totals for those of them above `EXACT_UP_TO` reviews. The caller names the steps and

@@ -48,6 +48,7 @@ _TOKENED: Final = frozenset({Step.WISHLIST, *_SIGNED_IN})
 """The steps that use an access token: the wishlist reads more with one."""
 _PER_APP: Final = (
     Step.APPLIED_TAGS,
+    Step.APP_INFO,
     Step.AUGMENTED,
     Step.APPS,
     Step.ITAD,

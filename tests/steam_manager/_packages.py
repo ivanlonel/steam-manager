@@ -4,10 +4,20 @@ import hashlib
 import json
 import struct
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 from google.protobuf.json_format import MessageToDict
 
-from steam_manager.steam._client_pb2 import CMsgClientPICSProductInfoResponse
+from steam_manager.steam._client_pb2 import (
+    CMsgClientPICSProductInfoRequest,
+    CMsgClientPICSProductInfoResponse,
+    CMsgProtoBufHeader,
+)
+from steam_manager.steam.client import Anonymous
+from tests.steam_manager._cm import CALLS, LOGON, PRODUCT_INFO, packed, welcomed
+
+if TYPE_CHECKING:
+    from tests.steam_manager._cm import Received
 
 
 def nested(name: str, *values: bytes) -> bytes:
@@ -142,3 +152,75 @@ def archived_app(appid: int, held: bytes) -> str:
     """
     sent = MessageToDict(told_app(appid, held), preserving_proto_field_name=True)
     return json.dumps(sent | {"buffer": held.decode().removesuffix("\0")})
+
+
+class Products:
+    """Answers Steam's anonymous user as its client servers do; anyone else fails the test."""
+
+    def __init__(self) -> None:
+        """Know the one package of the licenses each logon brings, and no app."""
+        self.packages = {17906: contents(17906, 90, 205)}
+        """What each package Steam knows holds, by its number."""
+        self.packages_asked: list[dict[int, int]] = []
+        """The packages each request asks about, with their access tokens, in order."""
+        self.apps: dict[int, bytes] = {}
+        """What Steam tells of each app, by its number, but for those :attr:`unknown`."""
+        self.unknown: set[int] = set()
+        """The apps Steam tells nothing of; of any other it tells at least the number."""
+        self.apps_asked: list[list[int]] = []
+        """The apps each request asks about, in order."""
+        self.anonymous_eresult = 1
+        """The result the anonymous user's logon gets."""
+
+    def __call__(self, received: Received) -> list[bytes]:
+        """
+        Answer the anonymous user's logon, or its question about packages or apps.
+
+        :param received: What a client sent.
+        :return: The answer; nothing for a message that has none, such as a log-off.
+        """
+        if received.number not in {LOGON, PRODUCT_INFO, *CALLS}:
+            return []
+        assert received.header.steamid == Anonymous.steamid, (
+            f"no message {received.number} to Steam's client servers was expected"
+        )
+        if received.number == LOGON:
+            answer = welcomed(
+                account=Anonymous.steamid,
+                eresult=self.anonymous_eresult,
+                locked=None,
+                licenses=None,
+            )
+            return [answer]
+        return [self._tell(received)]
+
+    def _tell(self, received: Received) -> bytes:
+        """
+        Tell what packages hold, or what Steam tells its client of apps.
+
+        :param received: The request, for one of the two.
+        :return: The answer.
+        """
+        request = CMsgClientPICSProductInfoRequest.FromString(received.body)
+        packages = {package.packageid: package.access_token for package in request.packages}
+        apps = [app.appid for app in request.apps]
+        if packages:
+            self.packages_asked.append(packages)
+        if apps:
+            self.apps_asked.append(apps)
+        answer = CMsgClientPICSProductInfoResponse(
+            packages=[
+                told(package, self.packages[package])
+                for package in packages
+                if package in self.packages
+            ],
+            unknown_packageids=[package for package in packages if package not in self.packages],
+            apps=[
+                told_app(app, self.apps.get(app, app_text(app)))
+                for app in apps
+                if app not in self.unknown
+            ],
+            unknown_appids=[app for app in apps if app in self.unknown],
+        )
+        header = CMsgProtoBufHeader(jobid_target=received.header.jobid_source)
+        return packed(8904, answer, header)

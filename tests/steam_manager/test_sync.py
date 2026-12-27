@@ -30,6 +30,7 @@ from steam_manager.db.schema.account import (
     WishlistItem,
     WishlistItemCategory,
 )
+from steam_manager.db.schema.app_info import AppInfo
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.igdb import IgdbApp
@@ -82,6 +83,7 @@ if TYPE_CHECKING:
 
     from steam_manager.profiles import OpenProfile
     from steam_manager.sync import SyncReport
+    from tests.steam_manager._cm import Reaction
 
 STEAMID: Final = INDIVIDUAL_BASE + 1234
 """The profile's SteamID64."""
@@ -1668,16 +1670,22 @@ def test_a_refused_token_ends_the_applied_tags_step(profile: OpenProfile) -> Non
     assert votes_in(profile) == VOTES
 
 
-def licensed(profile: OpenProfile, *packageids: int, tokens: Sequence[int] | None = None) -> None:
+def licensed(
+    profile: OpenProfile,
+    *packageids: int,
+    tokens: Sequence[int] | None = None,
+    flags: int = 0,
+) -> None:
     r"""
     Archive an account's licenses, as a logon brings them.
 
     :param profile: The profile.
     :param \*packageids: The package of each license.
     :param tokens: The access token of each license; its package's number when ``None``.
+    :param flags: What else Steam says of every license, added up.
     """
     licenses = [
-        CMsgClientLicenseList.License(package_id=packageid, access_token=token)
+        CMsgClientLicenseList.License(package_id=packageid, access_token=token, flags=flags)
         for packageid, token in zip(packageids, tokens or packageids, strict=True)
     ]
     sent = CMsgClientLicenseList(eresult=1, licenses=licenses)
@@ -1773,40 +1781,143 @@ def test_a_field_steam_adds_around_packages_is_logged_once_a_run(
     assert news == ["ClientPICSProductInfo sent fields nothing stores: 19"]
 
 
-def test_a_refused_anonymous_logon_ends_the_step_alone(profile: OpenProfile) -> None:
+ANONYMOUS_STEPS: Final = pytest.mark.parametrize(
+    ("step", "part"), [(Step.LICENSES, "packages"), (Step.APP_INFO, "app info")]
+)
+"""The steps that ask as the anonymous user, each with its part of the progress."""
+
+
+@ANONYMOUS_STEPS
+def test_a_refused_anonymous_logon_ends_the_step_alone(
+    profile: OpenProfile, step: Step, part: str
+) -> None:
     """Every batch would be refused alike, so one logon is sent; the steps after it run."""
     licensed(profile, *range(1, 257))
+    run(profile, FakeSteam(wishlist=range(1, 257)), steps=[Step.WISHLIST])
     auth, progress = Auth(), Recorder()
     auth.anonymous_eresult = 84
     steam = FakeSteam(auth=auth)
 
-    report = run(
-        profile,
-        steam,
-        steps=[Step.LICENSES, Step.CATALOG],
-        access_token=TOKEN,
-        progress=progress,
-    )
+    report = run(profile, steam, steps=[step, Step.CATALOG], access_token=TOKEN, progress=progress)
 
     assert report.failed == [
         "Steam refused the anonymous logon after too many attempts (EResult 84)"
     ]
     assert report.stopped == []
     assert steam.servers.numbers.count(LOGON) == 1
-    assert progress.events[:3] == ["begin packages: 256", "fail", "end"]
+    assert progress.events[:3] == [f"begin {part}: 256", "fail", "end"]
     assert report.fetched == Counter({"listing": 2})
 
 
-def test_three_failed_requests_in_a_row_end_the_step(profile: OpenProfile) -> None:
+@pytest.mark.parametrize(
+    "reaction",
+    [informing(None), informing(CMsgClientPICSProductInfoResponse(), eresult=84)],
+    ids=["dropped", "refused"],
+)
+@ANONYMOUS_STEPS
+def test_three_failed_requests_in_a_row_end_the_step(
+    profile: OpenProfile, step: Step, part: str, reaction: Reaction
+) -> None:
     """Steam's servers failing one batch after another aren't asked about those left."""
     licensed(profile, *range(1, 4 * 255 + 1))
-    dropping = welcoming(informing(None), account=Anonymous.steamid, locked=None, licenses=None)
+    run(profile, FakeSteam(wishlist=range(1, 4 * 255 + 1)), steps=[Step.WISHLIST])
+    auth = welcoming(reaction, account=Anonymous.steamid, locked=None, licenses=None)
+    progress = Recorder()
 
-    report = run(profile, FakeSteam(auth=dropping), steps=[Step.LICENSES], access_token=TOKEN)
+    report = run(
+        profile, FakeSteam(auth=auth), steps=[step], access_token=TOKEN, progress=progress
+    )
 
     assert report.stopped == ["stopping Steam's batches: 3 failed in a row"]
     assert len(report.failed) == 3
     assert report.fetched == Counter()
+    assert (progress.totals[part], progress.done[part]) == (4 * 255, 3 * 255)
+
+
+def test_app_info_asks_about_the_account_apps_and_the_licensed_ones(profile: OpenProfile) -> None:
+    """An app of an ended license too: the store names no other. The catalog's own apps aren't."""
+    auth = Auth()
+    auth.packages = {1: contents(1, 90), 2: contents(2, 205, 620)}
+    steam = FakeSteam(auth=auth, wishlist=[620], followed=[400], listings={"BR": [10]})
+    licensed(profile, 1)
+    run(profile, steam, steps=[Step.CATALOG, Step.LICENSES], access_token=TOKEN)
+    licensed(profile, 2, flags=8)
+
+    report = run(
+        profile,
+        steam,
+        steps=[Step.WISHLIST, Step.FOLLOWED, Step.LICENSES, Step.APP_INFO],
+        access_token=TOKEN,
+    )
+
+    assert auth.apps_asked == [[205, 400, 620]]
+    assert report.fetched["app_info"] == 3
+    assert appids_in(profile, AppInfo.appid) == {205, 400, 620}
+
+
+def test_a_sync_of_chosen_apps_asks_app_info_of_them_alone(profile: OpenProfile) -> None:
+    """The account's own apps, and its licenses', wait for a sync of their own."""
+    auth = Auth()
+    steam = FakeSteam(auth=auth, wishlist=[620])
+    licensed(profile, 17906)
+    run(profile, steam, steps=[Step.WISHLIST, Step.LICENSES], access_token=TOKEN)
+
+    run(profile, steam, steps=[Step.APP_INFO], apps=[400, 10])
+
+    assert auth.apps_asked == [[10, 400]]
+
+
+def test_app_info_goes_255_at_a_time(profile: OpenProfile) -> None:
+    """One logon, as the anonymous user, serves every request, signed in or not."""
+    auth, progress = Auth(), Recorder()
+    steam = FakeSteam(auth=auth, wishlist=range(1, 257))
+
+    report = run(profile, steam, steps=[Step.WISHLIST, Step.APP_INFO], progress=progress)
+
+    assert auth.apps_asked == [list(range(1, 256)), [256]]
+    assert (steam.servers.numbers.count(LOGON), auth.logons) == (1, [])
+    assert report.fetched == Counter({"wishlist": 1, "app_info": 256})
+    assert (progress.totals["app info"], progress.done["app info"]) == (256, 256)
+
+
+def ask_apps(profile: OpenProfile, auth: Auth, *appids: int, days: int = 0) -> None:
+    r"""
+    Run the step that asks for app info.
+
+    :param profile: The profile.
+    :param auth: Steam's client servers.
+    :param \*appids: The wishlist, whose apps it asks about.
+    :param days: How many days from now it runs.
+    """
+    later = datetime.now(UTC) + timedelta(days=days)
+    steam = FakeSteam(auth=auth, wishlist=appids)
+    run(profile, steam, steps=[Step.WISHLIST, Step.APP_INFO], now=lambda: later)
+
+
+def test_an_app_is_asked_about_again_after_a_week(profile: OpenProfile) -> None:
+    """App info is fresh for a week; an app that joins the account's is asked about at once."""
+    auth = Auth()
+
+    ask_apps(profile, auth, 620)
+    ask_apps(profile, auth, 620, 400, days=6)
+    ask_apps(profile, auth, 620, 400, days=6)
+    assert auth.apps_asked == [[620], [400]]
+
+    ask_apps(profile, auth, 620, 400, days=7)
+    assert auth.apps_asked[2:] == [[400, 620]]
+
+
+def test_an_app_steam_tells_no_more_of_keeps_its_row(profile: OpenProfile) -> None:
+    """Were Steam to stop telling, no app would lose its size; each sync asks about it again."""
+    auth = Auth()
+    ask_apps(profile, auth, 620)
+    auth.unknown = {620}
+
+    ask_apps(profile, auth, 620, days=8)
+    ask_apps(profile, auth, 620, days=8)
+
+    assert auth.apps_asked == [[620]] * 3
+    assert appids_in(profile, AppInfo.appid) == {620}
 
 
 @pytest.mark.parametrize("damage", ["UPDATE answer SET body = x'6f6f7073'", "DELETE FROM answer"])

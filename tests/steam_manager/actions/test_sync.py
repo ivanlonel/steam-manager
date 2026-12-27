@@ -44,6 +44,7 @@ def test_a_run_of_chosen_apps_asks_them_alone(
 
     assert steam.items_asked("BR") == [620, 620]
     assert steam.pages_asked() == ([620, 620] if signed_in else [])
+    assert auth.apps_asked == [[620], [620]]
     assert "GetWishlist" not in steam.methods()
     assert not auth.packages_asked
 
