@@ -8,8 +8,8 @@ the owner on 2026-12-14, which set its parts below; it is done. Presets followed
 milestone 5; they are done, and v0.4.0 is the release of both. Cloud copies of the tracking
 statuses and custom lists came next, still ahead of milestone 5 (the owner, 2026-12-18); their
 interview with the owner on 2026-12-18 set their parts below, which are done. The sign-in part of
-milestone 5 came before their last part (the owner, 2026-12-23), and its live check is done; the
-release of both, v0.5.0, comes next. The rest of milestone 5 follows it.
+milestone 5 came before their last part (the owner, 2026-12-23), and its live check is done; v0.5.0
+is the release of both. The rest of milestone 5 follows.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.

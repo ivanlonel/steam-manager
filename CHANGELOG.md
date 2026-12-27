@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
 ### Added
 
 - Command line: `notion keep` keeps a profile's Notion token, a personal access token or an internal connection's, once Notion accepts it, in the system's credential store, and `notion forget` forgets it. `profile show` says whether one is kept, and `profile remove` forgets it too.
