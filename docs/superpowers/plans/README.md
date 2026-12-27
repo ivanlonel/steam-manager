@@ -1,4 +1,4 @@
-# Milestones 1 to 4 and presets: where they stand
+# Milestones 1 to 5: where they stand
 
 Milestone 1 is done; v0.1.0 is its release. Milestone 2 began with its interview with the owner
 on 2026-12-01, which set its parts below; it is done, and v0.2.0 is its release. Milestone 3, the
@@ -10,7 +10,8 @@ statuses and custom lists came next, still ahead of milestone 5 (the owner, 2026
 interview with the owner on 2026-12-18 set their parts below, which are done. The sign-in part of
 milestone 5 came before their last part (the owner, 2026-12-23), and its live check is done; v0.5.0
 is the release of both. The rest of milestone 5, licenses and app info, began with its interview with
-the owner on 2026-12-26, which set its parts below.
+the owner on 2026-12-26, which set its parts below; it is done, and v0.6.0 is its release. Milestone 6
+comes next, and begins with its own interview.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
