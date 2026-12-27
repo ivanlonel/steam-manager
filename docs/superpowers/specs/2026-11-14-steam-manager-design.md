@@ -1599,8 +1599,9 @@ it takes to check it:
   answer (8904) can come in several messages (`response_pending`), each with as long to come as a
   whole answer has. Checked on 2026-12-26, with no account: Steam gave 255 of 255 packages whole for
   their tokens, and 60 of them incomplete (`missing_token`) without, so the choice of A stands. Of some
-  15,000 apps, 7% came incomplete, and Steam gave an access token (`ClientPICSAccessTokenRequest`,
-  8905\) for 4 of those. So none is asked for, and an incomplete app stays so (the owner, 2026-12-26).
+  15,000 apps, 7% came incomplete, and for 4 of those Steam gave an access token
+  (`ClientPICSAccessTokenRequest`, 8905). So none is asked for, and an incomplete app stays so (the
+  owner, 2026-12-26).
 - **The step `licenses`**, after `applied-tags`, asks what each package of the archived licenses holds.
   An answer's maximum age is 7 days, for as long as ArchiSteamFarm keeps one, and 7,000 packages take
   about 30 requests. It is one of the steps that need the sign-in, as `library` is: it doesn't run
@@ -1655,13 +1656,20 @@ it takes to check it:
   and one this release doesn't know shows its number. A publisher can add an app to a package later,
   so a date can be older than the app itself, which the docs say.
 - **Size columns of `v_games`:** `install_mb` and `download_mb`, in millions of bytes: the size of what
-  Steam would install on Windows, in English. They add up the public branch's **depots**, the sets of
-  files an app is made of, that are for Windows or name no system, for 64 bits or name no width, and
-  in English or name no language, whatever the profile's own: the JSON has the others. A DLC's depots,
-  a low-violence version's and those that apps share, such as redistributables, don't count. An app
-  with nothing for Windows gets its Linux size, or else its macOS one. A DLC's row stays blank, as its
-  files are listed under its game. *To check*, with no account: against what the Steam client says of
-  the games installed on a computer.
+  Steam would install on Windows, in English, and of what it would download for that. They add up the
+  public branch's **depots**, the sets of files an app is made of, that are for Windows or name no
+  system, for 64 bits or name no width, and in English or name no language, whatever the profile's
+  own: the JSON has the others. A DLC's depots don't count, nor do a low-violence version's, the Steam
+  Deck's, Steam China's, high-quality audio, and those that Steam installs once for all apps, such as
+  redistributables (`sharedinstall`, with a number); one that is another app's too (`depotfromapp`)
+  does. An app that isn't for Windows, or has nothing for it, gets its Linux size, or else its macOS
+  one. A DLC's row stays blank, as its files are listed under its game, but for the 4% that list files
+  of their own. Checked on 2026-12-26, with no account, against what the Steam client says of some
+  40 installed games: all but two sizes were the same to the byte. Two things Steam doesn't tell here:
+  - The download of older files is 0, or anything up to terabytes. Where one of an app's can't be
+    true, the app's download is blank, as it was for one in five apps with files.
+  - Which of its files an app installs can depend on the package it came with, as Black Desert's do,
+    by region. Such an app gets the size of them all.
 - **The parts of the progress** are `packages` and `app info`, counting each.
 - **In the browser** the grids, the presets and the Sync page show the new columns, tables and steps by
   themselves. The app page gains the licenses and the packages that hold the app, which its tables
@@ -1681,6 +1689,14 @@ The builder's calls for the licenses (2026-12-26): `v_games` works out the licen
 the keys of `package_app` and `license`. Two licenses of one moment go by their place in Steam's list,
 one without a date comes last, and `license_count` is blank, not 0, where no license in force holds
 the app.
+
+The builder's calls for app info (2026-12-26): a load works out the sizes, which `app_info` holds in
+bytes, as `install_bytes` and `download_bytes`. Its other columns are `change_number`, `name`, `type`,
+`missing_token` and `contents`. That JSON has each value as the text Steam sent, a number too; a key
+that repeats in a block, as in 16 of 15,000 apps, has a list of its values. Contents that end early,
+go on after their end, nest more than 100 blocks deep or are another app's are malformed. So is, in
+any source's answer, a whole number that SQLite can't hold or a time that no calendar reaches: what
+the answer before it told stays.
 
 ### Later milestones
 

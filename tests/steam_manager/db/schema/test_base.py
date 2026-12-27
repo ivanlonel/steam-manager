@@ -51,6 +51,7 @@ STEAM_TABLES: Final = frozenset(
         *ACCOUNT_TABLES,
         *LIBRARY_TABLES,
         # The notebook has no such tables, so nothing compares them.
+        "app_info",
         "app_compatibility_test",
         "app_dlc",
         "app_dlc_dependency",
