@@ -295,7 +295,7 @@ The rest of milestone 5, in the builder's order (2026-12-26):
 | Part | Stage                                                                    | Pull request |
 | ---: | ------------------------------------------------------------------------ | ------------ |
 |    1 | A locked account ends what needs the sign-in                             | #133         |
-|    2 | Licenses and what their packages hold, asked without the account         |              |
+|    2 | Licenses and what their packages hold, asked without the account         | #136–#138    |
 |    3 | App info, whole, with the two sizes in `v_games`                         |              |
 |    4 | The check on the owner's account, on their word, then the v0.6.0 release |              |
 
