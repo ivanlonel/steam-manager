@@ -1565,17 +1565,17 @@ The ways to ask what a package holds and what app info says (ADR 0008):
 
 A is the builder's pick, which the owner's third decision calls for.
 
-The builder's calls (2026-12-26). *To check* marks what only a connection to Steam can show, and what
-it takes to check it:
+The builder's calls (2026-12-26). Where a connection to Steam has shown one of these to hold, a date
+says when:
 
 - **At a logon:** Steam's answer holds the account's flags (`account_flags`). Right after it, Steam
   sends `ClientIsLimitedAccount` (message 5430) and `ClientLicenseList` (780) unasked, the list being
-  what ArchiSteamFarm reads. That this logon, whose fields are the same, gets both is *to check*, with
-  the account. The connection waits for them before it renews anything, for as long as a server may
-  take to answer (10 s, for both together). One that doesn't come fails nothing: the licenses archived
-  before stay, and a warning says `Steam didn't send the account's licenses`. So it does of a list
-  that Steam refuses, that can't be read, or that names none, which ArchiSteamFarm takes for an error
-  too.
+  what ArchiSteamFarm reads. This logon, whose fields are the same, gets both (checked on 2026-12-27,
+  with an account). The connection waits for them before it renews anything, for as long as a server
+  may take to answer (10 s, for both together). One that doesn't come fails nothing: the licenses
+  archived before stay, and a warning says `Steam didn't send the account's licenses`. So it does of a
+  list that Steam refuses, that can't be read, or that names none, which ArchiSteamFarm takes for an
+  error too.
 - **How often:** no logon is made for the licenses, so they are as recent as the last renewal, about a
   day. The run that renews archives them, a sync or a Steam write alike, and they load with its next
   load, or when the profile is next opened. A pasted token logs nothing on, so it brings none.
@@ -1604,9 +1604,9 @@ it takes to check it:
   owner, 2026-12-26).
 - **The step `licenses`**, after `applied-tags`, asks what each package of the archived licenses holds.
   An answer's maximum age is 7 days, for as long as ArchiSteamFarm keeps one, and 7,000 packages take
-  about 30 requests. It is one of the steps that need the sign-in, as `library` is: it doesn't run
-  without one that serves, and named without one it is refused. A run logs on for it only when the
-  access token is due, as for those steps. A refused anonymous logon ends it, as one of its `Failed:`
+  about 30 requests and half a minute. It is one of the steps that need the sign-in, as `library` is:
+  it doesn't run without one that serves, and named without one it is refused. A run logs on for it
+  only when the access token is due, as for those steps. A refused anonymous logon ends it, as one of its `Failed:`
   lines, and three failed requests in a row do, with `stopping Steam's batches: 3 failed in a row`;
   the steps after it run. When Steam hasn't sent any licenses yet, since the kept
   access token still serves, the summary says
@@ -1615,9 +1615,10 @@ it takes to check it:
   count as none here, and the load reports them.
 - **The step `app-info`** follows it, for every profile. It asks for the account apps, and for the apps
   of every license, which is the builder's addition: the store names only half of those the library
-  leaves out, and app info names the rest. 15,000 apps take about 60 requests. Its
-  maximum age is 7 days. It is one of the steps a sync of chosen apps runs, for those apps. It logs on
-  for itself, and a refused logon or three failed requests in a row end it as they end `licenses`.
+  leaves out, and app info names the rest. 15,000 apps take about 60 requests and a minute
+  and a half. Its maximum age is 7 days. It is one of the steps a sync of chosen apps runs, for those
+  apps. It logs on for itself, and a refused logon or three failed requests in a row end it as they end
+  `licenses`.
 - **In the raw archive** there are three new kinds of answers: `licenses`, one for the account;
   `package_info`, one per package; and `app_info`, one per app. The archive holds JSON, so each is
   protobuf's own JSON form of the message, by its fields' names, and a field `_client.proto` doesn't
@@ -1647,9 +1648,12 @@ it takes to check it:
   `igdb` asks about it as about every app the database has.
 - **A license in force** is the account's own (not `Borrowed`, 0x4000) and neither `Pending` (0x4),
   `Expired` (0x8), cancelled (0x10, 0x20, 0x400 and 0x40000) nor `NotActivated` (0x800). `license` has a
-  column that says so, and `v_games` counts only these. *To check*, with the account: that their
-  packages are the ones the store's userdata lists as owned (`rgOwnedPackages`), which a sync archives
-  already.
+  column that says so, and `v_games` counts only these. Checked on 2026-12-27, with an account: the
+  store's userdata, which a sync archives already, lists as owned (`rgOwnedPackages`) every package
+  with a license in force, and none that has only borrowed or expired ones. The other flags didn't
+  come up, so they go by SteamKit's names. It lists a few packages more, which Steam sent no license
+  of. Every app it lists as owned (`rgOwnedApps`) is in a package with a license in force, and so is
+  every app the library lists, but for those the family shares.
 - **License columns of `v_games`:** `license_date`, a day, in UTC; `license_payment`, in words;
   `license_country`, the code Steam gives; and `license_count`. The first three are the earliest
   license's. The words are `key` (1), `card` (2), `PayPal` (4), `gift` (8), `automatic` (64), `wallet` (128),
@@ -1677,10 +1681,10 @@ it takes to check it:
   alone wouldn't bring, and shows the JSON folded. The grids of `package` and `app_info` hide it until
   the user shows it.
 
-It comes in three parts, each a pull request with its docs: the locked account, which protects the
-checks after it; the licenses; and app info. The second begins with the check that needs no account.
-What needs the account waits for one of the owner's own syncs, on their word, and the v0.6.0 release
-for that check.
+It came in three parts, each with its docs: the locked account, which protects the checks after it;
+the licenses; and app info. The second began with the check that needs no account. What needed the
+account waited for one of the owner's own syncs, on their word, and the v0.6.0 release for that
+check.
 
 Left to the builder: the tables' other columns and their keys; whether `v_games` works out the
 license columns and the sizes itself or a load does, measured on a copy of a real database; and how
