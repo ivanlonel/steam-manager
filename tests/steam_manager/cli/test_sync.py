@@ -28,6 +28,7 @@ from steam_manager.credentials import (
     remember_itad_key,
     remember_twitch_app,
 )
+from steam_manager.db.schema.app_info import AppInfo
 from steam_manager.db.schema.licenses import License, PackageApp
 from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
@@ -732,6 +733,27 @@ def test_the_licenses_need_a_sign_in(
 
     assert not steam.asked
     assert capsys.readouterr().err == "error: licenses needs a sign-in: run steam-manager signin\n"
+
+
+def test_app_info_needs_no_sign_in(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nobody but the anonymous user logs on, and the next sync within the week asks nothing."""
+    folder = add_profile(home)
+    steam = FakeSteam(wishlist=[620], followed=[620, 400])
+
+    assert run("sync", "wishlist", "followed", "app-info", steam=steam) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Fetched 4 answers: app_info 2, followed_apps 1, wishlist 1."
+    assert lines[-1] == HEALTHY
+    with open_profile(folder) as opened, opened.engine.connect() as connection:
+        assert set(connection.scalars(select(AppInfo.appid))) == {400, 620}
+
+    assert run("sync", "app-info", steam=steam) == 0
+
+    assert capsys.readouterr().out.splitlines()[0] == "Fetched 0 answers."
+    assert steam.servers.numbers.count(LOGON) == 1
 
 
 TWITCH: Final = TwitchApp("secret-id", "secret-client")

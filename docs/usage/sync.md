@@ -36,6 +36,12 @@ the next sync asks about it again.
 The wishlist's, the followed, the library's and the ignored apps, and those you gave a tracking
 status or put in a custom list, are the **account apps**.
 
+`app-info`
+: What Steam tells its own client about each account app, and each app of your licenses: how large it
+is, how it starts, where its saves are. Every profile has this step, as it asks without signing in,
+255 apps at a time: about a minute and a half for 15,000. An app that Steam tells nothing of keeps what
+it told before, and the next sync asks about it again.
+
 `augmented`
 : Augmented Steam's figures for the account apps, private ones included, when the profile turned
 it on ([Profiles](profiles.md#augmented-steam)). It runs alongside the steps after it.
@@ -169,10 +175,11 @@ It can also hold:
 - `Stopped: stopping requests to <host>: <reason> (<n> failed requests in a row)`: ten requests
   in a row failed on that host, three got no answer at all, or it asked for a longer pause than
   the retries allow, so the sync asked it nothing more. The steps that use other hosts still ran.
-- `Failed: Steam refused the anonymous logon…`: Steam wouldn't answer the `licenses` step for now,
-  so it asked nothing more. The steps after it still ran, and the next sync asks again.
+- `Failed: Steam refused the anonymous logon…`: Steam wouldn't answer the `licenses` or the
+  `app-info` step for now, so that step asked nothing more. The steps after it still ran, and the next
+  sync asks again.
 - `Stopped: stopping IsThereAnyDeal's batches: 3 failed in a row`, or `IGDB's`, or `Steam's` for the
-  `licenses` step: three batches in a row failed, so the step asked about no more apps, or packages;
+  `licenses` and `app-info` steps: three batches in a row failed, so the step asked about no more apps, or packages;
   each failed batch has its `Failed:` line. The steps after it still ran, and the next sync asks for
   those left again.
 - `Stopped: stopping requests to every host: <reason> (<n> failed requests in a row)`: requests
@@ -291,20 +298,21 @@ tracking statuses, custom lists and write log aren't Steam's, and a rebuild keep
 
 ## What leaves your computer
 
-Only requests: to `store.steampowered.com`, `api.steampowered.com` and `steamcommunity.com`; signed
-in, to one of the client servers Steam lists, over an encrypted connection; when the profile turned
+Only requests: to `store.steampowered.com`, `api.steampowered.com` and `steamcommunity.com`; to the
+client servers Steam lists, over an encrypted connection; when the profile turned
 it on, to `api.augmentedsteam.com`; when it turned IsThereAnyDeal on and keeps a key, to
 `api.isthereanydeal.com`; and when it keeps a Twitch app, to `id.twitch.tv` and `api.igdb.com`.
 None carries a password (only `signin --password` sends one, encrypted by Steam's key), and no
 cookie a server set is kept. The Twitch app's secret goes to Twitch's token request alone, in its
 body; IGDB gets appids, the client ID and the token. IsThereAnyDeal gets the account apps' appids
-and the home country, with the key in a header. Signed in, the sign-in's token goes to that client
+and the home country, with the key in a header. Signed in, the sign-in's token goes to one client
 server alone, with the name the account signs in with, hashes of the profile's machine ID, the cell
 ID Steam last gave ([What is kept](signin.md#what-is-kept)), the kind of system, such as Windows 11,
 and `steam-manager` as the computer's name. The request to `api.steampowered.com` for the list of
-client servers carries the cell ID too. What packages hold is asked over another such connection,
-which logs on as Steam's anonymous user: it names neither the account nor the profile, but the
-packages it asks about are the account's, each with the token its license brought. The requests that
+client servers carries the cell ID too. What packages hold, and app info, are asked over connections of
+their own, which log on as Steam's anonymous user. They name neither the account nor the profile, but
+what they ask about is the account's: its licenses' packages, each with the token its license brought,
+their apps, and the account apps. The requests that
 read the account carry the access token the client server answers, to Steam alone: the store's
 userdata page in its login cookie, the others as a parameter. The profile's files stay in its folder; an export is written only where you ask.
 

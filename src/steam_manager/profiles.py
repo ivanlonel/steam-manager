@@ -86,6 +86,7 @@ MAX_AGES: Final[Mapping[Kind, timedelta]] = MappingProxyType(
         Kind.APPLIED_TAGS: timedelta(days=7),
         # What a package holds rarely changes, and a new license's is asked at once.
         Kind.PACKAGE_INFO: timedelta(days=7),
+        Kind.APP_INFO: timedelta(days=7),
         Kind.LISTING: timedelta(days=7),
         Kind.STORE_ITEM: timedelta(days=1),
         Kind.CURRENT_PLAYERS: timedelta(days=1),

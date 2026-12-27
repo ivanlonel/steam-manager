@@ -40,6 +40,7 @@ from steam_manager.db.schema.account import AppliedTag, WishlistItem
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppGenre
 from steam_manager.db.schema.library import OwnedGame
+from steam_manager.db.schema.licenses import License, PackageApp
 from steam_manager.db.schema.lookups import Genre
 from steam_manager.db.schema.relations import AppDlc, AppDlcDependency, AppRelated
 from steam_manager.db.schema.reviews import AppReviewSummary
@@ -74,7 +75,7 @@ from steam_manager.steam.client import Anonymous, LogonRefusedError, SteamClient
 from steam_manager.steam.community import followed_apps, wishlist
 from steam_manager.steam.models.licenses import LicensesAnswer
 from steam_manager.steam.models.listing import ListingAnswer
-from steam_manager.steam.packages import PRODUCTS_BATCH, package_info
+from steam_manager.steam.packages import PRODUCTS_BATCH, app_info, package_info
 from steam_manager.steam.reviews import exact_review_answers, review_histogram
 from steam_manager.steam.store import (
     API_LANGUAGES,
@@ -125,8 +126,8 @@ ARCHIVE_CHUNK: Final = 100
 """Answers asked one app at a time that are archived together, so a stop loses few."""
 FAILED_BATCHES: Final = 3
 """
-Failed batches in a row that end the licenses, itad and igdb steps: each batch's requests are
-retried, and a host failing every one would otherwise add its backoff to each batch left.
+Failed batches in a row that end the licenses, app-info, itad and igdb steps: each batch's requests
+are retried, and a host failing every one would otherwise add its backoff to each batch left.
 """
 _NEVER: Final = datetime.min.replace(tzinfo=UTC)
 """When an answer never archived was fetched, for ordering: before any other."""
@@ -155,6 +156,10 @@ _REFERENCES: Final[CompoundSelect[int]] = union(
     select(AppDlcDependency.dependency_appid).where(AppDlcDependency.appid.in_(ACCOUNT_APPS)),
     select(App.parent_appid).where(App.appid.in_(ACCOUNT_APPS), App.parent_appid.is_not(None)),
 )
+_LICENSED: Final[Select[int]] = select(PackageApp.appid).where(
+    PackageApp.packageid.in_(select(License.packageid))
+)
+"""The apps of the account's licenses, ended ones included: the store names only half of them."""
 
 
 class Step(StrEnum):
@@ -182,6 +187,12 @@ class Step(StrEnum):
     """
     What each package the account has a license of holds, asked without the account; only when
     signed in, as the licenses themselves come whenever the sign-in is renewed.
+    """
+    APP_INFO = "app-info"
+    """
+    What Steam tells its own client of each account app, each app of the account's licenses, or
+    each chosen app: how large it is, how it starts, where its saves are. It is asked without the
+    account.
     """
     AUGMENTED = "augmented"
     """
@@ -906,16 +917,48 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         """
         tokens = self._package_tokens()
         self.report.unlicensed = not tokens
-        keys = self._stale(Kind.PACKAGE_INFO, map(str, sorted(tokens)))
-        with self._part("packages", len(keys)) as part:
+
+        def ask(client: SteamClient, batch: Sequence[int]) -> Awaitable[Sequence[Answer]]:
+            asked = {packageid: tokens[packageid] for packageid in batch}
+            return package_info(client, asked, reported=self._reported)
+
+        await self._ask_products("packages", self._stale(Kind.PACKAGE_INFO, map(str, tokens)), ask)
+
+    async def app_info(self) -> None:
+        """
+        Ask what Steam tells its own client of each app, in batches, as the anonymous user.
+
+        It asks about the account apps and the apps of the account's licenses, or about the chosen
+        apps alone.
+        """
+        apps = self._account_apps()
+        if self._chosen is None:
+            apps |= self._appids(_LICENSED)
+        keys = self._stale(Kind.APP_INFO, map(str, apps))
+        await self._ask_products("app info", keys, partial(app_info, reported=self._reported))
+
+    async def _ask_products(
+        self,
+        name: str,
+        keys: Iterable[str],
+        ask: Callable[[SteamClient, Sequence[int]], Awaitable[Sequence[Answer]]],
+    ) -> None:
+        """
+        Ask about packages or apps in batches, as the anonymous user, over one connection.
+
+        A refused logon ends the step: every batch after would be refused too.
+
+        :param name: The step's part of the progress.
+        :param keys: The numbers of the packages or the apps.
+        :param ask: Asks about a batch of them.
+        """
+        numbers = sorted(map(int, keys))
+        with self._part(name, len(numbers)) as part:
             failed = 0
             try:
                 async with SteamClient(self._transport, Anonymous()) as client:
-                    for batch in itertools.batched(map(int, keys), PRODUCTS_BATCH, strict=False):
-                        asked = {packageid: tokens[packageid] for packageid in batch}
-                        answered = await self._one(
-                            package_info(client, asked, reported=self._reported)
-                        )
+                    for batch in itertools.batched(numbers, PRODUCTS_BATCH, strict=False):
+                        answered = await self._one(ask(client, batch))
                         part.advance(len(batch))
                         failed = self._counted(failed, "Steam", part, answered=answered)
                         if failed == FAILED_BATCHES:
@@ -1417,7 +1460,7 @@ async def sync(  # noqa: PLR0913  # pylint: disable=too-many-locals  # one keywo
     :param igdb: The profile's Twitch app, which adds the ``igdb`` step; ``None`` leaves it out.
     :param itad: The profile's IsThereAnyDeal key, which adds the ``itad`` step when the profile
         turned it on; ``None`` leaves it out.
-    :param apps: Chosen apps, which the per-app steps (``applied-tags``, ``apps``,
+    :param apps: Chosen apps, which the per-app steps (``applied-tags``, ``app-info``, ``apps``,
         ``augmented``, ``itad``, ``igdb`` and ``reviews``) ask about instead of the account
         apps: ``apps`` asks no app they point at, ``igdb`` asks them though no catalog is listed,
         and ``reviews`` gets exact totals for them alone. ``None`` asks about the account apps.
@@ -1449,6 +1492,7 @@ async def sync(  # noqa: PLR0913  # pylint: disable=too-many-locals  # one keywo
         Step.WISHLIST: partial(run.wishlist, access_token),
         Step.FOLLOWED: run.followed,
         **signed_in,
+        Step.APP_INFO: run.app_info,
         Step.AUGMENTED: run.augmented,
         Step.CATALOG: run.catalog,
         Step.APPS: run.apps,

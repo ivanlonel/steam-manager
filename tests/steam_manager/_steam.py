@@ -6,20 +6,21 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, NoReturn
+from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import parse_qsl
 
 import httpx2
 
 from tests._fakes import FakeClock, no_dial, transport_for
 from tests.steam_manager._cm import FakeCM
+from tests.steam_manager._packages import Products
 from tests.steam_manager._tokens import fake_token
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from steam_manager.transport import Transport
-    from tests.steam_manager._cm import Reaction, Received
+    from tests.steam_manager._cm import Reaction
 
 FIXTURES: Final = Path(__file__).parents[1] / "fixtures" / "steam"
 """The recorded Steam answers."""
@@ -128,17 +129,6 @@ def store_page(
 </body></html>"""
 
 
-def _unexpected(received: Received) -> NoReturn:
-    """
-    Fail the test: Steam's client servers were sent something it didn't script.
-
-    :param received: What they were sent.
-    :raise AssertionError: Always.
-    """
-    message = f"no message {received.number} to Steam's client servers was expected"
-    raise AssertionError(message)
-
-
 @dataclass
 class FakeCategory:
     """A wishlist category, as the fake Steam keeps it."""
@@ -172,7 +162,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         votes: Mapping[int, Mapping[str, str]] | None = None,
         envelope: Mapping[str, object] | None = None,
         token: str = TOKEN,
-        auth: Reaction = _unexpected,
+        auth: Reaction | None = None,
         fail: Callable[[httpx2.Request], int | httpx2.Response | None] | None = None,
     ) -> None:
         """
@@ -197,8 +187,8 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         :param envelope: Fields sent beside the items of every ``GetItems`` and
             ``GetAchievementsProgress`` answer.
         :param token: The access token it accepts.
-        :param auth: How its client servers react, which sign-ins go through; they fail the test
-            unless it is given.
+        :param auth: How its client servers react, which sign-ins go through; ``None`` answers
+            the anonymous user alone, and fails the test for anyone else.
         :param fail: Gives a status, or a whole answer, to answer a request with instead, or
             ``None``.
         """
@@ -238,7 +228,7 @@ class FakeSteam:  # pylint: disable=too-many-instance-attributes
         """Fields sent beside the items of every batched answer the sync asks."""
         self.token = token
         """The access token it accepts; any other is refused."""
-        self.servers = FakeCM(auth)
+        self.servers = FakeCM(Products() if auth is None else auth)
         """Its client servers, which sign-ins go through."""
         self.fail: Callable[[httpx2.Request], int | httpx2.Response | None] = fail or (
             lambda _request: None
