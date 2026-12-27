@@ -4,7 +4,9 @@
 
 import json
 import shutil
+import sqlite3
 from collections import Counter
+from contextlib import closing
 from dataclasses import fields
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final, override
@@ -30,7 +32,7 @@ from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import AppTag
 from steam_manager.db.schema.igdb import IgdbApp
-from steam_manager.db.schema.itad import ItadApp
+from steam_manager.db.schema.itad import ItadApp, ItadShopPrice
 from steam_manager.db.schema.library import (
     AchievementProgress,
     GameNote,
@@ -1226,6 +1228,20 @@ def itad_prices(engine: Engine) -> list[tuple[object, ...]]:
     return [tuple(row) for row in stored]
 
 
+def shop_prices(engine: Engine) -> list[tuple[object, ...]]:
+    """
+    Read what the shops ask, as stored.
+
+    :param engine: The profile's database.
+    :return: Each price's appid, shop and amount.
+    """
+    with engine.connect() as connection:
+        stored = connection.execute(
+            select(ItadShopPrice.appid, ItadShopPrice.shop, ItadShopPrice.price_amount_int)
+        ).all()
+    return [tuple(row) for row in stored]
+
+
 def test_a_newer_itad_answer_replaces_the_row(archive: Archive, engine: Engine) -> None:
     """A later IsThereAnyDeal answer replaces the app's row; a load with nothing new keeps it."""
 
@@ -1246,6 +1262,47 @@ def test_a_newer_itad_answer_replaces_the_row(archive: Archive, engine: Engine) 
     assert itad_prices(engine) == [(620, "BR", 499)]
 
 
+def test_a_shop_that_stops_selling_an_app_loses_its_price(
+    archive: Archive, engine: Engine
+) -> None:
+    """A later answer replaces every shop's price of its app, and none of another app's."""
+
+    def sold_no_more(answer: dict[str, object]) -> None:
+        found = answer["prices"]
+        assert isinstance(found, dict)
+        found["deals"] = []
+
+    name = "../itad/itad_app-620.json"
+    for appid in ("620", "621"):
+        put(archive, Kind.ITAD_APP, appid, "BR", recorded(name), source=ITAD)
+    load(archive, engine, countries=COUNTRIES)
+    later = changed(name, sold_no_more)
+    put(archive, Kind.ITAD_APP, "620", "BR", later, at=AT + timedelta(hours=1), source=ITAD)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert shop_prices(engine) == [(621, "Steam", 999)]
+    assert itad_prices(engine) == [(620, "BR", None), (621, "BR", 999)]
+
+
+def test_an_older_release_that_deletes_an_apps_row_stops_no_load(
+    archive: Archive, engine: Engine
+) -> None:
+    """One still running doesn't know the shops' prices, and leaves them without the app's row."""
+    name = "../itad/itad_app-620.json"
+    put(archive, Kind.ITAD_APP, "620", "BR", recorded(name), source=ITAD)
+    load(archive, engine, countries=COUNTRIES)
+    assert engine.url.database is not None
+    with closing(sqlite3.connect(engine.url.database)) as older:  # it checks no reference
+        older.execute("DELETE FROM itad_app")
+        older.commit()
+    put(archive, Kind.ITAD_APP, "621", "BR", recorded(name), source=ITAD)
+
+    load(archive, engine, countries=COUNTRIES)
+
+    assert itad_prices(engine) == [(621, "BR", 999)]
+
+
 def test_a_newer_itad_answer_naming_no_game_deletes_the_row(
     archive: Archive, engine: Engine
 ) -> None:
@@ -1261,8 +1318,8 @@ def test_a_newer_itad_answer_naming_no_game_deletes_the_row(
     assert itad_prices(engine) == []
 
 
-def test_a_malformed_itad_answer_keeps_the_row(archive: Archive, engine: Engine) -> None:
-    """An answer missing a key is reported as malformed, and the app keeps its last good row."""
+def test_a_malformed_itad_answer_keeps_the_rows(archive: Archive, engine: Engine) -> None:
+    """An answer missing a key is reported as malformed, and the app keeps its last good rows."""
     put(archive, Kind.ITAD_APP, "620", "BR", recorded("../itad/itad_app-620.json"), source=ITAD)
     load(archive, engine, countries=COUNTRIES)
     later = AT + timedelta(hours=1)
@@ -1280,10 +1337,11 @@ def test_a_malformed_itad_answer_keeps_the_row(archive: Archive, engine: Engine)
 
     assert [(problem.kind, problem.key) for problem in report.malformed] == [("itad_app", "620")]
     assert itad_prices(engine) == [(620, "BR", 999)]
+    assert shop_prices(engine) == [(620, "Steam", 999)]
 
 
-def test_an_itad_answer_in_two_currencies_keeps_the_row(archive: Archive, engine: Engine) -> None:
-    """Prices in two currencies make the answer malformed, and the app keeps its last good row."""
+def test_an_itad_answer_in_two_currencies_keeps_the_rows(archive: Archive, engine: Engine) -> None:
+    """Prices in two currencies make the answer malformed, and the app keeps its last good rows."""
 
     def euros(answer: dict[str, object]) -> None:
         found = answer["prices"]
@@ -1300,6 +1358,7 @@ def test_an_itad_answer_in_two_currencies_keeps_the_row(archive: Archive, engine
 
     assert [(problem.kind, problem.key) for problem in report.malformed] == [("itad_app", "620")]
     assert itad_prices(engine) == [(620, "BR", 999)]
+    assert shop_prices(engine) == [(620, "Steam", 999)]
 
 
 def test_two_apps_naming_one_game_each_get_a_row(archive: Archive, engine: Engine) -> None:

@@ -1,4 +1,4 @@
-"""Tests for turning IsThereAnyDeal's answers about an app into its row."""
+"""Tests for turning IsThereAnyDeal's answers about an app into its rows."""
 
 import json
 from collections import Counter
@@ -58,6 +58,19 @@ def turned(appid: int, answer: object) -> tuple[list[dict[str, object]], Finding
     rows, findings = Rows(), Findings()
     prices(appid, "US", ItadAppAnswer.model_validate(answer), rows, findings)
     return rows.tables["itad_app"], findings
+
+
+def asked(appid: int, answer: object) -> list[tuple[object, ...]]:
+    """
+    Turn an answer from the US into the shops' prices.
+
+    :param appid: The app the answer is about.
+    :param answer: The answer, as JSON data.
+    :return: The ``itad_shop_price`` rows, in the table's columns.
+    """
+    rows = Rows()
+    prices(appid, "US", ItadAppAnswer.model_validate(answer), rows, Findings())
+    return [tuple(row.values()) for row in rows.tables["itad_shop_price"]]
 
 
 def test_an_itad_answer_becomes_the_apps_row() -> None:
@@ -192,3 +205,64 @@ def test_itad_fields_nothing_stores_are_reported() -> None:
     _, findings = turned(620, answer)
 
     assert findings.unknown == Counter({"itad_app.prices.deals[].extra": 1})
+
+
+def test_every_shops_price_is_a_row_in_the_order_sent() -> None:
+    """Recorded: Witcher 3 at Blizzard, as low as it ever was there, and uncut at Steam."""
+    blizzard = "https://itad.link/01a03ad0-d2bb-70b0-a2de-a6e8b1fc8a49/?app=fixture"
+    steam = "https://itad.link/018d9386-f72d-7282-ba92-7e682f310719/?app=fixture"
+
+    assert asked(292030, answer_for(292030)) == [
+        (292030, 0, "Blizzard", '["Blizzard"]', 1999, 4999, 60, 1999, blizzard),
+        (292030, 1, "Steam", None, 4999, 4999, 0, 399, steam),
+    ]
+
+
+def test_a_shop_can_ask_two_prices_for_an_app() -> None:
+    """Both are kept, in the order sent, with the DRMs that tell them apart."""
+    answer: Any = answer_for(292030)
+    cheap, dear = answer["prices"]["deals"]
+    cheap |= {"shop": {"id": 6, "name": "Fanatical"}, "drm": [{"id": 61, "name": "Steam"}]}
+    drms = [{"id": 35, "name": "GOG"}, {"id": 1000, "name": "Drm Free"}]
+    dear |= {"shop": {"id": 6, "name": "Fanatical"}, "drm": drms}
+    answer["prices"]["deals"] = [dear, cheap]
+
+    assert [row[1:5] for row in asked(292030, answer)] == [
+        (0, "Fanatical", '["GOG", "Drm Free"]', 4999),
+        (1, "Fanatical", '["Steam"]', 1999),
+    ]
+
+
+def test_a_shops_amounts_are_kept_as_sent() -> None:
+    """Whole yen stay whole: an amount isn't always a hundred times what its currency writes."""
+    answer: Any = json.loads(json.dumps(recorded("itad_app-620")).replace("USD", "JPY"))
+    [deal] = answer["prices"]["deals"]
+    for name, yen in (("price", 1200), ("regular", 2400), ("storeLow", 600)):
+        deal[name] |= {"amount": yen, "amountInt": yen}
+
+    [price] = asked(620, answer)
+
+    assert (price[4], price[5], price[7]) == (1200, 2400, 600)
+
+
+def test_a_shop_without_a_low_has_a_blank_one() -> None:
+    """IsThereAnyDeal knows no lowest price of some shops, whose price now is kept all the same."""
+    answer = recorded("itad_app-620")
+    answer["prices"]["deals"][0]["storeLow"] = None
+
+    [price] = asked(620, answer)
+
+    assert price[2:8] == ("Steam", None, 999, 999, 0, None)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        recorded("itad_app-unknown"),
+        recorded("itad_app-620") | {"prices": None},
+    ],
+    ids=["no game", "no prices"],
+)
+def test_an_app_no_shop_sells_has_no_price(answer: object) -> None:
+    """An app IsThereAnyDeal doesn't know, or leaves out of its prices, gets no row."""
+    assert asked(620, answer) == []

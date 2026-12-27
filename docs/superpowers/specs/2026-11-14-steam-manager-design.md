@@ -2428,6 +2428,18 @@ The builder's calls:
   currency (builder's call). It is a Steam table filled from archived answers, so the first
   open of that release rebuilds the Steam tables once (builder's call).
 
+- `itad_shop_price` (the owner's request of 2026-12-27, the builder's calls on its shape), STRICT,
+  one row per deal of an `itad_app` answer: what a shop asks for the app now. Its key is `appid`
+  and `position`, the deal's place in the answer, since a shop can ask two prices for an app: keys
+  of two platforms, say, or two editions. Then `shop`, its name; `drm`, a JSON array of the names of
+  the deal's DRMs, blank when it has none, as at Steam; `price_amount_int`, `regular_amount_int`
+  and `cut`; `low_amount_int`, the answer's `storeLow`, the lowest price recorded at that shop,
+  blank when it is `null`; and `url`. The app's `itad_app` row gives the currency and the country,
+  yet `appid` refers to `app`: an older release still running deletes such a row without knowing
+  this table, and a reference to it would then stop every later load. The table is filled from
+  archived answers: a sync asks nothing more, and the first open of that release rebuilds the Steam
+  tables once.
+
 - Milestone 5's part 2 adds three tables (builder's calls, 2026-12-26), STRICT and filled from
   archived answers, so the first open of that release rebuilds the Steam tables once:
 
@@ -2560,7 +2572,9 @@ which the older ones speak of as they were:
   home country, so no report gains a row, an app IsThereAnyDeal doesn't know shows blanks, and
   prices asked for a former home country stay hidden until a sync asks the new one.
   `itad_game_id` stays out of the account reports: a UUID tells a reader little. `v_games` shows it
-  among every column held once per app (2026-12-15).
+  among every column held once per app (2026-12-15). No report shows `itad_shop_price`
+  (2026-12-27): a report has a row per app, and which shops count is the user's to say, so a filter
+  asks the table, as the one the docs give does.
 - The user's own organization (milestone 2, part 3, the owner's decision of 2026-12-08):
   `v_games`, `v_wishlist`, `v_owned`, `v_followed` and `v_ignored` show
   `tracking_status`, `tracking_status_changed` and `custom_lists`, a JSON array of the lists'
@@ -2761,17 +2775,17 @@ The builder's calls (2026-11-28):
   own ids and the `uid` are read and not stored, and a `uid` that isn't the app's makes the
   answer malformed (part 5); any other field is reported.
 - **IsThereAnyDeal's prices** (milestone 2, part 5; builder's calls, 2026-12-11): an answer
-  becomes at most one row of `itad_app`, with the answer's country. An appid that names no game
-  gets no row. The best deal is the lowest `price.amountInt`, then the lowest shop id: a
-  quarter of the spike's games tied. A game IsThereAnyDeal has no deal for, which it leaves out
-  of its prices, has blank best and period columns; one with no historical low, blank low
-  columns. Amounts in two currencies make the answer malformed, so the app keeps its row and the
+  becomes at most one row of `itad_app`, with the answer's country, and one of `itad_shop_price`
+  per deal (2026-12-27). An appid that names no game gets no row. The best deal is the lowest
+  `price.amountInt`, then the lowest shop id: a quarter of the spike's games tied. A game
+  IsThereAnyDeal has no deal for, which it leaves out of its prices, has blank best and period
+  columns; one with no historical low, blank low columns. Amounts in two currencies make the answer malformed, so the app keeps its rows and the
   load says so. Read and not stored: the `id` of the prices and of the historical low, the game
   the answer names; each shop's `id`, which breaks ties, as its name is stored; each amount's
   `amount`, which `amountInt` repeats; each deal's `voucher` (none comes by default, and the
-  owner's figures name none), `storeLow`, `flag`, `drm`, `platforms`, `timestamp` and
-  `expiry`; and the prices' `all` low, which the historical low repeats with its shop and date.
-  Any other field is reported.
+  owner's figures name none), `flag`, `platforms`, `timestamp` and `expiry`; and the prices'
+  `all` low, which the historical low repeats with its shop and date. Any other field is
+  reported.
 - **Signed-in answers** (2026-12-02): each table is replaced whole when one of its latest answers
   changed: the private and the ignored apps from theirs; `owned_game` and `playtime` from the
   library and the play dates; the wishlist categories and memberships from theirs, or when the

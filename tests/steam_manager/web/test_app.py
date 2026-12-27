@@ -661,6 +661,61 @@ def test_app_page_links_a_deal_only_on_the_web(tmp_path: Path, url: str, *, link
     assert ("IsThereAnyDeal" in page) is linked
 
 
+@pytest.mark.parametrize(
+    ("asked", "kept"),
+    [
+        ([("Steam", 500, 50, 500)], True),
+        ([("Steam", 900, 0, 500), ("Nuuvem", 499, 50, 500)], True),
+        ([("Steam", 900, 10, 500), ("Nuuvem", 600, 40, 600)], False),
+        ([("GOG", 100, 90, 100)], False),
+        ([("Steam", 999, 0, 999)], False),
+    ],
+    ids=["at Steam", "under it at Nuuvem", "lower once at Steam", "elsewhere", "never cut"],
+)
+def test_a_filter_keeps_what_is_at_its_lowest_at_chosen_shops(
+    tmp_path: Path, asked: list[tuple[str, int, int, int]], *, kept: bool
+) -> None:
+    """The docs' filter runs in the wishlist's grid, over each app's own prices at each shop."""
+    profile = web_profile(tmp_path)
+    with open_profile(profile.folder) as opened, opened.engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO wishlist_item (appid, position) VALUES (620, 1), (70, 2)")
+        )
+        connection.execute(
+            text(
+                "INSERT INTO itad_shop_price (appid, position, shop, price_amount_int,"
+                " regular_amount_int, cut, low_amount_int, url)"
+                " VALUES (:appid, :position, :shop, :price, 999, :cut, :low, 'https://itad.link')"
+            ),
+            [
+                {
+                    "appid": appid,
+                    "position": position,
+                    "shop": shop,
+                    "price": price,
+                    "cut": cut,
+                    "low": low,
+                }
+                for appid, prices in ((620, asked), (70, [("Steam", 1, 90, 1)]))
+                for position, (shop, price, cut, low) in enumerate(prices)
+            ],
+        )
+    where = (
+        "(SELECT max(cut) > 0 AND min(price_amount_int) <= min(low_amount_int)\n"
+        " FROM itad_shop_price AS sold\n"
+        " WHERE sold.appid = v_wishlist.appid AND shop IN ('Steam', 'Nuuvem'))"
+    )
+    with TestClient(make_web_app([profile], web_context(tmp_path)), base_url=LOCAL) as client:
+        answer = client.get(
+            f"/p/{STEAMID}/rows/v_wishlist",
+            params={"where": where, "order": "appid", "columns": ["appid"]},
+        )
+    profile.close()
+
+    assert answer.status_code == 200
+    assert [row["appid"] for row in answer.json()["data"]] == ([70, 620] if kept else [70])
+
+
 def organize(client: TestClient, **body: object) -> tuple[int, dict[str, object]]:
     r"""
     Ask the server to organize apps, as its own pages do.

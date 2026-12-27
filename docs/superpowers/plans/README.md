@@ -302,7 +302,8 @@ The rest of milestone 5, in the builder's order (2026-12-26):
 The owner's decisions of 2026-12-26, which the spec's *Licenses and app info* gives in full: the data
 is gathered so that it is there when a use comes, licenses first; the account sends Steam nothing new;
 `owned` keeps its meaning; library collections move to milestone 6, read from the Steam client's file;
-and Steam's change feed is dropped.
+and Steam's change feed is dropped. On 2026-12-27 the owner asked for each shop's price, ahead of the
+release: `itad_shop_price`, filled from the answers a sync already keeps.
 
 ## How a stage runs
 
