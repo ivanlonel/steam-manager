@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A logon Steam refuses after too many attempts now says so, beside the number of Steam's result.
 
+### Fixed
+
+- An answer with a number too large for the database, or a time no calendar reaches, no longer keeps the profile from opening: the answer is reported as malformed and skipped, as others are.
+
 ## [0.5.0] - 2026-12-27
 
 ### Added

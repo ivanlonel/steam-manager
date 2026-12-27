@@ -2,7 +2,7 @@
 
 from pydantic import JsonValue
 
-from steam_manager.steam.models.base import SteamModel
+from steam_manager.steam.models.base import SteamModel, StoredInt
 
 
 class QuerySummary(SteamModel):
@@ -10,13 +10,13 @@ class QuerySummary(SteamModel):
 
     num_reviews: int | None = None
     """How many reviews this page holds."""
-    review_score: int | None = None
+    review_score: StoredInt | None = None
     """Steam's score, from 0 to 9."""
     review_score_desc: str | None = None
     """The score's label."""
-    total_positive: int | None = None
+    total_positive: StoredInt | None = None
     """Positive reviews: the exact count."""
-    total_negative: int | None = None
+    total_negative: StoredInt | None = None
     """Negative reviews: the exact count."""
     total_reviews: int | None = None
     """All reviews counted."""
@@ -107,7 +107,7 @@ class ReviewHistogramAnswer(SteamModel):
 class CurrentPlayersResponse(SteamModel):
     """The ``response`` of ``GetNumberOfCurrentPlayers``."""
 
-    player_count: int | None = None
+    player_count: StoredInt | None = None
     """How many people play the app now."""
     result: int | None = None
     """Steam's result code: 1 with a figure, 42 without one."""

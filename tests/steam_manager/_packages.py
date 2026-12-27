@@ -23,15 +23,18 @@ def nested(name: str, *values: bytes) -> bytes:
 
 def value(name: str, held: int | str) -> bytes:
     """
-    Pack a number of 32 bits or a text of Steam's binary KeyValues.
+    Pack a number or a text of Steam's binary KeyValues.
 
     :param name: Its name.
-    :param held: The number or the text.
+    :param held: The number, of 32 bits or, when it needs them, 64; or the text.
     :return: The value, packed.
     """
-    if isinstance(held, int):
-        return b"\x02" + name.encode() + b"\x00" + struct.pack("<i", held)
-    return b"\x01" + name.encode() + b"\x00" + held.encode() + b"\x00"
+    named = name.encode() + b"\x00"
+    if isinstance(held, str):
+        return b"\x01" + named + held.encode() + b"\x00"
+    if held < 2**31:
+        return b"\x02" + named + struct.pack("<i", held)
+    return b"\x07" + named + struct.pack("<Q", held)
 
 
 def contents(packageid: int, *appids: int, **values: int | str) -> bytes:

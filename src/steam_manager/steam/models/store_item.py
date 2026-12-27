@@ -2,7 +2,7 @@
 
 from pydantic import field_validator
 
-from steam_manager.steam.models.base import SteamModel
+from steam_manager.steam.models.base import SteamModel, StoredInt
 from steam_manager.steam.models.details import ExtraDetails
 from steam_manager.steam.models.media import Assets, Screenshots, Trailers
 from steam_manager.steam.models.offers import PurchaseOption
@@ -88,7 +88,7 @@ class Credit(SteamModel):
 
     name: str | None = None
     """Its name."""
-    creator_clan_account_id: int | None = None
+    creator_clan_account_id: StoredInt | None = None
     """Its creator page, or 0."""
 
 
