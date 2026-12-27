@@ -130,3 +130,15 @@ def told_app(appid: int, held: bytes) -> CMsgClientPICSProductInfoResponse.AppIn
         buffer=held,
         size=len(held),
     )
+
+
+def archived_app(appid: int, held: bytes) -> str:
+    """
+    Write what the raw archive keeps of an app.
+
+    :param appid: The app.
+    :param held: Its text, as :func:`app_text` writes it.
+    :return: The answer's text.
+    """
+    sent = MessageToDict(told_app(appid, held), preserving_proto_field_name=True)
+    return json.dumps(sent | {"buffer": held.decode().removesuffix("\0")})

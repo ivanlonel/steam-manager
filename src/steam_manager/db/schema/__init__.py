@@ -2,6 +2,7 @@
 
 from steam_manager.db.schema import (
     account,
+    app_info,
     apps,
     augmented,
     classification,
@@ -27,6 +28,7 @@ __all__ = [
     "Flag",
     "SteamBase",
     "account",
+    "app_info",
     "apps",
     "augmented",
     "classification",

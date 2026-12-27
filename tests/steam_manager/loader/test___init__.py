@@ -25,6 +25,7 @@ from steam_manager.db.schema.account import (
     WishlistItem,
     WishlistItemCategory,
 )
+from steam_manager.db.schema.app_info import AppInfo
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import AppTag
@@ -63,7 +64,7 @@ from steam_manager.loader import write as writing
 from steam_manager.steam._client_pb2 import CMsgClientLicenseList
 from steam_manager.steam.packages import licenses_answer
 from tests.steam_manager._locks import write_locked
-from tests.steam_manager._packages import archived, contents
+from tests.steam_manager._packages import app_text, archived, archived_app, contents
 from tests.steam_manager.loader._archive import AT, changed, damage, put, recorded
 
 if TYPE_CHECKING:
@@ -1400,6 +1401,7 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
     put(archive, Kind.APPLIED_TAGS, "620", "", "{}")
     put(archive, Kind.LICENSES, "1", "", '{"licenses": [{"package_id": "x"}]}')
     put(archive, Kind.PACKAGE_INFO, "5", "", "{}")
+    put(archive, Kind.APP_INFO, "620", "", "{}")
 
     report = load(archive, engine, countries=COUNTRIES)
 
@@ -1415,6 +1417,7 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
         "applied_tags",
         "licenses",
         "package_info",
+        "app_info",
     }
     assert named(engine)[620] == ("Portal 2", "BR", 1)
     assert wishlisted(engine) == []
@@ -2132,6 +2135,71 @@ def test_no_table_holds_a_packages_token(archive: Archive, engine: Engine) -> No
         dump = "\n".join(database.iterdump())
     assert "17906" in dump
     assert str(TOKEN) not in dump
+
+
+def put_app_info(
+    archive: Archive, appid: int, name: str, size: object, *, at: datetime = AT
+) -> None:
+    """
+    Archive what Steam tells its client of an app, with one depot.
+
+    :param archive: The archive.
+    :param appid: The app.
+    :param name: Its name.
+    :param size: How many bytes the depot installs; it downloads 3.
+    :param at: When it arrived.
+    """
+    depot = {"manifests": {"public": {"size": size, "download": 3}}}
+    held = app_text(appid, common={"name": name, "type": "Game"}, depots={"621": depot})
+    put(archive, Kind.APP_INFO, str(appid), "", archived_app(appid, held), at=at)
+
+
+def test_app_info_loads(archive: Archive, engine: Engine) -> None:
+    """An app has its row, and a blank one in the app table when nothing else describes it."""
+    put_app_info(archive, 620, "Portal 2", 12)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    with engine.connect() as connection:
+        (row,) = connection.execute(select(AppInfo.__table__)).mappings()
+    assert {name: held for name, held in row.items() if name != "contents"} == {
+        "appid": 620,
+        "change_number": 7,
+        "name": "Portal 2",
+        "type": 0,
+        "install_bytes": 12,
+        "download_bytes": 3,
+        "missing_token": False,
+    }
+    assert json.loads(row["contents"])["common"] == {"name": "Portal 2", "type": "Game"}
+    assert pairs(engine, App.appid, App.name) == [(620, None)]
+    assert report.unknown == Counter()
+    assert not +report.mismatches
+    assert not report.malformed
+
+
+@pytest.mark.parametrize(
+    ("size", "reason"),
+    [
+        ("big", "depots.621.manifests.public.size: int_parsing"),
+        (2**63, "app_info.install_bytes is too large for SQLite"),
+    ],
+    ids=["a text for a number", "a number too large"],
+)
+def test_an_app_whose_contents_cant_be_read_keeps_its_row(
+    archive: Archive, engine: Engine, size: object, reason: str
+) -> None:
+    """Its answer is named, what it told before stays, and the others replace theirs."""
+    put_app_info(archive, 620, "Portal 2", 12)
+    put_app_info(archive, 400, "Portal", 5)
+    load(archive, engine, countries=COUNTRIES)
+    put_app_info(archive, 620, "Portal 2", size, at=LATER)
+    put_app_info(archive, 400, "Portal", 6, at=LATER)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert pairs(engine, AppInfo.appid, AppInfo.install_bytes) == [(400, 6), (620, 12)]
+    assert [(problem.key, problem.reason) for problem in report.malformed] == [("620", reason)]
 
 
 def test_merge_adds_every_field() -> None:

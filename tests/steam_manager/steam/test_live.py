@@ -15,11 +15,13 @@ lazy from collections.abc import Awaitable, Callable
 import pytest
 
 from steam_manager.loader import LISTED_TYPES
+from steam_manager.loader.app_info import app_info as load_app_info
 from steam_manager.loader.licenses import package
 from steam_manager.loader.rows import Findings, Rows
 from steam_manager.steam.client import Anonymous, SteamClient
 from steam_manager.steam.community import followed_apps, resolve_steamid, wishlist
 from steam_manager.steam.models.account import FollowedAppsAnswer, WishlistAnswer
+from steam_manager.steam.models.app_info import AppInfoAnswer
 from steam_manager.steam.models.base import unknown_fields
 from steam_manager.steam.models.licenses import PackageInfo
 from steam_manager.steam.models.lookups import StoreCategoriesAnswer, TagListAnswer
@@ -217,7 +219,7 @@ def test_a_package_is_told_without_an_account() -> None:
 
 
 def test_an_app_is_told_without_an_account() -> None:
-    """Steam's anonymous user is told of an app what the Steam client is, in Steam's own text."""
+    """Steam's anonymous user is told of an app what the Steam client is, its files included."""
     reported: set[str] = set()
 
     async def fetch(transport: Transport) -> list[Answer]:
@@ -226,10 +228,13 @@ def test_an_app_is_told_without_an_account() -> None:
 
     (answer,) = live(fetch)
 
-    told = json.loads(answer.body)
-    assert told["buffer"].startswith('"appinfo"\n{\n\t"appid"\t\t"620"\n')
-    # A field that _client.proto doesn't declare goes by its number.
-    assert not [name for name in told if name.isdigit()]
+    info, rows, findings = AppInfoAnswer.model_validate_json(answer.body), Rows(), Findings()
+    load_app_info(info, rows, findings)
+    (row,) = rows.tables["app_info"]
+    assert (row["name"], row["type"], row["missing_token"]) == ("Portal 2", 0, False)
+    assert 10**9 < int(str(row["download_bytes"])) < int(str(row["install_bytes"]))
+    assert not findings.unknown
+    assert not +findings.mismatches
     assert not reported
 
 

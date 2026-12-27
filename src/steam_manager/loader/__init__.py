@@ -46,6 +46,7 @@ from steam_manager.db.schema.account import (
     WishlistItem,
     WishlistItemCategory,
 )
+from steam_manager.db.schema.app_info import AppInfo
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.igdb import IgdbApp
@@ -72,6 +73,7 @@ from steam_manager.igdb import IgdbAppAnswer
 from steam_manager.itad import ItadAppAnswer
 from steam_manager.loader import (
     account,
+    app_info,
     augmented,
     details,
     igdb,
@@ -108,6 +110,7 @@ from steam_manager.steam.models.account import (
     WishlistCategoriesAnswer,
     WishlistMembership,
 )
+from steam_manager.steam.models.app_info import AppInfoAnswer
 from steam_manager.steam.models.licenses import LicensesAnswer, PackageInfo
 from steam_manager.steam.models.listing import ListingAnswer
 from steam_manager.steam.models.lookups import (
@@ -145,6 +148,7 @@ __all__ = [
     "LoadReport",
     "Malformed",
     "account",
+    "app_info",
     "augmented",
     "details",
     "igdb",
@@ -495,6 +499,7 @@ class _Load:
         self._applied_tags()
         self._packages()
         self._replace_list(Kind.LICENSES, LicensesAnswer, licenses.licenses, License)
+        self._app_info()
         self._achievements()
         self._notes()
         if self._known.listed is not None:
@@ -1224,6 +1229,18 @@ class _Load:
                 packageids.append(int(key))
                 new.extend(found)
         self._writer.clear([PackageApp], packageids, by="packageid")
+        self._writer.write(new, home=True)
+
+    def _app_info(self) -> None:
+        """Replace what Steam tells its client of each app it was asked about again."""
+        new = Rows()
+        appids = []
+        for key, stamp in self._latest_changed(Kind.APP_INFO).items():
+            found = self._turn(stamp, AppInfoAnswer, app_info.app_info)
+            if found is not None:
+                appids.append(int(key))
+                new.extend(found)
+        self._writer.clear([AppInfo], appids)
         self._writer.write(new, home=True)
 
     def _achievements(self) -> None:
