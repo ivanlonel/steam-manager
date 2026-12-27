@@ -13,6 +13,7 @@ from steam_manager.db.engine import open_database
 from steam_manager.db.reports import create_views
 from steam_manager.db.schema import SteamBase
 from steam_manager.db.schema.account import IgnoredApp, WishlistItem
+from steam_manager.db.schema.app_info import AppInfo
 from steam_manager.db.schema.apps import App, AppText
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.igdb import IgdbApp
@@ -774,11 +775,11 @@ def test_v_games_shows_no_license_where_none_is_in_force(
 
 
 def test_v_games_shows_the_licenses_after_why_an_app_is_ignored(tmp_path: Path) -> None:
-    """The license columns follow the other facts of the account's lists, before the tags."""
+    """The license columns follow the other facts of the account's lists; the sizes, them."""
     columns = report_view(tmp_path, "v_games", {}).columns
 
     first = columns.index("ignored_reason") + 1
-    assert columns[first : first + 5] == [*LICENSE_COLUMNS, "tags"]
+    assert columns[first : first + 7] == [*LICENSE_COLUMNS, "install_mb", "download_mb", "tags"]
 
 
 def test_v_games_looks_an_apps_licenses_up_by_key(tmp_path: Path) -> None:
@@ -797,6 +798,61 @@ def test_v_games_looks_an_apps_licenses_up_by_key(tmp_path: Path) -> None:
         "SEARCH package_app USING COVERING INDEX ix_package_app_appid (appid=?)",
         "SEARCH license USING INDEX ix_license_packageid (packageid=?)",
     }
+
+
+def _told(appid: int, **columns: object) -> Mapping[str, object]:
+    r"""
+    Make a row of what Steam tells its client of an app.
+
+    :param appid: The app.
+    :param \*\*columns: What it tells, by column.
+    :return: The row.
+    """
+    return {"appid": appid, "missing_token": 0, "contents": "{}", **columns}
+
+
+def test_v_games_shows_an_apps_sizes(tmp_path: Path) -> None:
+    """They are in millions of bytes, to one decimal, and blank where Steam told none."""
+    sample: Sample = {
+        **GAMES,
+        "app_info": [
+            _told(400, install_bytes=0),
+            _told(620, install_bytes=12_345_678_901, download_bytes=2_049_999),
+        ],
+    }
+
+    rows = report_view(tmp_path, "v_games", sample).rows
+
+    assert [(row["appid"], row["install_mb"], row["download_mb"]) for row in rows] == [
+        (70, None, None),
+        (400, 0.0, None),
+        (620, 12345.7, 2.0),
+    ]
+
+
+def test_v_games_shows_nothing_else_of_app_info(tmp_path: Path) -> None:
+    """The rest says little beside the store's columns, and the whole of it is long."""
+    others = {column.name for column in AppInfo.__table__.columns} - {"appid", "name", "type"}
+
+    assert others.isdisjoint(report_view(tmp_path, "v_games", {}).columns)
+
+
+def test_v_games_names_an_app_only_app_info_knows(tmp_path: Path) -> None:
+    """The store's name and type come first, then the library's name, then app info's."""
+    sample: Sample = {
+        "app": [{"appid": 10, "name": "Store", "type": 0}, *({"appid": n} for n in (20, 30, 40))],
+        "owned_game": [{"appid": appid, "library_name": "Library"} for appid in (10, 20)],
+        "app_info": [_told(appid, name="Client", type=4) for appid in (10, 20, 30)],
+    }
+
+    rows = report_view(tmp_path, "v_games", sample).rows
+
+    assert [(row["appid"], row["name"], row["type"]) for row in rows] == [
+        (10, "Store", 0),
+        (20, "Library", 4),
+        (30, "Client", 4),
+        (40, None, None),
+    ]
 
 
 def test_games_lists_languages_by_how_each_is_supported(tmp_path: Path) -> None:

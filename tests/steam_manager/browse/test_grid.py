@@ -497,17 +497,18 @@ def test_default_columns_exist() -> None:
         assert len(set(defaults)) == len(defaults), name
 
 
-def test_the_package_grid_hides_the_contents_at_first(tmp_path: Path) -> None:
-    """All that Steam tells of a package is long: it shows once the user asks for it."""
+@pytest.mark.parametrize("table", ["package", "app_info"])
+def test_a_grid_hides_the_contents_at_first(tmp_path: Path, table: str) -> None:
+    """All that Steam tells of a package or an app is long: it shows once the user asks for it."""
     path = tmp_path / "steam.sqlite"
     with first_opened(path):
         reader = open_reader(path)
-        columns = grid_columns(reader, "package", report=None)
+        columns = grid_columns(reader, table, report=None)
         reader.dispose()
 
     names = [column.name for column in columns]
-    assert shown_columns("package", columns, ["contents"]) == ["contents"]
-    assert [*shown_columns("package", columns, None), "contents"] == names
+    assert shown_columns(table, columns, ["contents"]) == ["contents"]
+    assert [*shown_columns(table, columns, None), "contents"] == names
 
 
 def test_shown_columns() -> None:

@@ -30,7 +30,8 @@ tracking status and custom lists. Then every column the database holds once per 
 data, its short texts (not the long descriptions, which its page in the web interface shows), its
 three review summaries, its best offer (`offer_*`) and home price, the other sources' figures, its
 play times, achievements (`achievements_*`), wishlist entry (`wishlist_*`), why it is ignored
-(`ignored_reason`) and [when and how you got it](#licenses) (`license_*`), each blank where the
+(`ignored_reason`), [when and how you got it](#licenses) (`license_*`) and [how large it is](#sizes)
+(`install_mb` and `download_mb`), each blank where the
 database has nothing. Last come its lists: its tags, the heaviest first, the ones you applied, its
 genres, store categories and content descriptors, the languages of its
 interface, full audio and subtitles, its wishlist categories, its best offer's discounts, its publishers,
@@ -73,8 +74,7 @@ A license is for a **package**, a set of apps, and a publisher can add an app to
 sold. So a date can be older than the app itself.
 
 The licenses also cover what the library leaves out, such as DLC. `owned` still says only what the
-library lists, so this filter finds the DLC you have, of those the store describes (4 is Steam's
-number for DLC):
+library lists, so this filter finds the DLC you have (4 is Steam's number for DLC):
 
 ```text
 type = 4 AND license_date IS NOT NULL
@@ -82,6 +82,33 @@ type = 4 AND license_date IS NOT NULL
 
 Three tables hold the rest, ended licenses included, to export or to open in the web interface:
 `license`, `package` and `package_app`, which says what apps each package holds.
+
+### Sizes
+
+`v_games` says how large an app is, from its **app info**, what Steam tells its own client about it.
+A sync asks for it without signing in, for the account apps and the apps of your licenses:
+
+| Column        | What it holds                                                                |
+| ------------- | ---------------------------------------------------------------------------- |
+| `install_mb`  | How much Steam installs, in millions of bytes                                |
+| `download_mb` | How much it downloads for that, usually less, as the files travel compressed |
+
+Both are for Windows, in English. An app that isn't for Windows shows its size on Linux, or else on
+macOS. The filter `owned` with the order `install_mb DESC` lists your largest games first. The Steam
+client knows more about your account, so it can show another figure, or show one where these are
+blank:
+
+- Most DLC is blank, as Steam lists its files under the game, whose own size leaves them out.
+- Where an app's files depend on the package it came with, such as one for each region, the size is
+  that of all of them.
+- `download_mb` is blank where Steam's own figure can't be true, as for many older games.
+- An app that Steam tells about in part, except to its owners, has no size.
+
+The `app_info` table holds the sizes in bytes, whether Steam held a part back (`missing_token`), and
+in `contents` all it told, as JSON, such as how the app starts and where its saves are.
+
+App info also names the apps that neither the store nor your library names, such as DLC no longer
+sold, and says what each one is. So a search by name and a filter by `type` find these too.
 
 ### Scores
 

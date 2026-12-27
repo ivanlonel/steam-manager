@@ -458,6 +458,27 @@ def test_an_apps_page_folds_a_packages_contents(client: TestClient, profile: Web
     )
 
 
+def test_an_apps_page_takes_its_title_from_app_info(
+    client: TestClient, profile: WebProfile
+) -> None:
+    """An app the store no longer names has the library's name, or else the client's."""
+    with profile.writer.begin() as connection:
+        connection.exec_driver_sql("INSERT INTO app (appid) VALUES (205), (218)")
+        connection.exec_driver_sql(
+            "INSERT INTO owned_game (appid, library_name) VALUES (218, 'B')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO app_info (appid, name, missing_token, contents)"
+            " VALUES (205, 'A', 0, '{\"appid\": \"205\"}'), (218, 'C', 0, '{}')"
+        )
+
+    page = client.get(f"/p/{STEAMID}/app/205").text
+
+    assert "<h1>A</h1>" in page
+    assert "<details><summary>JSON</summary>{&#34;appid&#34;: &#34;205&#34;}</details>" in page
+    assert "<h1>B</h1>" in client.get(f"/p/{STEAMID}/app/218").text
+
+
 def test_app_page_escapes_store_text(tmp_path: Path) -> None:
     """Text a store sent shows as text on an app's page, never as markup."""
     profile = web_profile(tmp_path, name="<img src=x onerror=alert(1)>")

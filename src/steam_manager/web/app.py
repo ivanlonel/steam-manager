@@ -692,7 +692,13 @@ def _showing_apps(
             for section in sections
             if section.column == "appid"
         }
-        name = records.get("app", {}).get("name") or f"App {appid}"
+        # As v_games names it.
+        name = (
+            records.get("app", {}).get("name")
+            or records.get("owned_game", {}).get("library_name")
+            or records.get("app_info", {}).get("name")
+            or f"App {appid}"
+        )
         deal = records.get("itad_app", {}).get("itad_best_url")
         known = _known_categories(profile.reader)
         context = {

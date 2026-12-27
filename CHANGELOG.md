@@ -14,7 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Database schema: `license` keeps every license of the account, those that ended included, `package` what Steam says of each license's package, and `package_app` the apps a package holds. The schema changes, so the first open of this release rebuilds the database once.
 - Database schema: `app_info` keeps all that Steam tells its own client about each app, as JSON, with the size of what Steam would install of it on Windows, in English, and of the download for that.
 - Reports: `v_games` shows when, how and from which country the account got each app (`license_date`, `license_payment` and `license_country`, of the earliest license in force that holds it) and how many such licenses there are (`license_count`), DLC included. A date can be older than the app itself, as a publisher can add an app to a package later. `owned` still says what the library lists.
+- Reports: `v_games` shows how large each app is on Windows, in English: `install_mb`, what Steam installs, and `download_mb`, what it downloads for that, in millions of bytes. Most DLC is blank, as Steam lists its files under the game, and so is a download for which Steam's own figure can't be true. An app that neither the store nor the library names takes its name from app info, and one the store doesn't describe its type, so a search by name or a filter for DLC finds these too.
 - Web interface: an app's page shows the licenses that hold the app and their packages, with all that Steam says of each package folded, and the grid of `package` hides that column until the user shows it.
+- Web interface: an app's page shows all that Steam tells its own client about the app, folded, and takes its title from the library, or else from app info, when the store has no name for it. The grid of `app_info` hides that column until the user shows it.
 
 ### Changed
 
