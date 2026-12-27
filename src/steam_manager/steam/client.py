@@ -512,7 +512,8 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
         :param interval: The seconds to leave after the previous call ended.
         :return: The answer, the parts Steam sent it in put together.
         :raise LogonRefusedError: When Steam refuses the logon.
-        :raise RequestFailedError: When no server answered, or this client was closed.
+        :raise RequestFailedError: When no server answered, Steam refuses the request, or this
+            client was closed.
         :raise FailureStreakError: When Steam's list of servers fails after too many failures.
         """
 
@@ -524,9 +525,15 @@ class SteamClient:  # pylint: disable=too-many-instance-attributes  # its connec
             whole, pending = CMsgClientPICSProductInfoResponse(), True
             while pending:
                 async with self._patiently():
-                    _, body = await self._wait(
+                    header, body = await self._wait(
                         socket, _Kind.PRODUCT_INFO_ANSWER, asking.jobid_source
                     )
+                    _check_here(header.eresult)
+                    if header.HasField("eresult") and header.eresult != _OK:
+                        reason = f"EResult {header.eresult}"
+                        raise RequestFailedError(
+                            _CALL, PRODUCT_INFO, status=None, reason=reason, attempts=1
+                        )
                     part = CMsgClientPICSProductInfoResponse.FromString(body)
                 whole.MergeFrom(part)
                 pending = part.response_pending

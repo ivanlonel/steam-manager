@@ -137,18 +137,19 @@ def answering(body: Message | bytes, eresult: int = 1) -> Reaction:
     return lambda received: [reply(received, body, eresult)] if received.number in CALLS else []
 
 
-def informing(*parts: Message | None) -> Reaction:
+def informing(*parts: Message | None, eresult: int | None = None) -> Reaction:
     r"""
     Answer every request for product info the same way.
 
     :param \*parts: The parts of the answer, a message each; ``None`` drops the connection.
+    :param eresult: The result each part's header gives; ``None`` for none, as Steam's.
     :return: The reaction.
     """
 
     def react(received: Received) -> list[bytes | None]:
         if received.number != PRODUCT_INFO:
             return []
-        header = CMsgProtoBufHeader(jobid_target=received.header.jobid_source)
+        header = CMsgProtoBufHeader(jobid_target=received.header.jobid_source, eresult=eresult)
         return [None if part is None else packed(8904, part, header) for part in parts]
 
     return react
