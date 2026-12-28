@@ -112,8 +112,9 @@ What a filter takes depends on what its column holds:
   writes `"price" >= 10`, and `5` writes `"price" = 5`. Anything else is refused with the reason.
 - **Flags**, such as `owned`: `yes` writes `"owned" = 1`, and `no` writes
   `coalesce("owned", 0) = 0`, which keeps the rows without a value too.
-- **Lists**: `genres`, `store_categories`, `custom_lists`, `wishlist_categories`, `tags`, `applied_tags` and the
-  three language lists of `v_games` offer the names the column holds. Choosing `Co-op` in `custom_lists` writes
+- **Lists**: `genres`, `store_categories`, `custom_lists`, `wishlist_categories`, `library_collections`,
+  `tags`, `applied_tags` and the three language lists of `v_games` offer the names the column holds.
+  Choosing `Co-op` in `custom_lists` writes
   `EXISTS (SELECT 1 FROM json_each("custom_lists") WHERE value = 'Co-op')`. Each list is a JSON
   array, so `Action` in `genres` leaves out `Action RPG`.
 
@@ -175,12 +176,12 @@ so a grid's preset and a chart's of the same name are two. The profile keeps the
 steam-manager, then yours. A link opens one; its address ends in `?preset=` and the name, and a
 bookmark of it opens the preset as it is then. `v_games` brings four:
 
-| Preset   | The apps it keeps                                   |
-| -------- | --------------------------------------------------- |
-| Owned    | The games the account owns, with their play times   |
-| Ignored  | The apps the account ignores, and why               |
-| Followed | The apps the account follows                        |
-| Tracked  | The apps with a tracking status or on a custom list |
+| Preset   | The apps it keeps                                                         |
+| -------- | ------------------------------------------------------------------------- |
+| Owned    | The games the account owns, with their play times and library collections |
+| Ignored  | The apps the account ignores, and why                                     |
+| Followed | The apps the account follows                                              |
+| Tracked  | The apps with a tracking status or on a custom list                       |
 
 A preset opened fills the boxes and the columns. **Apply**, a header filter, a header click, and
 showing, hiding or moving a column keep it open and mark it `(changed)`; nothing is saved until

@@ -173,13 +173,19 @@ In Google Sheets:
 
 A comma would split a name in a list, and Notion refuses an option holding one, so an export
 refuses a status or a list named so, and says which; it refuses two names that differ only in case
-too, which an import couldn't tell apart.
+too, which an import couldn't tell apart. In any other list, such as the library collections, a
+comma in a name goes as a semicolon.
 
 Columns you add are yours: steam-manager never reads them and never writes them. A managed column
 you rename, or retype in Notion, stops the next export or import, which names it, since
 steam-manager wouldn't know where to write or what to read. A column added to the preset appears in
 the copy at the next export, at the right end of a sheet, and one taken out of it is removed there:
 Notion keeps it under *Deleted properties*, and a sheet loses it with its cells.
+
+The preset *Owned* shows the [library collections](reports.md#library-collections) of each game, *Hidden* among
+them, so whoever you share a copy of it with sees which games you hid in Steam. To keep that to yourself, hide
+the column in the grid, **Save as** a preset of your own, and give the copy that one
+([Presets](web.md#presets)).
 
 ## Exporting
 

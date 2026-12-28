@@ -282,6 +282,28 @@ An app you didn't organize shows blanks. The columns come last in `v_wishlist`, 
 nothing a sync fetches can rebuild them. [Tracking statuses and custom lists](tracking.md) says
 how to set them.
 
+### Library collections
+
+In the library of the Steam client, you can group your games into **library collections**. In `v_games`,
+`library_collections` holds the ones each app is in: a JSON array of their names, sorted, capitals first.
+The preset *Owned* shows the column, and **Columns** shows it elsewhere. Its header filters by a collection as
+that of `custom_lists` does by a list ([Header filters](web.md#header-filters)); to find the games in none, write
+`library_collections IS NULL` in WHERE.
+
+Every sync reads the collections again from the file that the Steam client keeps on this computer, signed in
+or not ([Syncing](sync.md#steps)). So a change you make in Steam shows after the next sync, and one you make
+on another computer once Steam has run on this one too. steam-manager never changes them.
+
+- A **dynamic** collection doesn't show, nor does the one that Steam makes for EA Play: Steam fills them by a
+  filter, and only the Steam client works out which games those are. A non-Steam game doesn't show either.
+- *Favorites* and *Hidden* are collections too, named in the language that the Steam client had when you last
+  changed them.
+- An app in two collections of the same name shows the name twice.
+- Without a sign-in, a profile doesn't know the library, so its *Owned* is empty. Filter `v_games` without a
+  preset instead.
+
+The table behind the column, `library_collection_app`, has a row for each app of a collection.
+
 ## Exports
 
 `steam-manager export` writes any report or table:
