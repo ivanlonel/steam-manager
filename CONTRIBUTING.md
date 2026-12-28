@@ -66,7 +66,7 @@ just docs-live        # serve at http://localhost:8000, rebuilding on every chan
 ## Pull requests
 
 - Run `just check` before opening one; it is what CI runs.
-- Keep each pull request self-contained and, where possible, under 150,000 diff characters.
+- Keep each pull request self-contained and, where possible, under 2,500 changed lines.
 - Don't open drafts: the automated reviewer skips them.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Pull requests are merged by rebase.
 
