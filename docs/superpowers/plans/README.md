@@ -1,4 +1,4 @@
-# Milestones 1 to 5: where they stand
+# Milestones 1 to 6: where they stand
 
 Milestone 1 is done; v0.1.0 is its release. Milestone 2 began with its interview with the owner
 on 2026-12-01, which set its parts below; it is done, and v0.2.0 is its release. Milestone 3, the
@@ -11,7 +11,8 @@ interview with the owner on 2026-12-18 set their parts below, which are done. Th
 milestone 5 came before their last part (the owner, 2026-12-23), and its live check is done; v0.5.0
 is the release of both. The rest of milestone 5, licenses and app info, began with its interview with
 the owner on 2026-12-26, which set its parts below; it is done, and v0.6.0 is its release. Milestone 6
-comes next, and begins with its own interview.
+is several projects, each with its own interview: the bundle advisor comes first, and its interview
+with the owner on 2026-12-27 set its parts below.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -305,6 +306,23 @@ is gathered so that it is there when a use comes, licenses first; the account se
 `owned` keeps its meaning; library collections move to milestone 6, read from the Steam client's file;
 and Steam's change feed is dropped. On 2026-12-27 the owner asked for each shop's price, ahead of the
 release: `itad_shop_price`, filled from the answers a sync already keeps (#141).
+
+## Bundle advisor
+
+The first of milestone 6's projects, in the builder's order (2026-12-27):
+
+| Part | Stage                                     | Pull request |
+| ---: | ----------------------------------------- | ------------ |
+|    1 | Missing DLC in `v_games` and `v_wishlist` |              |
+|    2 | The *Bundles* page                        |              |
+
+The owner's decisions of 2026-12-27, which the spec's *Bundle advisor* gives in full: of milestone 6's
+projects, the bundle advisor comes first, then the Steam client's data on the computer, library
+collections among it, then the family-sharing library, while the change feed, the MCP server and
+scheduled syncs have no place yet; the advisor is a page of its own, not a report nor columns of the
+wishlist; it shows a bundle that costs less than the apps the user cares about in it bought
+separately, with facts to judge its price by and no score; and missing DLC leaves out soundtracks,
+artbooks and wallpapers.
 
 ## How a stage runs
 

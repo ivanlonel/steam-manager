@@ -131,6 +131,11 @@ What Steam grants a license for: a set of apps under one number. The store sells
 others come only with a key or a gift.
 _Avoid_: Sub, subscription, product
 
+**Bundle**:
+An offer made of packages, each less the bundle's discount, of which an account pays only for those
+whose apps it lacks.
+_Avoid_: Pack, set, collection, deal, package (that is one part of it)
+
 **App info**:
 What Steam tells its own client about an app: the size of its files, how it starts, where its saves
 are.
@@ -181,6 +186,11 @@ _Avoid_: Collection, owned list, catalog
 What the account was granted for one package: when, how and from which country. Steam can end one, so
 only a license in force counts.
 _Avoid_: Purchase (many weren't bought), ownership, key
+
+**Missing DLC**:
+The DLC of a game that the account lacks and the home store sells, but for extras such as soundtracks,
+artbooks and wallpapers.
+_Avoid_: DLC left, remaining DLC, unowned DLC
 
 **Wishlist category**:
 A grouping the user created on Steam for wishlist items.
