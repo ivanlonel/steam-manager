@@ -144,7 +144,8 @@ artbook or a wallpaper. The figure can't tell everything:
   beside what it delivers.
 - Some DLC is left out: Steam lists 200 of a game at most, and sells a few only together with something
   else.
-- The words are English, so an extra whose name is in another language counts.
+- The words are English, so an extra whose name is in another language counts. DLC to play whose name
+  has one of them doesn't, as some called *bonus content*.
 
 ### Scores
 

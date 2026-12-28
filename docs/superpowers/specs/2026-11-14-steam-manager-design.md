@@ -1828,9 +1828,10 @@ The builder's calls (2026-12-27):
   for DLC), that the account lacks and that is sold at home by itself, at that price, each once.
   One whose name says that it is an extra doesn't count: `soundtrack`, `sound track`,
   `original score`, `artbook`, `art book`, `digital art`, `concept art`, `wallpaper`, `wall paper`,
-  `digital extras`, `digital goodies`, `digital goods` or `bonus content`, in any case, or `OST`, a
-  word in capitals. On the page it is that of the games cared about, without what the bundle
-  brings, and the amount opens into the list, the dearest first. It reads *at least* when the home
+  `digital extras`, `digital goodies`, `digital goods` or `bonus content`, in any case, `the art of`
+  unless it says `campaign` or `expansion` too, or `OST`, a word in capitals. On the page it is
+  that of the games cared about, without what the bundle brings, and the amount opens into the list,
+  the dearest first. It reads *at least* when the home
   store hasn't described one of those games in full. DLC that costs nothing isn't missing, and a DLC's
   price comes from the packages on its own store page: **short records** would price 0.05% more of it
   (2026-12-28). The docs say what the figure can't tell:
@@ -1839,7 +1840,7 @@ The builder's calls (2026-12-27):
   - Steam lists 200 DLC of a game at most, and 1% of those with a price are sold only with
     something else.
   - The words are English, so an extra with a translated name counts, but for music, whose type is
-    another one.
+    another one. DLC to play whose name has one of them doesn't, as some `bonus content`.
 - **The columns** are the bundle, linked to its store page by its id; *You pay*; *Separately*;
   *Saved*, and its share of *Separately*; the apps cared about, each linked to its page here, with
   its price in the bundle, its price separately and its past prices; *Missing DLC*; *Other new
