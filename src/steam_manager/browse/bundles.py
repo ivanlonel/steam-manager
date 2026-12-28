@@ -5,13 +5,16 @@ Everything comes from what a sync already stored: no source is asked for anythin
 hundredths of the home store's currency, as Steam's are.
 """
 
+# pylint: disable=too-many-lines  # what the page offers, asks and finds share their words
+
+import json
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import UTC
 from decimal import Decimal
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from sqlalchemy import Text, and_, cast, func, select
 from sqlalchemy.sql.functions import coalesce
@@ -20,17 +23,18 @@ from steam_manager.answers import Kind
 from steam_manager.browse.chart import offered
 from steam_manager.browse.sql import QueryError
 from steam_manager.db.app_names import app_name
-from steam_manager.db.reports.missing_dlc import held
+from steam_manager.db.reports.missing_dlc import described_in_full, held, missing_dlc
 from steam_manager.db.schema.account import WishlistCategory, WishlistItem, WishlistItemCategory
 from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.itad import ItadApp, ItadShopPrice
 from steam_manager.db.schema.offers import AppOffer, Offer, OfferApp, OfferDiscount, OfferPrice
 from steam_manager.db.schema.progress import LoadedAnswer
+from steam_manager.db.schema.relations import AppDlc
 from steam_manager.db.user_tables import CustomList, CustomListApp
 from steam_manager.organize.common import require_loaded
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping
+    from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
     from collections.abc import Set as AbstractSet
     from datetime import datetime
 
@@ -40,6 +44,7 @@ if TYPE_CHECKING:
     type _Made = tuple[_Offer, list[_Part], set[int]]
 
 __all__ = [
+    "MOST_BUNDLES",
     "STEPS",
     "AppCost",
     "Bundle",
@@ -58,6 +63,8 @@ __all__ = [
     "read_choices",
 ]
 
+MOST_BUNDLES: Final = 500
+"""The bundles the page shows at most: the first in the order asked."""
 STEPS: Final = (1, 5, 10, 100, 500, 1000, 5000, 10000, 50000, 100000)
 """
 The steps Steam may round a discount to, in hundredths: a cent is 1, a yen 100, ten won 1000 and
@@ -66,6 +73,8 @@ The steps Steam may round a discount to, in hundredths: a cent is 1, a yen 100, 
 
 _UNIT: Final = 100
 """The hundredths in one unit of a currency."""
+_GAME: Final = 0
+"""Steam's number for the type of a game."""
 _AMOUNT: Final = re.compile(r"\d+(?:\.\d*)?|\.\d+", re.ASCII)
 """An amount as a number box sends one, whatever decimal mark it shows."""
 
@@ -418,8 +427,22 @@ class Bundle:  # pylint: disable=too-many-instance-attributes
     """How many of its apps the account has."""
     ends: str | None
     """The day in UTC when the first of its discounts ends, as ``YYYY-MM-DD``."""
+    dlc: tuple[AppCost, ...]
+    """The missing DLC of the games cared about, but for what it brings, the dearest first."""
+    dlc_at_least: bool
+    """Whether there can be more, as no full entry of one of those games was fetched."""
     fetched: tuple[str, str]
     """When the oldest and the newest of Steam's prices here were fetched, in UTC."""
+
+    @property
+    def saved(self) -> int:
+        """How much less it costs than the apps cared about do separately."""
+        return self.separately - self.pay
+
+    @property
+    def dlc_price(self) -> int:
+        """What the missing DLC costs together."""
+        return sum(cost.price for cost in self.dlc)
 
 
 @dataclass(frozen=True, slots=True)
@@ -427,7 +450,7 @@ class Found:
     """What a search finds."""
 
     bundles: tuple[Bundle, ...]
-    """The bundles."""
+    """The bundles, in the order asked: at most :data:`MOST_BUNDLES`."""
     total: int
     """How many there are."""
     left_out: Mapping[LeftOut, int]
@@ -468,10 +491,14 @@ class _App(NamedTuple):
 
     name: str | None
     """Its name."""
+    kind: int | None
+    """Steam's number for its type."""
     free: bool
     """Whether it costs nothing."""
     had: bool
     """Whether the account has it."""
+    in_full: bool
+    """Whether a full entry of the home store describes it, which lists its DLC."""
 
 
 class _Part(NamedTuple):
@@ -619,8 +646,10 @@ class _Market:
         apps = select(
             App.appid,
             app_name(App.name, App.appid),
+            App.type,
             coalesce(App.is_free, False),
             held(App.appid),
+            described_in_full(App.appid, home_country),
         ).where(App.appid.in_(_bundled(home_country)))
         self.bundles = list(_sold(connection, "bundle", home_country).values())
         self.apps = {row[0]: _App(*row[1:]) for row in connection.execute(apps)}
@@ -761,6 +790,27 @@ def _read_itad(
     return itad
 
 
+def _read_dlc(
+    connection: Connection, apps: Iterable[int], home_country: str
+) -> defaultdict[int, list[AppCost]]:
+    """
+    Read the missing DLC of the games among some apps.
+
+    :param connection: The profile database.
+    :param apps: The apps.
+    :param home_country: The profile's home country.
+    :return: What each game lacks.
+    """
+    # One parameter, as SQLite takes only so many and a wishlist can be of any size.
+    asked = func.json_each(json.dumps(list(apps))).table_valued("value")
+    games = select(App.appid).where(App.appid.in_(select(asked.c.value)), App.type == _GAME)
+    missing: defaultdict[int, list[AppCost]] = defaultdict(list)
+    lacked = missing_dlc(home_country).where(AppDlc.appid.in_(games))
+    for game, appid, name, price in connection.execute(lacked):
+        missing[game].append(AppCost(appid, name, price or 0))
+    return missing
+
+
 def _days(times: Iterable[str]) -> tuple[str, str] | None:
     """
     Tell the oldest and the newest day of some times.
@@ -797,6 +847,8 @@ class _Judge(NamedTuple):
     """What the home store sells."""
     itad: _Itad
     """What IsThereAnyDeal says."""
+    missing: Mapping[int, Sequence[AppCost]]
+    """The missing DLC of the games cared about, by game."""
     cared: AbstractSet[int]
     """The apps the user cares about, without those the account has."""
     step: int
@@ -902,6 +954,12 @@ class _Judge(NamedTuple):
         ways, packages, separately = self._apart(sorted(new & self.cared))
         offers = [bundle, *(part.offer for part in paid if part.offer)]
         fetched = sorted(offer.fetched_at for offer in (*offers, *packages))
+        lacked = {
+            cost.appid: cost
+            for appid in ways
+            for cost in self.missing.get(appid, ())
+            if cost.appid not in bundle.apps
+        }
         ends = min((end for offer in offers for end in offer.ends if end > self.now), default=None)
         return Bundle(
             bundleid=bundle.id,
@@ -917,6 +975,11 @@ class _Judge(NamedTuple):
             other=tuple(costs[appid] for appid in sorted(new - self.cared)),
             have=len(bundle.apps & market.had),
             ends=ends and ends[:10],
+            dlc=tuple(sorted(lacked.values(), key=lambda cost: (-cost.price, cost.appid))),
+            dlc_at_least=any(
+                market.apps[appid].kind in {_GAME, None} and not market.apps[appid].in_full
+                for appid in ways
+            ),
             fetched=(fetched[0], fetched[-1]),
         )
 
@@ -941,6 +1004,78 @@ class _Judge(NamedTuple):
             elif (weighed := self.weigh(bundle, parts)).pay < weighed.separately:
                 bundles.append(weighed)
         return bundles, {reason: left_out[reason] for reason in LeftOut if reason in left_out}
+
+
+def _within(bundle: Bundle, ask: BundleAsk) -> bool:
+    """
+    Tell whether a bundle is within the limits of a search.
+
+    :param bundle: The bundle.
+    :param ask: The search.
+    :return: Whether it is.
+    """
+    names = (bundle.name, *(app.cost.name for app in bundle.wanted))
+    return (
+        (ask.pay is None or bundle.pay <= ask.pay)
+        and (ask.dlc is None or bundle.dlc_price <= ask.dlc)
+        and any(ask.name.casefold() in (name or "").casefold() for name in names)
+    )
+
+
+def _unbeaten(bundles: Iterable[Bundle]) -> list[Bundle]:
+    """
+    Leave out the bundles another one beats.
+
+    The other holds the same apps cared about, or those and more, for less, or it holds more for
+    the same price; and it leaves no dearer missing DLC. Of two alike, the lower id stays.
+
+    :param bundles: The bundles.
+    :return: The others.
+    """
+    kept: list[Bundle] = []
+    # Those kept, by each app cared about: comparing every pair of a big wishlist takes too long.
+    holding: defaultdict[int, list[tuple[set[int], int]]] = defaultdict(list)
+    for bundle in sorted(bundles, key=lambda one: (one.pay, -len(one.wanted), one.bundleid)):
+        apps = {app.cost.appid for app in bundle.wanted}
+        rivals = min((holding[appid] for appid in apps), key=len)
+        if any(apps <= more and dlc <= bundle.dlc_price for more, dlc in rivals):
+            continue
+        kept.append(bundle)
+        for appid in apps:
+            holding[appid].append((apps, bundle.dlc_price))
+    return kept
+
+
+_VALUES: Final[Mapping[BundleSort, Callable[[Bundle], Any]]] = frozendict(
+    {
+        BundleSort.NAME: lambda bundle: bundle.name and bundle.name.casefold(),
+        BundleSort.PAY: lambda bundle: bundle.pay,
+        BundleSort.SEPARATELY: lambda bundle: bundle.separately,
+        BundleSort.SAVED: lambda bundle: bundle.saved,
+        BundleSort.DLC: lambda bundle: bundle.dlc_price,
+        BundleSort.OTHER: lambda bundle: len(bundle.other),
+        BundleSort.HAVE: lambda bundle: bundle.have,
+        BundleSort.ENDS: lambda bundle: bundle.ends,
+    }
+)
+"""What each column orders a bundle by; ``None`` for a blank."""
+
+
+def _ordered(bundles: Iterable[Bundle], ask: BundleAsk) -> list[Bundle]:
+    """
+    Order bundles by the column asked.
+
+    :param bundles: The bundles.
+    :param ask: The search.
+    :return: They, the blanks last in either direction, and of two alike the lower id first.
+    """
+    value = _VALUES[ask.sort]
+    by_id = sorted(bundles, key=lambda bundle: bundle.bundleid)
+    filled = [bundle for bundle in by_id if value(bundle) is not None]
+    return [
+        *sorted(filled, key=value, reverse=ask.descending),
+        *(bundle for bundle in by_id if value(bundle) is None),
+    ]
 
 
 def _chosen(connection: Connection, apps: str) -> set[int]:
@@ -976,23 +1111,34 @@ def find_bundles(
     :param choices: What the page offers, which tells what IsThereAnyDeal's amounts are worth.
     :param home_country: The profile's home country.
     :param now: The time.
-    :return: The bundles, and how many can't be judged.
+    :return: The bundles within its limits, but for those another one beats, unless it asks for
+        them; and how many can't be judged.
     :raise steam_manager.organize.common.UserDataError: When no sync has fetched the wishlist that
         the search is about.
     """
-    chosen = _chosen(connection, ask.apps)
+    cared = _chosen(connection, ask.apps)
     market = _Market(connection, home_country)
+    cared -= market.had
     made = [(bundle, *market.parts(bundle.apps)) for bundle in market.bundles]
-    itad = _read_itad(connection, ask.shops, choices.unit, home_country)
-    today = f"{now.astimezone(UTC):%Y-%m-%d %H:%M:%S}"
-    judge = _Judge(market, itad, chosen - market.had, _rounding(made), today)
-    bundles, left_out = judge.look(made)
+    judge = _Judge(
+        market=market,
+        itad=_read_itad(connection, ask.shops, choices.unit, home_country),
+        missing=_read_dlc(connection, cared & market.apps.keys(), home_country),
+        cared=cared,
+        step=_rounding(made),
+        now=f"{now.astimezone(UTC):%Y-%m-%d %H:%M:%S}",
+    )
+    weighed, left_out = judge.look(made)
+    kept = [bundle for bundle in weighed if _within(bundle, ask)]
+    if not ask.beaten:
+        kept = _unbeaten(kept)
+    bundles = _ordered(kept, ask)[:MOST_BUNDLES]
     wanted = {app.cost.appid for bundle in bundles for app in bundle.wanted}
     return Found(
         bundles=tuple(bundles),
-        total=len(bundles),
+        total=len(kept),
         left_out=left_out,
         whole=judge.step >= _UNIT,
         steam_days=_days(time for bundle in bundles for time in bundle.fetched),
-        itad_days=_days(time for appid, time in itad.fetched.items() if appid in wanted),
+        itad_days=_days(time for appid, time in judge.itad.fetched.items() if appid in wanted),
     )
