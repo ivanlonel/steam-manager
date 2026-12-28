@@ -22,7 +22,7 @@ _Avoid_: Response, record
 
 **Source**:
 A place raw answers come from: the Steam store, Augmented Steam's server, IGDB, IsThereAnyDeal,
-Kaggle files or the Steam client protocol.
+Kaggle files, the Steam client protocol or a file of the Steam client on this computer.
 _Avoid_: Provider, backend, fetcher
 
 **Sign-in**:
@@ -197,7 +197,8 @@ A grouping the user created on Steam for wishlist items.
 _Avoid_: List, tag, status
 
 **Library collection**:
-A grouping the user created in the Steam client for library apps.
+A grouping of library apps in the Steam client: one the user created there, or Steam's own Favorites
+or Hidden. The apps of a dynamic one come from a filter, which only the client runs.
 _Avoid_: Category, list, folder
 
 **Tracking status**:
