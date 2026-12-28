@@ -20,6 +20,7 @@ from steam_manager.actions.cloud import (
 from steam_manager.cli.common import asked, fail, organizing, printed, refusing
 from steam_manager.cli.output import stderr_progress
 from steam_manager.cloud.model import Platform
+from steam_manager.sync import showing
 
 if TYPE_CHECKING:
     from steam_manager.actions.context import Context
@@ -152,7 +153,8 @@ class _Cloud:
         :return: The exit code: 1 when a row failed or the export stopped.
         """
         with organizing(self._context, profile) as opened:
-            preview = asyncio.run(preview_export(self._context, opened, name))
+            with showing(stderr_progress(self._context), "reading the copy", None):
+                preview = asyncio.run(preview_export(self._context, opened, name))
             plan = preview.plan
             print("\n".join(plan.lines()))
             if not plan.nothing:
@@ -183,7 +185,8 @@ class _Cloud:
         :return: The exit code.
         """
         with organizing(self._context, profile) as opened:
-            preview = asyncio.run(preview_import(self._context, opened, name))
+            with showing(stderr_progress(self._context), "reading the copy", None):
+                preview = asyncio.run(preview_import(self._context, opened, name))
             plan = preview.plan
             print("\n".join(plan.lines()))
             if not plan.nothing:
