@@ -533,8 +533,9 @@ The builder's calls (2026-12-12):
   `browse/grid.py`); a grid with no defaults shows every column. The `package` table's are all but its
   contents, a long JSON object (milestone 5, part 2). A column's kind, which shapes
   its header filter, comes from the report's or the table's type: a flag, a number, a list
-  (`genres`, `store_categories`, `custom_lists`, `wishlist_categories`, `tags`,
-  `interface_languages`, `full_audio_languages`, `subtitle_languages`) or text.
+  (`genres`, `store_categories`, `custom_lists`, `wishlist_categories`, `library_collections`,
+  `tags`, `applied_tags`, `interface_languages`, `full_audio_languages`, `subtitle_languages`) or
+  text.
 - Header filters: each writes its SQL into the filter box, joined by AND, and applies the box, so
   the box stays the grid's one filter. Text finds the value with `LIKE … ESCAPE '\'`, its `%`, `_`
   and `\` escaped, or compares it as text when it starts with `=`, `<>`, `!=`, `<`, `<=`, `>` or
@@ -1345,7 +1346,8 @@ The builder's calls for part 2 (2026-12-19):
 - The store link's column is `store_page`, which no `v_games` column is called. A preset that names
   no columns sends the grid's default ones, not every column of the report. The others go as the
   report has them: `publishers` stays JSON text, as in an export file. A comma in a source's name,
-  such as a tag's, becomes a semicolon, since Notion refuses it; none holds one today.
+  such as a tag's, becomes a semicolon, since Notion refuses it. Of these, only the names of the
+  **library collections** are the user's own words, and so the likeliest to hold one.
 - `cloud add` with a database refuses one that lacks a column every copy has, or holds it with
   another type: it isn't a copy steam-manager made. Its managed columns are those, and the preset's
   columns it holds under their names and types; the rest are the user's.
@@ -2981,7 +2983,8 @@ The owner's decisions of 2026-12-17 ([Presets](#presets)), by which `v_games` ca
   fetched. Since 2026-12-21 it lists every app the store described too, those without review totals and on no list
   included, and so replaces `v_app_scores`, whose figures it holds; `create_views` drops that view (owner's call). One without a name in the store takes the one its library gives, or else app info's (milestone 5, part 3). `review_count` is blank,
   not 0, where there are no totals.
-- After the languages come the facts only the lists had, each with its values: `wishlist_categories`, `hist_positive`,
+- After the languages come the facts only the lists had, each with its values: `wishlist_categories`, with
+  `library_collections` after it since milestone 6, `hist_positive`,
   `hist_negative`, `active_discounts`, `publishers`, `developers`, `franchises`, `manufacturers`, `demos`,
   `standalone_demos`, `playtests`, `dlc_parent_appids`, `related_f2p_appid`, `related_f2p_header_text`,
   `related_f2p_description_text`, `season_pass_appid`, `interactive_elements`, `rating_type`, `steam_awards`,

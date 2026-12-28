@@ -507,6 +507,16 @@ def test_the_wishlist_alone_shows_what_missing_dlc_costs_at_first() -> None:
     assert not any(amount in shown for shown in (DEFAULT_COLUMNS["v_games"], *presets))
 
 
+def test_owned_alone_shows_the_library_collections() -> None:
+    """They group the games of the library; another grid shows them once the user asks."""
+    presets = {name: preset.columns or () for name, preset in BUILT_IN["v_games"].items()}
+    owned = presets.pop("Owned")
+
+    assert owned[owned.index("last_playtime") + 1] == "library_collections"
+    others = (*DEFAULT_COLUMNS.values(), *presets.values())
+    assert not any("library_collections" in shown for shown in others)
+
+
 @pytest.mark.parametrize("table", ["package", "app_info"])
 def test_a_grid_hides_the_contents_at_first(tmp_path: Path, table: str) -> None:
     """All that Steam tells of a package or an app is long: it shows once the user asks for it."""
@@ -614,6 +624,29 @@ def test_list_values(lists: Engine) -> None:
     """A list column offers each name it holds once, sorted."""
     assert list_values(lists, "l", "custom_lists") == ["Co-op", "Later"]
     assert list_values(lists, "l", "genres") == ["Action", "Action RPG", "Casual", "Indie"]
+
+
+@pytest.mark.parametrize("name", ["Co-op, later", 'The "best"', "it's <b>x</b>", "já zerei"])
+def test_a_collections_name_filters_as_it_was_typed(tmp_path: Path, name: str) -> None:
+    """Steam takes any name, and the same one twice: the header offers it once, for both."""
+    sample: Sample = {
+        "app": [{"appid": 70}, {"appid": 400}, {"appid": 620}],
+        "library_collection_app": [
+            {"appid": 620, "collectionid": "uc-AAAAAAAAAAAA", "collection": name},
+            {"appid": 620, "collectionid": "uc-BBBBBBBBBBBB", "collection": name},
+            {"appid": 400, "collectionid": "uc-BBBBBBBBBBBB", "collection": name},
+        ],
+    }
+    report_database(tmp_path, sample, home_country="BR").close()
+    engine = open_reader(tmp_path / "steam.sqlite")
+    where = column_filter(GridColumn("library_collections", ColumnKind.LIST), name)
+
+    offered = list_values(engine, "v_games", "library_collections")
+    kept = filtered_appids(engine, "v_games", where=where)
+    engine.dispose()
+
+    assert offered == [name]
+    assert kept == [400, 620]
 
 
 def made_reader(tmp_path: Path, *statements: str) -> Engine:

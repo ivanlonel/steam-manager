@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import insert, text, update
 
 from steam_manager.db.engine import open_database
-from steam_manager.db.reports import create_views
+from steam_manager.db.reports import create_views, reports
 from steam_manager.db.schema import SteamBase
 from steam_manager.db.schema.account import IgnoredApp, WishlistItem
 from steam_manager.db.schema.app_info import AppInfo
@@ -594,6 +594,26 @@ def test_games_lists_the_wishlist_categories(tmp_path: Path) -> None:
 
     assert rows[620]["wishlist_categories"] == '["Duo","Later"]'
     assert rows[70]["wishlist_categories"] is None
+
+
+def test_games_lists_the_library_collections(tmp_path: Path) -> None:
+    """An app's library collections are one list of names, in name order; the wishlist has none."""
+    sample: Sample = {
+        **LISTED,
+        "library_collection_app": [
+            {"appid": 620, "collectionid": "favorite", "collection": "Favorites"},
+            {"appid": 620, "collectionid": "uc-AAAAAAAAAAAA", "collection": "Co-op"},
+        ],
+    }
+
+    shown = report_view(tmp_path, "v_games", sample)
+
+    after = shown.columns.index("wishlist_categories") + 1
+    assert shown.columns[after] == "library_collections"
+    listed = {row["appid"]: row["library_collections"] for row in shown.rows}
+    assert listed[620] == '["Co-op","Favorites"]'
+    assert listed[70] is None
+    assert "library_collections" not in reports(home_country="BR")["v_wishlist"].selected_columns
 
 
 def test_a_free_app_has_no_price(tmp_path: Path) -> None:
