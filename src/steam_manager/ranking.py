@@ -153,7 +153,7 @@ def _wishlist(connection: Connection) -> list[_Item]:
             app_name(App.name, WishlistItem.appid).label("name"),
         )
         .join(App, App.appid == WishlistItem.appid)
-        .order_by(*rank_order(WishlistItem))
+        .order_by(*rank_order())
     )
     if not (found := list(connection.execute(query))):
         message = "there is no wishlist to rank yet"

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The wishlist's grid answers a filter or a sort in a fraction of the time, as SQLite no longer works out the columns that nobody asked for.
+
 ### Fixed
 
 - `tracking show`, `lists show` and the previews of a ranking and of the other Steam writes name an app that only the library or app info names, as `v_games` does, instead of `(not fetched yet)`.

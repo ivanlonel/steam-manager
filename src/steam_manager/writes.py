@@ -698,7 +698,7 @@ def _held(connection: Connection, step: Step) -> dict[int, dict[str, object]]:
     for row in connection.execute(placed.order_by(WishlistCategory.name)):
         categories[row.appid].append(row.name)
     items = select(WishlistItem.appid, WishlistItem.priority, WishlistItem.date_added)
-    ranked = connection.execute(items.order_by(*rank_order(WishlistItem)))
+    ranked = connection.execute(items.order_by(*rank_order()))
     return {
         row.appid: {
             "rank": rank,  # as the store's page counts it; Steam's own number can skip some
