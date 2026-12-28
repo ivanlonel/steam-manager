@@ -8,7 +8,6 @@ with no price, and counts as not sold at home.
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Integer, case, exists, func, literal, select
-from sqlalchemy.orm import aliased
 from sqlalchemy.sql.functions import coalesce
 
 from steam_manager.db.reports.scores import history_total, labelled, scores
@@ -79,14 +78,14 @@ def _history_and_players(store: Store) -> Columns:
     }
 
 
-def rank_order(item: type[WishlistItem]) -> tuple[ColumnElement[Any], ...]:
+def rank_order() -> tuple[ColumnElement[Any], ...]:
     """
     Order the wishlist as the store's page does, which makes an app's place its rank.
 
-    :param item: The wishlist's items, or an alias of them.
     :return: The priority, blank for an unranked app and so last, then the date added and the
         appid, which break ties.
     """
+    item = WishlistItem
     return (item.priority.asc().nulls_last(), item.date_added.asc(), item.appid.asc())
 
 
@@ -94,33 +93,38 @@ def wishlist(home_country: str) -> Report:
     """
     Build the wishlist report, in the order of the store's page, which numbers it.
 
-    Filter it as a subquery: ``ROW_NUMBER`` runs after ``WHERE``, so a filter added to this query
-    would number only the rows it keeps.
-
     :param home_country: The profile's home country.
     :return: The query behind ``v_wishlist``.
     """
-    item = aliased(WishlistItem, name="w")
+    # Numbered apart: with ROW_NUMBER in the report's own query, SQLite works out every column of
+    # every row, whichever a page asks for. A filter took over 20 times as long (2026-12-28).
+    place = func.row_number(type_=Integer).over(order_by=rank_order())
+    item = select(
+        WishlistItem.appid,
+        WishlistItem.priority,
+        WishlistItem.date_added,
+        place.label("original_sort_order"),
+    ).subquery("w")
     store = Store.aliases()
     app, named = store.app, store.listed
     success = coalesce(app.success, 15)
-    order = rank_order(item)
     columns: Columns = {
-        "appid": item.appid,
-        "priority": item.priority,
-        "date_added": item.date_added,
+        "appid": item.c.appid,
+        "priority": item.c.priority,
+        "date_added": item.c.date_added,
         "item_type": literal(0),
         "success": success,
         "visible": success == 1,
         "store_country": app.store_country,
-        "original_sort_order": func.row_number(type_=Integer).over(order_by=order),
+        "original_sort_order": item.c.original_sort_order,
         "name": named.name,
         # The notebook made a column per category; one list holds any account's.
-        "wishlist_categories": wishlist_categories(item.appid),
+        "wishlist_categories": wishlist_categories(item.c.appid),
         **_scored_store_columns(store, home_country),
         **_history_and_players(store),
     }
-    return store.report(columns, item, item.appid, home_country).order_by(*order)
+    report = store.report(columns, item, item.c.appid, home_country)
+    return report.order_by(item.c.original_sort_order)
 
 
 def wishlist_category_size() -> Report:

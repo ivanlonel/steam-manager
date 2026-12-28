@@ -2759,6 +2759,9 @@ which the older ones speak of as they were:
 - **Missing DLC** (milestone 6; builder's calls, 2026-12-27): `v_games`, after the sizes, and `v_wishlist`
   show `missing_dlc_count`, how many DLC a game lacks, and `missing_dlc_price_in_cents`, what they cost
   together at home now ([Bundle advisor](#bundle-advisor-milestone-6)).
+- `v_wishlist` numbers the wishlist in a subquery of its own (2026-12-28). With the numbering in the
+  report's own query, SQLite worked out every column of every row, whichever a page asked for: a filter
+  took over 20 times as long, and a sort almost three times.
 - Each open compares every view with its report and rewrites only those that differ, after an
   upgrade or a change of home country. A current view is only read, so opening the database
   while a sync writes never waits for the sync's lock. Views of other names are left alone.

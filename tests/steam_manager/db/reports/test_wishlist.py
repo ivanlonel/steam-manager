@@ -1,8 +1,15 @@
 """Tests for the wishlist report, compared with the notebook's view."""
 
+import sqlite3
+from contextlib import closing
 from typing import TYPE_CHECKING, Final
 
-from tests.steam_manager.db.reports._parity import mismatches, notebook_view, report_view
+from tests.steam_manager.db.reports._parity import (
+    mismatches,
+    notebook_view,
+    report_database,
+    report_view,
+)
 from tests.steam_manager.db.reports._samples import (
     FALLBACK_ONLY,
     FULL_GAME,
@@ -64,6 +71,17 @@ def test_wishlist_matches_the_notebook_on_the_same_rows(tmp_path: Path) -> None:
     assert expected[1]["hist_positive"] == 90
 
 
+def test_v_wishlist_works_out_only_the_columns_asked_for(tmp_path: Path) -> None:
+    """A page that shows or filters by few columns doesn't pay for the others, row by row."""
+    report_view(tmp_path, "v_wishlist", WISHLIST)
+    query = "EXPLAIN QUERY PLAN SELECT appid, priority FROM v_wishlist WHERE name LIKE 'Portal%'"
+
+    with closing(sqlite3.connect(tmp_path / "steam.sqlite")) as connection:
+        steps = [str(row[3]) for row in connection.execute(query)]
+
+    assert [step for step in steps if "SUBQUERY" in step] == []
+
+
 def test_v_wishlist_breaks_ties_as_the_stores_page_does(tmp_path: Path) -> None:
     """Unranked apps come last, by the date added, then by appid, whatever order Steam sent."""
     listed: Sample = {
@@ -76,14 +94,10 @@ def test_v_wishlist_breaks_ties_as_the_stores_page_does(tmp_path: Path) -> None:
         ],
     }
 
-    rows = report_view(tmp_path, "v_wishlist", listed).rows
+    with closing(report_database(tmp_path, listed, home_country="BR")) as connection:
+        rows = connection.execute("SELECT appid, original_sort_order FROM v_wishlist").fetchall()
 
-    assert {row["appid"]: row["original_sort_order"] for row in rows} == {
-        10: 1,
-        40: 2,
-        20: 3,
-        30: 4,
-    }
+    assert rows == [(10, 1), (40, 2), (20, 3), (30, 4)]
 
 
 def test_v_wishlist_lists_each_items_categories(tmp_path: Path) -> None:
