@@ -236,6 +236,8 @@ def profile_routes(
                     raise
                 return JSONResponse({"error": BUSY}, status_code=409)
             try:
+                # Read again: a command can change the rest while the views wait for the database.
+                settings = form_settings(fields, read_settings(profile.folder))
                 save_settings(profile.folder, settings)
             except SettingsError as error:
                 _restore_views(profile, saved.home_country)
