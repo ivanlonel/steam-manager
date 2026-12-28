@@ -17,7 +17,7 @@ from steam_manager.steam.library_collections import (
     library_collections,
     steam_folders,
 )
-from tests.steam_manager._steam_folder import COLLECTIONS, keep_file
+from tests.steam_manager._steam_folder import COLLECTIONS, keep_file, one_collection
 
 GABEN: Final = 76561197960287930
 """A public SteamID64."""
@@ -49,7 +49,7 @@ def test_the_accounts_collections_are_read(tmp_path: Path) -> None:
     """The account's own file gives an answer of its collections alone, dated as it is read."""
     steam = tmp_path / "steam"
     keep_file(steam, GABEN)
-    keep_file(steam, GABEN + 1, file_of(value=packed(name="Theirs", added=[70])))
+    keep_file(steam, GABEN + 1, one_collection("Theirs", 70))
     before = datetime.now(UTC)
 
     answer = library_collections([tmp_path / "nowhere", steam], GABEN)
@@ -66,7 +66,7 @@ def test_of_several_files_the_last_written_is_read(tmp_path: Path, names: tuple[
     """Of two Steam folders with the account's file, the one in use counts, whichever is first."""
     folders = [tmp_path / name for name in names]
     for folder in folders:
-        path = keep_file(folder, GABEN, file_of(value=packed(name=folder.name, added=[620])))
+        path = keep_file(folder, GABEN, one_collection(folder.name, 620))
         written = 1790000000 + (folder.name == "New")
         os.utime(path, (written, written))
 

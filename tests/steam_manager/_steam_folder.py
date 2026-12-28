@@ -12,6 +12,19 @@ COLLECTIONS: Final = (
 """The answer that the file's collections make; the ids and names are invented, or Steam's own."""
 
 
+def one_collection(name: str, *appids: int) -> str:
+    r"""
+    Write what a file says that holds a single collection.
+
+    :param name: The collection's name.
+    :param \*appids: Its apps.
+    :return: The file's text.
+    """
+    key = "user-collections.uc-AAAAAAAAAAAA"
+    collection = {"id": "uc-AAAAAAAAAAAA", "name": name, "added": appids}
+    return json.dumps([[key, {"key": key, "value": json.dumps(collection)}]])
+
+
 def keep_file(folder: Path, steamid: int, content: str | None = None) -> Path:
     """
     Write an account's file where the Steam client keeps it.

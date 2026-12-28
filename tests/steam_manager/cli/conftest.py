@@ -12,7 +12,7 @@ from tests.steam_manager._accounts import NOW
 from tests.steam_manager._steam import FakeSteam, fake_transport
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Callable, Mapping
+    from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
     from pathlib import Path
 
     import httpx2
@@ -33,6 +33,7 @@ class Run(Protocol):
         environ: Mapping[str, str] | None = None,
         credentials: Credentials | None = None,
         typed: str = "",
+        steam_folders: Iterable[Path] = (),
     ) -> int:
         r"""
         Run one command.
@@ -42,6 +43,7 @@ class Run(Protocol):
         :param environ: Variables to add to the environment.
         :param credentials: The credential store; the test's own when ``None``.
         :param typed: What the user types when asked for a secret.
+        :param steam_folders: Where the Steam client's folder can be; nowhere by default.
         :return: The command's exit code.
         """
         ...
@@ -78,6 +80,7 @@ def run_fixture(home: Path, store: MemoryStore) -> Run:
         environ: Mapping[str, str] | None = None,
         credentials: Credentials | None = None,
         typed: str = "",
+        steam_folders: Iterable[Path] = (),
     ) -> int:
         @asynccontextmanager
         async def connect() -> AsyncGenerator[Transport]:
@@ -89,6 +92,7 @@ def run_fixture(home: Path, store: MemoryStore) -> Run:
             now=lambda: NOW,
             credentials=lambda: credentials or store,
             read_secret=lambda _prompt: typed,
+            steam_folders=lambda: steam_folders,
         )
         code = app(tokens, result_action="return_value")
         assert isinstance(code, int)
@@ -126,4 +130,5 @@ def piped_app(home: Path, store: Credentials) -> App:
         now=lambda: NOW,
         credentials=lambda: store,
         read_secret=ask_secret,
+        steam_folders=tuple,
     )

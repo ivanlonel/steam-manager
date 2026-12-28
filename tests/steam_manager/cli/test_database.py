@@ -9,7 +9,7 @@ from steam_manager.actions.summaries import HEALTHY
 from steam_manager.answers import Kind
 from steam_manager.archive import Archive
 from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE, open_profile
-from tests.steam_manager._accounts import NOW, add_profile
+from tests.steam_manager._accounts import GABEN, NOW, add_profile
 from tests.steam_manager.loader._archive import put, recorded
 
 if TYPE_CHECKING:
@@ -120,12 +120,14 @@ def test_status_counts_and_ages_each_kind(
         put(archive, Kind.STORE_ITEM, "620", "BR", "{}", at=NOW - timedelta(days=2))
         put(archive, Kind.STORE_ITEM, "570", "BR", "{}", at=NOW - timedelta(hours=1))
         put(archive, Kind.STORE_ITEM_LIGHT, "10", "BR", "{}", at=NOW - timedelta(days=30))
+        put(archive, Kind.LIBRARY_COLLECTIONS, str(GABEN), "", "{}", at=NOW - timedelta(days=9))
 
     assert run("status") == 0
 
     rows = [line.split() for line in capsys.readouterr().out.splitlines()]
     assert rows[0] == ["kind", "country", "archived", "newest", "stale"]
     assert rows[1:] == [
+        ["library_collections", "-", "1", "2026-11-19", "12:00", "UTC", "-"],
         ["store_item", "BR", "2", "2026-11-28", "11:00", "UTC", "1"],
         ["store_item_light", "BR", "1", "2026-10-29", "12:00", "UTC", "-"],
     ]

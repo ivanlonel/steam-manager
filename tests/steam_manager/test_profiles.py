@@ -135,7 +135,10 @@ def test_max_ages_default_and_override() -> None:
     assert json.loads(custom.model_dump_json())["max_ages"] == {"wishlist": "PT10M"}
 
 
-@pytest.mark.parametrize("ages", [{"store_item_light": "PT1H"}, {"wishlist": "-PT1H"}])
+@pytest.mark.parametrize(
+    "ages",
+    [{"store_item_light": "PT1H"}, {"library_collections": "PT1H"}, {"wishlist": "-PT1H"}],
+)
 def test_a_max_age_must_be_known_and_not_negative(ages: dict[str, str]) -> None:
     """A kind without a default age, or a negative age, is refused."""
     text = json.dumps({"steamid": STEAMID, "home_country": "BR", "max_ages": ages})

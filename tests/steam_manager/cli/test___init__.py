@@ -16,10 +16,12 @@ from steam_manager.db.engine import open_database
 from steam_manager.db.steam_schema import ensure_steam_schema
 from steam_manager.db.user_schema import upgrade_user_tables
 from steam_manager.profiles import ARCHIVE_FILE, DATABASE_FILE, SETTINGS_FILE
+from steam_manager.steam import library_collections
 from steam_manager.transport import Transport
 from tests._fakes import MemoryStore
-from tests.steam_manager._accounts import NO_STORE, add_profile
+from tests.steam_manager._accounts import GABEN, NO_STORE, add_profile
 from tests.steam_manager._locks import write_locked
+from tests.steam_manager._steam_folder import keep_file
 from tests.steam_manager.cli.conftest import Terminal
 
 if TYPE_CHECKING:
@@ -177,6 +179,22 @@ def test_main_exits_with_the_commands_code(
 
     assert run_main(monkeypatch, home, "profile", "list") == 0
     assert capsys.readouterr().err == ""
+
+
+def test_main_looks_for_the_steam_of_this_computer(
+    monkeypatch: pytest.MonkeyPatch,
+    home: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The installed program reads the collections of the Steam client that is here."""
+    add_profile(home)
+    keep_file(tmp_path / "steam", GABEN)
+    monkeypatch.setattr(library_collections, "steam_folders", lambda: [tmp_path / "steam"])
+
+    assert run_main(monkeypatch, home, "sync", "collections") == 0
+
+    assert "library_collections 1" in capsys.readouterr().out
 
 
 def test_main_names_a_settings_file_it_cant_read(

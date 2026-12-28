@@ -26,6 +26,7 @@ from steam_manager.augmented_steam import AUGMENTED_STEAM
 from steam_manager.db.schema.account import (
     AppliedTag,
     IgnoredApp,
+    LibraryCollectionApp,
     WishlistCategory,
     WishlistItem,
     WishlistItemCategory,
@@ -73,6 +74,7 @@ from tests.steam_manager._steam import (
     refused_by_itad,
     sold,
 )
+from tests.steam_manager._steam_folder import keep_file, one_collection
 from tests.steam_manager.loader._archive import put
 
 if TYPE_CHECKING:
@@ -268,11 +270,13 @@ def test_a_failed_home_batch_isnt_asked_of_the_fallbacks(profile: OpenProfile) -
 
 def test_steps_run_in_their_own_order(profile: OpenProfile) -> None:
     """Steps run in the sync's order, whatever order they are given in."""
-    steam = FakeSteam()
+    progress = Recorder()
+    steps = [Step.APP_INFO, Step.COLLECTIONS, Step.LICENSES, Step.FOLLOWED, Step.LOOKUPS]
 
-    run(profile, steam, steps=[Step.FOLLOWED, Step.LOOKUPS])
+    run(profile, FakeSteam(), steps=steps, access_token=TOKEN, progress=progress)
 
-    assert steam.methods() == ["GetStoreCategories", "GetTagList", "GetGamesFollowed"]
+    parts = [part for part in progress.totals if part != "loading"]
+    assert parts == ["lookups", "followed", "packages", "collections", "app info"]
 
 
 def test_the_augmented_step_starts_after_followed(tmp_path: Path) -> None:
@@ -1940,6 +1944,93 @@ def test_licenses_of_an_unexpected_shape_count_as_none(profile: OpenProfile) -> 
     report = run(profile, FakeSteam(), steps=[Step.LICENSES], access_token=TOKEN)
 
     assert (report.unlicensed, report.failed, report.stopped) == (True, [], [])
+
+
+def collected(profile: OpenProfile) -> set[tuple[str, int]]:
+    """
+    Read which apps each library collection has.
+
+    :param profile: The profile.
+    :return: The collections' names, each with one of its apps.
+    """
+    query = select(LibraryCollectionApp.collection, LibraryCollectionApp.appid)
+    with profile.engine.connect() as connection:
+        return {(each.collection, each.appid) for each in connection.execute(query)}
+
+
+def test_the_collections_are_read_without_a_request(profile: OpenProfile, tmp_path: Path) -> None:
+    """Every sync reads the client's file again, signed in or not, and asks no server anything."""
+    steam, progress, folder = FakeSteam(), Recorder(), tmp_path / "steam"
+    keep_file(folder, STEAMID)
+
+    report = run(
+        profile, steam, steps=[Step.COLLECTIONS], steam_folders=[folder], progress=progress
+    )
+
+    assert collected(profile) == {("Co-op", 550), ("Co-op", 620), ("Favorites", 620)}
+    assert (report.fetched, report.uncollected) == (Counter({"library_collections": 1}), False)
+    assert progress.events[:2] == ["begin collections: None", "end"]
+
+    keep_file(folder, STEAMID, one_collection("Together", 620))
+    run(profile, steam, steps=[Step.COLLECTIONS], steam_folders=[folder])
+
+    assert collected(profile) == {("Together", 620)}
+    assert (steam.asked, steam.servers.numbers) == ([], [])
+
+
+def test_a_file_cut_short_keeps_what_was_read(profile: OpenProfile, tmp_path: Path) -> None:
+    """A file read while Steam writes it costs nothing, and the next sync reads it whole."""
+    steam, progress, folder = FakeSteam(), Recorder(), tmp_path / "steam"
+    whole = keep_file(folder, STEAMID).read_text(encoding="utf-8")
+    run(profile, steam, steps=[Step.COLLECTIONS], steam_folders=[folder])
+    rows = collected(profile)
+    archived_before = profile.archive.get(STEAM, Kind.LIBRARY_COLLECTIONS, str(STEAMID))
+    keep_file(folder, STEAMID, whole[:100])
+
+    report = run(
+        profile, steam, steps=[Step.COLLECTIONS], steam_folders=[folder], progress=progress
+    )
+
+    assert report.failed == ["cloud-storage-namespace-1.json: answer: json_invalid"]
+    assert (report.stopped, report.uncollected) == ([], False)
+    assert progress.events == ["begin collections: None", "fail", "end"]
+    assert collected(profile) == rows != set()
+    archived_after = profile.archive.get(STEAM, Kind.LIBRARY_COLLECTIONS, str(STEAMID))
+    assert archived_after == archived_before
+
+    keep_file(folder, STEAMID, whole)
+    report = run(profile, steam, steps=[Step.COLLECTIONS], steam_folders=[folder])
+
+    assert (report.failed, report.fetched) == ([], Counter({"library_collections": 1}))
+
+
+def test_finding_no_collections_keeps_the_rows(profile: OpenProfile, tmp_path: Path) -> None:
+    """On a computer without the account's Steam, what a sync elsewhere read stays."""
+    keep_file(tmp_path / "steam", STEAMID)
+    run(profile, FakeSteam(), steps=[Step.COLLECTIONS], steam_folders=[tmp_path / "steam"])
+    rows = collected(profile)
+
+    report = run(profile, FakeSteam(), steps=[Step.COLLECTIONS], steam_folders=[tmp_path / "no"])
+
+    assert (report.uncollected, report.failed, report.fetched) == (True, [], Counter())
+    assert collected(profile) == rows != set()
+
+
+def test_being_in_a_collection_makes_no_account_app(tmp_path: Path) -> None:
+    """A collection can keep a game the account no longer has: it shows, and nobody is asked."""
+    auth = Auth()
+    steam = FakeSteam(auth=auth, wishlist=[620], followed=[])
+    keep_file(tmp_path / "steam", STEAMID, one_collection("Co-op", 99, 620))
+    steps = [Step.WISHLIST, Step.COLLECTIONS, Step.APP_INFO, Step.APPS]
+    with opened(tmp_path, ["BR"]) as profile:
+        run(profile, steam, steps=steps, steam_folders=[tmp_path / "steam"])
+        with profile.engine.connect() as connection:
+            query = "SELECT library_collections FROM v_games WHERE appid = 99"
+            shown = connection.exec_driver_sql(query).scalars().all()
+
+    assert shown == ['["Co-op"]']
+    assert auth.apps_asked == [[620]]
+    assert 99 not in steam.items_asked("BR")
 
 
 def test_the_signed_in_parts_count_their_requests(profile: OpenProfile) -> None:
