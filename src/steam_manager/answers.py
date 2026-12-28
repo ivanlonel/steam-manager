@@ -67,6 +67,8 @@ class Kind(StrEnum):
     """What one package of the account's licenses holds, its apps among it."""
     APP_INFO = "app_info"
     """What Steam tells its own client of one app."""
+    LIBRARY_COLLECTIONS = "library_collections"
+    """An account's library collections, as the Steam client on this computer keeps them."""
 
 
 @dataclass(frozen=True, slots=True)

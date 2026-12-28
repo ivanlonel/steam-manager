@@ -2008,6 +2008,8 @@ The builder's calls (2026-12-28):
     one, from 2^31 up, in the file.
   - An app that the database doesn't know gets a blank row in `app`, as anywhere, and so shows in `v_games`
     without a name until a sync finds one.
+  - Read and not stored: an entry's key, its date, its version and how Steam merges it; and, of a collection,
+    `removed` and `filterSpec`, which only a dynamic one uses.
   - Being in a collection doesn't make an app an **account app**: a collection can keep a game that the account
     no longer has. Once signed in, a sync knows those it has from the library.
 
@@ -2480,7 +2482,9 @@ The builder's calls, where the owner set no value:
     from the app's store page, never the page itself;
   - over the client protocol (milestone 5, part 2): `licenses`, keyed by SteamID, and
     `package_info`, keyed by packageid, each the JSON form of Steam's message
-    ([*Licenses and app info*](#licenses-and-app-info-milestone-5)).
+    ([*Licenses and app info*](#licenses-and-app-info-milestone-5));
+  - from the Steam client's file on the computer (milestone 6): `library_collections`, keyed by
+    SteamID ([*Library collections*](#library-collections-milestone-6)).
 - **Profiles:** a person's SteamID64 is 76561197960265728 plus a 32-bit account id. A vanity
   URL, or its bare name (letters, digits, `_` and `-`, not digits alone), resolves through
   `steamcommunity.com/id/<name>?xml=1`; a missing one answers 200 with an `<error>` element.
@@ -2790,6 +2794,9 @@ The builder's calls:
   that don't start with the number 1, that go under another package's number, or that have no
   `appids` or a text for a number. A text that isn't UTF-8 is kept, with its odd bytes as numbers
   (`\xe9`).
+
+- Milestone 6's second project adds `library_collection_app`
+  ([*Library collections*](#library-collections-milestone-6)).
 
 - Steam tables are never migrated: when their schema changes they are dropped and rebuilt from
   the archive. Tables holding the user's own data are migrated with Alembic, whose baseline

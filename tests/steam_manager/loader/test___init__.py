@@ -23,6 +23,7 @@ from steam_manager.db.schema.account import (
     AppliedTag,
     FollowedApp,
     IgnoredApp,
+    LibraryCollectionApp,
     WishlistCategory,
     WishlistItem,
     WishlistItemCategory,
@@ -1461,10 +1462,12 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
     put(archive, Kind.LICENSES, "1", "", '{"licenses": [{"package_id": "x"}]}')
     put(archive, Kind.PACKAGE_INFO, "5", "", "{}")
     put(archive, Kind.APP_INFO, "620", "", "{}")
+    put(archive, Kind.LIBRARY_COLLECTIONS, "1", "", '{"entries": [{}]}')
 
     report = load(archive, engine, countries=COUNTRIES)
 
-    assert {problem.kind for problem in report.malformed} == {
+    reasons = {problem.kind: problem.reason for problem in report.malformed}
+    assert reasons.keys() == {
         "listing",
         "current_players",
         "app_reviews",
@@ -1477,7 +1480,9 @@ def test_malformed_answers_of_every_kind_are_skipped(archive: Archive, engine: E
         "licenses",
         "package_info",
         "app_info",
+        "library_collections",
     }
+    assert reasons["library_collections"] == "entries.0: value_error"
     assert named(engine)[620] == ("Portal 2", "BR", 1)
     assert wishlisted(engine) == []
     estimate = totals(engine, 620)
@@ -1719,8 +1724,9 @@ ACCOUNT_TABLES: Final = (
     WishlistCategory,
     WishlistItemCategory,
     AppliedTag,
+    LibraryCollectionApp,
 )
-"""The tables only a signed-in account's answers fill."""
+"""The tables only what is the account's own fills: its signed-in answers, and Steam's client."""
 
 
 def put_items(archive: Archive, kind: Kind, name: str, field: str) -> None:
@@ -1738,7 +1744,7 @@ def put_items(archive: Archive, kind: Kind, name: str, field: str) -> None:
 
 def signed_in(archive: Archive) -> None:
     """
-    Archive every recorded answer of a signed-in account, and its wishlist.
+    Archive every recorded answer of a signed-in account, its wishlist and library collections.
 
     :param archive: The archive.
     """
@@ -1750,6 +1756,7 @@ def signed_in(archive: Archive) -> None:
         Kind.STORE_USERDATA,
         Kind.WISHLIST_CATEGORIES,
         Kind.GAMES_WITH_NOTES,
+        Kind.LIBRARY_COLLECTIONS,
     ):
         put(archive, kind, STEAMID, "", recorded(f"account/{kind}.json"))
     put_items(archive, Kind.WISHLIST_ITEM_CATEGORIES, "wishlist_sorted_filtered", "items")
@@ -1805,6 +1812,7 @@ def test_a_signed_in_account_loads_with_nothing_unknown(archive: Archive, engine
         "wishlist_category": 2,
         "wishlist_item_category": 3,
         "applied_tag": 2,
+        "library_collection_app": 3,
     }
 
 
@@ -1822,6 +1830,16 @@ def test_a_rebuild_gives_the_same_rows(archive: Archive, engine: Engine) -> None
 
 LATER: Final = AT + timedelta(hours=1)
 """When a newer answer arrived."""
+
+
+def collections(*values: Mapping[str, object]) -> str:
+    """
+    Write library collections as the archive keeps them.
+
+    :param values: What each one holds.
+    :return: The answer's text.
+    """
+    return json.dumps({"entries": [{"value": json.dumps(value)} for value in values]})
 
 
 @pytest.mark.parametrize(
@@ -1899,6 +1917,14 @@ LATER: Final = AT + timedelta(hours=1)
             [21, 1664],
             [],
         ),
+        (
+            Kind.LIBRARY_COLLECTIONS,
+            STEAMID,
+            collections({"id": "uc-AAAAAAAAAAAA", "name": "Together", "added": [620]}),
+            LibraryCollectionApp.collection,
+            ["Co-op", "Co-op", "Favorites"],
+            ["Together"],
+        ),
     ],
 )
 @pytest.mark.parametrize("malformed", [False, True], ids=["replaced", "malformed"])
@@ -1924,6 +1950,19 @@ def test_a_newer_answer_replaces_its_rows_and_a_malformed_one_keeps_them(
 
     assert sorted_values(engine, values) == (before if malformed else after)
     assert [problem.kind for problem in report.malformed] == ([str(kind)] if malformed else [])
+
+
+def test_a_collection_can_hold_any_id(archive: Archive, engine: Engine) -> None:
+    """An app nothing describes gets a blank row, and an id that is no app's gets none."""
+    added = [620, 620, 99, 0, -1, 2**31, 2**70]
+    body = collections({"id": "favorite", "name": "Favorites", "added": added})
+    put(archive, Kind.LIBRARY_COLLECTIONS, STEAMID, "", body)
+
+    report = load(archive, engine, countries=COUNTRIES)
+
+    assert sorted_values(engine, LibraryCollectionApp.appid) == [99, 620]
+    assert sorted_values(engine, App.appid) == [99, 620]
+    assert not report.malformed
 
 
 def test_an_app_leaving_the_library_loses_its_achievements(

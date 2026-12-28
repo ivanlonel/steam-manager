@@ -42,6 +42,7 @@ from steam_manager.db.schema.account import (
     AppliedTag,
     FollowedApp,
     IgnoredApp,
+    LibraryCollectionApp,
     WishlistCategory,
     WishlistItem,
     WishlistItemCategory,
@@ -89,7 +90,7 @@ from steam_manager.loader import (
     store_item,
     write,
 )
-from steam_manager.loader.account import followed, ignored, wishlist
+from steam_manager.loader.account import followed, ignored, library_collections, wishlist
 from steam_manager.loader.library import achievements, noted, notes, private
 from steam_manager.loader.lookups import genres, languages, store_categories, tags
 from steam_manager.loader.reviews import exact_totals, histogram, players, review_total
@@ -103,6 +104,7 @@ from steam_manager.steam.models.account import (
     GameNotesAnswer,
     GamesWithNotesAnswer,
     LastPlayedTimesAnswer,
+    LibraryCollectionsAnswer,
     OwnedGamesAnswer,
     PrivateAppsAnswer,
     StoreUserdataAnswer,
@@ -111,6 +113,7 @@ from steam_manager.steam.models.account import (
     WishlistMembership,
 )
 from steam_manager.steam.models.app_info import AppInfoAnswer
+from steam_manager.steam.models.base import invalid_fields
 from steam_manager.steam.models.licenses import LicensesAnswer, PackageInfo
 from steam_manager.steam.models.listing import ListingAnswer
 from steam_manager.steam.models.lookups import (
@@ -376,19 +379,6 @@ def _foreign_keys_off(connection: Connection) -> None:
         raise RuntimeError(message)
 
 
-def _reason(error: ValidationError) -> str:
-    """
-    Say where and how an answer failed validation, never with a value from it.
-
-    :param error: The validation error.
-    :return: Each failure's location and type, such as ``tags.0.tagid: int_parsing``.
-    """
-    return "; ".join(
-        f"{'.'.join(map(str, failure['loc'])) or 'answer'}: {failure['type']}"
-        for failure in error.errors(include_url=False, include_context=False, include_input=False)
-    )
-
-
 def _changed() -> Select[*tuple[Any, ...]]:
     """
     Select the stamps fetched since the database last reflected them.
@@ -499,6 +489,12 @@ class _Load:
         self._applied_tags()
         self._packages()
         self._replace_list(Kind.LICENSES, LicensesAnswer, licenses.licenses, License)
+        self._replace_list(
+            Kind.LIBRARY_COLLECTIONS,
+            LibraryCollectionsAnswer,
+            library_collections,
+            LibraryCollectionApp,
+        )
         self._app_info()
         self._achievements()
         self._notes()
@@ -595,7 +591,7 @@ class _Load:
             return model.model_validate_json(answer.body)
         except ValidationError as error:
             if new:
-                self._malformed(stamp, _reason(error))
+                self._malformed(stamp, invalid_fields(error))
             return None
 
     def _turn[M: BaseModel](
@@ -619,7 +615,7 @@ class _Load:
             self._malformed(stamp, str(error))
             return None
         except ValidationError as error:  # of what the answer carries packed
-            self._malformed(stamp, _reason(error))
+            self._malformed(stamp, invalid_fields(error))
             return None
         self._report.add(findings)
         return new

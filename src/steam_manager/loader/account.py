@@ -7,12 +7,17 @@ from steam_manager.db.schema.account import (
     AppliedTag,
     FollowedApp,
     IgnoredApp,
+    LibraryCollectionApp,
     WishlistCategory,
     WishlistItem,
     WishlistItemCategory,
 )
 from steam_manager.loader.rows import iso
-from steam_manager.steam.models.account import StoreUserdataAnswer
+from steam_manager.steam.models.account import (
+    LibraryCollection,
+    LibraryCollectionEntry,
+    StoreUserdataAnswer,
+)
 from steam_manager.steam.writes import IgnoreReason, TagVote
 
 if TYPE_CHECKING:
@@ -22,12 +27,21 @@ if TYPE_CHECKING:
     from steam_manager.steam.models.account import (
         AppliedTagsAnswer,
         FollowedAppsAnswer,
+        LibraryCollectionsAnswer,
         WishlistAnswer,
         WishlistCategoriesAnswer,
         WishlistMembership,
     )
 
-__all__ = ["IGNORED_REASONS", "applied", "categories", "followed", "ignored", "wishlist"]
+__all__ = [
+    "IGNORED_REASONS",
+    "applied",
+    "categories",
+    "followed",
+    "ignored",
+    "library_collections",
+    "wishlist",
+]
 
 IGNORED_REASONS: Final = {int(reason): reason.label for reason in IgnoreReason}
 """What an ignored app's reason means, as Augmented Steam documents it; others keep a number."""
@@ -156,3 +170,34 @@ def categories(
     for key, item_count in counts.items():
         if item_count is not None:
             findings.same("wishlist_categories.item_count", item_count, found[key])
+
+
+def library_collections(answer: LibraryCollectionsAnswer, rows: Rows, findings: Findings) -> None:
+    """
+    Turn the library collections into a row per app of each.
+
+    A dynamic one gives none: the client works its apps out, and the answer holds only those the
+    user put in by hand, which would pass for all of it.
+
+    :param answer: The entries of the collections, deleted ones among them.
+    :param rows: Where the rows go.
+    :param findings: Where fields nothing declares are counted: the declared ones either make the
+        rows, or say why there are none and how Steam merges two computers' changes.
+    """
+    path = "library_collections.entries[]"
+    findings.rest(answer, "library_collections", {"entries"})
+    for entry in answer.entries:
+        findings.rest(entry, path, LibraryCollectionEntry.model_fields.keys())
+        found = entry.value
+        findings.rest(found, f"{path}.value", LibraryCollection.model_fields.keys())
+        if found is None or found.filterSpec is not None:
+            continue
+        for appid in found.added:
+            # Steam can leave the id of a non-Steam game here, from 2**31 up.
+            if 0 < appid < 2**31:
+                rows.add(
+                    LibraryCollectionApp,
+                    appid=appid,
+                    collectionid=found.id,
+                    collection=found.name,
+                )

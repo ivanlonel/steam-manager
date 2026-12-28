@@ -1,8 +1,9 @@
 """Tests for the payload model base and the report of fields nothing declares."""
 
-from pydantic import Field, RootModel
+import pytest
+from pydantic import Field, RootModel, ValidationError
 
-from steam_manager.steam.models.base import SteamModel, unknown_fields
+from steam_manager.steam.models.base import SteamModel, invalid_fields, unknown_fields
 
 
 class Inner(SteamModel):
@@ -74,3 +75,21 @@ def test_int64_strings_become_ints() -> None:
     payload = Outer.model_validate({"name": "x", "items": [{"price": "1999"}]})
 
     assert payload.items[0].price == 1999
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        (
+            '{"items": [{"price": "secret-1"}, 5]}',
+            "items.0.price: int_parsing; items.1: model_type",
+        ),
+        ('{"name": "secret-2"', "answer: json_invalid"),
+    ],
+)
+def test_invalid_fields_tells_the_place_and_the_type(payload: str, expected: str) -> None:
+    """A refused answer is told by where it failed and how, never by a value it holds."""
+    with pytest.raises(ValidationError) as refusal:
+        Outer.model_validate_json(payload)
+
+    assert invalid_fields(refusal.value) == expected
