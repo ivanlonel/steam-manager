@@ -11,8 +11,9 @@ interview with the owner on 2026-12-18 set their parts below, which are done. Th
 milestone 5 came before their last part (the owner, 2026-12-23), and its live check is done; v0.5.0
 is the release of both. The rest of milestone 5, licenses and app info, began with its interview with
 the owner on 2026-12-26, which set its parts below; it is done, and v0.6.0 is its release. Milestone 6
-is several projects, each with its own interview: the bundle advisor comes first, and its interview
-with the owner on 2026-12-27 set its parts below.
+is several projects, each with its own interview. The bundle advisor came first, and its interview with
+the owner on 2026-12-27 set its parts below; it is done, and v0.7.0 is its release. The Steam client's
+data on the computer comes next, and begins with its own interview.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
