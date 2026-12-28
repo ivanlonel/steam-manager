@@ -582,9 +582,9 @@ An account that has a profile already is refused, saying where it is.
   too** is its `--force`.
 
 While it runs, each part shows a bar and its count, as the command's do; a bar whose total isn't
-known yet moves without filling. Once it ends, the page shows what the command prints: the summary,
-then its errors and warnings, and, when one of them made it end with code 1, a link to the
-profile's page, where the sign-in, keys and settings are ([A profile's page](#a-profiles-page)).
+known yet moves without filling, and shows no count before it has one. Once it ends, the page shows
+what the command prints: the summary, then its errors and warnings, and, when one of them made it end
+with code 1, a link to the profile's page, where the sign-in, keys and settings are ([A profile's page](#a-profiles-page)).
 The sync renews the profile's sign-in and reads its keys as the command does; signing in is on the
 profile's page ([Signing in](#signing-in)).
 

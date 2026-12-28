@@ -55,6 +55,20 @@ def test_a_bar_shows_its_count() -> None:
     assert "2/2" in screen.getvalue()
 
 
+def test_a_bar_with_nothing_to_count_shows_no_count() -> None:
+    """A part that reads a copy counts nothing, and a 0 would pass for what it found there."""
+    screen = io.StringIO()
+    progress = RichProgress(Console(file=screen, force_terminal=True, width=100))
+
+    progress.begin("reading the copy", None).end()
+    uncounted = screen.getvalue()
+    progress.begin("wishlist", 0).end()
+
+    assert "reading the copy" in uncounted
+    assert "0/" not in uncounted
+    assert "0/0" in screen.getvalue()
+
+
 def test_overlapping_bars_keep_their_own_counts() -> None:
     """Two parts open at once each count on their own bar, and both are left on screen."""
     screen = io.StringIO()

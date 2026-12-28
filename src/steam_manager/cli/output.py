@@ -12,10 +12,13 @@ from rich.progress import (
     TimeRemainingColumn,
 )
 from rich.progress import Progress as Bars
+from rich.text import Text
 
 from steam_manager.sync import Part, Progress
 
 if TYPE_CHECKING:
+    from rich.progress import Task
+
     from steam_manager.actions.context import Context
 
 __all__ = ["PlainProgress", "RichProgress", "progress_for", "stderr_progress"]
@@ -36,6 +39,20 @@ def _described(part: str) -> str:
     :return: Its description.
     """
     return {"loading": _LOADING, "opening": _OPENING}.get(part, part)
+
+
+class _Count(MofNCompleteColumn):
+    """A bar's count, left out while a part without a total has counted nothing."""
+
+    @override
+    def render(self, task: Task) -> Text:
+        """
+        Draw the count.
+
+        :param task: The bar's task.
+        :return: The count, or nothing: a 0 would pass for what the part found.
+        """
+        return super().render(task) if task.fields["sized"] or task.completed else Text()
 
 
 class _Bar(Part):
@@ -59,7 +76,7 @@ class _Bar(Part):
 
         :param total: The total.
         """
-        self._bars.update(self._task, total=total)
+        self._bars.update(self._task, total=total, sized=True)
 
     @override
     def advance(self, done: int) -> None:
@@ -112,7 +129,7 @@ class RichProgress(Progress):
             SpinnerColumn(),
             TextColumn("{task.description}"),
             BarColumn(),
-            MofNCompleteColumn(),
+            _Count(),
             remaining,
             console=console,
         )
@@ -126,7 +143,7 @@ class RichProgress(Progress):
         :param total: How much it has to do, or ``None``.
         :return: The bar.
         """
-        task = self._bars.add_task(_described(part), total=total)
+        task = self._bars.add_task(_described(part), total=total, sized=total is not None)
         self._bars.start()
         return _Bar(self._bars, task)
 
