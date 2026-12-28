@@ -1264,7 +1264,8 @@ The builder's calls (2026-12-18):
   characters, and the column names are in row 1, frozen.
 - The export record is user tables: by copy, when its last export began, which `cloud list` shows,
   and every status and list it sent; and by copy and appid, the status and the lists sent. Renaming a
-  copy keeps it, and removing one drops it.
+  copy keeps it, and removing one drops it. A new copy drops one left under its name, as by a copy
+  taken out of `settings.json` by hand.
 - Windows keeps at most 2,560 bytes in an entry of its credential store, 1,280 characters as keyring
   writes them (UTF-16), and keyring doesn't split a longer secret, so the service account's key file,
   about 2,400 characters, is kept in two entries of the profile.
@@ -1473,9 +1474,9 @@ The builder's calls for part 4 (2026-12-23):
   `{"message": …}`, what the command prints, or 400 with what it says of an error, advice included.
   One change of a profile's copies goes on at a time, and none while its export, import or preview
   runs. Any other answers 409, `the list of cloud copies of <steamid> is changing: try again in a moment`
-  or `an export or an import is running for <steamid>: wait for it to end, or stop it`, and so does a
-  rename or a removal while another program writes the profile. Adding a copy waits for its platform,
-  and sends a failed request once more.
+  or `an export or an import is running for <steamid>: wait for it to end, or stop it`, and so does
+  adding, renaming or removing a copy while another program writes the profile. Adding one waits for
+  its platform, and sends a failed request once more.
 - An export, an import and the preview of each are runs, as a sync is. `POST …/cloud/export` and
   `import` take the copy's name and start its preview, whose summary is `Export to <copy>:` or
   `Import from <copy>:` and the command's lines. `GET …/cloud/progress` and `POST …/cloud/stop`
