@@ -128,7 +128,7 @@ def _rows(
     ]
     best = {appid: key for package, key, appid in reversed(paged) if package}
     apps = {*wished, *owned, *extras, *(appid for *_, appid in (*held, *paged))}
-    marks = (Kind.WISHLIST, Kind.OWNED_GAMES, Kind.LICENSES)
+    marks = (Kind.WISHLIST, Kind.OWNED_GAMES, Kind.PACKAGE_INFO)
     return {
         "app": [
             {
@@ -349,9 +349,11 @@ def test_without_itads_prices_there_is_no_unit(tmp_path: Path) -> None:
     assert (choices.unit, choices.mismatched, choices.shops) == (None, False, ())
 
 
-@pytest.mark.parametrize("missing", [(), (Kind.OWNED_GAMES,), (Kind.OWNED_GAMES, Kind.LICENSES)])
+@pytest.mark.parametrize(
+    "missing", [(), (Kind.OWNED_GAMES,), (Kind.OWNED_GAMES, Kind.PACKAGE_INFO)]
+)
 def test_the_page_knows_what_no_sync_fetched(tmp_path: Path, missing: tuple[Kind, ...]) -> None:
-    """Without the library or the licenses, what only they would tell counts as new."""
+    """Without the library, or what the licenses' packages hold, what they tell counts as new."""
     rows = _rows(PORTAL_BUNDLE)
     rows["loaded_answer"] = [row for row in rows["loaded_answer"] if row["kind"] not in missing]
 
@@ -1110,6 +1112,29 @@ def _entries(*games: int) -> Sample:
             for appid in games
         ]
     }
+
+
+@pytest.mark.parametrize(
+    ("asked", "change", "unasked"),
+    [
+        pytest.param((), {}, 2, id="none"),
+        pytest.param((620,), {}, 1, id="one"),
+        pytest.param((400, 620), {"country": "US"}, 2, id="abroad alone"),
+        pytest.param((400, 620), {"kind": str(Kind.STORE_ITEM_LIGHT)}, 2, id="in short alone"),
+        pytest.param((400, 620), {"describes": 0}, 0, id="though the store knows neither"),
+        pytest.param((400, 620), {"source": "kaggle"}, 0, id="by the imported catalog"),
+    ],
+)
+def test_the_apps_the_home_store_was_never_asked_about_are_counted(
+    tmp_path: Path, asked: tuple[int, ...], change: dict[str, object], unasked: int
+) -> None:
+    """Bundles of theirs can be missing; what the account has costs it nothing either way."""
+    marks: Sample = {
+        "loaded_answer": [{**row, **change} for row in _entries(*asked)["loaded_answer"]]
+    }
+    rows = _rows(PORTAL_BUNDLE, wished=(70, 400, 620), owned=(70,))
+
+    assert _found(tmp_path, _together(rows, marks)).unasked == unasked
 
 
 def test_missing_dlc_is_that_of_the_games_cared_about(tmp_path: Path) -> None:

@@ -1759,7 +1759,8 @@ The builder's calls (2026-12-27):
   the Chart page's is, so its address holds every choice, and a bookmark keeps them. It needs no
   script: a heading is a link that sorts by its column, the one that sorts has `aria-sort`, and
   what is long opens from a `<details>`. It is sent with `Cache-Control: no-store`, as a sync
-  changes what it shows.
+  changes what it shows; `forms.js` loads it again when the browser brings it from memory, and the
+  form has `autocomplete="off"`, as Back would show what was chosen last over an older table.
 - **Its address** takes `apps` (`wishlist`, the first; `category:<categoryid>`; or `list:<name>`);
   `shop`, a shop's name, once for each one ticked, or `any`; `pay` and `dlc`, the two amounts, in
   the currency's units; `name`; `beaten`; and `sort`, a column, with `-` before it for the largest
