@@ -18,6 +18,7 @@ from steam_manager.browse.bundles import (
     Choices,
     Found,
     LeftOut,
+    Past,
     Separately,
     bundle_ask,
     discounted,
@@ -195,7 +196,12 @@ def _choices(folder: Path, sample: Sample) -> Choices:
 
 
 def _deals(
-    appid: int, prices: Sequence[tuple[str, str | None, int]], *, country: str = "BR"
+    appid: int,
+    prices: Sequence[tuple[str, str | None, int]] = (),
+    *,
+    country: str = "BR",
+    fetched_at: str = FETCHED,
+    before: Mapping[str, object] | None = None,
 ) -> Sample:
     """
     Give an app's prices at IsThereAnyDeal's shops.
@@ -203,10 +209,24 @@ def _deals(
     :param appid: The app.
     :param prices: Each shop, the DRMs of its copy, as a JSON array, and its price without a cut.
     :param country: The country they were asked for.
+    :param fetched_at: When.
+    :param before: The other columns of its row, such as its historical low.
     :return: The rows.
     """
     return {
-        "itad_app": [{"appid": appid, "country": country, "itad_game_id": f"game-{appid}"}],
+        "loaded_answer": [
+            {
+                "source": "itad",
+                "kind": str(Kind.ITAD_APP),
+                "key": str(appid),
+                "country": country,
+                "fetched_at": fetched_at,
+                "describes": 0,
+            }
+        ],
+        "itad_app": [
+            {"appid": appid, "country": country, "itad_game_id": f"game-{appid}", **(before or {})}
+        ],
         "itad_shop_price": [
             {
                 "appid": appid,
@@ -419,17 +439,20 @@ ASK: Final = BundleAsk()
 """The whole wishlist, at Steam alone, without a limit."""
 
 
-def _found(folder: Path, sample: Sample, ask: BundleAsk = ASK) -> Found:
+def _found(
+    folder: Path, sample: Sample, ask: BundleAsk = ASK, choices: Choices = CHOICES
+) -> Found:
     """
     Look for bundles over some rows.
 
     :param folder: Where the database goes.
     :param sample: The rows.
     :param ask: The search.
+    :param choices: What the page offers.
     :return: What it finds at home in Brazil, at :data:`NOW`.
     """
     with _opened(folder, sample) as connection:
-        return find_bundles(connection, ask, home_country="BR", now=NOW)
+        return find_bundles(connection, ask, choices, home_country="BR", now=NOW)
 
 
 def _only(found: Found) -> Bundle:
@@ -811,10 +834,242 @@ def test_a_wishlist_never_fetched_is_refused(tmp_path: Path) -> None:
         with pytest.raises(
             UserDataError, match=r"^no sync has fetched the wishlist yet$"
         ) as asked:
-            find_bundles(connection, ASK, home_country="BR", now=NOW)
+            find_bundles(connection, ASK, CHOICES, home_country="BR", now=NOW)
         found = find_bundles(
-            connection, replace(ASK, apps="list:Co-op"), home_country="BR", now=NOW
+            connection, replace(ASK, apps="list:Co-op"), CHOICES, home_country="BR", now=NOW
         )
 
     assert asked.value.advice == "run steam-manager sync wishlist"
     assert _only(found).pay == 5098
+
+
+STEAM_KEY: Final = '["Steam"]'
+"""The DRMs of a copy that activates on Steam."""
+
+
+@pytest.mark.parametrize(
+    ("ticked", "separately"),
+    [
+        ((), Separately(3399)),
+        (("Fanatical",), Separately(2750, "Fanatical", "https://itad.link/1")),
+        (("GreenManGaming",), Separately(3399)),
+        (("Fanatical", "GreenManGaming"), Separately(2750, "Fanatical", "https://itad.link/1")),
+        (("Fanatical", "Gamesplanet"), Separately(2750, "Fanatical", "https://itad.link/1")),
+    ],
+)
+def test_a_ticked_shops_cheaper_copy_counts(
+    tmp_path: Path, ticked: tuple[str, ...], separately: Separately
+) -> None:
+    """Only a copy for Steam counts, as a bundle's do; a tie goes to Steam, or the first listed."""
+    deals = _deals(
+        620,
+        [
+            ("Steam", None, 3399),
+            ("Fanatical", STEAM_KEY, 2750),
+            ("Fanatical", STEAM_KEY, 2800),
+            ("GreenManGaming", STEAM_KEY, 3399),
+            ("Fanatical", '["GOG"]', 100),
+            ("GreenManGaming", None, 100),
+            ("Gamesplanet", STEAM_KEY, 2750),
+        ],
+    )
+    ask = replace(ASK, shops=frozenset(ticked))
+
+    bundle = _only(_found(tmp_path, _together(_rows(PORTAL_BUNDLE), deals), ask))
+
+    assert [app.separately for app in bundle.wanted] == [Separately(3399), separately]
+    assert bundle.separately == 3399 + separately.price
+
+
+@pytest.mark.parametrize(
+    ("copies", "separately", "ways"),
+    [
+        ((1500, 1500), 2000, {Separately(2000, package="Portal Complete")}),
+        ((900, 900), 1800, {Separately(900, "Fanatical", "https://itad.link/0")}),
+        ((900,), 2000, {Separately(2000, package="Portal Complete")}),
+    ],
+)
+def test_a_package_that_serves_two_is_compared_with_two_copies(
+    tmp_path: Path, copies: tuple[int, ...], separately: int, ways: set[Separately]
+) -> None:
+    """Ticking a shop never makes the apps dearer: one package can cost less than two copies."""
+    both = Sold(9, (400, 620), 2000, offer={"name": "Portal Complete"})
+    bundle = replace(BUNDLE, price=1700, priced={"bundle_discount_pct": 75})
+    deals = [
+        _deals(appid, [("Fanatical", STEAM_KEY, price)])
+        for appid, price in zip((400, 620), copies, strict=False)
+    ]
+    rows = _together(_rows([PORTAL, PORTAL_2, both, bundle]), *deals)
+
+    found = _only(_found(tmp_path, rows, replace(ASK, shops=frozenset({"Fanatical"}))))
+
+    assert (found.separately, {app.separately for app in found.wanted}) == (separately, ways)
+
+
+@pytest.mark.parametrize(
+    ("alone", "copies", "separately", "ways"),
+    [
+        pytest.param((3399, 1500), {}, 2000, [None, None], id="for less"),
+        pytest.param((2000, 3399), {}, 2000, [None, None], id="for as much as one alone"),
+        pytest.param((3399, 1500), {400: 1900}, 2000, [None, None], id="than with a dear copy"),
+        pytest.param((3399, 1500), {400: 400}, 1900, [400, 1500], id="but not than with a cheap"),
+        pytest.param((3399, 1500), {620: 100}, 2000, [None, None], id="with a copy in vain"),
+        pytest.param((3399, 1500), {400: 400, 620: 100}, 500, [400, 100], id="but not than two"),
+    ],
+)
+def test_a_package_bought_for_one_app_brings_the_others_it_holds(
+    tmp_path: Path,
+    alone: tuple[int, int],
+    copies: dict[int, int],
+    separately: int,
+    ways: list[int | None],
+) -> None:
+    """An app that costs less alone isn't bought again beside the package another one needs."""
+    sold = [
+        replace(PORTAL, price=alone[0]),
+        replace(PORTAL_2, price=alone[1]),
+        Sold(9999, (400, 620), 2000, offer={"name": "Portal Complete"}),
+        replace(
+            BUNDLE,
+            price=sum(discounted(price, 92, 1) for price in alone),
+            priced={"bundle_discount_pct": 92},
+        ),
+    ]
+    deals = [_deals(appid, [("Fanatical", STEAM_KEY, price)]) for appid, price in copies.items()]
+    ask = replace(ASK, shops=frozenset({"Fanatical"}))
+
+    found = _only(_found(tmp_path, _together(_rows(sold), *deals), ask))
+
+    assert found.separately == separately
+    assert [
+        None if app.separately.package == "Portal Complete" else app.separately.price
+        for app in found.wanted
+    ] == ways
+
+
+def test_a_package_bought_for_the_rest_anyway_is_no_saving(tmp_path: Path) -> None:
+    """One app of it comes with a dearer package too, which a copy of its other app replaces."""
+    sold = [
+        Sold(1, (70,), 3399),
+        PORTAL,
+        PORTAL_2,
+        Sold(9998, (70, 620), 1500),
+        Sold(9999, (400, 620), 2000),
+        replace(BUNDLE, apps=(70, 400, 620), price=3 * 272, priced={"bundle_discount_pct": 92}),
+    ]
+    deals = _deals(400, [("Fanatical", STEAM_KEY, 600)])
+    rows = _together(_rows(sold, wished=(70, 400, 620)), deals)
+
+    found = _only(_found(tmp_path, rows, replace(ASK, shops=frozenset({"Fanatical"}))))
+
+    assert found.separately == 600 + 1500
+
+
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "http://itad.link/1", ""])
+def test_only_a_secure_link_is_kept(tmp_path: Path, url: str) -> None:
+    """IsThereAnyDeal's link goes on a page: anything but https is left out, not the price."""
+    deals = _deals(620, [("Fanatical", STEAM_KEY, 2750)])
+    prices: Sample = {"itad_shop_price": [{**deals["itad_shop_price"][0], "url": url}]}
+    rows = _together(_rows(PORTAL_BUNDLE), {**deals, **prices})
+
+    bundle = _only(_found(tmp_path, rows, replace(ASK, shops=frozenset({"Fanatical"}))))
+
+    assert bundle.wanted[1].separately == Separately(2750, "Fanatical")
+
+
+LOW: Final[Mapping[str, object]] = {
+    "itad_low_price_amount_int": 369,
+    "itad_low_at": "2019-06-25T19:04:12+02:00",
+    "itad_low_1y_amount_int": 739,
+}
+"""What *Portal 2* cost before, in IsThereAnyDeal's columns."""
+
+
+@pytest.mark.parametrize(
+    ("deals", "unit", "past"),
+    [
+        pytest.param(_deals(620, before=LOW), 1, Past(369, "2019-06", 739), id="known"),
+        pytest.param(
+            _deals(620, before={**LOW, "itad_low_1y_amount_int": None}),
+            1,
+            Past(369, "2019-06", None),
+            id="not sold in a year",
+        ),
+        pytest.param(_deals(620), 1, None, id="without a low"),
+        pytest.param(
+            _deals(620, before={**LOW, "itad_low_at": None}), 1, None, id="without the low's date"
+        ),
+        pytest.param(_deals(400, before=LOW), 1, None, id="another app's"),
+        pytest.param(_deals(620, country="US", before=LOW), 1, None, id="asked abroad"),
+        pytest.param(_deals(620, before=LOW), None, None, id="without a unit"),
+    ],
+)
+def test_past_prices_stand_beside_an_app_sold_alone(
+    tmp_path: Path, deals: Sample, unit: int | None, past: Past | None
+) -> None:
+    """They are IsThereAnyDeal's, of a single copy at any shop, whichever are ticked."""
+    found = _found(
+        tmp_path, _together(_rows(PORTAL_BUNDLE), deals), choices=replace(CHOICES, unit=unit)
+    )
+
+    assert _only(found).wanted[1].past == past
+
+
+def test_an_app_sold_only_with_others_has_no_past_price(tmp_path: Path) -> None:
+    """The price beside it is the package's, which a single copy's isn't to be compared with."""
+    bundle = Sold(5, (280, 360), 3059, kind="bundle", priced={"bundle_discount_pct": 10})
+    rows = _together(_rows([PACK, bundle], wished=(280, 360)), _deals(280, before=LOW))
+
+    assert [app.past for app in _only(_found(tmp_path, rows)).wanted] == [None, None]
+
+
+def test_itads_whole_units_become_hundredths(tmp_path: Path) -> None:
+    """In yen, IsThereAnyDeal's 700 is Steam's 70000, and so are its past prices."""
+    yen = [Sold(1, (400,), 198000), Sold(2, (620,), 99800), replace(BUNDLE, price=223300)]
+    deals = _deals(620, [("Fanatical", STEAM_KEY, 900)], before=LOW)
+    ask = replace(ASK, shops=frozenset({"Fanatical"}))
+
+    found = _found(tmp_path, _together(_rows(yen), deals), ask, replace(CHOICES, unit=100))
+
+    portal_2 = _only(found).wanted[1]
+    assert portal_2.separately == Separately(90000, "Fanatical", "https://itad.link/0")
+    assert portal_2.past == Past(36900, "2019-06", 73900)
+
+
+def test_the_days_of_the_prices_shown_are_told(tmp_path: Path) -> None:
+    """The oldest and the newest of each source, of the bundles shown alone."""
+    sold = [
+        replace(PORTAL, priced={"fetched_at": "2026-12-25T00:00:00+00:00"}),
+        PORTAL_2,
+        replace(COMPLETE, priced={"fetched_at": "2026-12-20T23:59:59+00:00"}),
+        replace(BUNDLE, priced={**BUNDLE.priced, "fetched_at": "2026-12-26T00:00:00+00:00"}),
+        Sold(1, (70,), 100, priced={"fetched_at": "2026-12-01T00:00:00+00:00"}),
+        Sold(2, (70,), 100, "bundle", priced={"fetched_at": "2026-12-02T00:00:00+00:00"}),
+    ]
+    deals = [
+        _deals(appid, fetched_at=f"2026-12-{day}T10:00:00+00:00", before=LOW)
+        for appid, day in ((400, 25), (620, 22), (70, 11))
+    ]
+    entry: Sample = {
+        "loaded_answer": [
+            {
+                **_deals(620, fetched_at="2026-12-03T10:00:00+00:00")["loaded_answer"][0],
+                "source": "steam",
+                "kind": str(Kind.STORE_ITEM),
+            }
+        ]
+    }
+    rows = _together(_rows(sold, wished=(70, 400, 620)), *deals, entry)
+
+    found = _found(tmp_path, rows)
+
+    assert [bundle.bundleid for bundle in found.bundles] == [234]
+    assert found.steam_days == ("2026-12-20", "2026-12-27")
+    assert found.itad_days == ("2026-12-22", "2026-12-25")
+
+
+def test_without_a_bundle_no_day_is_told(tmp_path: Path) -> None:
+    """There is no price to date."""
+    found = _found(tmp_path, _together(_rows([PORTAL, PORTAL_2]), _deals(620, before=LOW)))
+
+    assert (found.steam_days, found.itad_days) == (None, None)

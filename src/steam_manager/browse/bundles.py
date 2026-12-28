@@ -13,7 +13,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, NamedTuple
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import Text, and_, cast, func, select
 from sqlalchemy.sql.functions import coalesce
 
 from steam_manager.answers import Kind
@@ -49,6 +49,7 @@ __all__ = [
     "Choices",
     "Found",
     "LeftOut",
+    "Past",
     "Separately",
     "WantedApp",
     "bundle_ask",
@@ -229,6 +230,15 @@ def _itad_unit(connection: Connection, home_country: str) -> tuple[int | None, b
     return None, found is not None
 
 
+def _for_steam() -> ColumnElement[bool]:
+    """
+    Keep the copies that are known to activate on Steam, as a bundle's apps do.
+
+    :return: The condition, on a shop's price.
+    """
+    return func.instr(ItadShopPrice.drm, '"Steam"') > 0
+
+
 def read_choices(connection: Connection, home_country: str) -> Choices:
     """
     Read what the page offers.
@@ -245,7 +255,7 @@ def read_choices(connection: Connection, home_country: str) -> Choices:
         .where(
             ItadApp.country == home_country,
             ItadShopPrice.shop != "Steam",
-            func.instr(ItadShopPrice.drm, '"Steam"') > 0,
+            _for_steam(),
         )
         .order_by(ItadShopPrice.shop)
     )
@@ -355,8 +365,24 @@ class Separately:
 
     price: int
     """What it costs."""
+    shop: str = "Steam"
+    """Where."""
+    url: str | None = None
+    """Another shop's page of it, through IsThereAnyDeal."""
     package: str | None = None
     """The name of the Steam package, when it brings more than the app."""
+
+
+@dataclass(frozen=True, slots=True)
+class Past:
+    """What a copy of an app cost before, at any shop."""
+
+    low: int
+    """Its historical low."""
+    month: str
+    """The month of it, as ``YYYY-MM``."""
+    year: int | None
+    """The lowest price of the last year."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -367,6 +393,8 @@ class WantedApp:
     """What it costs in the bundle, less the discount."""
     separately: Separately
     """What it costs without it."""
+    past: Past | None = None
+    """What it cost before; ``None`` when it isn't known, or the app is sold only with others."""
 
 
 # One field per column of the page.
@@ -390,6 +418,8 @@ class Bundle:  # pylint: disable=too-many-instance-attributes
     """How many of its apps the account has."""
     ends: str | None
     """The day in UTC when the first of its discounts ends, as ``YYYY-MM-DD``."""
+    fetched: tuple[str, str]
+    """When the oldest and the newest of Steam's prices here were fetched, in UTC."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -404,6 +434,10 @@ class Found:
     """How many can't be judged, for each reason that applies to one."""
     whole: bool
     """Whether the currency has no use for decimals: Steam rounds to a whole unit or more."""
+    steam_days: tuple[str, str] | None
+    """The days of the oldest and the newest of Steam's prices shown, as ``YYYY-MM-DD``."""
+    itad_days: tuple[str, str] | None
+    """And of IsThereAnyDeal's."""
 
 
 class _Offer(NamedTuple):
@@ -560,6 +594,18 @@ def _sold(connection: Connection, kind: str, home_country: str) -> dict[int, _Of
     return offers
 
 
+def _at_steam(package: _Offer, appid: int) -> Separately:
+    """
+    Buy an app at Steam.
+
+    :param package: The package that holds it.
+    :param appid: The app.
+    :return: Its price, and its name when it brings more than the app.
+    """
+    name = package.name or f"package {package.id}"
+    return Separately(package.price, package=name if package.apps - {appid} else None)
+
+
 class _Market:
     """What the home store sells: its bundles, their apps, and the packages that hold each app."""
 
@@ -650,6 +696,82 @@ class _Market:
         return parts, unpriced
 
 
+class _Itad(NamedTuple):
+    """What IsThereAnyDeal says of the apps at home, in Steam's hundredths."""
+
+    copies: dict[int, Separately]
+    """Each app's cheapest copy for Steam at the shops ticked."""
+    past: dict[int, Past]
+    """What each app cost before."""
+    fetched: dict[int, str]
+    """When each app's prices were fetched, in UTC."""
+
+
+def _read_itad(
+    connection: Connection, shops: Collection[str], unit: int | None, home_country: str
+) -> _Itad:
+    """
+    Read what IsThereAnyDeal says of the apps at home.
+
+    :param connection: The profile database.
+    :param shops: The shops ticked.
+    :param unit: How many hundredths one of its units is, or ``None`` to do without its prices.
+    :param home_country: The profile's home country.
+    :return: It: nothing without a unit.
+    """
+    itad = _Itad({}, {}, {})
+    if unit is None:
+        return itad
+    copies = (
+        select(
+            ItadShopPrice.appid,
+            ItadShopPrice.price_amount_int,
+            ItadShopPrice.shop,
+            ItadShopPrice.url,
+        )
+        .join(ItadApp, ItadApp.appid == ItadShopPrice.appid)
+        .where(ItadApp.country == home_country, ItadShopPrice.shop.in_(shops), _for_steam())
+        # The dearest first, so that the last one kept is an app's cheapest.
+        .order_by(ItadShopPrice.price_amount_int.desc(), ItadShopPrice.position.desc())
+    )
+    for appid, price, shop, url in connection.execute(copies):
+        itad.copies[appid] = Separately(
+            price * unit, shop, url if url.startswith("https://") else None
+        )
+    known = (
+        select(
+            ItadApp.appid,
+            ItadApp.itad_low_price_amount_int,
+            ItadApp.itad_low_at,
+            ItadApp.itad_low_1y_amount_int,
+            LoadedAnswer.fetched_at,
+        )
+        .join(LoadedAnswer, LoadedAnswer.key == cast(ItadApp.appid, Text))
+        .where(
+            ItadApp.country == home_country,
+            LoadedAnswer.source == "itad",
+            LoadedAnswer.kind == str(Kind.ITAD_APP),
+            LoadedAnswer.country == home_country,
+        )
+    )
+    for appid, low, low_at, year, fetched_at in connection.execute(known):
+        itad.fetched[appid] = fetched_at
+        if low is not None and low_at is not None:
+            itad.past[appid] = Past(low * unit, low_at[:7], None if year is None else year * unit)
+    return itad
+
+
+def _days(times: Iterable[str]) -> tuple[str, str] | None:
+    """
+    Tell the oldest and the newest day of some times.
+
+    :param times: The times, each beginning with its day.
+    :return: The two days; ``None`` without a time.
+    """
+    days = sorted(time[:10] for time in times)
+    return (days[0], days[-1]) if days else None
+
+
 def _rounding(made: Collection[_Made]) -> int:
     """
     Find the step Steam rounds a discount to in the home currency, which no answer names.
@@ -673,6 +795,8 @@ class _Judge(NamedTuple):
 
     market: _Market
     """What the home store sells."""
+    itad: _Itad
+    """What IsThereAnyDeal says."""
     cared: AbstractSet[int]
     """The apps the user cares about, without those the account has."""
     step: int
@@ -704,6 +828,56 @@ class _Judge(NamedTuple):
             return LeftOut.ENDED
         return None
 
+    def _alone(self, package: _Offer, apps: AbstractSet[int]) -> int:
+        """
+        Price some apps without any other package: in their cheapest one, or a copy of each.
+
+        :param package: The package.
+        :param apps: The apps it is the cheapest of; none costs nothing.
+        :return: The lower of the two, or the package's when a copy is missing.
+        """
+        copies = [copy.price for appid in apps if (copy := self.itad.copies.get(appid))]
+        return min(package.price, sum(copies)) if len(copies) == len(apps) else package.price
+
+    def _apart(self, appids: Iterable[int]) -> tuple[dict[int, Separately], list[_Offer], int]:
+        """
+        Find the cheapest way to buy some apps without the bundle.
+
+        A Steam package that brings several of them is bought once, so what it is compared with is
+        a copy of each at another shop, and what it saves on those that have a cheaper package.
+
+        :param appids: The apps.
+        :return: How to buy each, the packages that are its cheapest, then what it all costs.
+        """
+        ways = {appid: Separately(0) for appid in appids}
+        packages: dict[int, _Offer] = {}
+        left: defaultdict[int, set[int]] = defaultdict(set)
+        for appid in ways:
+            package = self.market.cheapest(appid)
+            if package is not None and not self.market.apps[appid].free:
+                packages[package.id] = package
+                left[package.id].add(appid)
+        total = 0
+        # The dearest first: bought for one app, it can bring another that costs less alone.
+        for package in sorted(packages.values(), key=lambda one: (-one.price, -len(one.apps))):
+            served = left.pop(package.id)
+            price = self._alone(package, served)
+            saved = sum(
+                self._alone(packages[other], apps)
+                - self._alone(packages[other], apps - package.apps)
+                for other, apps in left.items()
+            )
+            if price + saved >= package.price:
+                price = package.price
+                for apps in left.values():
+                    served |= apps & package.apps
+                    apps.difference_update(package.apps)
+                ways.update({appid: _at_steam(package, appid) for appid in served})
+            else:
+                ways.update({appid: self.itad.copies[appid] for appid in served})
+            total += price
+        return ways, list(packages.values()), total
+
     def weigh(self, bundle: _Offer, parts: Collection[_Part]) -> Bundle:
         """
         Work out what a bundle costs the account, and what the apps cared about cost without it.
@@ -725,28 +899,25 @@ class _Judge(NamedTuple):
             for part in paid
             for appid in part.apps
         }
-        wanted, bought = [], {}
-        for appid in sorted(new & self.cared):
-            separately = Separately(0)
-            package = market.cheapest(appid)
-            if package is not None and not market.apps[appid].free:
-                bought[package.id] = package.price  # once, for all the apps it serves
-                more = (
-                    (package.name or f"package {package.id}") if package.apps - {appid} else None
-                )
-                separately = Separately(package.price, more)
-            wanted.append(WantedApp(costs[appid], separately))
+        ways, packages, separately = self._apart(sorted(new & self.cared))
         offers = [bundle, *(part.offer for part in paid if part.offer)]
+        fetched = sorted(offer.fetched_at for offer in (*offers, *packages))
         ends = min((end for offer in offers for end in offer.ends if end > self.now), default=None)
         return Bundle(
             bundleid=bundle.id,
             name=bundle.name,
             pay=_total(paid, bundle.percent, self.step),
-            separately=sum(bought.values()),
-            wanted=tuple(wanted),
+            separately=separately,
+            wanted=tuple(
+                WantedApp(
+                    costs[appid], way, None if costs[appid].beside else self.itad.past.get(appid)
+                )
+                for appid, way in ways.items()
+            ),
             other=tuple(costs[appid] for appid in sorted(new - self.cared)),
             have=len(bundle.apps & market.had),
             ends=ends and ends[:10],
+            fetched=(fetched[0], fetched[-1]),
         )
 
     def look(self, made: Iterable[_Made]) -> tuple[list[Bundle], dict[LeftOut, int]]:
@@ -795,13 +966,14 @@ def _chosen(connection: Connection, apps: str) -> set[int]:
 
 
 def find_bundles(
-    connection: Connection, ask: BundleAsk, *, home_country: str, now: datetime
+    connection: Connection, ask: BundleAsk, choices: Choices, *, home_country: str, now: datetime
 ) -> Found:
     """
     Find the bundles that cost the account less than the apps it cares about, bought separately.
 
     :param connection: The profile database.
     :param ask: The search.
+    :param choices: What the page offers, which tells what IsThereAnyDeal's amounts are worth.
     :param home_country: The profile's home country.
     :param now: The time.
     :return: The bundles, and how many can't be judged.
@@ -811,7 +983,16 @@ def find_bundles(
     chosen = _chosen(connection, ask.apps)
     market = _Market(connection, home_country)
     made = [(bundle, *market.parts(bundle.apps)) for bundle in market.bundles]
+    itad = _read_itad(connection, ask.shops, choices.unit, home_country)
     today = f"{now.astimezone(UTC):%Y-%m-%d %H:%M:%S}"
-    judge = _Judge(market, chosen - market.had, _rounding(made), today)
+    judge = _Judge(market, itad, chosen - market.had, _rounding(made), today)
     bundles, left_out = judge.look(made)
-    return Found(tuple(bundles), len(bundles), left_out, whole=judge.step >= _UNIT)
+    wanted = {app.cost.appid for bundle in bundles for app in bundle.wanted}
+    return Found(
+        bundles=tuple(bundles),
+        total=len(bundles),
+        left_out=left_out,
+        whole=judge.step >= _UNIT,
+        steam_days=_days(time for bundle in bundles for time in bundle.fetched),
+        itad_days=_days(time for appid, time in itad.fetched.items() if appid in wanted),
+    )
