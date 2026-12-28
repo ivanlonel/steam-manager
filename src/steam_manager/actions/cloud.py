@@ -475,7 +475,7 @@ async def preview_import(context: Context, profile: ProfileFiles, name: str) -> 
     spelled, copy = find_copy(settings, name)
     if not copy.table:
         message = f"the cloud copy {spelled} has no {ADAPTERS[copy.platform].holder} yet"
-        advice = f"export to it first, with steam-manager cloud export {spelled}"
+        advice = f'export to it first, with steam-manager cloud export "{spelled}"'
         raise UserDataError(message, advice=advice)
     record = _recorded(profile, spelled)
     async with _cloud(context, settings.steamid, copy.platform) as adapter:
