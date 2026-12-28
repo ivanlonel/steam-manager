@@ -52,23 +52,26 @@ def held(appid: SQLColumnExpression[int]) -> ColumnElement[bool]:
     """
     Say whether the account has an app for good: in its library, or by a license in force.
 
-    An app the family shares isn't the account's, and a license that a subscription pays for, or
-    that is flagged as not permanent, is to end.
+    An app the family shares isn't the account's. A license that a subscription pays for, that is
+    flagged as not permanent or that is for some minutes alone is to end, and with it what it alone
+    brings to the library.
 
     :param appid: The app's appid in the query.
     :return: The condition.
     """
-    return or_(
-        exists().where(OwnedGame.appid == appid, OwnedGame.family_shared.is_not(True)),
-        exists().where(
-            PackageApp.appid == appid,
-            License.packageid == PackageApp.packageid,
-            License.in_force.is_(True),
-            # Not is_distinct_from: SQLAlchemy leaves its value a parameter, which no view takes.
-            func.coalesce(License.payment_method, "") != "subscription",
-            func.coalesce(License.flags, 0).bitwise_and(_NOT_PERMANENT) == 0,
-        ),
+    licensed = exists().where(
+        PackageApp.appid == appid,
+        License.packageid == PackageApp.packageid,
+        License.in_force.is_(True),
     )
+    # Not is_distinct_from: SQLAlchemy leaves its value a parameter, which no view takes.
+    to_end = or_(
+        func.coalesce(License.payment_method, "") == "subscription",
+        func.coalesce(License.flags, 0).bitwise_and(_NOT_PERMANENT) != 0,
+        func.coalesce(License.minute_limit, 0) > 0,
+    )
+    listed = exists().where(OwnedGame.appid == appid, OwnedGame.family_shared.is_not(True))
+    return or_(and_(listed, ~licensed.where(to_end)), licensed.where(~to_end))
 
 
 def described_in_full(appid: SQLColumnExpression[int], home_country: str) -> ColumnElement[bool]:
