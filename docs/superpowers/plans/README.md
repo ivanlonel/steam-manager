@@ -357,38 +357,7 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 ## Deferred minors
 
-Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
-
-### Licenses and app info, part 3
-
-- App info that Steam cuts short, as it does except to an app's owners, replaces whole app info got before:
-  the app loses its name and type from app info along with its sizes, and `docs/usage/reports.md` says only
-  that it has no size. An answer with neither `common` nor `depots` could leave the earlier one in place.
-- An empty name from the library would hide app info's in `v_games`; the library's loader could store none
-  instead. No answer seen has one.
-- No test takes contents that end early through a whole load: the reader's own tests cover them.
-- `tracking show` and `lists show` say `(not fetched yet)` of an app that only the library or app info names,
-  as they read the store's name alone.
-
-### Cloud copies, part 4
-
-- A Stop during the very request that adds columns to a copy leaves them unknown to the settings, so the
-  next export takes them for the user's own and refuses to go on.
-- `cloud add` takes over an export record left under its name, as by a removal killed before its commit or a
-  copy taken out of `settings.json` by hand: the new copy reads as exported, and its first import compares
-  with the old one's.
-- A copy's change is saved without the database's lock, so another process's rename in the same
-  milliseconds can be undone. A rename killed between the settings and its commit leaves the copy
-  `never exported`.
-- What is typed in one form of the *Cloud copies* page is lost when another's answer loads the page again, as
-  on the older pages, and on Back from the Profile page, where a user with no token yet is sent. Saying on
-  the page whether a token or a key is kept would spare them the trip.
-- Nothing moves on the page while a preview reads a large copy.
-- `export to it first, with steam-manager cloud export <name>` doesn't quote a name that holds a space.
-- `gated_context`, in the web tests, waits for its gate without a deadline, so a run started where it should
-  be refused hangs `test_a_copy_doesnt_change_while_a_run_goes_on` instead of failing it. No test notices
-  when the previews' own lock goes, or when a change looks its profile up before it holds it: the runs'
-  lock and the engine's checks stand behind both.
+Polish the reviews found and the owner chose not to fix yet, by the stage that found them: none now.
 
 ## The owner's to-dos
 
