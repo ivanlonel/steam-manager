@@ -20,6 +20,7 @@ from sqlalchemy.orm import aliased
 from sqlalchemy.sql.functions import coalesce
 
 from steam_manager.db.account_apps import ACCOUNT_SELECTS
+from steam_manager.db.app_names import app_name
 from steam_manager.db.reports.scores import (
     history_total,
     labelled,
@@ -280,12 +281,7 @@ def games(home_country: str) -> Report:
     ignored = aliased(IgnoredApp, name="i")
     notebook: Columns = {
         "appid": appid,
-        # Looked up, not read from the library's join, which a search by name would need.
-        "name": func.coalesce(
-            app.name,
-            select(OwnedGame.library_name).where(OwnedGame.appid == appid).scalar_subquery(),
-            _app_info(appid, AppInfo.name),
-        ),
+        "name": app_name(app.name, appid),
         "type": func.coalesce(app.type, _app_info(appid, AppInfo.type)),
         "is_listed": app.is_listed,
         "review_count": case(

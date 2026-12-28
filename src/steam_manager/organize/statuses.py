@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 
+from steam_manager.db.app_names import app_name
 from steam_manager.db.schema.apps import App
 from steam_manager.db.user_tables import TrackedApp, TrackingStatus
 from steam_manager.organize.common import (
@@ -325,7 +326,7 @@ def tracked(engine: Engine, status: str | None = None) -> list[Tracked]:
     query = (
         select(
             TrackedApp.appid,
-            App.name,
+            app_name(App.name, TrackedApp.appid),
             TrackedApp.tracking_status,
             TrackedApp.tracking_status_changed,
         )

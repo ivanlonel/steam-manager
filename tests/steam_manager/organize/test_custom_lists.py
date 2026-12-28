@@ -9,6 +9,7 @@ from sqlalchemy import insert
 from steam_manager.browse.grid import BUILT_IN
 from steam_manager.db.reports import create_views
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.library import OwnedGame
 from steam_manager.export import Format, export
 from steam_manager.organize import custom_lists, statuses
 from steam_manager.organize.common import Changes, ImportFileError
@@ -166,13 +167,19 @@ def test_an_unknown_list_names_the_lists(engine: Engine) -> None:
 
 
 def test_members_come_by_appid_unknown_ones_without_a_name(engine: Engine) -> None:
-    """A list's apps come by appid, those no sync has fetched without a name."""
+    """A list's apps come by appid, named as in v_games; one no sync has fetched has no name."""
     with engine.begin() as connection:
         connection.execute(insert(App), [{"appid": 620, "name": "Portal 2"}])
+        connection.execute(insert(App).values(appid=440))
+        connection.execute(insert(OwnedGame).values(appid=440, library_name="Delisted"))
     custom_lists.create(engine, "Co-op")
-    custom_lists.add(engine, "Co-op", [999, 620])
+    custom_lists.add(engine, "Co-op", [999, 620, 440])
 
-    assert custom_lists.members(engine, "Co-op") == [(620, "Portal 2"), (999, None)]
+    assert custom_lists.members(engine, "Co-op") == [
+        (440, "Delisted"),
+        (620, "Portal 2"),
+        (999, None),
+    ]
 
 
 def test_a_file_names_each_membership_once(tmp_path: Path) -> None:

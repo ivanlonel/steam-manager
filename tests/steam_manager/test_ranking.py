@@ -8,6 +8,7 @@ from sqlalchemy import insert
 
 from steam_manager.db.schema.account import WishlistItem
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.library import OwnedGame
 from steam_manager.db.schema.progress import LoadedAnswer
 from steam_manager.db.user_tables import SteamWrite
 from steam_manager.organize.common import UserDataError
@@ -221,10 +222,14 @@ def test_a_plan_with_nothing_to_send(engine: Engine) -> None:
 
 
 def test_an_app_without_a_name_is_named_as_elsewhere(engine: Engine) -> None:
-    """An app no sync has fetched yet shows so."""
-    assert plan_ranking(engine, [50, 10, 20, 30, 40]).lines()[1] == (
-        "  1. 50 (not fetched yet), now 4"
-    )
+    """An app no source names yet shows so; one the family shares can have the library's name."""
+    order = [50, 10, 20, 30, 40]
+    assert plan_ranking(engine, order).lines()[1] == "  1. 50 (not fetched yet), now 4"
+
+    with engine.begin() as connection:
+        connection.execute(insert(OwnedGame).values(appid=50, library_name="Shared"))
+
+    assert plan_ranking(engine, order).lines()[1] == "  1. 50 Shared, now 4"
 
 
 def test_ranking_needs_a_wishlist(tmp_path: Path) -> None:
