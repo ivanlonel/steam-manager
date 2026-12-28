@@ -13,8 +13,9 @@ is the release of both. The rest of milestone 5, licenses and app info, began wi
 the owner on 2026-12-26, which set its parts below; it is done, and v0.6.0 is its release. Milestone 6
 is several projects, each with its own interview. The bundle advisor came first, and its interview with
 the owner on 2026-12-27 set its parts below; it is done, and v0.7.0 is its release. The library
-collections that the Steam client keeps on the computer come next, and their interview with the owner on
-2026-12-28 set the part below.
+collections that the Steam client keeps on the computer came next, and their interview with the owner on
+2026-12-28 set the part below; they are done, and wait for a release. The family-sharing library is
+next.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -334,7 +335,7 @@ The second of milestone 6's projects (the owner's order of 2026-12-27). Its plan
 
 | Part | Stage                                                                                                            | Pull request |
 | ---: | ---------------------------------------------------------------------------------------------------------------- | ------------ |
-|    1 | The bundle advisor's first minors, then the step `collections` and the column `library_collections` of `v_games` |              |
+|    1 | The bundle advisor's first minors, then the step `collections` and the column `library_collections` of `v_games` | #153, #154   |
 
 The owner's decisions of 2026-12-28, which the spec's *Library collections* gives in full: collections
 are for filtering apps by, so they are a column of `v_games`, and no tracking status or custom list comes
@@ -410,6 +411,15 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   by hand has one.
 - With two or three apps priced by both Steam and IsThereAnyDeal, a tie between their ratios can make
   the page do without IsThereAnyDeal's prices.
+
+### Library collections
+
+- The list under a column's header takes a name for HTML, so a library collection, a custom list or a
+  wishlist category called `<Backlog>` is a blank line there. The cell and the filter are right, and the
+  page runs no script in a name.
+- A bar chart of `library_collections` counts a game twice under a name that two of its collections share.
+- No loader or sync test has a file whose collections are all deleted. The reviewer loaded one, and the
+  table was emptied.
 
 ## The owner's to-dos
 
