@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Sync: the `collections` step reads your library collections, the groups you put games into in the library of the Steam client, from the file that the client keeps on this computer. It asks Steam nothing and needs no sign-in, so every profile has it. A sync that finds none says so, and what an earlier one read stays.
+- Database schema: `library_collection_app` keeps the apps of each library collection. The schema changes, so the first open of this release rebuilds the database once.
+- Reports: `v_games` shows the library collections each app is in (`library_collections`), to filter by as by `custom_lists`. A dynamic collection, whose games only the Steam client works out, is left out. The preset *Owned* shows the column, so a cloud copy that uses it gains the column at its next export, *Hidden* among the names; the export's preview names it first, and the docs' *Cloud copies* page says how to leave it out.
+
 ### Fixed
 
 - The *Cloud copies* and *Sync* pages, and the bars of a command, show no `0` beside a part that has no total and has counted nothing, such as a preview that is still reading the copy.
