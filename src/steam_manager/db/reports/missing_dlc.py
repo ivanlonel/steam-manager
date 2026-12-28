@@ -101,8 +101,11 @@ def _is_extra(name: SQLColumnExpression[str | None]) -> ColumnElement[bool]:
     """
     word = "[^A-Za-z0-9_]"  # around OST, so that HOSTEL isn't one
     alone = literal(" ").concat(name).concat(" ").bool_op("GLOB")(f"*{word}OST{word}*")
+    # An artbook, unless it is a campaign or an expansion, such as one on The Art of War.
+    artbook = and_(name.like("%the art of%"), ~name.like("%campaign%"), ~name.like("%expansion%"))
     # SQLite's LIKE ignores the case of A to Z by itself, in half the time that lower() takes.
-    return func.coalesce(or_(alone, *(name.like(f"%{extra}%") for extra in _EXTRAS)), False)
+    words = (name.like(f"%{extra}%") for extra in _EXTRAS)
+    return func.coalesce(or_(alone, artbook, *words), False)
 
 
 def _own_price(home_country: str) -> ColumnElement[int | None]:

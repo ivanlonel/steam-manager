@@ -33,6 +33,7 @@ EXTRAS: Final = (
     "original score",
     "sound track",
     "soundtrack",
+    "the art of",
     "wall paper",
     "wallpaper",
 )
@@ -150,6 +151,10 @@ def _shown(folder: Path, changes: Sample, view: str = "v_games") -> tuple[object
         *(
             pytest.param(_dlc(name=f"Portal 2 - {word.title()} 1"), (0, 0), id=word)
             for word in EXTRAS
+        ),
+        pytest.param(_dlc(name="The Art of War Campaign"), (1, 1099), id="the art of, played"),
+        pytest.param(
+            _dlc(name='Recipe Expansion Pack "The Art of Battle"'), (1, 1099), id="recipes"
         ),
         pytest.param(_dlc(name="Extra OST"), (0, 0), id="an OST last"),
         pytest.param(_dlc(name="OST: Extra"), (0, 0), id="an OST first"),
