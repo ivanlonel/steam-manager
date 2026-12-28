@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import Integer, case, exists, func, literal, select
 from sqlalchemy.sql.functions import coalesce
 
+from steam_manager.db.reports.missing_dlc import missing_dlc_columns
 from steam_manager.db.reports.scores import history_total, labelled, scores
 from steam_manager.db.reports.store_columns import (
     Store,
@@ -122,6 +123,7 @@ def wishlist(home_country: str) -> Report:
         "wishlist_categories": wishlist_categories(item.c.appid),
         **_scored_store_columns(store, home_country),
         **_history_and_players(store),
+        **missing_dlc_columns(item.c.appid, app.type, home_country),
     }
     report = store.report(columns, item, item.c.appid, home_country)
     return report.order_by(item.c.original_sort_order)

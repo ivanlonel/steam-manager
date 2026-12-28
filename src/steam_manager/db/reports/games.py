@@ -21,6 +21,7 @@ from sqlalchemy.sql.functions import coalesce
 
 from steam_manager.db.account_apps import ACCOUNT_SELECTS
 from steam_manager.db.app_names import app_name
+from steam_manager.db.reports.missing_dlc import missing_dlc_columns
 from steam_manager.db.reports.scores import (
     history_total,
     labelled,
@@ -328,6 +329,7 @@ def games(home_country: str) -> Report:
         _every_column(ignored, prefix="ignored_"),
         _licenses(appid),
         _sizes(appid),
+        missing_dlc_columns(appid, app.type, home_country),
         {
             "tags": _tags(appid),
             "applied_tags": _applied_tags(appid),

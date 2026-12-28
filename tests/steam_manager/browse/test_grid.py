@@ -497,6 +497,16 @@ def test_default_columns_exist() -> None:
         assert len(set(defaults)) == len(defaults), name
 
 
+def test_the_wishlist_alone_shows_what_missing_dlc_costs_at_first() -> None:
+    """It helps to judge what to buy next; a preset of the games shows it once the user asks."""
+    amount = "missing_dlc_price_in_cents"
+    wishlist = DEFAULT_COLUMNS["v_wishlist"]
+    presets = [preset.columns or () for preset in BUILT_IN["v_games"].values()]
+
+    assert wishlist[wishlist.index("date_added") + 1] == amount
+    assert not any(amount in shown for shown in (DEFAULT_COLUMNS["v_games"], *presets))
+
+
 @pytest.mark.parametrize("table", ["package", "app_info"])
 def test_a_grid_hides_the_contents_at_first(tmp_path: Path, table: str) -> None:
     """All that Steam tells of a package or an app is long: it shows once the user asks for it."""

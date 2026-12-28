@@ -57,6 +57,7 @@ def test_wishlist_has_the_notebooks_columns_with_the_owners_changes(tmp_path: Pa
     expected.insert(expected.index("visible") + 1, "store_country")
     expected.insert(expected.index("name") + 1, "wishlist_categories")
     expected.insert(expected.index("extra.season_pass.appid") + 1, "store_categories")
+    expected.extend(("missing_dlc_count", "missing_dlc_price_in_cents"))
     expected.extend((*OUTSIDE_COLUMNS, *TRACKING_COLUMNS))
 
     assert report_view(tmp_path, "v_wishlist", {}).columns == expected
