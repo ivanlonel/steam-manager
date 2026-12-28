@@ -17,6 +17,7 @@ from sqlalchemy.schema import CreateView
 
 from steam_manager.actions.signin import LEFT_BEHIND
 from steam_manager.answers import Kind
+from steam_manager.cloud.model import CloudCopy, Platform
 from steam_manager.credentials import (
     SignIn,
     recall,
@@ -29,7 +30,7 @@ from steam_manager.credentials import (
     remember_twitch_app,
 )
 from steam_manager.db.engine import BUSY
-from steam_manager.db.reports import reports
+from steam_manager.db.reports import create_views, reports
 from steam_manager.igdb import TwitchApp
 from steam_manager.itad import ItadKey
 from steam_manager.presets import ChartPreset, GridPreset, Ranking
@@ -38,6 +39,7 @@ from steam_manager.profiles import (
     SETTINGS_FILE,
     Settings,
     SettingsError,
+    keep_copy,
     read_settings,
     save_settings,
 )
@@ -49,7 +51,7 @@ from tests.steam_manager._locks import write_locked
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad
 from tests.steam_manager._tokens import MOBILE, fake_token
 from tests.steam_manager.cloud import _google
-from tests.steam_manager.cloud._notion import FakeNotion, refusal
+from tests.steam_manager.cloud._notion import PAGE, FakeNotion, refusal
 from tests.steam_manager.web.conftest import (
     LOCAL,
     STEAMID,
@@ -68,6 +70,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
     from fastapi.responses import JSONResponse
+    from sqlalchemy import Engine
 
     from steam_manager.web.syncs import Runs
     from tests.steam_manager._cm import Received
@@ -227,6 +230,23 @@ def test_a_new_home_country_while_locked_saves_nothing(tmp_path: Path) -> None:
     finally:
         busy.close()
         profile.writer.dispose()
+
+
+def test_a_save_keeps_what_a_command_changed_while_it_waited(
+    client: TestClient, profile: WebProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new home country can wait for the database, while a command adds a cloud copy."""
+    copy = CloudCopy(platform=Platform.NOTION, target=PAGE, preset="Owned")
+
+    def waited(engine: Engine, *, home_country: str) -> None:
+        keep_copy(profile.folder, "Games", copy)
+        create_views(engine, home_country=home_country)
+
+    monkeypatch.setattr("steam_manager.web.profile.create_views", waited)
+
+    assert save(client, FORM | {"home_country": "GB"}) == (200, {"message": SAVED})
+    kept = read_settings(profile.folder)
+    assert (kept.home_country, dict(kept.cloud_copies)) == ("GB", {"Games": copy})
 
 
 def test_settings_that_cant_be_saved_leave_the_views_as_they_were(
