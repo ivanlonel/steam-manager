@@ -155,7 +155,9 @@ def gated_context(
 
     @asynccontextmanager
     async def connect() -> AsyncGenerator[Transport]:
-        while not gate.is_set():  # noqa: ASYNC110  # the gate is set from the test's thread
+        deadline = time.monotonic() + 30
+        while not gate.is_set():
+            assert time.monotonic() < deadline, "the gate never opened"
             await asyncio.sleep(0.01)
         async with context.connect() as transport:
             yield transport
