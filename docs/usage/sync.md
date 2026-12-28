@@ -149,9 +149,9 @@ holds half a load. Its bar says so, and a second Ctrl-C waits too.
 
 ## What it prints
 
-Progress goes to standard error: on a terminal, a bar for each part with its count and the time
-left; when the output goes to a file or another program, one plain line per part as it ends,
-such as `wishlist: 1 of 1`.
+Progress goes to standard error: on a terminal, a bar for each part with its count, if it counts
+anything, and the time left; when the output goes to a file or another program, one plain line per
+part as it ends, such as `wishlist: 1 of 1`.
 
 Before the steps, a part named `opening` opens the profile, which loads what the archive holds
 that the database doesn't. After an upgrade that changes the Steam tables, that is the whole archive, and

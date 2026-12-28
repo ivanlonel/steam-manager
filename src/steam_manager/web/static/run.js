@@ -36,10 +36,12 @@ const SAID = {
 };
 
 // A part's count as the command's lines say it: "12 of 40", "12 of 40, failed", "12" or "done".
+// One without a total that goes on and has counted nothing says nothing: its bar moves.
 function counted(part) {
   if (part.total !== null) return `${part.done} of ${part.total}${part.failed ? ", failed" : ""}`;
   if (part.failed) return "failed";
-  return part.done || !part.ended ? String(part.done) : "done";
+  if (part.done) return String(part.done);
+  return part.ended ? "done" : "";
 }
 
 // Bring the copies' lines what a run changes: the time of the last export, and what Remove asks.
