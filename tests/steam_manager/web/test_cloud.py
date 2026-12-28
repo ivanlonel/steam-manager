@@ -576,7 +576,7 @@ def test_a_preview_with_nothing_to_do_asks_nothing(
         with write_locked(profile.folder / DATABASE_FILE):
             assert sent(client, "cloud/export", {"name": "Games"}).status_code == 202
             deadline = time.monotonic() + 10
-            while not progress(client)["parts"]:
+            while len(progress(client)["parts"]) < 2:
                 assert time.monotonic() < deadline, "the run never waited"
                 time.sleep(0.01)
         again = settled(client, page="cloud")
@@ -585,8 +585,29 @@ def test_a_preview_with_nothing_to_do_asks_nothing(
 
     assert (again["what"], again["code"], again["asks"]) == ("preview", 0, None)
     assert again["summary"] == ["Export to Games:", "Nothing changes: 1 row is as it should be."]
-    assert [part["name"] for part in again["parts"]] == ["waiting for the database"]
+    assert [part["name"] for part in again["parts"]] == [
+        "reading the copy",
+        "waiting for the database",
+    ]
     assert list(recorded) == ["Games"]
+
+
+def test_a_preview_shows_that_it_reads(
+    profile: WebProfile, tmp_path: Path, store: MemoryStore, notion: FakeNotion
+) -> None:
+    """A large copy takes a while to read, so the page shows that the preview is at it."""
+    keep_copy(profile.folder, "Games", NEW)
+    gate = threading.Event()
+    with serving(profile, tmp_path, store, notion, gate=gate) as client:
+        sent(client, "cloud/export", {"name": "Games"})
+        deadline = time.monotonic() + 10
+        while not (parts := progress(client)["parts"]):
+            assert time.monotonic() < deadline, "the preview shows nothing"
+            time.sleep(0.01)
+        gate.set()
+        settled(client, page="cloud")
+
+    assert [part["name"] for part in parts] == ["reading the copy"]
 
 
 def test_a_preview_is_offered_only_once_its_run_ended(

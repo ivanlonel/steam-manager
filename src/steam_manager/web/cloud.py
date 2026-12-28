@@ -31,6 +31,7 @@ from steam_manager.cloud.wanted import GAMES
 from steam_manager.db.engine import BUSY, is_busy
 from steam_manager.organize.common import UserDataError, seen_name
 from steam_manager.profiles import read_settings
+from steam_manager.sync import showing
 from steam_manager.web.common import changing_profile, hurried, served_profile, started
 
 if TYPE_CHECKING:
@@ -173,7 +174,8 @@ class _Previews:
         steamid = profile.settings.steamid
 
         async def work(progress: Progress) -> SyncOutcome:
-            title, plan, run = await _planned(self._context, profile, way, name)
+            with showing(progress, "reading the copy", None):
+                title, plan, run = await _planned(self._context, profile, way, name)
             lines = [title, *plan.lines()]
             if plan.nothing:  # recorded at once, as the command does: there is nothing to ask
                 return replace(await run(progress), summary=lines)
