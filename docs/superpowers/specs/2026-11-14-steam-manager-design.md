@@ -1707,6 +1707,165 @@ the answer before it told stays.
 from app info, which the app's page does too. In a database of 280,000 apps, 15,000 of them with app
 info, every filter and order tried gave the grid's first page in under 0.7 s.
 
+### Bundle advisor (milestone 6)
+
+Milestone 6 is several projects, and this one comes first, after the v0.6.0 release. In a sale the
+same apps are in many **bundles**, and what a bundle costs depends on what the account already has,
+so whether it beats buying separately the apps one wants from it differs from one account to
+another. The store tells that of one bundle at a time. A page of the web interface tells it of all
+of them, from what a sync already brings: it asks no source for anything. The interview with the
+owner was on 2026-12-27.
+
+The owner's decisions:
+
+- A bundle is shown when it costs less than the apps the user cares about in it would cost bought
+  separately, at Steam or at the shops they choose. What else it holds is shown too, and costs
+  money, but never counts in its favour.
+- Whether its price is worth paying is the user's to judge, so there is no score and no verdict.
+  Beside each bundle stand the facts that help: what each of those apps cost before, and what their
+  **missing DLC** would still cost.
+- Missing DLC is playable content alone: a soundtrack, an artbook or a wallpaper doesn't count.
+
+The ways to build it:
+
+- **A. A page of its own (chosen).** Each bundle shows its apps side by side, with their prices now
+  and before, and menus change the apps and the shops. It has no presets, exports or cloud copies,
+  which only grids have.
+- **B. A report, `v_bundles`, in the grid.** Those come for free; but an app's own price and past
+  prices don't fit in a cell, and the shops would be a setting of the profile.
+- **C. Columns of `v_wishlist` with each app's cheapest bundle.** They join the filters the user
+  has; but they can't show a bundle that pays off only for several apps together.
+
+What the user sees, with invented prices (on the page, the apps have a column of their own):
+
+```text
+Apps you care about [Wishlist category: Play next (12) v]    Separately at [Steam, Fanatical v]
+You pay up to [50]  Missing DLC up to [50]  Name [        ]  [ ] Also those another beats  [Show]
+
+2 bundles. Steam's prices are of 2026-12-27, IsThereAnyDeal's of 2026-12-26 and 2026-12-27.
+Left out: 3 with a new app that has no price at home; 1 sold only whole, of which you have a part.
+
+Bundle         You pay  Separately  Saved       Missing DLC  Other new apps  You have  Sale ends
+Portal Pack       6.00        7.50   1.50  20%            0               0         1  2027-01-04
+  Portal 2: 6.00, or 7.50 at Fanatical; 5.10 in the last year
+Half-Life Set    14.25       15.00   0.75   5%         4.00               1         0  2027-01-04
+  Half-Life 2: 7.50, or 10.00 at Steam; below its historical low, 8.00
+  Episode One: 3.75, or 5.00 at Steam; historical low 3.30, in 2024-07
+```
+
+The builder's calls (2026-12-27):
+
+- **The page** is `GET /p/<steamid>/bundles`, *Bundles* in the profile's nav. Its form is a GET, as
+  the Chart page's is, so its address holds every choice, and a bookmark keeps them. It needs no
+  script: a heading is a link that sorts by its column, the one that sorts has `aria-sort`, and
+  what is long opens from a `<details>`. It is sent with `Cache-Control: no-store`, as a sync
+  changes what it shows.
+- **Its address** takes `apps` (`wishlist`, the first; `category:<categoryid>`; or `list:<name>`);
+  `shop`, a shop's name, once for each one ticked, or `any`; `pay` and `dlc`, the two amounts, in
+  the currency's units; `name`; `beaten`; and `sort`, a column, with `-` before it for the largest
+  first (`-saved` at first). A value the page doesn't offer, such as a wishlist category that is
+  gone, is refused under the form with status 400, as on the Chart page. Only a shop passes,
+  unused, while the page does without IsThereAnyDeal's prices.
+- **What the account has** is every app in its **library** that the family doesn't share, and every
+  app of a package it has a **license** in force for, but for a license that is to end: one paid by
+  a subscription, or flagged as not permanent. What Steam charges for an app held that way isn't
+  known, and the page would rather name a price too high than too low. An app the account lacks is
+  *new*. When no sync has fetched the library or the licenses, the page says which, and what only
+  they would tell counts as new.
+- **The apps the user cares about** are the whole wishlist's, one **wishlist category**'s or one
+  **custom list**'s, without what the account has. The menu says how many each leaves. Before any
+  sync has fetched the wishlist, the page says so, as the Ranking page does.
+- **The bundles it looks at** hold one of those apps at home, are sold there, and are on the store
+  page of one of them. A bundle Steam has ended can live on in an older answer about another app,
+  but not on that page, which a sync fetches again once it is a day old.
+- **You pay** adds up the bundle's packages that bring something new, each at its price at home
+  less the bundle's discount (`bundle_discount_pct`, blank for none). Steam doesn't say which
+  packages a bundle is made of, so the page works them out. An app's is its cheapest that holds
+  nothing else, as far as the database knows, of those its store page lists, or else of those that
+  **short records** name. Apps sold only together take the cheapest that holds them and no app from
+  outside the bundle, counted once. A free app with neither costs nothing. A package that renews,
+  as a monthly membership does, is never one.
+- **Steam's own price is the check.** The same sum over all of the bundle's packages must give it
+  exactly; otherwise the bundle isn't judged. Steam rounds each package's discount half up, to a
+  step that depends on the currency: a cent, a yen, ten won, 500 dong. The page takes the step by
+  which the most bundles come out exactly, and shows no decimals where it is a whole unit or more.
+  Checked on 2026-12-27: 98% of a catalog's bundles come out exactly in Brazil, and in each of 22
+  currencies all but one or two of about 40 bundles taken at random do.
+- **Separately** adds up the apps cared about, each at the cheapest of Steam and the shops ticked.
+  At Steam that is its cheapest package at home, whatever else it brings; one that brings more is
+  named, one that serves several of the apps counts once, and a free app costs nothing. A package
+  that costs more than each of them but less than all of them together isn't looked for: it would
+  change 0.2% of the bundles shown.
+- **The shops** offered are those where IsThereAnyDeal finds copies that activate on Steam, as a
+  bundle's do, and *any shop* stands for them all. Only a copy whose `itad_shop_price.drm` names
+  Steam counts, so one whose activation IsThereAnyDeal doesn't tell is left aside. Another shop's
+  price names the shop, and links to it through IsThereAnyDeal when that link is `https://`.
+- **IsThereAnyDeal's amounts** are whole units in some currencies, where Steam's are hundredths
+  (*Database*). IsThereAnyDeal gives Steam's regular price of an app too, so the page reads what
+  its amounts are worth in Steam's from the ratio of the two that most apps have: 1, or 100 for a
+  currency such as yen. On 2026-12-27 99% of the apps had the same one. Any other ratio means that
+  the two don't speak of the same prices: the page says so and does without IsThereAnyDeal's, as
+  when there are none, with Steam alone, no choice of shops and no past prices. A column of
+  `itad_app` could give the unit, but not that warning, and it would have every profile's Steam
+  tables rebuilt.
+- **Past prices** stand beside each app cared about, in words: `below its historical low, 8.00`,
+  when its price in the bundle is; else `5.10 in the last year`, when the lowest of that year is at
+  least 2% below it; else the **historical low** and its month. They are of single copies at any
+  shop, whichever are ticked, and an app that comes only together with others has none beside it.
+- **Missing DLC** is the DLC that the store lists for a game (`app_dlc`, of type 4, Steam's number
+  for DLC), that the account lacks and that is sold at home by itself, at that price, each once.
+  One whose name says that it is an extra doesn't count: `soundtrack`, `sound track`,
+  `original score`, `artbook`, `art book`, `digital art`, `concept art`, `wallpaper`, `wall paper`,
+  `digital extras`, `digital goodies`, `digital goods` or `bonus content`, in any case, or `OST`, a
+  word in capitals. On the page it is that of the games cared about, without what the bundle
+  brings, and the amount opens into the list, the dearest first. It reads *at least* when the home
+  store hasn't described one of those games in full. The docs say what the figure can't tell:
+  - It is mostly a ceiling: the store doesn't tell a costume from an expansion, and a season pass
+    counts beside what it delivers.
+  - Steam lists 200 DLC of a game at most, and 1% of those with a price are sold only with
+    something else.
+  - The words are English, so an extra with a translated name counts, but for music, whose type is
+    another one.
+- **The columns** are the bundle, linked to its store page by its id; *You pay*; *Separately*;
+  *Saved*, and its share of *Separately*; the apps cared about, each linked to its page here, with
+  its price in the bundle, its price separately and its past prices; *Missing DLC*; *Other new
+  apps*, how many, which open into the list with what each costs; *You have*, how many of its apps;
+  and *Sale ends*, the day in UTC when the first of its discounts does. At most 500 bundles show,
+  and the page says how many there are, and of which days the prices are, Steam's and
+  IsThereAnyDeal's, the oldest and the newest.
+- **The limits** are what *You pay* and the missing DLC may come to, each blank for none, and a
+  name, looked for in any case in the bundle's and in those of its apps cared about.
+- **A bundle that another one beats** shows only when the user asks. The other holds the same apps
+  cared about, or those and more, for less, or it holds those and more for the same price; and it
+  leaves no dearer missing DLC. Of two alike, the one with the lower id stays. Only bundles within
+  the limits beat one another, so a limit never hides both.
+- **Left out,** with how many for each reason, is a bundle that has a new app without a price at
+  home; that is sold only whole (`must_purchase_as_set`) while the account has a part of it, or
+  holds a package of which it has a part; whose packages don't add up to Steam's price; or that has
+  a discount, or a package with one, that has ended since its price was fetched. For the last, the
+  page says to sync and links to the Sync page: once a sale is over, every price of it would
+  mislead. An ended price isn't noticed at another shop, as the loader leaves out when a deal ends,
+  nor in missing DLC: for those, the page says of which days its prices are.
+- **In the reports,** `v_games` and `v_wishlist` gain `missing_dlc_count` and
+  `missing_dlc_price_in_cents`, since what a game's DLC costs matters however the game is bought.
+  Both are 0 for a game that lacks none. They are blank for an app that isn't a game, for one that
+  has no **full entry** from the home store, and, while no sync has fetched the licenses, for one
+  the account has. The page and these two columns share one definition of a DLC's price and of what
+  the account has. The older columns keep theirs: a price there is that of Steam's best offer,
+  which can be a bundle, and `owned` counts what the family shares. The wishlist's grid shows the
+  amount by default.
+
+It comes in two parts, each with its docs: the columns of the reports, then the page.
+
+Left to the builder: what SQLite works out and what Python does, measured on a copy of a real
+database; the names of the columns in the address; and the words of the notices. In a prototype, on
+a database of 280,000 apps, the whole page took 1.5 s, and the missing DLC of every app 0.4 s.
+
+Not built until asked: a command; presets of the page; past prices at the ticked shops alone, which
+`itad_shop_price` holds without their dates; when another shop's deal ends; other shops' own
+bundles, which IsThereAnyDeal's `/bundles/v1` lists; and a history of prices, its
+`/games/history/v2`.
+
 ### Later milestones
 
 Each starts with its own interview with the owner before any of its code.
@@ -1726,8 +1885,10 @@ Each starts with its own interview with the owner before any of its code.
    client protocol, comes before their last part (the owner, 2026-12-23).
 1. Client protocol: licenses, what their packages hold, and app info
    ([Licenses and app info](#licenses-and-app-info-milestone-5)).
-1. Extras: change feed, bundle advisor, local Steam client data (**library collections** among it,
-   read-only), MCP server, scheduled sync and notifications, family-sharing library.
+1. Extras, each a project with an interview of its own, in the owner's order of 2026-12-27: the
+   [bundle advisor](#bundle-advisor-milestone-6), local Steam client data (**library collections** among
+   it, read-only), and the family-sharing library. The change feed, the MCP server, and scheduled sync
+   and notifications have no place in that order yet.
 
 ## Milestone 1 in detail
 
@@ -2595,6 +2756,9 @@ which the older ones speak of as they were:
 - The applied tags (milestone 4, part 4; builder's calls, 2026-12-17): `v_applied_tags` has a row per app and
   tag, `appid`, `name`, `tagid`, `tag` and `vote` (`applied` or `reported`), by the tag's name and then the
   app's, so that a tag's apps stand together.
+- **Missing DLC** (milestone 6; builder's calls, 2026-12-27): `v_games`, after the sizes, and `v_wishlist`
+  show `missing_dlc_count`, how many DLC a game lacks, and `missing_dlc_price_in_cents`, what they cost
+  together at home now ([Bundle advisor](#bundle-advisor-milestone-6)).
 - Each open compares every view with its report and rewrites only those that differ, after an
   upgrade or a change of home country. A current view is only read, so opening the database
   while a sync writes never waits for the sync's lock. Views of other names are left alone.
