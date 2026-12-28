@@ -33,8 +33,15 @@ when and how you got each app. Steam sends the licenses themselves whenever the 
 requests for an account with 7,000. A package that Steam tells nothing of keeps what it told before, and
 the next sync asks about it again.
 
+`collections`
+: Your **library collections**, the groups you put games into in the library of the Steam client. The
+client keeps them in a file on this computer. Every profile has this step, as it reads that file and asks
+Steam nothing. A change you make in Steam shows after the next sync. Where the account never signed in
+to Steam, what an earlier sync read stays.
+
 The wishlist's, the followed, the library's and the ignored apps, and those you gave a tracking
-status or put in a custom list, are the **account apps**.
+status or put in a custom list, are the **account apps**. Being in a library collection doesn't make an
+app one of them.
 
 `app-info`
 : What Steam tells its own client about each account app, and each app of your licenses: how large it
@@ -135,8 +142,9 @@ last [Steam write](steam-writes.md) was cut off before it fetched the result.
 `steam-manager status` shows what the archive holds: for each kind of answer and country, how
 many, the newest one's time, and how many are stale. It counts every stale answer, including
 some a sync won't need again, such as the full entry of an app no longer on your lists. A `-`
-in the stale column marks a kind that comes only with something else: light entries, which go stale
-with their listing, and the licenses, which come when the sign-in is renewed.
+in the stale column marks a kind that has no maximum age: light entries, which go stale with their
+listing, the licenses, which come when the sign-in is renewed, and the library collections, which
+every sync reads again.
 
 ## Stopping and resuming
 
@@ -178,6 +186,9 @@ It can also hold:
 - `Failed: Steam refused the anonymous logon…`: Steam wouldn't answer the `licenses` or the
   `app-info` step for now, so that step asked nothing more. The steps after it still ran, and the next
   sync asks again.
+- `Failed: cloud-storage-namespace-1.json: <reason>`: the file that holds the library collections
+  couldn't be read, as while Steam writes it, or isn't of the shape that steam-manager knows. What an
+  earlier sync read stays, and the next sync reads the file again.
 - `Stopped: stopping IsThereAnyDeal's batches: 3 failed in a row`, or `IGDB's`, or `Steam's` for the
   `licenses` and `app-info` steps: three batches in a row failed, so the step asked about no more apps, or packages;
   each failed batch has its `Failed:` line. The steps after it still ran, and the next sync asks for
@@ -194,6 +205,9 @@ It can also hold:
 - `Skipped <kind> <key> <country>: <reason>`: an answer that can't be loaded, which the sync asks
   for again once it is stale.
 - `Licenses: …`: none came yet, or none comes, which isn't a failure: see [above](#signed-in).
+- `Library collections: found none of this account's in a Steam client on this computer.`: Steam isn't
+  here, or this account never signed in to it, or has no library collection yet. This isn't a failure
+  either, and what an earlier sync read stays.
 - `IGDB: <reason>.`: Twitch refused the profile's Twitch app, so IGDB wasn't asked
   ([IGDB's time to beat](igdb.md#what-a-sync-asks)), or the credential store failed to give it;
   either exits 1. `IGDB: the catalog isn't listed yet; run steam-manager sync catalog.` says

@@ -19,7 +19,7 @@ lazy from steam_manager.credentials import Credentials
 lazy from steam_manager.transport import Transport
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
     from datetime import date, datetime, tzinfo
     from pathlib import Path
 
@@ -54,6 +54,8 @@ class Context:  # pylint: disable=too-many-instance-attributes  # each is one th
     """Asks the user for a secret, such as a token, after a prompt, without showing it."""
     zone: tzinfo | None = None
     """The time zone the user's own data is dated in; ``None`` for this computer's."""
+    steam_folders: Callable[[], Iterable[Path]] = tuple
+    """Tells where the Steam client's folder can be on this computer: nowhere, unless given."""
     saving: AbstractContextManager[object] = field(default_factory=nullcontext)
     """
     Held while a profile's settings are read to be saved, and saved: the server's lock.

@@ -105,8 +105,9 @@ MAX_AGES: Final[Mapping[Kind, timedelta]] = MappingProxyType(
 How old each kind of answer may grow before a sync fetches it again, unless a profile says.
 
 Light entries go stale with their listing, so they have no age of their own. Nor have the licenses,
-which come whenever the sign-in is renewed. Genre names are asked only for a genre that has no
-name; an app's answer covers the genres it holds while it is fresh.
+which come whenever the sign-in is renewed, or the library collections, which every sync reads
+again from the Steam client's file. Genre names are asked only for a genre that has no name; an
+app's answer covers the genres it holds while it is fresh.
 """
 SETTINGS_FILE: Final = "settings.json"
 """A profile's settings, inside its folder."""

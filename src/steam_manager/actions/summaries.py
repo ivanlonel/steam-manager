@@ -39,10 +39,10 @@ def load_summary(report: LoadReport) -> list[str]:
 
 def sync_summary(report: SyncReport) -> list[str]:
     """
-    Describe a sync: what it fetched, each failed request, each host that stopped, its loads.
+    Describe a sync: what it fetched, each failure, each host that stopped, its loads.
 
     :param report: What the sync did and found.
-    :return: The lines: answers fetched by kind; each failure, named by its endpoint; why each
+    :return: The lines: answers fetched by kind; each failure, by its endpoint or file; why each
         host that kept failing stopped; how many apps wait for Augmented Steam, when any does,
         and the pause its server asked for when that ended the step; then
         :func:`load_summary` of its loads.

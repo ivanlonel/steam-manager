@@ -49,6 +49,7 @@ from tests.steam_manager._accounts import (
 from tests.steam_manager._cm import LOGON
 from tests.steam_manager._kaggle import write_notebook
 from tests.steam_manager._steam import IGDB_FIXTURES, FakeSteam, refused_by_itad, sold
+from tests.steam_manager._steam_folder import keep_file
 from tests.steam_manager._tokens import MOBILE, fake_token
 from tests.steam_manager.cli.conftest import itad_on
 from tests.steam_manager.loader._archive import put, recorded
@@ -735,6 +736,34 @@ def test_the_licenses_need_a_sign_in(
     assert capsys.readouterr().err == "error: licenses needs a sign-in: run steam-manager signin\n"
 
 
+def test_a_sync_says_when_it_finds_no_collections(
+    run: Run, home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Where Steam keeps no file for the account, a sync says that it found none, and ends 0."""
+    add_profile(home)
+
+    for steps in ([], ["collections"]):
+        assert run("sync", *steps) == 0
+
+        assert capsys.readouterr().out.splitlines()[-1] == (
+            "Library collections: found none of this account's in a Steam client on this computer."
+        )
+
+
+def test_a_sync_says_which_file_it_cant_read(
+    run: Run, home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A file cut short is named, without its folder, and the sync ends 0, as when a host fails."""
+    add_profile(home)
+    keep_file(tmp_path / "steam", GABEN, "[[")
+
+    assert run("sync", "collections", steam_folders=[tmp_path / "steam"]) == 0
+
+    out = capsys.readouterr().out
+    assert "Failed: cloud-storage-namespace-1.json: answer: json_invalid" in out.splitlines()
+    assert "Library collections:" not in out
+
+
 def test_app_info_needs_no_sign_in(
     run: Run, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -935,18 +964,19 @@ def test_the_igdb_line_comes_before_the_sign_in_line(
     assert last_two[1].startswith("Sign-in: ")
 
 
-def test_the_licenses_line_comes_before_igdb(
+def test_the_lines_about_the_steps_follow_their_order(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The summary's lines about the steps follow the steps' order."""
+    """What a step has to say comes in the summary where the step comes in the sync."""
     add_profile(home)
     remember(store, GABEN, SignIn(ACCESS, renewable=False))
     remember_twitch_app(store, GABEN, TWITCH)
 
-    assert run("sync", "licenses", "igdb", steam=FakeSteam(token=ACCESS)) == 0
+    assert run("sync", "igdb", "collections", "licenses", steam=FakeSteam(token=ACCESS)) == 0
 
     lines = capsys.readouterr().out.splitlines()
-    assert [line.partition(":")[0] for line in lines[-2:]] == ["Licenses", "IGDB"]
+    said = [line.partition(":")[0] for line in lines[-3:]]
+    assert said == ["Licenses", "Library collections", "IGDB"]
 
 
 def test_a_failed_store_ends_the_summary_with_igdb_why(

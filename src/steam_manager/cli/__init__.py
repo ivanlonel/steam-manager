@@ -31,10 +31,12 @@ from steam_manager.cli import (
 )
 from steam_manager.cli.common import fail
 from steam_manager.profiles import default_home
+from steam_manager.steam import library_collections
 from steam_manager.transport import Transport, make_client
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Callable, Mapping
+    from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
+    from pathlib import Path
 
     from steam_manager.actions.context import Connect
     from steam_manager.credentials import Credentials
@@ -71,6 +73,7 @@ def make_app(
     now: Callable[[], datetime],
     credentials: Callable[[], Credentials],
     read_secret: Callable[[str], str],
+    steam_folders: Callable[[], Iterable[Path]],
 ) -> App:
     """
     Build the command line.
@@ -81,9 +84,18 @@ def make_app(
     :param credentials: Opens the system's credential store, where sign-ins, Twitch apps,
         IsThereAnyDeal keys, Notion tokens and service accounts' keys are kept.
     :param read_secret: Asks the user for a secret after a prompt, without showing it.
+    :param steam_folders: Tells where the Steam client's folder can be on this computer.
     :return: The app; calling it runs the command its tokens name.
     """
-    context = Context(default_home(environ), environ, connect, now, credentials, read_secret)
+    context = Context(
+        default_home(environ),
+        environ,
+        connect,
+        now,
+        credentials,
+        read_secret,
+        steam_folders=steam_folders,
+    )
     app = App(
         name="steam-manager",
         help="Gather a Steam account's store and account data into a SQLite database.",
@@ -158,6 +170,7 @@ def main() -> None:
             now=partial(datetime.now, UTC),
             credentials=keyring.get_keyring,
             read_secret=ask_secret,
+            steam_folders=library_collections.steam_folders,
         )
         app(sys.argv[1:], exit_on_error=False)
     except CycloptsError:

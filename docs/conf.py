@@ -112,6 +112,7 @@ def write_command_reference(target: Path) -> None:
         now=partial(datetime.now, UTC),
         credentials=keyring.get_keyring,
         read_secret=ask_secret,
+        steam_folders=tuple,
     )
     page = "Commands\n========\n\n" + generate_rst_docs(app, recursive=True, no_root_title=True)
     target.parent.mkdir(exist_ok=True)

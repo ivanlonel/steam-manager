@@ -73,6 +73,7 @@ from steam_manager.steam.account import (
 )
 from steam_manager.steam.client import Anonymous, LogonRefusedError, SteamClient
 from steam_manager.steam.community import followed_apps, wishlist
+from steam_manager.steam.library_collections import CollectionsFileError, library_collections
 from steam_manager.steam.models.licenses import LicensesAnswer
 from steam_manager.steam.models.listing import ListingAnswer
 from steam_manager.steam.packages import PRODUCTS_BATCH, app_info, package_info
@@ -96,6 +97,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Generator, Iterable, Sequence
     from collections.abc import Set as AbstractSet
     from contextlib import AbstractContextManager
+    from pathlib import Path
 
     from sqlalchemy import CompoundSelect, Connection, Select
 
@@ -187,6 +189,11 @@ class Step(StrEnum):
     """
     What each package the account has a license of holds, asked without the account; only when
     signed in, as the licenses themselves come whenever the sign-in is renewed.
+    """
+    COLLECTIONS = "collections"
+    """
+    The library collections that the Steam client on this computer keeps in a file: no server is
+    asked anything.
     """
     APP_INFO = "app-info"
     """
@@ -331,7 +338,7 @@ class SyncReport:  # pylint: disable=too-many-instance-attributes  # a field per
     fetched: Counter[str] = field(default_factory=Counter)
     """Answers archived, by kind."""
     failed: list[str] = field(default_factory=list)
-    """Requests that failed after their retries, each named by its endpoint alone."""
+    """What failed after its retries, by name alone: a request's endpoint, or the client's file."""
     load: LoadReport = field(default_factory=LoadReport)
     """What every load of the sync did and found, added up."""
     stopped: list[str] = field(default_factory=list)
@@ -353,6 +360,11 @@ class SyncReport:  # pylint: disable=too-many-instance-attributes  # a field per
     """
     Whether the licenses step asked nothing because the archive holds no licenses it can read, as
     when the sign-in wasn't renewed yet.
+    """
+    uncollected: bool = False
+    """
+    Whether the collections step found none of the account's, as on a computer where its owner
+    never signed in to Steam.
     """
     igdb_refused: str = ""
     """Why Twitch refused the Twitch app's client ID and secret, which ended the igdb step."""
@@ -622,7 +634,8 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
         """
         Report a unit of work that failed; the step goes on without it.
 
-        :param error: Why it failed; its message names the endpoint, never the full URL.
+        :param error: Why it failed; its message names the endpoint, never the full URL, or the
+            Steam client's file, never its folder.
         """
         self.report.failed.append(str(error))
 
@@ -923,6 +936,26 @@ class _Sync:  # pylint: disable=too-many-instance-attributes  # a run's options,
             return package_info(client, asked, reported=self._reported)
 
         await self._ask_products("packages", self._stale(Kind.PACKAGE_INFO, map(str, tokens)), ask)
+
+    async def collections(self, folders: Iterable[Path]) -> None:
+        """
+        Read the library collections that the Steam client on this computer keeps in a file.
+
+        They are read every time, forced or not. A file that can't be read, or that holds none,
+        leaves those of the last sync that read some.
+
+        :param folders: Where the client's folder can be.
+        """
+        with self._part("collections", None) as part:
+            try:
+                found = library_collections(folders, self._profile.settings.steamid)
+            except CollectionsFileError as error:
+                part.fail()
+                self._failed(error)
+                return
+        self.report.uncollected = found is None
+        if found is not None:
+            self._add([found])
 
     async def app_info(self) -> None:
         """
@@ -1437,6 +1470,7 @@ async def sync(  # noqa: PLR0913  # pylint: disable=too-many-locals  # one keywo
     igdb: TwitchApp | None = None,
     itad: ItadKey | None = None,
     apps: Collection[int] | None = None,
+    steam_folders: Iterable[Path] = (),
 ) -> SyncReport:
     """
     Fetch what is stale, archiving it as it arrives and loading it after each step.
@@ -1464,6 +1498,8 @@ async def sync(  # noqa: PLR0913  # pylint: disable=too-many-locals  # one keywo
         ``augmented``, ``itad``, ``igdb`` and ``reviews``) ask about instead of the account
         apps: ``apps`` asks no app they point at, ``igdb`` asks them though no catalog is listed,
         and ``reviews`` gets exact totals for them alone. ``None`` asks about the account apps.
+    :param steam_folders: Where the Steam client's folder can be on this computer, which
+        ``collections`` reads.
     :return: What the sync fetched, what failed, what its loads found, why it stopped, and how
         many apps wait for Augmented Steam.
     """
@@ -1492,6 +1528,7 @@ async def sync(  # noqa: PLR0913  # pylint: disable=too-many-locals  # one keywo
         Step.WISHLIST: partial(run.wishlist, access_token),
         Step.FOLLOWED: run.followed,
         **signed_in,
+        Step.COLLECTIONS: partial(run.collections, steam_folders),
         Step.APP_INFO: run.app_info,
         Step.AUGMENTED: run.augmented,
         Step.CATALOG: run.catalog,

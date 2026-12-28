@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -17,6 +18,7 @@ from steam_manager.profiles import DATABASE_FILE, open_profile
 from steam_manager.sync import Step
 from tests.steam_manager._accounts import ACCESS, GABEN, Auth, add_profile, fake_context
 from tests.steam_manager._steam import FakeSteam
+from tests.steam_manager._steam_folder import keep_file
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -47,6 +49,24 @@ def test_a_run_of_chosen_apps_asks_them_alone(
     assert auth.apps_asked == [[620], [620]]
     assert "GetWishlist" not in steam.methods()
     assert not auth.packages_asked
+
+
+def test_a_sync_of_chosen_apps_reads_no_collections(
+    home: Path, store: MemoryStore, tmp_path: Path
+) -> None:
+    """The collections are the account's, not an app's: only a sync of the account reads them."""
+    folder = add_profile(home)
+    keep_file(tmp_path / "steam", GABEN)
+    context = replace(
+        fake_context(home, FakeSteam(), store), steam_folders=lambda: [tmp_path / "steam"]
+    )
+
+    def summary(appids: list[int] | None) -> str:
+        started = run_sync(context, folder, appids=appids, progress=PlainProgress(io.StringIO()))
+        return "\n".join(asyncio.run(started).summary)
+
+    assert "library" not in summary([620]).lower()
+    assert "library_collections 1" in summary(None)
 
 
 def test_the_licenses_outlive_a_run_that_opens_no_profile(home: Path, store: MemoryStore) -> None:

@@ -151,8 +151,9 @@ def _outcome(
     """
     Say what a sync did, after a warning per country that listed nothing.
 
-    The ``Licenses:`` line, the ``IGDB:`` line, then the ``IsThereAnyDeal:`` line, come before the
-    ``Sign-in:`` line, which ends the summary.
+    What a step has to say comes in the steps' order: the ``Licenses:`` line, the
+    ``Library collections:`` line, the ``IGDB:`` line, then the ``IsThereAnyDeal:`` line. The
+    ``Sign-in:`` line ends the summary.
 
     :param report: What it did and found.
     :param empty: The countries whose listing holds no app.
@@ -177,6 +178,10 @@ def _outcome(
             "Licenses: a pasted token brings none."
             if found.pasted
             else "Licenses: Steam sends them when the sign-in is next renewed, within a day."
+        )
+    if report.uncollected:
+        summary.append(
+            "Library collections: found none of this account's in a Steam client on this computer."
         )
     if report.igdb_refused:
         summary.append(f"IGDB: {report.igdb_refused}; run steam-manager igdb keep.")
@@ -383,6 +388,7 @@ async def run_sync(  # pylint: disable=too-many-locals  # the command's options,
                 igdb=twitch_app,
                 itad=itad_key,
                 apps=appids,
+                steam_folders=context.steam_folders(),
             )
             # Opening loaded what an interrupted sync archived: its findings are reported too.
             report.load.merge(opened.report)

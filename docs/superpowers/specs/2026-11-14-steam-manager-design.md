@@ -2073,7 +2073,7 @@ steam-manager itad keep | forget            # the key a profile asks IsThereAnyD
 steam-manager notion keep | forget          # the token a profile reaches its cloud copies in Notion with
 steam-manager google keep <key file> | forget   # the service account's key, for those in Google Sheets
 steam-manager sync [lookups | wishlist | followed | ignored | library | applied-tags | licenses
-                   | app-info | augmented | catalog | apps | itad | igdb | reviews]
+                   | collections | app-info | augmented | catalog | apps | itad | igdb | reviews]
                    [--force] [--augmented-all]
 steam-manager catalog fetch --full          # every listed app as a full entry; resumable
 steam-manager catalog import <folder>       # Kaggle steam-games files
@@ -2282,7 +2282,8 @@ The builder's calls:
 - **`status`** reads the archive, never the database (opening it upgrades an older layout in
   place, as every command does): for each kind and country, the answers archived, the newest
   one's time in UTC, and how many are stale, older than their kind's maximum age (`-` for a
-  kind fetched only with another, such as light entries). A sync fetches again only the stale
+  kind without one: fetched only with another, such as light entries, or read by every sync, as the
+  library collections are). A sync fetches again only the stale
   answers it still needs, so this counts more, such as a catalog's apps the account doesn't
   reference, or an answer in a language no longer chosen.
 - **`rebuild`** opens the profile rebuilding, so the archive is loaded once, and a load that
@@ -2302,11 +2303,12 @@ The builder's calls:
 - **`sync`** runs the steps named, or all of them, in their own order. Its progress goes to
   standard error: on a terminal (a tty, whatever `FORCE_COLOR` says) a bar per part, with its count and time left, left on screen
   when the part ends; otherwise one plain ASCII line per part as it ends, with no escape code: `<part>: <done> of <total>`, `<part>: <done>` for a part without a total, or `<part>: done` for one that counted nothing, as a load. A part that failed adds `, failed` to its count, reads `<part>: failed` when it has no total, and its bar says `(failed)`; a bar ends finished, one without a total taking its count as its total, and such a one shows no count while it has counted nothing. A catalog part's total ends as the apps it listed, since a store can gain or lose one between two pages. Renewing the sign-in is a part of its own, `sign-in`, and opening the profile another, `opening`, as it is for `catalog fetch --full`, `catalog import`, `rebuild`, `export`, `web` (a part per profile) and the `tracking` and `lists` commands (milestone 3, part 3): it loads what the archive holds that the database doesn't, the whole archive after a release changes the Steam tables, which takes minutes. An open that skips the load, as a `tracking` or `lists` command's on a loaded profile, shows no part (milestone 3, part 4): its bar would stay on the screen after every quick command. A sync's open of an up-to-date archive still shows `opening: done`. A sync's open runs on its event loop's thread, so a first Ctrl-C waits for it to end and a second stops it, its load rolled back; the bar says `opening (Ctrl-C may wait for it to end; a second one stops it)`. A part Ctrl-C interrupts ends failed: a command's, or the open a sync's second Ctrl-C stops. A sync's first Ctrl-C cancels the sync instead, and the part of the step it stops ends with its count as it stood. The summary goes to standard output: the
-  answers fetched by kind, each failed request by its endpoint, why each host stopped, then what
-  its loads found, as `rebuild` prints it, the load on opening the profile included: it loads
-  what an interrupted sync archived. A load's bar says that Ctrl-C waits for it to
-  finish: the load runs in a thread, and its transaction ends before the program does. A
-  second Ctrl-C waits too, and a load that fails meanwhile leaves the interrupt to end the run.
+  answers fetched by kind, each failed request by its endpoint, or the Steam client's file by its
+  name, why each host stopped, then what its loads found, as `rebuild` prints it, the load on
+  opening the profile included: it loads what an interrupted sync archived. A load's bar says that
+  Ctrl-C waits for it to finish: the load runs in a thread, and its transaction ends before the
+  program does. A second Ctrl-C waits too, and a load that fails meanwhile leaves the interrupt to
+  end the run.
 - **`sync` and the sign-in** (builder's calls, 2026-12-02): a sync that runs `wishlist`,
   `ignored` or `library` first gets an access token from the profile's sign-in, renewing it
   when it must; other steps leave the sign-in alone. A sign-in that can't serve leaves the
@@ -3173,6 +3175,7 @@ The builder's calls (2026-11-28):
 - **Steps** run in this order, whatever order they are given in, with a load after each:
   `lookups`, `wishlist`, `followed`, `ignored`, `library`, `applied-tags` (milestone 4, part 4),
   `licenses` (milestone 5, part 2: [*Licenses and app info*](#licenses-and-app-info-milestone-5)),
+  `collections` (milestone 6: [*Library collections*](#library-collections-milestone-6)),
   `app-info` (milestone 5, part 3), `augmented`, `catalog`, `apps`, `itad` (milestone 2, part 5), `igdb`, `reviews`. The loader
   checks store categories while it reads apps, the apps step reads the account lists from the
   database, and the reviews step reads review summaries from it. A load runs only when the step
@@ -3267,7 +3270,8 @@ The builder's calls (2026-11-28):
   games with notes 1 hour, achievement progress and each game's notes 1 day. Light entries go
   stale with their listing, and genre names are asked only for a genre without one. The tags applied
   to an app known to have one 7 days, as only the user's votes change them (milestone 4, part 4). What
-  a package holds 7 days, and the licenses have no age, as they come with a logon (milestone 5, part 2).
+  a package holds 7 days, and the licenses have no age, as they come with a logon (milestone 5, part 2),
+  nor have the library collections, which every sync reads again (milestone 6).
   An app's app info 7 days (part 3).
 - **Failures:** a request that fails after its retries skips its unit (one batch of 100, one
   app, one listing, one lookup), is reported by its endpoint alone, and the step goes on. A

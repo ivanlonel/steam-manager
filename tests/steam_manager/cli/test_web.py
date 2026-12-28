@@ -331,6 +331,7 @@ def test_a_forced_exit_still_stops_the_sync(
         now=lambda: NOW,
         credentials=MemoryStore,
         read_secret=lambda _prompt: "",
+        steam_folders=tuple,
     )
     try:
         with caplog.at_level(logging.WARNING, logger="steam_manager.web.app"):

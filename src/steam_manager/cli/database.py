@@ -114,8 +114,9 @@ class _Database:
         Show what the archive holds: each kind of answer, how many, the newest, and the stale.
 
         Stale answers are older than their kind's maximum age; a sync fetches again only those it
-        still needs. ``-`` marks a kind that comes only with something else, such as the licenses,
-        which come when the sign-in is renewed.
+        still needs. ``-`` marks a kind with no maximum age: one that comes only with something
+        else, such as the licenses, which come when the sign-in is renewed, or the library
+        collections, which every sync reads again.
 
         :param profile: The profile's SteamID; the only one when there is one.
         :return: The exit code.

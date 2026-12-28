@@ -182,7 +182,8 @@ Each age is an ISO 8601 duration: `PT30M` is 30 minutes, `PT12H` 12 hours, `P3D`
 
 The wishlist, the followed apps and the signed-in lists are one request each, so their hour
 mostly means that a sync run again right after an interruption skips them. The licenses have no
-maximum age, as they come whenever the sign-in is renewed ([Syncing](sync.md#signed-in)).
+maximum age, as they come whenever the sign-in is renewed ([Syncing](sync.md#signed-in)), nor have the
+library collections, which every sync reads again.
 
 ## Augmented Steam
 
