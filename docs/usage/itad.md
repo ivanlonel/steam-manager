@@ -113,7 +113,9 @@ said when a sync last asked: a sale that began since shows after the next sync.
 
 The `itad_shop_price` table holds what every shop asks for those apps: its price, regular price,
 cut and link, and the lowest price recorded there. A filter can so look only at the shops you buy
-from, as [the example in Reports](reports.md#isthereanydeals-prices) does.
+from, as [the example in Reports](reports.md#isthereanydeals-prices) does. The web interface's
+[Bundles page](web.md#bundles) compares Steam's bundles with buying the apps in them at the shops
+you tick, and says what each app cost before.
 
 Each link is IsThereAnyDeal's, kept as it sent it: it goes through IsThereAnyDeal's redirect and
 carries a tag naming your IsThereAnyDeal app (`?app=…`). An export that holds links, of a report
