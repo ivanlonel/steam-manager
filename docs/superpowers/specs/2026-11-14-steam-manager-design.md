@@ -1768,10 +1768,11 @@ The builder's calls (2026-12-27):
   unused, while the page does without IsThereAnyDeal's prices.
 - **What the account has** is every app in its **library** that the family doesn't share, and every
   app of a package it has a **license** in force for, but for a license that is to end: one paid by
-  a subscription, or flagged as not permanent. What Steam charges for an app held that way isn't
-  known, and the page would rather name a price too high than too low. An app the account lacks is
-  *new*. When no sync has fetched the library, or read what the licenses' packages hold, the page
-  says which, and what only they would tell counts as new.
+  a subscription, flagged as not permanent, or good for some minutes alone, as a trial's is. An app
+  that only such a license brings doesn't count, even when the library lists it: what Steam charges
+  for it isn't known, and the page would rather name a price too high than too low. An app the
+  account lacks is *new*. When no sync has fetched the library, or read what the licenses' packages
+  hold, the page says which, and what only they would tell counts as new.
 - **The apps the user cares about** are the whole wishlist's, one **wishlist category**'s or one
   **custom list**'s, without what the account has. The menu says how many each leaves. Before any
   sync has fetched the wishlist, the page says so, as the Ranking page does.

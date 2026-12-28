@@ -187,8 +187,18 @@ def _shown(folder: Path, changes: Sample, view: str = "v_games") -> tuple[object
         pytest.param(
             _licensed(payment_method="subscription"), (1, 1099), id="while a subscription lasts"
         ),
+        pytest.param(
+            {
+                **_licensed(payment_method="subscription"),
+                "owned_game": [{"appid": 620}, {"appid": 630}],
+            },
+            (1, 1099),
+            id="in the library while a subscription lasts",
+        ),
         pytest.param(_licensed(flags=524288 + 64), (1, 1099), id="a license that will end"),
         pytest.param(_licensed(flags=64), (0, 0), id="a license with another flag"),
+        pytest.param(_licensed(minute_limit=90), (1, 1099), id="a trial of some minutes"),
+        pytest.param(_licensed(minute_limit=0), (0, 0), id="a license without a limit"),
     ],
 )
 def test_missing_dlc_is_what_the_account_lacks_and_the_store_sells(
