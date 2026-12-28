@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     from steam_manager.db.reports.scores import Columns
 
-__all__ = ["described_in_full", "held", "missing_dlc_columns"]
+__all__ = ["described_in_full", "held", "missing_dlc", "missing_dlc_columns"]
 
 _GAME: Final = 0
 """Steam's number for a game."""
@@ -144,6 +144,18 @@ def _lacked() -> Select[int, int, str | None]:
         .join(dlc, dlc.appid == AppDlc.dlc_appid)
         .where(dlc.type == _DLC, ~_is_extra(dlc.name), ~held(AppDlc.dlc_appid))
     )
+
+
+def missing_dlc(home_country: str) -> Select[int, int, str | None, int | None]:
+    """
+    List the DLC to play that the account lacks and the home store sells by itself.
+
+    :param home_country: The profile's home country.
+    :return: A row per app and DLC the store lists for it: the app, the DLC, its name, and its
+        price in hundredths, never blank.
+    """
+    price = _own_price(home_country)
+    return _lacked().add_columns(price.label("price")).where(price > 0)
 
 
 def missing_dlc_columns(

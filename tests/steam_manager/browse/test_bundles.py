@@ -1,5 +1,7 @@
 """Tests for the bundles worth a look: what the page offers, what it is asked, what it finds."""
 
+# pylint: disable=too-many-lines  # one test module per source module; the search has many cases
+
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -103,6 +105,7 @@ def _rows(
     wished: Iterable[int] = (400, 620),
     owned: Iterable[int] = (),
     free: Collection[int] = (),
+    dlc: Mapping[int, Sequence[int]] | None = None,
 ) -> dict[str, list[dict[str, object]]]:
     """
     Fill the tables of a database.
@@ -111,8 +114,11 @@ def _rows(
     :param wished: The apps on the wishlist.
     :param owned: The apps in the library.
     :param free: The apps that cost nothing.
+    :param dlc: The DLC each game's full entry lists; every other app is a game too.
     :return: The rows by table, in an order the foreign keys allow.
     """
+    listed = [(game, appid) for game, extras in (dlc or {}).items() for appid in extras]
+    extras = {appid for _, appid in listed}
     offers = [(offer, {"kind": offer.kind, "id": offer.id}) for offer in sold]
     held = [(offer, key, appid) for offer, key in offers for appid in offer.apps]
     paged = [
@@ -121,12 +127,21 @@ def _rows(
         for appid in (offer.apps if offer.pages is None else offer.pages)
     ]
     best = {appid: key for package, key, appid in reversed(paged) if package}
-    apps = {*wished, *owned, *(appid for *_, appid in (*held, *paged))}
+    apps = {*wished, *owned, *extras, *(appid for *_, appid in (*held, *paged))}
     marks = (Kind.WISHLIST, Kind.OWNED_GAMES, Kind.LICENSES)
     return {
         "app": [
-            {"appid": appid, "name": NAMES.get(appid), "type": 0, "is_free": int(appid in free)}
+            {
+                "appid": appid,
+                "name": NAMES.get(appid),
+                "type": 4 if appid in extras else 0,
+                "is_free": int(appid in free),
+            }
             for appid in apps
+        ],
+        "app_dlc": [
+            {"appid": game, "dlc_appid": appid, "position": position}
+            for position, (game, appid) in enumerate(listed)
         ],
         "offer": [{**key, **offer.offer} for offer, key in offers],
         "offer_app": [
@@ -548,7 +563,7 @@ def test_the_step_is_the_one_most_bundles_fit(tmp_path: Path) -> None:
         replace(BUNDLE, id=236, price=223350),
     ]
 
-    found = _found(tmp_path, _rows(tens))
+    found = _found(tmp_path, _rows(tens), replace(ASK, beaten=True))
 
     assert {bundle.bundleid for bundle in found.bundles} == {234, 235}
     assert (found.left_out, found.whole) == ({LeftOut.UNMATCHED: 1}, True)
@@ -1073,3 +1088,237 @@ def test_without_a_bundle_no_day_is_told(tmp_path: Path) -> None:
     found = _found(tmp_path, _together(_rows([PORTAL, PORTAL_2]), _deals(620, before=LOW)))
 
     assert (found.steam_days, found.itad_days) == (None, None)
+
+
+def _entries(*games: int) -> Sample:
+    r"""
+    Mark the full entry of some games as read from the home store, which lists all of their DLC.
+
+    :param \*games: The games.
+    :return: The rows.
+    """
+    return {
+        "loaded_answer": [
+            {
+                "source": "steam",
+                "kind": str(Kind.STORE_ITEM),
+                "key": str(appid),
+                "country": "BR",
+                "fetched_at": FETCHED,
+                "describes": 1,
+            }
+            for appid in games
+        ]
+    }
+
+
+def test_missing_dlc_is_that_of_the_games_cared_about(tmp_path: Path) -> None:
+    """Each once, the dearest first: none unsold, free, in the bundle or of an owned game."""
+    sold = [
+        PORTAL,
+        PORTAL_2,
+        Sold(70, (70,), 1000),
+        *(
+            Sold(appid, (appid,), price)
+            for appid, price in ((1001, 1099), (1002, 2000), (1003, 500), (1004, 300), (1006, 0))
+        ),
+        replace(BUNDLE, apps=(70, 400, 620, 1003), price=5098 + 750 + 375),
+    ]
+    dlc = {400: [1001, 1005], 620: [1001, 1002, 1003, 1006], 70: [1004]}
+
+    bundle = _only(_found(tmp_path, _rows(sold, owned=(70,), dlc=dlc)))
+
+    assert [(cost.appid, cost.price) for cost in bundle.dlc] == [(1002, 2000), (1001, 1099)]
+
+
+def test_an_app_that_isnt_a_game_lacks_no_dlc(tmp_path: Path) -> None:
+    """As in the reports, what the store lists for software isn't content to play."""
+    rows = _rows([*PORTAL_BUNDLE, Sold(1001, (1001,), 1099)], dlc={620: [1001]})
+    for app in rows["app"]:
+        app["type"] = {400: 0, 620: 6, 1001: 4}[int(str(app["appid"]))]
+
+    assert _only(_found(tmp_path, rows)).dlc == ()
+
+
+@pytest.mark.parametrize(
+    ("described", "kinds", "at_least"),
+    [
+        ((400, 620), (0, 0), False),
+        ((400,), (0, 0), True),
+        ((400,), (0, 6), False),
+        ((400,), (0, None), True),
+    ],
+)
+def test_missing_dlc_is_at_least_that_without_a_full_entry(
+    tmp_path: Path, described: tuple[int, ...], kinds: tuple[int | None, ...], *, at_least: bool
+) -> None:
+    """A game the home store hasn't described in full can have DLC that no answer lists."""
+    rows = _rows(PORTAL_BUNDLE)
+    for app in rows["app"]:
+        app["type"] = dict(zip((400, 620), kinds, strict=True))[int(str(app["appid"]))]
+
+    bundle = _only(_found(tmp_path, _together(rows, _entries(*described))))
+
+    assert (bundle.dlc, bundle.dlc_at_least) == ((), at_least)
+
+
+@pytest.mark.parametrize(
+    ("ask", "ids"),
+    [
+        (replace(ASK, pay=Decimal(5435)), [234]),
+        (replace(ASK, pay=Decimal(5434)), []),
+        (replace(ASK, dlc=Decimal(1099)), [234]),
+        (replace(ASK, dlc=Decimal(1098)), []),
+        (replace(ASK, name="PORTAL b"), [234]),
+        (replace(ASK, name="portal 2"), [234]),
+        (replace(ASK, name="half"), []),
+        (replace(ASK, name="final hours"), []),
+    ],
+)
+def test_a_limit_leaves_out_what_is_over_it(
+    tmp_path: Path, ask: BundleAsk, ids: list[int]
+) -> None:
+    """A name is looked for in the bundle's and in those of the apps cared about, in any case."""
+    bundle = replace(BUNDLE, apps=(400, 620, 104600), price=5435)
+    sold = [PORTAL, PORTAL_2, FINAL_HOURS, Sold(1001, (1001,), 1099), bundle]
+
+    found = _found(tmp_path, _rows(sold, dlc={620: [1001]}), ask)
+
+    assert ([bundle.bundleid for bundle in found.bundles], found.total) == (ids, len(ids))
+    assert found.left_out == {}
+
+
+A: Final = 1
+"""An app sold alone at 20.00."""
+B: Final = 2
+"""Another, at 80.00."""
+PERCENT: Final = {("A", 10): 50, ("A", 9): 55, ("B", 8): 90, ("AB", 10): 90, ("AB", 9): 91}
+"""The discount that makes a bundle of them cost that much."""
+
+
+@pytest.mark.parametrize(
+    ("bundles", "kept"),
+    [
+        ([(10, "A", 0), (9, "A", 0)], [2]),
+        ([(10, "A", 0), (10, "AB", 0)], [2]),
+        ([(10, "A", 0), (10, "A", 0)], [1]),
+        ([(10, "AB", 0), (9, "A", 0)], [1, 2]),
+        ([(10, "AB", 0), (9, "A", 0), (8, "B", 0)], [1, 2, 3]),
+        ([(10, "A", 0), (9, "AB", 5)], [1, 2]),
+        ([(10, "A", 0), (9, "AB", 0), (9, "A", 0)], [2]),
+        ([(10, "A", 0), (9, "AB", 5), (9, "A", 0)], [2, 3]),
+    ],
+)
+def test_a_bundle_another_beats_is_hidden(
+    tmp_path: Path, bundles: list[tuple[int, str, int]], kept: list[int]
+) -> None:
+    """Another holds its apps for less, or more apps for the same, and leaves no dearer DLC."""
+    sold = [Sold(A, (A,), 2000), Sold(B, (B,), 8000), Sold(3, (3,), 500)]
+    for bundleid, (price, apps, _) in enumerate(bundles, start=1):
+        held = tuple({"A": A, "B": B}[name] for name in apps)
+        priced = {"bundle_discount_pct": PERCENT[apps, price]}
+        sold.append(Sold(bundleid, held, price * 100, "bundle", priced=priced))
+    dlc = {B: [3]} if any(missing for *_, missing in bundles) else {}
+    with _opened(tmp_path, _rows(sold, wished=(A, B), dlc=dlc)) as connection:
+        found, whole = (
+            find_bundles(connection, ask, CHOICES, home_country="BR", now=NOW)
+            for ask in (ASK, replace(ASK, beaten=True))
+        )
+
+    assert sorted(bundle.bundleid for bundle in found.bundles) == kept
+    assert found.total == len(kept)
+    assert {bundle.bundleid for bundle in whole.bundles} == set(range(1, len(bundles) + 1))
+
+
+def test_only_bundles_within_the_limits_beat_others(tmp_path: Path) -> None:
+    """A limit that hides the better bundle doesn't leave the other hidden too."""
+    better = replace(
+        BUNDLE, id=235, price=1700, offer={"name": "Better"}, priced={"bundle_discount_pct": 75}
+    )
+
+    found = _found(tmp_path, _rows([*PORTAL_BUNDLE, better]), replace(ASK, name="portal bundle"))
+
+    assert [bundle.bundleid for bundle in found.bundles] == [234]
+
+
+ORDERED: Final = {
+    BundleSort.NAME: ([3, 1, 2], [1, 3, 2]),
+    BundleSort.PAY: ([2, 1, 3], [1, 3, 2]),
+    BundleSort.SEPARATELY: ([1, 2, 3], [3, 2, 1]),
+    BundleSort.SAVED: ([1, 2, 3], [3, 2, 1]),
+    BundleSort.DLC: ([1, 3, 2], [2, 1, 3]),
+    BundleSort.OTHER: ([3, 2, 1], [1, 2, 3]),
+    BundleSort.HAVE: ([1, 2, 3], [3, 1, 2]),
+    BundleSort.ENDS: ([3, 2, 1], [2, 3, 1]),
+}
+"""Three bundles by each column, ascending, then descending."""
+
+
+def _three() -> Sample:
+    """
+    Sell three bundles that no other beats, two of which cost the same.
+
+    :return: The rows.
+    """
+    sold = [
+        *(
+            Sold(appid, (appid,), price)
+            for appid, price in (
+                (11, 1800),
+                (12, 2500),
+                (13, 4000),
+                (20, 2500),
+                (21, 500),
+                (22, 100),
+                (23, 100),
+                (30, 1000),
+            )
+        ),
+        Sold(
+            1,
+            (11, 22, 23),
+            1000,
+            "bundle",
+            offer={"name": "Beta"},
+            priced={"bundle_discount_pct": 50, "fetched_at": "2026-12-20T10:00:00+00:00"},
+        ),
+        Sold(
+            2,
+            (12, 20),
+            500,
+            "bundle",
+            ends="2027-01-04 18:00:00",
+            priced={"bundle_discount_pct": 90},
+        ),
+        Sold(
+            3,
+            (13, 30),
+            1250,
+            "bundle",
+            ends="2026-12-31 18:00:00",
+            offer={"name": "alpha"},
+            priced={"bundle_discount_pct": 75},
+        ),
+    ]
+    return _rows(sold, wished=(11, 12, 13), owned=(30,), dlc={12: [21]})
+
+
+@pytest.mark.parametrize("descending", [False, True])
+@pytest.mark.parametrize("column", BundleSort)
+def test_the_bundles_come_in_the_order_asked(
+    tmp_path: Path, column: BundleSort, *, descending: bool
+) -> None:
+    """By any column, both ways: blanks come last either way, and of two alike the lower id."""
+    found = _found(tmp_path, _three(), replace(ASK, sort=column, descending=descending))
+
+    assert [bundle.bundleid for bundle in found.bundles] == ORDERED[column][descending]
+
+
+def test_only_the_first_bundles_are_shown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The page says how many there are, and the days of the prices it shows."""
+    monkeypatch.setattr("steam_manager.browse.bundles.MOST_BUNDLES", 2)
+
+    found = _found(tmp_path, _three(), replace(ASK, sort=BundleSort.SAVED, descending=True))
+
+    assert ([bundle.bundleid for bundle in found.bundles], found.total) == ([3, 2], 3)
+    assert found.steam_days == ("2026-12-27", "2026-12-27")
