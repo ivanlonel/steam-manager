@@ -6,10 +6,12 @@ hundredths of the home store's currency, as Steam's are.
 """
 
 import re
+from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import UTC
 from decimal import Decimal
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.sql.functions import coalesce
@@ -17,21 +19,52 @@ from sqlalchemy.sql.functions import coalesce
 from steam_manager.answers import Kind
 from steam_manager.browse.chart import offered
 from steam_manager.browse.sql import QueryError
+from steam_manager.db.app_names import app_name
 from steam_manager.db.reports.missing_dlc import held
 from steam_manager.db.schema.account import WishlistCategory, WishlistItem, WishlistItemCategory
+from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.itad import ItadApp, ItadShopPrice
-from steam_manager.db.schema.offers import AppOffer, OfferPrice
+from steam_manager.db.schema.offers import AppOffer, Offer, OfferApp, OfferDiscount, OfferPrice
 from steam_manager.db.schema.progress import LoadedAnswer
 from steam_manager.db.user_tables import CustomList, CustomListApp
+from steam_manager.organize.common import require_loaded
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Collection, Iterable, Mapping
+    from collections.abc import Set as AbstractSet
+    from datetime import datetime
 
-    from sqlalchemy import ColumnElement, Connection
+    from sqlalchemy import ColumnElement, Connection, Select
     from sqlalchemy.orm import InstrumentedAttribute
 
-__all__ = ["BundleAsk", "BundleSort", "Choice", "Choices", "bundle_ask", "read_choices"]
+    type _Made = tuple[_Offer, list[_Part], set[int]]
 
+__all__ = [
+    "STEPS",
+    "AppCost",
+    "Bundle",
+    "BundleAsk",
+    "BundleSort",
+    "Choice",
+    "Choices",
+    "Found",
+    "LeftOut",
+    "Separately",
+    "WantedApp",
+    "bundle_ask",
+    "discounted",
+    "find_bundles",
+    "read_choices",
+]
+
+STEPS: Final = (1, 5, 10, 100, 500, 1000, 5000, 10000, 50000, 100000)
+"""
+The steps Steam may round a discount to, in hundredths: a cent is 1, a yen 100, ten won 1000 and
+500 dong 50000.
+"""
+
+_UNIT: Final = 100
+"""The hundredths in one unit of a currency."""
 _AMOUNT: Final = re.compile(r"\d+(?:\.\d*)?|\.\d+", re.ASCII)
 """An amount as a number box sends one, whatever decimal mark it shows."""
 
@@ -246,7 +279,7 @@ def _amount(text: str, what: str) -> Decimal | None:
     if _AMOUNT.fullmatch(typed) is None:
         message = f"{what} takes an amount such as 50 or 49.90, not {text!r}"
         raise QueryError(message)
-    return Decimal(typed) * 100
+    return Decimal(typed) * _UNIT
 
 
 def bundle_ask(params: Mapping[str, str], shops: Collection[str], choices: Choices) -> BundleAsk:
@@ -287,3 +320,498 @@ def bundle_ask(params: Mapping[str, str], shops: Collection[str], choices: Choic
         sort=column,
         descending=sort.startswith("-"),
     )
+
+
+class LeftOut(StrEnum):
+    """Why a bundle can't be judged, in the order the reasons are looked for."""
+
+    UNPRICED = "unpriced"
+    """It brings a new app that has no price at home."""
+    IN_PART = "in part"
+    """The account has a part of what is sold only whole: the bundle, or a package of it."""
+    UNMATCHED = "unmatched"
+    """Its packages don't add up to Steam's price."""
+    ENDED = "ended"
+    """A discount of it, or of a package of it, has ended since its price was fetched."""
+
+
+@dataclass(frozen=True, slots=True)
+class AppCost:
+    """An app a bundle brings, and what it costs."""
+
+    appid: int
+    """The app."""
+    name: str | None
+    """Its name."""
+    price: int
+    """Its price, or that of the package for an app sold only with others."""
+    beside: tuple[str, ...] = ()
+    """The names of the apps it is sold only with."""
+
+
+@dataclass(frozen=True, slots=True)
+class Separately:
+    """The cheapest way to buy an app without the bundle."""
+
+    price: int
+    """What it costs."""
+    package: str | None = None
+    """The name of the Steam package, when it brings more than the app."""
+
+
+@dataclass(frozen=True, slots=True)
+class WantedApp:
+    """An app the user cares about that a bundle brings."""
+
+    cost: AppCost
+    """What it costs in the bundle, less the discount."""
+    separately: Separately
+    """What it costs without it."""
+
+
+# One field per column of the page.
+@dataclass(frozen=True, slots=True)
+class Bundle:  # pylint: disable=too-many-instance-attributes
+    """A bundle that costs the account less than what it cares about in it, bought separately."""
+
+    bundleid: int
+    """Steam's id for it."""
+    name: str | None
+    """Its name."""
+    pay: int
+    """What the account would pay: for what it lacks alone."""
+    separately: int
+    """What the apps cared about cost bought separately."""
+    wanted: tuple[WantedApp, ...]
+    """Those apps, by appid."""
+    other: tuple[AppCost, ...]
+    """The other new apps, by appid."""
+    have: int
+    """How many of its apps the account has."""
+    ends: str | None
+    """The day in UTC when the first of its discounts ends, as ``YYYY-MM-DD``."""
+
+
+@dataclass(frozen=True, slots=True)
+class Found:
+    """What a search finds."""
+
+    bundles: tuple[Bundle, ...]
+    """The bundles."""
+    total: int
+    """How many there are."""
+    left_out: Mapping[LeftOut, int]
+    """How many can't be judged, for each reason that applies to one."""
+    whole: bool
+    """Whether the currency has no use for decimals: Steam rounds to a whole unit or more."""
+
+
+class _Offer(NamedTuple):
+    """A package or a bundle that the home store sells."""
+
+    id: int
+    """Its id."""
+    name: str | None
+    """Its name."""
+    price: int
+    """What it costs."""
+    percent: int
+    """What a bundle takes off each of its packages, in percent."""
+    as_set: bool
+    """Whether it is sold only whole."""
+    fetched_at: str
+    """When its price was fetched, in UTC, as the dates of the discounts are written."""
+    apps: set[int]
+    """The apps it holds; empty when no answer told."""
+    pages: set[int]
+    """The apps whose store page sells it."""
+    ends: list[str]
+    """When its discounts end."""
+
+
+class _App(NamedTuple):
+    """An app that a bundle holds."""
+
+    name: str | None
+    """Its name."""
+    free: bool
+    """Whether it costs nothing."""
+    had: bool
+    """Whether the account has it."""
+
+
+class _Part(NamedTuple):
+    """A package of a bundle, or an app of it that is free and in none."""
+
+    apps: AbstractSet[int]
+    """The apps it holds."""
+    price: int
+    """What it costs before the bundle's discount."""
+    offer: _Offer | None
+    """The package."""
+
+
+def discounted(price: int, percent: int, step: int) -> int:
+    """
+    Take a bundle's discount off a package's price as Steam does: rounded half up, to a step.
+
+    :param price: The price, in hundredths.
+    :param percent: The discount.
+    :param step: The step, one of :data:`STEPS`.
+    :return: What is left.
+    """
+    return price - (price * percent + 50 * step) // (100 * step) * step
+
+
+def _total(parts: Iterable[_Part], percent: int, step: int) -> int:
+    """
+    Add up a bundle's packages, each less its discount.
+
+    :param parts: The packages.
+    :param percent: The bundle's discount.
+    :param step: The step Steam rounds each one to.
+    :return: The sum.
+    """
+    return sum(discounted(part.price, percent, step) for part in parts)
+
+
+def _cheapest(packages: Iterable[_Offer]) -> _Offer | None:
+    """
+    Choose the cheapest package, and of two alike the older one.
+
+    :param packages: The packages.
+    :return: It, or ``None`` when there is none.
+    """
+    return min(packages, key=lambda package: (package.price, package.id), default=None)
+
+
+def _bundled(home_country: str) -> Select[int]:
+    """
+    List the apps that the home store's bundles hold.
+
+    :param home_country: The profile's home country.
+    :return: The query.
+    """
+    return select(OfferApp.appid).where(
+        OfferApp.kind == "bundle", OfferApp.country == home_country
+    )
+
+
+def _sold(connection: Connection, kind: str, home_country: str) -> dict[int, _Offer]:
+    """
+    Read the packages, or the bundles, that the home store sells for good.
+
+    :param connection: The profile database.
+    :param kind: ``package`` or ``bundle``.
+    :param home_country: The profile's home country.
+    :return: They, by id: none that renews, as a membership does, and only those that hold an app
+        some bundle holds, or are on its page, as most packages have nothing to do with bundles.
+    """
+    about = (
+        select(AppOffer.id)
+        .where(AppOffer.kind == kind, AppOffer.appid.in_(_bundled(home_country)))
+        .union(
+            select(OfferApp.id).where(
+                OfferApp.kind == kind,
+                OfferApp.country == home_country,
+                OfferApp.appid.in_(_bundled(home_country)),
+            )
+        )
+    )
+    priced = (
+        select(
+            OfferPrice.id,
+            Offer.name,
+            OfferPrice.final_price_in_cents,
+            coalesce(OfferPrice.bundle_discount_pct, 0),
+            coalesce(Offer.must_purchase_as_set, False),
+            func.datetime(OfferPrice.fetched_at),
+        )
+        .join(Offer, and_(Offer.kind == OfferPrice.kind, Offer.id == OfferPrice.id))
+        .where(
+            OfferPrice.kind == kind,
+            OfferPrice.country == home_country,
+            OfferPrice.id.in_(about),
+            Offer.renewal_time_period.is_(None),
+            Offer.unavailable_for_country_restriction.is_not(True),
+        )
+    )
+    holding = select(OfferApp.id, OfferApp.appid).where(
+        OfferApp.kind == kind, OfferApp.country == home_country
+    )
+    paged = select(AppOffer.id, AppOffer.appid).where(AppOffer.kind == kind)
+    ending = select(OfferDiscount.id, OfferDiscount.discount_end_date).where(
+        OfferDiscount.kind == kind, OfferDiscount.country == home_country
+    )
+    offers = {
+        offer_id: _Offer(offer_id, name, price, percent, as_set, fetched_at, set(), set(), [])
+        for offer_id, name, price, percent, as_set, fetched_at in connection.execute(priced)
+        if price is not None
+    }
+    for offer_id, appid in connection.execute(holding):
+        if offer_id in offers:
+            offers[offer_id].apps.add(appid)
+    for offer_id, appid in connection.execute(paged):
+        if offer_id in offers:
+            offers[offer_id].pages.add(appid)
+    for offer_id, end in connection.execute(ending):
+        if offer_id in offers and end is not None:
+            offers[offer_id].ends.append(end)
+    return offers
+
+
+class _Market:
+    """What the home store sells: its bundles, their apps, and the packages that hold each app."""
+
+    def __init__(self, connection: Connection, home_country: str) -> None:
+        """
+        Read the home store's offers whole, as one query a table is faster than one an app.
+
+        :param connection: The profile database.
+        :param home_country: The profile's home country.
+        """
+        apps = select(
+            App.appid,
+            app_name(App.name, App.appid),
+            coalesce(App.is_free, False),
+            held(App.appid),
+        ).where(App.appid.in_(_bundled(home_country)))
+        self.bundles = list(_sold(connection, "bundle", home_country).values())
+        self.apps = {row[0]: _App(*row[1:]) for row in connection.execute(apps)}
+        self.had = {appid for appid, app in self.apps.items() if app.had}
+        self._listed: defaultdict[int, list[_Offer]] = defaultdict(list)
+        """The packages each app's page sells, but for those that hold other apps alone."""
+        self._holding: defaultdict[int, list[_Offer]] = defaultdict(list)
+        """The packages that short records say hold each app."""
+        for package in _sold(connection, "package", home_country).values():
+            for appid in package.pages:
+                if not package.apps or appid in package.apps:
+                    self._listed[appid].append(package)
+            for appid in package.apps:
+                self._holding[appid].append(package)
+
+    def name(self, appid: int) -> str:
+        """
+        Name an app of a bundle.
+
+        :param appid: The app.
+        :return: Its name, or its appid when no source gives one.
+        """
+        return self.apps[appid].name or f"app {appid}"
+
+    def cheapest(self, appid: int) -> _Offer | None:
+        """
+        Find the cheapest package that holds an app, whatever else it brings.
+
+        :param appid: The app.
+        :return: Of those its page sells, or else of those short records name.
+        """
+        return _cheapest(self._listed[appid] or self._holding[appid])
+
+    def _own(self, appid: int) -> _Offer | None:
+        """
+        Find the cheapest package that holds an app and nothing else, as far as is known.
+
+        :param appid: The app.
+        :return: Of those its page sells, or else of those short records name.
+        """
+        listed = [package for package in self._listed[appid] if len(package.apps) <= 1]
+        named = [package for package in self._holding[appid] if len(package.apps) == 1]
+        return _cheapest(listed or named)
+
+    def parts(self, apps: AbstractSet[int]) -> tuple[list[_Part], set[int]]:
+        """
+        Work out the packages a bundle is made of, which Steam doesn't say.
+
+        :param apps: The apps it holds.
+        :return: The packages, then the apps no package sells: each app's own, and for those sold
+            only together, the cheapest that holds them and no app from outside the bundle.
+        """
+        own = {appid: self._own(appid) for appid in sorted(apps)}
+        parts: list[_Part] = []
+        placed: set[int] = set()
+        unpriced: set[int] = set()
+        for appid in (appid for appid, package in own.items() if package is None):
+            if appid in placed:
+                continue
+            shared = _cheapest(p for p in self._holding[appid] if p.apps <= apps)
+            if shared is not None:
+                parts.append(_Part(shared.apps, shared.price, shared))
+                placed |= shared.apps
+            elif self.apps[appid].free:
+                parts.append(_Part({appid}, 0, None))
+            else:
+                unpriced.add(appid)
+        parts += [
+            _Part({appid}, package.price, package)
+            for appid, package in own.items()
+            if package is not None and appid not in placed
+        ]
+        return parts, unpriced
+
+
+def _rounding(made: Collection[_Made]) -> int:
+    """
+    Find the step Steam rounds a discount to in the home currency, which no answer names.
+
+    :param made: Every bundle the home store sells, with its packages and the apps none sells.
+    :return: The one of :data:`STEPS` by which the packages of the most bundles add up.
+    """
+
+    def fitting(step: int) -> int:
+        return sum(
+            _total(parts, bundle.percent, step) == bundle.price
+            for bundle, parts, unpriced in made
+            if not unpriced
+        )
+
+    return max(STEPS, key=fitting)
+
+
+class _Judge(NamedTuple):
+    """What tells whether a bundle is worth a look, and what it costs."""
+
+    market: _Market
+    """What the home store sells."""
+    cared: AbstractSet[int]
+    """The apps the user cares about, without those the account has."""
+    step: int
+    """The step Steam rounds a discount to."""
+    now: str
+    """The time, in UTC, as the dates of the discounts are written."""
+
+    def reason(
+        self, bundle: _Offer, parts: Iterable[_Part], unpriced: AbstractSet[int]
+    ) -> LeftOut | None:
+        """
+        Tell why a bundle can't be judged.
+
+        :param bundle: The bundle.
+        :param parts: Its packages.
+        :param unpriced: Its apps that no package sells.
+        :return: The first reason that applies, or ``None``.
+        """
+        had = self.market.had
+        if unpriced - had:
+            return LeftOut.UNPRICED
+        whole = [part.apps for part in parts] + ([bundle.apps] if bundle.as_set else [])
+        if any(apps & had and apps - had for apps in whole):
+            return LeftOut.IN_PART
+        if unpriced or _total(parts, bundle.percent, self.step) != bundle.price:
+            return LeftOut.UNMATCHED
+        offers = [bundle, *(part.offer for part in parts if part.offer)]
+        if any(offer.fetched_at < end <= self.now for offer in offers for end in offer.ends):
+            return LeftOut.ENDED
+        return None
+
+    def weigh(self, bundle: _Offer, parts: Collection[_Part]) -> Bundle:
+        """
+        Work out what a bundle costs the account, and what the apps cared about cost without it.
+
+        :param bundle: The bundle.
+        :param parts: Its packages.
+        :return: The bundle.
+        """
+        market = self.market
+        new = bundle.apps - market.had
+        paid = [part for part in parts if part.apps & new]
+        costs = {
+            appid: AppCost(
+                appid,
+                market.apps[appid].name,
+                discounted(part.price, bundle.percent, self.step),
+                tuple(market.name(other) for other in sorted(part.apps - {appid})),
+            )
+            for part in paid
+            for appid in part.apps
+        }
+        wanted, bought = [], {}
+        for appid in sorted(new & self.cared):
+            separately = Separately(0)
+            package = market.cheapest(appid)
+            if package is not None and not market.apps[appid].free:
+                bought[package.id] = package.price  # once, for all the apps it serves
+                more = (
+                    (package.name or f"package {package.id}") if package.apps - {appid} else None
+                )
+                separately = Separately(package.price, more)
+            wanted.append(WantedApp(costs[appid], separately))
+        offers = [bundle, *(part.offer for part in paid if part.offer)]
+        ends = min((end for offer in offers for end in offer.ends if end > self.now), default=None)
+        return Bundle(
+            bundleid=bundle.id,
+            name=bundle.name,
+            pay=_total(paid, bundle.percent, self.step),
+            separately=sum(bought.values()),
+            wanted=tuple(wanted),
+            other=tuple(costs[appid] for appid in sorted(new - self.cared)),
+            have=len(bundle.apps & market.had),
+            ends=ends and ends[:10],
+        )
+
+    def look(self, made: Iterable[_Made]) -> tuple[list[Bundle], dict[LeftOut, int]]:
+        """
+        Weigh the bundles that hold an app cared about and are on the page of one.
+
+        A bundle that Steam has ended can live on in an older answer about another app, but not on
+        those pages, which a sync fetches again once they are a day old.
+
+        :param made: The bundles, each with its packages and the apps none sells.
+        :return: Those that cost less than the apps cared about do separately, then how many can't
+            be judged, for each reason that applies to one.
+        """
+        bundles: list[Bundle] = []
+        left_out: Counter[LeftOut] = Counter()
+        for bundle, parts, unpriced in made:
+            if not (bundle.apps & self.cared and bundle.pages & self.cared):
+                continue
+            if (reason := self.reason(bundle, parts, unpriced)) is not None:
+                left_out[reason] += 1
+            elif (weighed := self.weigh(bundle, parts)).pay < weighed.separately:
+                bundles.append(weighed)
+        return bundles, {reason: left_out[reason] for reason in LeftOut if reason in left_out}
+
+
+def _chosen(connection: Connection, apps: str) -> set[int]:
+    """
+    Read the apps of the set the user chose.
+
+    :param connection: The profile database.
+    :param apps: The set, as the address calls it.
+    :return: Its apps, those the account has included.
+    :raise steam_manager.organize.common.UserDataError: When it is the wishlist, or a category of
+        it, and no sync has fetched the wishlist.
+    """
+    kind, _, key = apps.partition(":")
+    if kind == "list":
+        listed = select(CustomListApp.appid).where(CustomListApp.custom_list == key)
+        return set(connection.scalars(listed))
+    refusal = "no sync has fetched the wishlist yet"
+    require_loaded(connection, Kind.WISHLIST, refusal, sync="wishlist")
+    if kind == "wishlist":
+        return set(connection.scalars(select(WishlistItem.appid)))
+    placed = select(WishlistItemCategory.appid).where(WishlistItemCategory.categoryid == int(key))
+    return set(connection.scalars(placed))
+
+
+def find_bundles(
+    connection: Connection, ask: BundleAsk, *, home_country: str, now: datetime
+) -> Found:
+    """
+    Find the bundles that cost the account less than the apps it cares about, bought separately.
+
+    :param connection: The profile database.
+    :param ask: The search.
+    :param home_country: The profile's home country.
+    :param now: The time.
+    :return: The bundles, and how many can't be judged.
+    :raise steam_manager.organize.common.UserDataError: When no sync has fetched the wishlist that
+        the search is about.
+    """
+    chosen = _chosen(connection, ask.apps)
+    market = _Market(connection, home_country)
+    made = [(bundle, *market.parts(bundle.apps)) for bundle in market.bundles]
+    today = f"{now.astimezone(UTC):%Y-%m-%d %H:%M:%S}"
+    judge = _Judge(market, chosen - market.had, _rounding(made), today)
+    bundles, left_out = judge.look(made)
+    return Found(tuple(bundles), len(bundles), left_out, whole=judge.step >= _UNIT)
