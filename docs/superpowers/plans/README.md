@@ -382,16 +382,6 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
 
-### Bundle advisor, part 1
-
-- A preview of a cloud copy shows `0` while it reads, and `done` once stopped, as every part without a
-  total does (`web/static/run.js`).
-- `cloud export` and `cloud import` print nothing while they read a large copy.
-- `tracking show` and `lists show` say `(not fetched yet)` of an app that a sync fetched and no source
-  names. The database checked had none.
-- The words that make a DLC an extra misjudge a few: `bonus content` hides a DLC with new quests, while
-  an eBook, "The Art of …" and a music pack count as missing.
-
 ### Bundle advisor, part 2
 
 - The *Bundles* page doesn't give the days of the missing DLC's prices, and only the docs say so. They
@@ -402,8 +392,6 @@ Polish the reviews found and the owner chose not to fix yet, by the stage that f
   DLC shows too when its id is the lower. No bundle of a whole catalog did.
 - While the database holds few bundles, as before a first sync has read the catalog, a currency without
   cents can show decimals: several steps fit every bundle, and the smallest is taken.
-- `missing_dlc.py` counts a package that Steam doesn't sell in the home country, which the page leaves
-  out. No such package had a price in a whole catalog.
 - A sort that the page refuses stays in its form, so **Show** is refused again. Only an address written
   by hand has one.
 - With two or three apps priced by both Steam and IsThereAnyDeal, a tie between their ratios can make
