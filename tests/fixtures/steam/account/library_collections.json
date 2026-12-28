@@ -1,0 +1,38 @@
+{
+  "entries": [
+    {
+      "key": "user-collections.uc-AAAAAAAAAAAA",
+      "timestamp": 1790000000,
+      "value": "{\"id\":\"uc-AAAAAAAAAAAA\",\"name\":\"Co-op\",\"added\":[550,620],\"removed\":[]}",
+      "version": "2101",
+      "conflictResolutionMethod": "custom",
+      "strMethodId": "union-collections"
+    },
+    {
+      "key": "user-collections.favorite",
+      "timestamp": 1790000200,
+      "value": "{\"id\":\"favorite\",\"name\":\"Favorites\",\"added\":[620],\"removed\":[]}",
+      "version": "2103"
+    },
+    {
+      "key": "user-collections.uc-BBBBBBBBBBBB",
+      "timestamp": 1790000300,
+      "value": "{\"id\":\"uc-BBBBBBBBBBBB\",\"name\":\"Short\",\"added\":[400],\"removed\":[],\"filterSpec\":{\"nFormatVersion\":2,\"strSearchText\":\"\",\"filterGroups\":[{\"rgOptions\":[7],\"bAcceptUnion\":false}],\"setSuggestions\":{}}}",
+      "version": "2104",
+      "conflictResolutionMethod": "custom",
+      "strMethodId": "union-collections"
+    },
+    {
+      "key": "user-collections.from-tag-RPG",
+      "timestamp": 1790000100,
+      "is_deleted": true,
+      "version": "2102"
+    },
+    {
+      "key": "user-collections.partner-ea-access",
+      "timestamp": 1790000400,
+      "value": "{\"id\":\"partner-ea-access\",\"name\":\"ea\"}",
+      "version": "2105"
+    }
+  ]
+}

@@ -62,6 +62,7 @@ STEAM_TABLES: Final = frozenset(
         "igdb_app",
         "itad_app",
         "itad_shop_price",
+        "library_collection_app",
         "license",
         "package",
         "package_app",

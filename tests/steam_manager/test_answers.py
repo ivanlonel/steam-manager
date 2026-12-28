@@ -39,6 +39,7 @@ def test_kinds_are_the_archive_names() -> None:
         "licenses",
         "package_info",
         "app_info",
+        "library_collections",
     ]
 
 

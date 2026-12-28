@@ -1,6 +1,9 @@
 """Payload models of an account's lists: the public ones, and those only a sign-in reads."""
 
-from pydantic import JsonValue
+from collections.abc import Mapping
+from typing import Self
+
+from pydantic import Json, JsonValue, model_validator
 
 from steam_manager.steam.models.base import SteamModel
 
@@ -18,6 +21,9 @@ __all__ = [
     "GamesWithNotesResponse",
     "LastPlayedTimesAnswer",
     "LastPlayedTimesResponse",
+    "LibraryCollection",
+    "LibraryCollectionEntry",
+    "LibraryCollectionsAnswer",
     "OwnedGame",
     "OwnedGamesAnswer",
     "OwnedGamesResponse",
@@ -437,3 +443,60 @@ class AppliedTagsAnswer(SteamModel):
 
     user_tags: tuple[AppliedTagItem, ...]
     """The tags."""
+
+
+class LibraryCollection(SteamModel):
+    """A group of games in the library of the Steam client."""
+
+    id: str
+    """The collection, such as ``favorite``, or ``uc-`` and random letters."""
+    name: str
+    """Its name."""
+    added: tuple[int, ...] = ()
+    """
+    Its apps; of a dynamic one, only those the user put in by hand. The one that Steam makes for EA
+    Play goes without: the client writes its id and name alone, and works its apps out.
+    """
+    removed: tuple[int, ...] = ()
+    """The apps the user took out by hand, which the client reads for a dynamic one alone."""
+    filterSpec: Mapping[str, JsonValue] | None = None  # noqa: N815  # Steam's own key
+    """The filter from which the client works out the apps of a dynamic one; no other has it."""
+
+
+class LibraryCollectionEntry(SteamModel):
+    """What the client's file keeps under a collection's key: the collection, or that it's gone."""
+
+    key: str | None = None
+    """The key: ``user-collections.`` and the collection's id."""
+    timestamp: int | None = None
+    """When the collection last changed, in epoch seconds."""
+    version: str | None = None
+    """The number Steam's servers gave the change."""
+    value: Json[LibraryCollection] | None = None
+    """The collection, which the file holds as JSON text."""
+    is_deleted: bool = False
+    """Whether the user deleted it."""
+    conflictResolutionMethod: str | None = None  # noqa: N815  # Steam's own key
+    """How Steam merges the changes of two computers."""
+    strMethodId: str | None = None  # noqa: N815  # Steam's own key
+    """The name of that way."""
+
+    @model_validator(mode="after")
+    def _has_one(self) -> Self:
+        """
+        Refuse an entry that isn't of the shape the client writes.
+
+        :return: The entry.
+        :raise ValueError: When it has neither a collection nor the mark of a deleted one, or both.
+        """
+        if (self.value is None) is not self.is_deleted:
+            message = "an entry has either a collection or the mark of a deleted one"
+            raise ValueError(message)
+        return self
+
+
+class LibraryCollectionsAnswer(SteamModel):
+    """The entries of the library collections, all that is archived of the client's file."""
+
+    entries: tuple[LibraryCollectionEntry, ...]
+    """The entries, those of deleted collections among them."""

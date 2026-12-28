@@ -1,4 +1,4 @@
-"""The base of every payload model, and the report of the fields nothing declares."""
+"""The base of every payload model, and the reports of its unknown and its wrong fields."""
 
 from typing import TYPE_CHECKING, Annotated
 
@@ -7,7 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel
 if TYPE_CHECKING:
     from collections.abc import MutableSet
 
-__all__ = ["SteamModel", "StoredInt", "unknown_fields"]
+    from pydantic import ValidationError
+
+__all__ = ["SteamModel", "StoredInt", "invalid_fields", "unknown_fields"]
 
 type StoredInt = Annotated[int, Field(ge=-(2**63), lt=2**63)]
 """
@@ -29,6 +31,19 @@ class SteamModel(BaseModel):
     """
 
     model_config = ConfigDict(extra="allow", frozen=True)
+
+
+def invalid_fields(error: ValidationError) -> str:
+    """
+    Say where and how an answer failed validation, never with a value from it.
+
+    :param error: The validation error.
+    :return: Each failure's location and type, such as ``tags.0.tagid: int_parsing``.
+    """
+    return "; ".join(
+        f"{'.'.join(map(str, failure['loc'])) or 'answer'}: {failure['type']}"
+        for failure in error.errors(include_url=False, include_context=False, include_input=False)
+    )
 
 
 def unknown_fields(model: BaseModel) -> list[str]:

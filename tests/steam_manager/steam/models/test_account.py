@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 import pytest
+from pydantic import ValidationError
 
 from steam_manager.steam.models.account import (
     AchievementProgressItem,
@@ -13,6 +14,8 @@ from steam_manager.steam.models.account import (
     GameNotesAnswer,
     GamesWithNotesAnswer,
     LastPlayedTimesAnswer,
+    LibraryCollectionEntry,
+    LibraryCollectionsAnswer,
     OwnedGamesAnswer,
     PrivateAppsAnswer,
     StoreUserdataAnswer,
@@ -59,6 +62,7 @@ def test_the_followed_apps_are_fully_declared() -> None:
         ("games_with_notes", GamesWithNotesAnswer),
         ("game_notes", GameNotesAnswer),
         ("applied_tags", AppliedTagsAnswer),
+        ("library_collections", LibraryCollectionsAnswer),
     ],
 )
 def test_each_recorded_answer_validates_with_no_unknown_fields(
@@ -115,3 +119,20 @@ def test_category_ids_sent_as_text_are_numbers() -> None:
         100002,
     ]
     assert [item.category_ids for item in memberships] == [(100001, 100002), (100001,), ()]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        pytest.param({"key": "user-collections.favorite"}, id="neither"),
+        pytest.param({"value": None}, id="no collection in it"),
+        pytest.param(
+            {"value": '{"id": "favorite", "name": "Favorites", "added": []}', "is_deleted": True},
+            id="both",
+        ),
+    ],
+)
+def test_an_entry_has_a_collection_or_is_deleted(entry: dict[str, object]) -> None:
+    """An entry that is neither, or both, isn't of the shape the client writes, so it's refused."""
+    with pytest.raises(ValidationError, match="either a collection or the mark"):
+        LibraryCollectionEntry.model_validate(entry)

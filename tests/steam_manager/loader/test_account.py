@@ -5,11 +5,19 @@ from collections import Counter
 from pathlib import Path
 from typing import Final
 
-from steam_manager.loader.account import applied, categories, followed, ignored, wishlist
+from steam_manager.loader.account import (
+    applied,
+    categories,
+    followed,
+    ignored,
+    library_collections,
+    wishlist,
+)
 from steam_manager.loader.rows import Findings, Rows
 from steam_manager.steam.models.account import (
     AppliedTagsAnswer,
     FollowedAppsAnswer,
+    LibraryCollectionsAnswer,
     StoreUserdataAnswer,
     WishlistAnswer,
     WishlistCategoriesAnswer,
@@ -184,3 +192,34 @@ def test_memberships_off_the_wishlist_are_left_out_uncounted() -> None:
     assert rows.tables["wishlist_item_category"] == [{"appid": 400, "categoryid": 100001}]
     assert findings.mismatches["wishlist_item_categories.on_wishlist"] == 0
     assert findings.mismatches["wishlist_item_categories.category_ids"] == 1
+
+
+def test_library_collections_give_a_row_per_app() -> None:
+    """An app has a row in each collection; a deleted, a dynamic and EA Play's own give none."""
+    answer = LibraryCollectionsAnswer.model_validate_json(
+        (ACCOUNT / "library_collections.json").read_bytes()
+    )
+    rows, findings = Rows(), Findings()
+
+    library_collections(answer, rows, findings)
+
+    assert [tuple(row.values()) for row in rows.tables["library_collection_app"]] == [
+        (550, "uc-AAAAAAAAAAAA", "Co-op"),
+        (620, "uc-AAAAAAAAAAAA", "Co-op"),
+        (620, "favorite", "Favorites"),
+    ]
+    assert findings.unknown == Counter()
+
+
+def test_a_new_field_of_a_collection_is_reported() -> None:
+    """A field the client starts to write is counted, and the collection's apps are stored."""
+    value = '{"id": "favorite", "name": "Favorites", "added": [620], "colour": "red"}'
+    answer = LibraryCollectionsAnswer.model_validate({"entries": [{"value": value, "new": 1}]})
+    rows, findings = Rows(), Findings()
+
+    library_collections(answer, rows, findings)
+
+    assert findings.unknown == Counter(
+        {"library_collections.entries[].new": 1, "library_collections.entries[].value.colour": 1}
+    )
+    assert len(rows.tables["library_collection_app"]) == 1

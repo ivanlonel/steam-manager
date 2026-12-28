@@ -1,7 +1,8 @@
 """
 The account's lists: the wishlist and followed apps, and signed in, ignored apps and more.
 
-More is the wishlist's categories and the tags the user applied.
+More is the wishlist's categories and the tags the user applied. The library collections come from
+the Steam client on this computer, signed in or not.
 
 They come from archived answers like the rest of the Steam tables, so they are dropped,
 recreated and rebuilt with them.
@@ -17,6 +18,7 @@ __all__ = [
     "AppliedTag",
     "FollowedApp",
     "IgnoredApp",
+    "LibraryCollectionApp",
     "WishlistCategory",
     "WishlistItem",
     "WishlistItemCategory",
@@ -103,3 +105,17 @@ class AppliedTag(SteamBase):
     """Its name, as the app's store page gives it."""
     vote: Mapped[str]
     """``applied``, or ``reported`` for one the user told Steam is wrong for the app."""
+
+
+class LibraryCollectionApp(SteamBase):
+    """An app of a library collection, a group of games in the library of the Steam client."""
+
+    __tablename__ = "library_collection_app"
+    __table_args__ = STRICT_WITHOUT_ROWID
+
+    appid: Mapped[int] = mapped_column(ForeignKey(App.appid), primary_key=True)
+    """The app."""
+    collectionid: Mapped[str] = mapped_column(primary_key=True)
+    """The collection, by Steam's own id for it."""
+    collection: Mapped[str]
+    """Its name, which another collection can have too."""
