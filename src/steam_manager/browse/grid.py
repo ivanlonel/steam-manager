@@ -722,7 +722,8 @@ def column_filter(column: GridColumn, value: str) -> str:
 
     A text column finds the value anywhere in it, unless the value starts with a comparison, such
     as ``>= 2020-01-01``, which compares it as text. A number column compares, ``=`` when no
-    operator comes first. A flag takes ``yes`` or ``no``; a list, one of its names.
+    operator comes first. A flag takes ``yes`` or ``no``; a list, one of its names, with any space
+    around it.
 
     :param column: The column, with its kind.
     :param value: The header filter's value.
@@ -731,7 +732,7 @@ def column_filter(column: GridColumn, value: str) -> str:
         column, or neither yes nor no for a flag.
     """
     name = quote_name(column.name)
-    value = value.strip()
+    value = value if column.kind is ColumnKind.LIST else value.strip()
     compared = _OPERATOR.fullmatch(value)
     operator, operand = (compared[1], compared[2].strip()) if compared else ("", value)
     match column.kind:
