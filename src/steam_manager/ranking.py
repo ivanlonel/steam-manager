@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 from sqlalchemy import and_, func, not_, or_, select
 
 from steam_manager.answers import Kind
+from steam_manager.db.app_names import app_name
 from steam_manager.db.reports.wishlist import rank_order
 from steam_manager.db.schema.account import WishlistItem
 from steam_manager.db.schema.apps import App
@@ -145,7 +146,12 @@ def _wishlist(connection: Connection) -> list[_Item]:
     :raise UserDataError: When there is none.
     """
     query = (
-        select(WishlistItem.appid, WishlistItem.priority, WishlistItem.date_added, App.name)
+        select(
+            WishlistItem.appid,
+            WishlistItem.priority,
+            WishlistItem.date_added,
+            app_name(App.name, WishlistItem.appid).label("name"),
+        )
         .join(App, App.appid == WishlistItem.appid)
         .order_by(*rank_order(WishlistItem))
     )

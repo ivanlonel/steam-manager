@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import insert, select
 
 from steam_manager.db.schema.apps import App
+from steam_manager.db.schema.library import OwnedGame
 from steam_manager.db.user_tables import TrackedApp
 from steam_manager.organize import statuses
 from steam_manager.organize.common import Changes, ImportFileError, UserDataError
@@ -236,14 +237,16 @@ def test_clearing_counts_only_apps_that_had_a_status(engine: Engine) -> None:
 
 
 def test_tracked_apps_come_by_status_then_appid_with_their_names(engine: Engine) -> None:
-    """The tracked apps come in the statuses' order, then by appid, unknown ones without a name."""
+    """They come in the statuses' order, then by appid, named as in v_games when a source does."""
     with engine.begin() as connection:
         connection.execute(insert(App), [{"appid": 620, "name": "Portal 2"}])
+        connection.execute(insert(App).values(appid=440))
+        connection.execute(insert(OwnedGame).values(appid=440, library_name="Delisted"))
     statuses.give(engine, "played", [620], EARLIER)
     statuses.give(engine, "backlog", [999, 440], TODAY)
 
     assert statuses.tracked(engine) == [
-        Tracked(440, None, "backlog", "2026-12-08"),
+        Tracked(440, "Delisted", "backlog", "2026-12-08"),
         Tracked(999, None, "backlog", "2026-12-08"),
         Tracked(620, "Portal 2", "played", "2026-11-30"),
     ]

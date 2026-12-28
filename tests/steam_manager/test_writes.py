@@ -15,7 +15,9 @@ import pytest
 from sqlalchemy import event, insert, select
 
 from steam_manager import writes
+from steam_manager.db.schema.apps import App
 from steam_manager.db.schema.classification import AppTag
+from steam_manager.db.schema.library import OwnedGame
 from steam_manager.db.user_tables import SteamWrite
 from steam_manager.organize.common import UserDataError
 from steam_manager.profiles import DATABASE_FILE, open_profile
@@ -242,6 +244,18 @@ def test_plan_splits_what_changes_from_what_is_in_place(
     plan = plan_write(profile.engine, write, [620, 400, 999, 620])
 
     assert (plan.changing, plan.unchanged) == (changing, unchanged)
+
+
+def test_plan_names_an_app_as_the_library_does(profile: OpenProfile) -> None:
+    """An app the store doesn't name takes the library's name, as in v_games."""
+    load(profile, FakeSteam())
+    with profile.engine.begin() as connection:
+        connection.execute(insert(App).values(appid=999))
+        connection.execute(insert(OwnedGame).values(appid=999, library_name="Delisted"))
+
+    plan = plan_write(profile.engine, FOLLOW, [999])
+
+    assert plan.changing == [Planned(999, "Delisted", None)]
 
 
 @pytest.mark.parametrize(

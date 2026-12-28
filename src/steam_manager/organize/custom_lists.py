@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 
 from sqlalchemy import delete, func, insert, select
 
+from steam_manager.db.app_names import app_name
 from steam_manager.db.schema.apps import App
 from steam_manager.db.user_tables import CustomList, CustomListApp
 from steam_manager.organize.common import (
@@ -259,7 +260,7 @@ def members(engine: Engine, name: str) -> list[tuple[int, str | None]]:
     :raise ListError: When the list doesn't exist.
     """
     query = (
-        select(CustomListApp.appid, App.name)
+        select(CustomListApp.appid, app_name(App.name, CustomListApp.appid))
         .outerjoin(App, App.appid == CustomListApp.appid)
         .where(CustomListApp.custom_list == name)
         .order_by(CustomListApp.appid)

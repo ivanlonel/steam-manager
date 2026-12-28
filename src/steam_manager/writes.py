@@ -28,6 +28,7 @@ from sqlalchemy.exc import OperationalError
 
 from steam_manager.answers import Kind
 from steam_manager.applied_tags import find_tag
+from steam_manager.db.app_names import app_name
 from steam_manager.db.engine import is_busy
 from steam_manager.db.reports.wishlist import rank_order
 from steam_manager.db.schema.account import (
@@ -883,8 +884,8 @@ def plan_write(engine: Engine, write: Write, appids: Iterable[int]) -> WritePlan
     with engine.connect() as connection:
         held = {} if write.action in _VOTES else _held(connection, write.step)
         for chunk in batched(wanted, BATCH, strict=False):
-            named = select(App.appid, App.name).where(App.appid.in_(chunk))
-            names |= {row.appid: row.name for row in connection.execute(named)}
+            named = select(App.appid, app_name(App.name, App.appid)).where(App.appid.in_(chunk))
+            names |= dict(connection.execute(named).all())
     if write.action in _VOTES:
         return _plan_tagging(engine, write, wanted, names)
     if write.action in _SORTING:
