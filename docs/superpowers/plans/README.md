@@ -329,11 +329,12 @@ artbooks and wallpapers.
 
 ## Library collections
 
-The second of milestone 6's projects (the owner's order of 2026-12-27):
+The second of milestone 6's projects (the owner's order of 2026-12-27). Its plan is
+`2026-12-28-m6-library-collections.md`.
 
-| Part | Stage                                                                     | Pull request |
-| ---: | ------------------------------------------------------------------------- | ------------ |
-|    1 | The step `collections`, and the column `library_collections` of `v_games` |              |
+| Part | Stage                                                                                                            | Pull request |
+| ---: | ---------------------------------------------------------------------------------------------------------------- | ------------ |
+|    1 | The bundle advisor's first minors, then the step `collections` and the column `library_collections` of `v_games` |              |
 
 The owner's decisions of 2026-12-28, which the spec's *Library collections* gives in full: collections
 are for filtering apps by, so they are a column of `v_games`, and no tracking status or custom list comes
