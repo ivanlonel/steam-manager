@@ -1770,8 +1770,8 @@ The builder's calls (2026-12-27):
   app of a package it has a **license** in force for, but for a license that is to end: one paid by
   a subscription, or flagged as not permanent. What Steam charges for an app held that way isn't
   known, and the page would rather name a price too high than too low. An app the account lacks is
-  *new*. When no sync has fetched the library or the licenses, the page says which, and what only
-  they would tell counts as new.
+  *new*. When no sync has fetched the library, or read what the licenses' packages hold, the page
+  says which, and what only they would tell counts as new.
 - **The apps the user cares about** are the whole wishlist's, one **wishlist category**'s or one
   **custom list**'s, without what the account has. The menu says how many each leaves. Before any
   sync has fetched the wishlist, the page says so, as the Ranking page does.
@@ -1819,7 +1819,9 @@ The builder's calls (2026-12-27):
   `digital extras`, `digital goodies`, `digital goods` or `bonus content`, in any case, or `OST`, a
   word in capitals. On the page it is that of the games cared about, without what the bundle
   brings, and the amount opens into the list, the dearest first. It reads *at least* when the home
-  store hasn't described one of those games in full. The docs say what the figure can't tell:
+  store hasn't described one of those games in full. DLC that costs nothing isn't missing, and a DLC's
+  price comes from the packages on its own store page: **short records** would price 0.05% more of it
+  (2026-12-28). The docs say what the figure can't tell:
   - It is mostly a ceiling: the store doesn't tell a costume from an expansion, and a season pass
     counts beside what it delivers.
   - Steam lists 200 DLC of a game at most, and 1% of those with a price are sold only with
@@ -1849,11 +1851,11 @@ The builder's calls (2026-12-27):
 - **In the reports,** `v_games` and `v_wishlist` gain `missing_dlc_count` and
   `missing_dlc_price_in_cents`, since what a game's DLC costs matters however the game is bought.
   Both are 0 for a game that lacks none. They are blank for an app that isn't a game, for one that
-  has no **full entry** from the home store, and, while no sync has fetched the licenses, for one
-  the account has. The page and these two columns share one definition of a DLC's price and of what
-  the account has. The older columns keep theirs: a price there is that of Steam's best offer,
-  which can be a bundle, and `owned` counts what the family shares. The wishlist's grid shows the
-  amount by default.
+  has no **full entry** from the home store, whether a sync or the imported catalog brought it,
+  and, until a sync has read what the licenses' packages hold, for one the account has. The page and
+  these two columns share one definition of a DLC's price and of what the account has. The older
+  columns keep theirs: a price there is that of Steam's best offer, which can be a bundle, and
+  `owned` counts what the family shares. The wishlist's grid shows the amount by default.
 
 It comes in two parts, each with its docs: the columns of the reports, then the page.
 

@@ -775,11 +775,17 @@ def test_v_games_shows_no_license_where_none_is_in_force(
 
 
 def test_v_games_shows_the_licenses_after_why_an_app_is_ignored(tmp_path: Path) -> None:
-    """The license columns follow the other facts of the account's lists; the sizes, them."""
+    """The license columns follow the account's lists; the sizes and the missing DLC, them."""
     columns = report_view(tmp_path, "v_games", {}).columns
 
     first = columns.index("ignored_reason") + 1
-    assert columns[first : first + 7] == [*LICENSE_COLUMNS, "install_mb", "download_mb", "tags"]
+    assert columns[first : columns.index("tags")] == [
+        *LICENSE_COLUMNS,
+        "install_mb",
+        "download_mb",
+        "missing_dlc_count",
+        "missing_dlc_price_in_cents",
+    ]
 
 
 def test_v_games_looks_an_apps_licenses_up_by_key(tmp_path: Path) -> None:

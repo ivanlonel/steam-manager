@@ -8,7 +8,8 @@ database as a view of the same name, so any SQLite tool sees it, and the
 
 `v_wishlist`
 : Every app on the wishlist, in Steam's order, with its store data: reviews, price and discount,
-release dates, developers and publishers, platforms and Steam Deck support, age ratings and more.
+release dates, developers and publishers, platforms and Steam Deck support, age ratings,
+[what a game's missing DLC costs](#missing-dlc) and more.
 Signed in, `wishlist_categories` lists the wishlist categories each app is in.
 
 `v_wishlist_category_size`
@@ -30,8 +31,8 @@ tracking status and custom lists. Then every column the database holds once per 
 data, its short texts (not the long descriptions, which its page in the web interface shows), its
 three review summaries, its best offer (`offer_*`) and home price, the other sources' figures, its
 play times, achievements (`achievements_*`), wishlist entry (`wishlist_*`), why it is ignored
-(`ignored_reason`), [when and how you got it](#licenses) (`license_*`) and [how large it is](#sizes)
-(`install_mb` and `download_mb`), each blank where the
+(`ignored_reason`), [when and how you got it](#licenses) (`license_*`), [how large it is](#sizes)
+(`install_mb` and `download_mb`) and [what its missing DLC costs](#missing-dlc) (`missing_dlc_*`), each blank where the
 database has nothing. Last come its lists: its tags, the heaviest first, the ones you applied, its
 genres, store categories and content descriptors, the languages of its
 interface, full audio and subtitles, its wishlist categories, its best offer's discounts, its publishers,
@@ -110,6 +111,40 @@ in `contents` all it told, as JSON, such as how the app starts and where its sav
 
 App info also names the apps that neither the store nor your library names, such as DLC no longer
 sold, and says what each one is. So a search by name and a filter by `type` find these too.
+
+### Missing DLC
+
+`v_games` and `v_wishlist` say what a game's **missing DLC** costs: the DLC that the store lists for
+it, that you don't have, and that the home store sells by itself.
+
+| Column                       | What it holds                                           |
+| ---------------------------- | ------------------------------------------------------- |
+| `missing_dlc_count`          | How many DLC the game lacks                             |
+| `missing_dlc_price_in_cents` | What they cost together in the home store now, in cents |
+
+The filter `owned AND family_shared IS NOT 1 AND missing_dlc_count > 0` with the order
+`missing_dlc_price_in_cents DESC` lists your games by what completing each one would cost.
+
+Both columns are 0 for a game that lacks none, and blank where that isn't known:
+
+- for an app that isn't a game;
+- for a game without a full entry from the home store: a sync fetches those of the account apps, and
+  [two commands](sync.md#the-whole-catalog) bring the others;
+- for a game you have, until a signed-in sync has read what the packages of your [licenses](#licenses)
+  hold, as only they say what DLC you have.
+
+In a profile that isn't signed in, no app is known to be yours, so a game that you have shows all of its
+DLC as missing.
+
+What your family shares, or a subscription lends you, isn't yours. Free DLC doesn't count, nor does DLC
+whose name says that there is nothing to play in it, such as a soundtrack, an artbook or a wallpaper.
+The figure can't tell everything:
+
+- It is mostly a ceiling. The store doesn't tell a costume from an expansion, and a season pass counts
+  beside what it delivers.
+- Some DLC is left out: Steam lists 200 of a game at most, and sells a few only together with something
+  else.
+- The words are English, so an extra whose name is in another language counts.
 
 ### Scores
 

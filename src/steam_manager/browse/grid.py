@@ -144,7 +144,14 @@ DEFAULT_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "custom_lists",
         ),
         "v_wishlist": _with_tail(
-            ("appid", "priority", "name", "wishlist_categories", "date_added")
+            (
+                "appid",
+                "priority",
+                "name",
+                "wishlist_categories",
+                "date_added",
+                "missing_dlc_price_in_cents",
+            )
         ),
         "v_steam_writes": (
             "written_at",

@@ -188,8 +188,8 @@ only a license in force counts.
 _Avoid_: Purchase (many weren't bought), ownership, key
 
 **Missing DLC**:
-The DLC of a game that the account lacks and the home store sells, but for extras such as soundtracks,
-artbooks and wallpapers.
+The DLC of a game that the account lacks and the home store sells by itself, but for extras such as
+soundtracks, artbooks and wallpapers.
 _Avoid_: DLC left, remaining DLC, unowned DLC
 
 **Wishlist category**:
