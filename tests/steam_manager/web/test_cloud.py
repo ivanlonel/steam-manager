@@ -294,17 +294,23 @@ def test_a_change_its_command_refuses_is_refused(
 
 @pytest.mark.parametrize(
     ("path", "body"),
-    [("rename", {"name": "Games", "new": "Library"}), ("remove", {"name": "Games"})],
+    [
+        ("add", {"name": "Phone", "platform": "notion", "target": PAGE, "preset": "Owned"}),
+        ("rename", {"name": "Games", "new": "Library"}),
+        ("remove", {"name": "Games"}),
+    ],
 )
 def test_a_busy_database_changes_no_copy(
     tmp_path: Path, path: str, body: dict[str, object]
 ) -> None:
-    """While another program writes the profile, a copy keeps its name, and stays."""
+    """While another program writes the profile, no copy is added, renamed or removed."""
     profile = web_profile(tmp_path)
     keep_copy(profile.folder, "Games", MADE)
+    store = MemoryStore()
+    remember_notion_token(store, STEAMID, "secret-notion-5d1f")
     try:
         with (
-            serving(waiting_writer(profile), tmp_path, MemoryStore()) as client,
+            serving(waiting_writer(profile), tmp_path, store, FakeNotion()) as client,
             write_locked(profile.folder / DATABASE_FILE),
         ):
             answer = sent(client, f"cloud/{path}", body)

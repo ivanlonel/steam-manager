@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - `tracking show`, `lists show` and the previews of a ranking and of the other Steam writes name an app that only the library or app info names, as `v_games` does, instead of `(not fetched yet)`.
+- A new cloud copy no longer takes over the export record of an earlier one of its name, as one taken out of `settings.json` by hand leaves: it read as exported, and its first import compared with what the old one had sent. Adding one now waits up to 5 seconds for another program that writes the database, as renaming and removing one do.
 
 ## [0.6.0] - 2026-12-27
 

@@ -255,7 +255,7 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
         table=found.table,
         columns=columns,
     )
-    with context.saving:
+    with context.saving, writing(profile.engine) as connection:
         # Read again: another terminal, or another page, can add one while the platform answers.
         copies = read_settings(profile.folder).cloud_copies
         _free_name(copies, name)
@@ -263,6 +263,7 @@ async def add_copy(  # pylint: disable=too-many-locals  # each check, before any
             if found.table and taken.table == found.table:
                 message = f"the cloud copy {other} uses that {cloud.holder} already"
                 raise UserDataError(message)
+        drop_record(connection, name)  # one left by a copy taken out of the settings by hand
         keep_copy(profile.folder, name, copy)
     if held is None:
         return f"Added the cloud copy {name}: {cloud.starts}."

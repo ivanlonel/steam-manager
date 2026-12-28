@@ -449,6 +449,24 @@ def test_add_refuses_a_database_taken_while_the_platform_answered(
     assert list(read_settings(folder).cloud_copies) == ["Games"]
 
 
+def test_a_new_copy_takes_no_record_left_behind(tmp_path: Path, store: MemoryStore) -> None:
+    """A copy taken out of the settings by hand leaves its record, which is no new copy's."""
+    folder = portal_profile(tmp_path, GABEN)
+    exported_to(folder, "Games")
+    save_settings(folder, read_settings(folder).model_copy(update={"cloud_copies": frozendict()}))
+    remember_notion_token(store, GABEN, "secret-notion-5d1f")
+    context = fake_context(tmp_path, FakeNotion(), store)
+
+    with open_profile(folder, skip_load=True) as opened:
+        adding = add_copy(
+            context, opened, "Games", platform=Platform.NOTION, target=PAGE, preset="Owned"
+        )
+        asyncio.run(adding)
+
+        assert [(name, when) for name, _, when in list_copies(opened)] == [("Games", None)]
+        assert record_of(opened.engine, "Games") is None
+
+
 def test_a_copy_never_exported_leaves_nothing_behind(tmp_path: Path, store: MemoryStore) -> None:
     """Its first export would create its database, so its removal names none that stays."""
     folder = portal_profile(tmp_path, GABEN)
