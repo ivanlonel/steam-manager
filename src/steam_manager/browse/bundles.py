@@ -16,7 +16,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from sqlalchemy import Text, and_, cast, func, select
+from sqlalchemy import Text, and_, cast, exists, func, select
 from sqlalchemy.sql.functions import coalesce
 
 from steam_manager.answers import Kind
@@ -128,7 +128,7 @@ class Choices:
     mismatched: bool
     """Whether that is because its prices for Steam aren't Steam's."""
     unfetched: tuple[Kind, ...]
-    """The library and the licenses, when no sync has fetched them."""
+    """The library, and what the licenses' packages hold, when no sync has fetched them."""
 
 
 # One field per part of the address, which hides none of them.
@@ -279,7 +279,7 @@ def read_choices(connection: Connection, home_country: str) -> Choices:
         unit=unit,
         mismatched=mismatched,
         unfetched=tuple(
-            kind for kind in (Kind.OWNED_GAMES, Kind.LICENSES) if str(kind) not in fetched
+            kind for kind in (Kind.OWNED_GAMES, Kind.PACKAGE_INFO) if str(kind) not in fetched
         ),
     )
 
@@ -455,6 +455,8 @@ class Found:
     """How many there are."""
     left_out: Mapping[LeftOut, int]
     """How many can't be judged, for each reason that applies to one."""
+    unasked: int
+    """How many of the apps cared about the home store was never asked about in full."""
     whole: bool
     """Whether the currency has no use for decimals: Steam rounds to a whole unit or more."""
     steam_days: tuple[str, str] | None
@@ -1100,6 +1102,28 @@ def _chosen(connection: Connection, apps: str) -> set[int]:
     return set(connection.scalars(placed))
 
 
+def _unasked(connection: Connection, apps: Iterable[int], home_country: str) -> int:
+    """
+    Count the apps that the home store was never asked about in full, whose bundles can be missing.
+
+    :param connection: The profile database.
+    :param apps: The apps.
+    :param home_country: The profile's home country.
+    :return: How many of those the account lacks: one that the store doesn't know was asked about.
+    """
+    listed = func.json_each(json.dumps(list(apps))).table_valued("value")
+    asked = exists().where(
+        # A sync's or the imported catalog's: all there are, named for SQLite to use the whole key.
+        LoadedAnswer.source.in_(("steam", "kaggle")),
+        LoadedAnswer.kind == str(Kind.STORE_ITEM),
+        LoadedAnswer.key == cast(listed.c.value, Text),
+        LoadedAnswer.country == home_country,
+    )
+    return connection.execute(
+        select(func.count()).select_from(listed).where(~asked, ~held(listed.c.value))
+    ).scalar_one()
+
+
 def find_bundles(
     connection: Connection, ask: BundleAsk, choices: Choices, *, home_country: str, now: datetime
 ) -> Found:
@@ -1138,6 +1162,7 @@ def find_bundles(
         bundles=tuple(bundles),
         total=len(kept),
         left_out=left_out,
+        unasked=_unasked(connection, cared, home_country),
         whole=judge.step >= _UNIT,
         steam_days=_days(time for bundle in bundles for time in bundle.fetched),
         itad_days=_days(time for appid, time in judge.itad.fetched.items() if appid in wanted),

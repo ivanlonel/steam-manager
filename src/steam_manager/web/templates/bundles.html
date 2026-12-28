@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% set base = "/p/" ~ settings.steamid %}
+{% macro priced(cost) -%}
+<a href="{{ base }}/app/{{ cost.appid }}">{{ cost.name or "app " ~ cost.appid }}</a>: {{ money(cost.price) }}{% if cost.beside %} with {{ cost.beside|join(", ") }}{% endif %}
+{%- endmacro %}
+{% macro listed(summary, costs) -%}
+{% if costs %}<details><summary>{{ summary }}</summary><ul>{% for cost in costs %}<li>{{ priced(cost) }}</li>{% endfor %}</ul></details>{% else %}{{ summary }}{% endif %}
+{%- endmacro %}
+{% block title %}Bundles · steam-manager{% endblock %}
+{% block body %}
+<header>
+  {% with current = "bundles" %}{% include "nav.html" %}{% endwith %}
+</header>
+<main class="bundles" data-fresh>
+  <h1>Bundles</h1>
+  <form method="get" autocomplete="off">
+    <label>Apps you care about
+      <select name="apps">
+        {% for choice in choices.apps %}
+        <option value="{{ choice.value }}"{% if choice.value == asked.get("apps") %} selected{% endif %}>{{ choice.label }} ({{ "{:,}".format(choice.count) }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% if choices.shops %}
+    <details>
+      <summary>Separately at {{ (["Steam"] + ticked)|join(", ") }}</summary>
+      <ul>
+        <li><label><input type="checkbox" checked disabled> Steam</label></li>
+        <li><label><input type="checkbox" name="shop" value="any"{% if "any" in shops %} checked{% endif %}> any shop</label></li>
+        {% for shop in choices.shops %}
+        <li><label><input type="checkbox" name="shop" value="{{ shop }}"{% if shop in shops %} checked{% endif %}> {{ shop }}</label></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+    <label>You pay up to <input type="number" name="pay" min="0" step="any" value="{{ asked.get("pay", "") }}"></label>
+    <label>Missing DLC up to <input type="number" name="dlc" min="0" step="any" value="{{ asked.get("dlc", "") }}"></label>
+    <label>Name <input name="name" value="{{ asked.get("name", "") }}" spellcheck="false"></label>
+    <label><input type="checkbox" name="beaten" value="1"{% if asked.get("beaten") %} checked{% endif %}> Also those another beats</label>
+    {% if asked.get("sort") %}<input type="hidden" name="sort" value="{{ asked.get("sort") }}">{% endif %}
+    <button type="submit">Show</button>
+  </form>
+  {% if refusal %}<p class="refusal">{{ refusal }}</p>{% endif %}
+  {% if to_sync %}<p><a href="{{ base }}/sync">Sync the wishlist</a> first.</p>{% endif %}
+  {% for notice in notices %}<p>{{ notice }}</p>
+  {% endfor %}
+  {% if found %}
+  {% if found.unasked %}<p>No sync has fetched {{ "{:,}".format(found.unasked) }} of the apps you care about from the {{ settings.home_country }} store yet: their bundles may be missing here. <a href="{{ base }}/sync">Sync</a> first.</p>{% endif %}
+  <p>{{ summary }}</p>
+  {% if left_out %}<p>Left out: {{ left_out }}.{% if ended %} <a href="{{ base }}/sync">Sync</a> <code>catalog</code> and <code>apps</code>, with <strong>Fetch fresh answers too</strong> ticked, to read the prices again.{% endif %}</p>{% endif %}
+  {% if found.bundles %}
+  <div class="rows">
+    <table>
+      <thead>
+        <tr>
+          {% for words, link, sorting in headings %}
+          <th scope="col"{% if sorting %} aria-sort="{{ sorting }}"{% endif %}>{% if link %}<a href="{{ link }}">{{ words }}</a>{% else %}{{ words }}{% endif %}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for bundle in found.bundles %}
+        <tr>
+          <th scope="row"><a href="https://store.steampowered.com/bundle/{{ bundle.bundleid }}/">{{ bundle.name or "bundle " ~ bundle.bundleid }}</a></th>
+          <td class="amount">{{ money(bundle.pay) }}</td>
+          <td class="amount">{{ money(bundle.separately) }}</td>
+          <td class="amount">{{ money(bundle.saved) }} <small>{{ "{:.0%}".format(bundle.saved / bundle.separately) }}</small></td>
+          <td>
+            <ul>
+              {% for app in bundle.wanted %}
+              {% set way = app.separately %}
+              <li>{{ priced(app.cost) }}, or {{ money(way.price) }} at {% if way.url %}<a href="{{ way.url }}">{{ way.shop }}</a>{% else %}{{ way.shop }}{% endif %}{% if way.package %} in {{ way.package }}{% endif %}{% if app.past %}; {{ past(app.past, app.cost.price) }}{% endif %}</li>
+              {% endfor %}
+            </ul>
+          </td>
+          <td>{{ listed(("at least " if bundle.dlc_at_least else "") ~ money(bundle.dlc_price), bundle.dlc) }}</td>
+          <td>{{ listed(bundle.other|length, bundle.other) }}</td>
+          <td class="amount">{{ bundle.have }}</td>
+          <td class="amount">{{ bundle.ends or "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% endif %}
+</main>
+<script type="module" src="/static/forms.js"></script>
+{% endblock %}

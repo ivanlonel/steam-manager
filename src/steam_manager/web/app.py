@@ -74,6 +74,7 @@ from steam_manager.ranking import last_ranking, order_before, plan_ranking
 from steam_manager.steam.store import API_LANGUAGES
 from steam_manager.steam.writes import IgnoreReason
 from steam_manager.sync import Step
+from steam_manager.web.bundles import bundle_routes
 from steam_manager.web.charts import chart_routes
 from steam_manager.web.cloud import cloud_routes
 from steam_manager.web.common import (
@@ -486,6 +487,7 @@ def make_web_app(profiles: Sequence[WebProfile], context: Context) -> FastAPI:
     _changing_categories(app, served, context, runs)
     _ranking(app, served, templates, context, saving=saving, runs=runs)
     chart_routes(app, served=served, templates=templates)
+    bundle_routes(app, served=served, templates=templates, now=context.now)
     forget_sign_in = signin_routes(app, served=served, context=context, runs=runs)
     forget_cloud = cloud_routes(
         app, served=served, templates=templates, context=context, runs=cloud_runs

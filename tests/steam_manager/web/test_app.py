@@ -1354,9 +1354,11 @@ def test_app_page_of_an_app_not_organized(client: TestClient) -> None:
     assert [form["action"] for form in app_forms(page)] == ["set-status", "add-to-list"]
 
 
-@pytest.mark.parametrize("path", ["app/620", "profile", "statuses-and-lists", "cloud", "sync"])
-def test_page_nav_links_the_profile_and_the_sets(client: TestClient, path: str) -> None:
-    """A page links the profile, as the grid does, then its Profile, sets, copies and Sync."""
+@pytest.mark.parametrize(
+    "path", ["app/620", "profile", "statuses-and-lists", "bundles", "cloud", "sync"]
+)
+def test_page_nav_links_the_profile_and_its_pages(client: TestClient, path: str) -> None:
+    """A page links the profile, as the grid does, then its pages."""
     page = client.get(f"/p/{STEAMID}/{path}").text
 
     nav = re.search(r'<nav aria-label="Profile">(.*?)</nav>', page, re.DOTALL)
@@ -1365,6 +1367,7 @@ def test_page_nav_links_the_profile_and_the_sets(client: TestClient, path: str) 
         ("/profiles", str(STEAMID)),
         (f"/p/{STEAMID}/profile", "Profile"),
         (f"/p/{STEAMID}/statuses-and-lists", "Statuses and lists"),
+        (f"/p/{STEAMID}/bundles", "Bundles"),
         (f"/p/{STEAMID}/cloud", "Cloud copies"),
         (f"/p/{STEAMID}/sync", "Sync"),
     ]
@@ -1373,11 +1376,18 @@ def test_page_nav_links_the_profile_and_the_sets(client: TestClient, path: str) 
     )
 
 
-def test_grid_nav_links_the_profile_page(client: TestClient) -> None:
-    """The grid's nav links the Profile page after the profile."""
+def test_grid_nav_links_the_profiles_pages(client: TestClient) -> None:
+    """The grid's nav links the profile's pages after the profile, as the other pages' does."""
     page = client.get(f"/p/{STEAMID}/grid/v_games").text
 
-    assert f'<span>(BR)</span>\n    <a href="/p/{STEAMID}/profile">Profile</a>' in page
+    links = page.partition("<span>(BR)</span>")[2]
+    assert re.findall(r'<a href="([^"]*)">([^<]*)</a>', links)[:5] == [
+        (f"/p/{STEAMID}/profile", "Profile"),
+        (f"/p/{STEAMID}/statuses-and-lists", "Statuses and lists"),
+        (f"/p/{STEAMID}/bundles", "Bundles"),
+        (f"/p/{STEAMID}/cloud", "Cloud copies"),
+        (f"/p/{STEAMID}/sync", "Sync"),
+    ]
 
 
 def test_the_sync_page_holds_a_hidden_link_to_the_profile_page(client: TestClient) -> None:

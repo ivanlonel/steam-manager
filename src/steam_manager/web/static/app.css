@@ -34,6 +34,7 @@ nav details {
 }
 
 nav details ul,
+.bundles form details ul,
 #chooser ol,
 #download ul,
 #organizing,
@@ -218,7 +219,51 @@ h1 {
   overflow: auto;
 }
 
+.bundles form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+
+.bundles form details {
+  position: relative;
+}
+
+.bundles form ul {
+  min-width: max-content;
+}
+
+.bundles input[type="number"] {
+  width: 6rem;
+}
+
+.bundles .rows {
+  overflow-x: auto;
+}
+
+.bundles th[aria-sort="ascending"] a::after {
+  content: " \25B2" / "";
+}
+
+.bundles th[aria-sort="descending"] a::after {
+  content: " \25BC" / "";
+}
+
+.bundles td ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bundles .amount {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .app table,
+.bundles table,
 .charting table,
 .ranking table {
   border-collapse: collapse;
@@ -227,6 +272,8 @@ h1 {
 
 .app th,
 .app td,
+.bundles th,
+.bundles td,
 .charting th,
 .charting td,
 .ranking th,
