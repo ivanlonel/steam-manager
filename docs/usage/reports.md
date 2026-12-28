@@ -102,7 +102,8 @@ blank:
 - Where an app's files depend on the package it came with, such as one for each region, the size is
   that of all of them.
 - `download_mb` is blank where Steam's own figure can't be true, as for many older games.
-- An app that Steam tells about in part, except to its owners, has no size.
+- An app that Steam tells about in part, except to its owners, has no size, and no name or type either
+  when only app info gave them.
 
 The `app_info` table holds the sizes in bytes, whether Steam held a part back (`missing_token`), and
 in `contents` all it told, as JSON, such as how the app starts and where its saves are.
