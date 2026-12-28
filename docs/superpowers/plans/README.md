@@ -309,12 +309,13 @@ release: `itad_shop_price`, filled from the answers a sync already keeps (#141).
 
 ## Bundle advisor
 
-The first of milestone 6's projects, in the builder's order (2026-12-27):
+The first of milestone 6's projects, in the builder's order (2026-12-27). Its plan is
+`2026-12-28-m6-bundle-advisor.md`.
 
-| Part | Stage                                     | Pull request |
-| ---: | ----------------------------------------- | ------------ |
-|    1 | Missing DLC in `v_games` and `v_wishlist` |              |
-|    2 | The *Bundles* page                        |              |
+| Part | Stage                                                               | Pull request |
+| ---: | ------------------------------------------------------------------- | ------------ |
+|    1 | The deferred minors, then missing DLC in `v_games` and `v_wishlist` |              |
+|    2 | The *Bundles* page                                                  |              |
 
 The owner's decisions of 2026-12-27, which the spec's *Bundle advisor* gives in full: of milestone 6's
 projects, the bundle advisor comes first, then the Steam client's data on the computer, library
