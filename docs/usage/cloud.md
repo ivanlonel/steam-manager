@@ -187,7 +187,7 @@ Notion keeps it under *Deleted properties*, and a sheet loses it with its cells.
 steam-manager cloud export Games
 ```
 
-reads the copy first, then shows what the export does there:
+reads the copy first, showing on standard error that it does, then shows what the export does there:
 
 ```text
 It adds 2 rows:
@@ -264,7 +264,7 @@ that go are dropped only once every row is written, so that no row loses a statu
 steam-manager cloud import Games
 ```
 
-reads the copy and shows which statuses and lists edited there it brings back:
+reads the copy, as an export does, and shows which statuses and lists edited there it brings back:
 
 ```text
 It creates the status replaying.

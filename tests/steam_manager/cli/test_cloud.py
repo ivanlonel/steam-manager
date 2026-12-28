@@ -305,18 +305,20 @@ def test_cloud_export_with_yes_doesnt_ask(
 def test_an_export_with_nothing_to_send_says_so_alone(
     run: Run, home: Path, store: MemoryStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A second export in a row asks nothing and shows no progress: the preview says it all."""
+    """A second export in a row asks nothing and sends nothing: the preview says it all."""
     tracking(home, store)
     fake = FakeNotion()
     added(run, fake)
     assert run("cloud", "export", "Games", "--yes", steam=fake) == 0
+    sent = len(fake.writes)
     capsys.readouterr()
 
     assert run("cloud", "export", "Games", steam=fake) == 0
 
+    assert len(fake.writes) == sent > 0
     captured = capsys.readouterr()
     assert captured.out == "Nothing changes: 1 row is as it should be.\n"
-    assert captured.err == ""
+    assert captured.err == "reading the copy: done\n"
 
 
 def test_cloud_export_without_a_terminal_needs_yes(
@@ -331,6 +333,7 @@ def test_cloud_export_without_a_terminal_needs_yes(
 
     assert not fake.writes
     assert capsys.readouterr().err == (
+        "reading the copy: done\n"
         "error: an export changes the cloud copy Games; confirm with --yes\n"
     )
 
@@ -366,6 +369,7 @@ def test_a_preset_that_is_gone_is_named_with_the_copy(
 
     assert not fake.asked or not fake.writes
     assert capsys.readouterr().err.startswith(
+        "reading the copy: failed\n"
         "error: the cloud copy Games exports a preset that is gone: v_games has no preset "
         "'Mine'; it has: "
     )
@@ -465,6 +469,7 @@ def test_cloud_import_without_a_terminal_needs_yes(
     with open_profile(folder, skip_load=True) as opened:
         assert statuses.status_of(opened.engine, 620) == "playing"
     assert capsys.readouterr().err == (
+        "reading the copy: done\n"
         "error: an import changes the profile's statuses and lists; confirm with --yes\n"
     )
 
@@ -484,7 +489,7 @@ def test_an_import_with_nothing_to_bring_in_says_so_alone(
     assert captured.out == (
         "Nothing to bring in: nothing changed in the copy since the last export or import.\n"
     )
-    assert captured.err == ""
+    assert captured.err == "reading the copy: done\n"
 
 
 def test_cloud_import_of_a_copy_never_exported_says_so(
@@ -501,6 +506,7 @@ def test_cloud_import_of_a_copy_never_exported_says_so(
 
     assert not fake.asked
     assert capsys.readouterr().err == (
+        "reading the copy: failed\n"
         "error: the cloud copy Games has no database yet: export to it first, with "
         'steam-manager cloud export "Games"\n'
     )
@@ -569,6 +575,7 @@ def test_cloud_import_stops_when_the_status_column_is_gone(
     with open_profile(folder, skip_load=True) as opened:
         assert statuses.status_of(opened.engine, 620) == "playing"
     assert capsys.readouterr().err == (
+        "reading the copy: failed\n"
         "error: the columns steam-manager writes changed in the cloud copy: tracking_status is "
         "missing: rename or retype them there as they were\n"
     )
@@ -723,6 +730,7 @@ def test_cloud_export_without_a_google_key_says_to_keep_one(
 
     assert (fake.asked, fake.tokens) == ([], 0)
     assert capsys.readouterr().err == (
+        "reading the copy: failed\n"
         f"error: no Google service account key is kept for {GABEN}: run steam-manager google "
         "keep <key file>\n"
     )

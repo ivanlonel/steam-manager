@@ -1450,6 +1450,8 @@ The builder's calls for part 4 (2026-12-23):
   is refused 15 minutes after its preview too, since it would write over each edit made in the copy
   since then, and a page can wait all night. An import has no such limit: an edit it missed comes in
   with the next one.
+- While a preview reads the copy, the page and the commands alike show a part named
+  `reading the copy` (the commands since 2026-12-28).
 - An export compares its copy and the record with its preview's as it begins its own record, in one
   transaction and before it sends anything: of two that agree to one change, only the first goes on.
   From then on it knows its copy by that record and not by its name. The record of a first export
