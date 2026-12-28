@@ -14,7 +14,11 @@ from sqlalchemy import Integer, Text, aggregate_order_by, and_, case, cast, func
 from sqlalchemy.orm import aliased
 
 from steam_manager.db.reports.scores import labelled, score_label
-from steam_manager.db.schema.account import WishlistCategory, WishlistItemCategory
+from steam_manager.db.schema.account import (
+    LibraryCollectionApp,
+    WishlistCategory,
+    WishlistItemCategory,
+)
 from steam_manager.db.schema.apps import App, AppText
 from steam_manager.db.schema.augmented import AugmentedApp
 from steam_manager.db.schema.classification import (
@@ -51,6 +55,7 @@ __all__ = [
     "genres",
     "itad_columns",
     "json_rows",
+    "library_collections",
     "outside_columns",
     "rating_descriptors",
     "store_categories",
@@ -305,6 +310,22 @@ def wishlist_categories(appid: SQLColumnExpression[int]) -> ColumnElement[Any]:
             WishlistCategory.categoryid == WishlistItemCategory.categoryid,
         ),
         WishlistItemCategory.appid == appid,
+    )
+
+
+def library_collections(appid: SQLColumnExpression[int]) -> ColumnElement[Any]:
+    """
+    List the library collections an app is in.
+
+    :param appid: The app's appid in the report.
+    :return: Their names, in name order, as one JSON array: a name that two of them share comes
+        twice.
+    """
+    return json_rows(
+        func.json_quote(LibraryCollectionApp.collection),
+        LibraryCollectionApp.collection,
+        LibraryCollectionApp,
+        LibraryCollectionApp.appid == appid,
     )
 
 

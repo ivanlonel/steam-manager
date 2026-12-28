@@ -87,6 +87,7 @@ LIST_COLUMNS: Final = frozenset(
         "full_audio_languages",
         "genres",
         "interface_languages",
+        "library_collections",
         "store_categories",
         "subtitle_languages",
         "tags",
@@ -198,7 +199,15 @@ BUILT_IN: Final[Mapping[str, Mapping[str, GridPreset]]] = MappingProxyType(
                 ),
                 "Owned": GridPreset(
                     where="owned",
-                    columns=_with_tail(("appid", "name", "playtime_forever", "last_playtime")),
+                    columns=_with_tail(
+                        (
+                            "appid",
+                            "name",
+                            "playtime_forever",
+                            "last_playtime",
+                            "library_collections",
+                        )
+                    ),
                 ),
                 "Tracked": GridPreset(
                     where="tracking_status IS NOT NULL OR custom_lists IS NOT NULL",
