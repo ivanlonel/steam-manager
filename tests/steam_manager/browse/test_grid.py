@@ -626,7 +626,9 @@ def test_list_values(lists: Engine) -> None:
     assert list_values(lists, "l", "genres") == ["Action", "Action RPG", "Casual", "Indie"]
 
 
-@pytest.mark.parametrize("name", ["Co-op, later", 'The "best"', "it's <b>x</b>", "já zerei"])
+@pytest.mark.parametrize(
+    "name", ["Co-op, later", 'The "best"', "it's <b>x</b>", "já zerei", " spaces at its ends "]
+)
 def test_a_collections_name_filters_as_it_was_typed(tmp_path: Path, name: str) -> None:
     """Steam takes any name, and the same one twice: the header offers it once, for both."""
     sample: Sample = {

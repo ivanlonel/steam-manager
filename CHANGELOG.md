@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The *Cloud copies* and *Sync* pages, and the bars of a command, show no `0` beside a part that has no total and has counted nothing, such as a preview that is still reading the copy.
 - `cloud export` and `cloud import` show that they are reading the copy, which takes a while for a large one, instead of printing nothing until its preview.
 - An artbook called *The Art of* something no longer counts as missing DLC. A campaign or an expansion of such a name still does.
+- The header of a list column finds a name that has a space at either end, as Steam's tags *Dystopian* and *Parody* have: choosing one of them kept no row.
 
 ## [0.7.0] - 2026-12-28
 
