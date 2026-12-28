@@ -375,7 +375,7 @@ changes nothing and says `that preview is gone: export or import again`. An expo
 for 15 minutes, as the command's does.
 
 A preview, an export and an import run in the server, as a sync does, with the same **Stop**. An
-export has a bar, which counts its requests. A preview has none: it reads the copy, which can take a
+export has a bar, which counts its requests. A preview shows `reading the copy`, which can take a
 while when it holds thousands of apps. One of them runs at a time, whatever the profile, and a sync or
 a Steam write can run beside it. A preview or an import that was stopped changed nothing. An export
 that was stopped says
