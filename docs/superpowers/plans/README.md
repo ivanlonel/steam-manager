@@ -12,8 +12,9 @@ milestone 5 came before their last part (the owner, 2026-12-23), and its live ch
 is the release of both. The rest of milestone 5, licenses and app info, began with its interview with
 the owner on 2026-12-26, which set its parts below; it is done, and v0.6.0 is its release. Milestone 6
 is several projects, each with its own interview. The bundle advisor came first, and its interview with
-the owner on 2026-12-27 set its parts below; it is done, and v0.7.0 is its release. The Steam client's
-data on the computer comes next, and begins with its own interview.
+the owner on 2026-12-27 set its parts below; it is done, and v0.7.0 is its release. The library
+collections that the Steam client keeps on the computer come next, and their interview with the owner on
+2026-12-28 set the part below.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -325,6 +326,18 @@ scheduled syncs have no place yet; the advisor is a page of its own, not a repor
 wishlist; it shows a bundle that costs less than the apps the user cares about in it bought
 separately, with facts to judge its price by and no score; and missing DLC leaves out soundtracks,
 artbooks and wallpapers.
+
+## Library collections
+
+The second of milestone 6's projects (the owner's order of 2026-12-27):
+
+| Part | Stage                                                                     | Pull request |
+| ---: | ------------------------------------------------------------------------- | ------------ |
+|    1 | The step `collections`, and the column `library_collections` of `v_games` |              |
+
+The owner's decisions of 2026-12-28, which the spec's *Library collections* gives in full: collections
+are for filtering apps by, so they are a column of `v_games`, and no tracking status or custom list comes
+of them; which games are installed stays out; and a step of each sync reads the Steam client's file.
 
 ## How a stage runs
 

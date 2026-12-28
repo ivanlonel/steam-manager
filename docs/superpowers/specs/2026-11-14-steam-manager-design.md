@@ -1887,6 +1887,145 @@ Not built until asked: a command; presets of the page; past prices at the ticked
 bundles, which IsThereAnyDeal's `/bundles/v1` lists; and a history of prices, its
 `/games/history/v2`.
 
+### Library collections (milestone 6)
+
+The second of milestone 6's projects, after the v0.7.0 release. In its library the Steam client groups
+games into **library collections**. Asking Steam for them would be a signed-in request that
+ArchiSteamFarm never makes ([*Licenses and app info*](#licenses-and-app-info-milestone-5)), but the
+client keeps them in a file on the computer, and a sync can read that. ADR 0008 turned the client's files
+down for app info, which Steam tells anyone; for the collections there is no such other way. The interview
+with the owner was on 2026-12-28.
+
+The owner's decisions:
+
+- Collections are for filtering apps by, and nothing else. So they are a column of `v_games`, and no
+  **tracking status** or **custom list** comes of them. steam-manager reads them and never changes them
+  (2026-12-26).
+- Which games are installed, which the client's files tell too, stays out.
+
+The ways to build it:
+
+- **A. A step of each sync reads the file (chosen).** The collections are archived, loaded and rebuilt as
+  every answer is. A change made in Steam shows after the next sync.
+- **B. Every page with a grid looks whether the file changed.** It is always current; but opening a page
+  would then write to the database, sometimes while a sync does.
+
+Two more were dropped before the owner chose: copies in custom lists go out of date, and mix Steam's
+groups with the user's own; and asking Steam is ruled out above.
+
+What the user sees, with invented figures: the header of `library_collections` offers the collections'
+names, as that of `custom_lists` does, and choosing `Co-op` keeps the apps in that one:
+
+```text
+name           playtime_forever  last_playtime         library_collections
+                                                       [Co-op           v]
+Portal 2                    740  2026-11-02 21:10:00   ["Co-op","Favorites"]
+Left 4 Dead 2               310  2024-05-19 18:32:00   ["Co-op"]
+```
+
+The builder's calls (2026-12-28):
+
+- **The file** is `userdata/<account id>/config/cloudstorage/cloud-storage-namespace-1.json` in Steam's
+  folder; the account id is the SteamID64 less 76561197960265728. Nobody documents it, so this comes from
+  the code of the client's own interface and from a real file, both read on 2026-12-28. Two collections,
+  invented, the second of them deleted:
+
+  ```json
+  [
+    ["user-collections.uc-AAAAAAAAAAAA", {
+      "key": "user-collections.uc-AAAAAAAAAAAA",
+      "timestamp": 1790000000,
+      "value": "{\"id\":\"uc-AAAAAAAAAAAA\",\"name\":\"Co-op\",\"added\":[550,620],\"removed\":[]}",
+      "version": "2101",
+      "conflictResolutionMethod": "custom",
+      "strMethodId": "union-collections"
+    }],
+    ["user-collections.from-tag-RPG", {
+      "key": "user-collections.from-tag-RPG",
+      "timestamp": 1790000100,
+      "is_deleted": true,
+      "version": "2102"
+    }]
+  ]
+  ```
+
+  - It is a list of pairs, a key and its entry, for all that the client's interface keeps. A collection's key is
+    `user-collections.` and its id: `uc-` and random letters, or `from-tag-` and a name for one that Steam made
+    of an older category.
+  - An entry has `value`, a JSON text, or `is_deleted`. What doesn't apply is left out, never null. The last two
+    fields, how Steam merges the changes of two computers, can be missing.
+  - The client writes the file as soon as a collection changes, on this computer or, while it runs here, on
+    another. So the file can be read with Steam open or closed, and is as old as Steam's last run here.
+  - `cloud-storage-namespace-1.modified.json`, beside it, lists only the keys that Steam's servers don't have
+    yet. Other tools take it for newer entries. It isn't read.
+  - A collection whose `value` has a `filterSpec` too, an object, is **dynamic**: the client works its apps out
+    from that filter, and the file has only those the user put in or took out by hand. Of any other one,
+    `added` lists every app, and the client ignores `removed`.
+  - One has neither `filterSpec` nor `added`: the collection that Steam makes for EA Play, once the user
+    accepts its offer. The client writes only its `id`, `partner-ea-access`, and its `name`, `ea`, and works its
+    apps out itself, so it counts as a dynamic one.
+  - *Favorites* and *Hidden* are collections too, which Steam makes for every account and nobody can delete.
+    Their ids are `favorite` and `hidden`, and their names are in the language that the client had when each last
+    changed.
+
+- **Steam's folder.** On Windows the registry gives it, as `SteamPath` in
+  `HKEY_CURRENT_USER\Software\Valve\Steam`. On macOS it is `~/Library/Application Support/Steam`. On Linux
+  it is where `~/.steam/steam` leads, a link that Steam's launcher keeps, or else inside its Flatpak
+  (`~/.var/app/com.valvesoftware.Steam/.local/share/Steam`) or its Snap
+  (`~/snap/steam/common/.local/share/Steam`). Of several with a file for the account, the one written last is
+  read. No setting names another place until someone needs it.
+
+- **The step `collections`** comes between `licenses` and `app-info`, with a part of that name in the progress.
+  A sync runs it for every profile, signed in or not, but not for chosen apps; it can be run alone, as any
+  step, by command or on the Sync page. It asks no server anything, and reads the file every time. So its
+  answer has no maximum age, nor can the settings give it one, and `status` shows `-` for it, as for the
+  licenses.
+
+- **In the raw archive** it is a new kind of answer, `library_collections`, of the source `steam`, keyed by
+  SteamID, in no country, dated when the file was read: `{"entries": [...]}`, the entries of the collections
+  as the file has them, deleted ones too. The rest of the file is the client's own business, such as which
+  news the user has seen, and stays there.
+
+- **With nothing to read,** nothing is archived, and what an earlier sync read stays: on a computer without
+  Steam, or where the account never signed in to it, or whose file has no collection yet, not even
+  *Favorites*. The summary says
+  `Library collections: found none of this account's in a Steam client on this computer.`
+
+- **A file that can't be read** changes nothing either, nor does one in which a single collection isn't of that
+  shape. The step reads the entries with the loader's own model before it archives them, so the archive never
+  holds an answer that a rebuild would refuse. The summary has a `Failed:` line with the file's name, not its
+  folder, and what is wrong, not what the file says. A field that no model declares isn't wrong: the load
+  reports it, as in any answer.
+
+- The code stays 0 either way, the step named or not, as for a request that failed.
+
+- **In the database** there is one new table, `library_collection_app`, STRICT, with a row per app of a
+  collection: `appid`, `collectionid` and `collection`, its name, keyed by the first two. It is filled from
+  the archived answer, so the first open of that release rebuilds the Steam tables once.
+
+  - A dynamic collection has no row, since the apps put in by hand would pass for all of it.
+  - A non-Steam game has none either. Steam keeps those of a collection elsewhere, but can leave the id of
+    one, from 2^31 up, in the file.
+  - An app that the database doesn't know gets a blank row in `app`, as anywhere, and so shows in `v_games`
+    without a name until a sync finds one.
+  - Being in a collection doesn't make an app an **account app**: a collection can keep a game that the account
+    no longer has. Once signed in, a sync knows those it has from the library.
+
+- **In `v_games`**, `library_collections` follows `wishlist_categories`: a JSON array of the names, in name
+  order, blank for an app in none. The preset *Owned* shows it; elsewhere it is hidden until the user shows it.
+  A profile that isn't signed in knows no library, so its *Owned* is empty, and the column is shown by hand.
+  `v_wishlist` goes without: of its apps, the library holds only what the family shares.
+
+- **A cloud copy** has its preset's columns, so one that uses *Owned* gains this one at its next export, with
+  *Hidden* among the names. The export's preview names the column before anything is sent, and the docs and
+  the CHANGELOG say so. A comma in a name goes as a semicolon, as in every list but the user's own.
+
+Left to the builder: where the code that finds Steam's folder lives, and how the tests stand in for it. None
+of them may read the tester's own Steam.
+
+Not built until asked: working out the apps of a dynamic collection; a list of the collections, with those
+that are empty or dynamic; and the installed games.
+
 ### Later milestones
 
 Each starts with its own interview with the owner before any of its code.
@@ -1907,9 +2046,10 @@ Each starts with its own interview with the owner before any of its code.
 1. Client protocol: licenses, what their packages hold, and app info
    ([Licenses and app info](#licenses-and-app-info-milestone-5)).
 1. Extras, each a project with an interview of its own, in the owner's order of 2026-12-27: the
-   [bundle advisor](#bundle-advisor-milestone-6), local Steam client data (**library collections** among
-   it, read-only), and the family-sharing library. The change feed, the MCP server, and scheduled sync
-   and notifications have no place in that order yet.
+   [bundle advisor](#bundle-advisor-milestone-6), the
+   [library collections](#library-collections-milestone-6) that the Steam client keeps on the computer,
+   and the family-sharing library. The change feed, the MCP server, and scheduled sync and notifications
+   have no place in that order yet.
 
 ## Milestone 1 in detail
 
