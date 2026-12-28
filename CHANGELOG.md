@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Reports: `v_games` and `v_wishlist` show how many DLC each game lacks (`missing_dlc_count`) and what they cost together in the home store now (`missing_dlc_price_in_cents`): the DLC that the store lists for the game, that the account doesn't have and that is sold by itself. Soundtracks, artbooks and other extras that their names tell don't count. The wishlist's grid shows the amount by default.
+- Web interface: the *Bundles* page lists the Steam bundles that cost less than the apps you care about in them would cost separately, at Steam or at the shops you choose. You care about the wishlist, one of its categories or a custom list. Beside each bundle stand what those apps cost before, what their missing DLC costs, what else it brings and when its sale ends. It works from what a sync already brings.
 
 ### Changed
 

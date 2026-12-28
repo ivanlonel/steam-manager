@@ -1743,7 +1743,8 @@ Apps you care about [Wishlist category: Play next (12) v]    Separately at [Stea
 You pay up to [50]  Missing DLC up to [50]  Name [        ]  [ ] Also those another beats  [Show]
 
 2 bundles. Steam's prices are of 2026-12-27, IsThereAnyDeal's of 2026-12-26 and 2026-12-27.
-Left out: 3 with a new app that has no price at home; 1 sold only whole, of which you have a part.
+Left out: 3 with a new app that has no price at home; 1 sold only whole, or holding a package, of
+which you have a part.
 
 Bundle         You pay  Separately  Saved       Missing DLC  Other new apps  You have  Sale ends
 Portal Pack       6.00        7.50   1.50  20%            0               0         1  2027-01-04
@@ -1776,7 +1777,9 @@ The builder's calls (2026-12-27):
   hold, the page says which, and what only they would tell counts as new.
 - **The apps the user cares about** are the whole wishlist's, one **wishlist category**'s or one
   **custom list**'s, without what the account has. The menu says how many each leaves. Before any
-  sync has fetched the wishlist, the page says so, as the Ranking page does.
+  sync has fetched the wishlist, the page says so, as the Ranking page does. It also says how many
+  of those apps the home store was never asked about in full, as in a new profile or after a change
+  of home country: their bundles can be missing until a sync asks.
 - **The bundles it looks at** hold one of those apps at home, are sold there, and are on the store
   page of one of them. A bundle Steam has ended can live on in an older answer about another app,
   but not on that page, which a sync fetches again once it is a day old.
@@ -1784,7 +1787,8 @@ The builder's calls (2026-12-27):
   less the bundle's discount (`bundle_discount_pct`, blank for none). Steam doesn't say which
   packages a bundle is made of, so the page works them out. An app's is its cheapest that holds
   nothing else, as far as the database knows, of those its store page lists, or else of those that
-  **short records** name. Apps sold only together take the cheapest that holds them and no app from
+  **short records** name. One on that page that holds other apps alone, as a soundtrack's does, is
+  no way to buy it. Apps sold only together take the cheapest that holds them and no app from
   outside the bundle, counted once. A free app with neither costs nothing. A package that renews,
   as a monthly membership does, is never one.
 - **Steam's own price is the check.** The same sum over all of the bundle's packages must give it
@@ -1795,9 +1799,12 @@ The builder's calls (2026-12-27):
   currencies all but one or two of about 40 bundles taken at random do.
 - **Separately** adds up the apps cared about, each at the cheapest of Steam and the shops ticked.
   At Steam that is its cheapest package at home, whatever else it brings; one that brings more is
-  named, one that serves several of the apps counts once, and a free app costs nothing. A package
-  that costs more than each of them but less than all of them together isn't looked for: it would
-  change 0.2% of the bundles shown.
+  named, and a free app costs nothing. A package that brings several of the apps is bought once,
+  even for one that has a cheaper package of its own: counted again, it would have 0.1% of a
+  catalog's bundles shown though that package alone costs no more (2026-12-28). It is compared with
+  a copy at the shops ticked of each app it is the cheapest for, and with what it saves on the
+  others. A package that costs more than each of them but less than all of them together isn't
+  looked for: it would change 0.2% of the bundles shown.
 - **The shops** offered are those where IsThereAnyDeal finds copies that activate on Steam, as a
   bundle's do, and *any shop* stands for them all. Only a copy whose `itad_shop_price.drm` names
   Steam counts, so one whose activation IsThereAnyDeal doesn't tell is left aside. Another shop's
@@ -1833,9 +1840,11 @@ The builder's calls (2026-12-27):
 - **The columns** are the bundle, linked to its store page by its id; *You pay*; *Separately*;
   *Saved*, and its share of *Separately*; the apps cared about, each linked to its page here, with
   its price in the bundle, its price separately and its past prices; *Missing DLC*; *Other new
-  apps*, how many, which open into the list with what each costs; *You have*, how many of its apps;
-  and *Sale ends*, the day in UTC when the first of its discounts does. At most 500 bundles show,
-  and the page says how many there are, and of which days the prices are, Steam's and
+  apps*, how many, which open into the list with what each costs in the bundle; *You have*, how
+  many of its apps; and *Sale ends*, the day in UTC when the first discount ends of the bundle and
+  of the packages the user would pay for. A heading sorts from the smallest, but *Saved* from the
+  largest, and the other way round the second time, with blanks last either way. At most 500
+  bundles show, and the page says how many there are, and of which days the prices are, Steam's and
   IsThereAnyDeal's, the oldest and the newest.
 - **The limits** are what *You pay* and the missing DLC may come to, each blank for none, and a
   name, looked for in any case in the bundle's and in those of its apps cared about.
@@ -1843,13 +1852,17 @@ The builder's calls (2026-12-27):
   cared about, or those and more, for less, or it holds those and more for the same price; and it
   leaves no dearer missing DLC. Of two alike, the one with the lower id stays. Only bundles within
   the limits beat one another, so a limit never hides both.
-- **Left out,** with how many for each reason, is a bundle that has a new app without a price at
-  home; that is sold only whole (`must_purchase_as_set`) while the account has a part of it, or
-  holds a package of which it has a part; whose packages don't add up to Steam's price; or that has
-  a discount, or a package with one, that has ended since its price was fetched. For the last, the
-  page says to sync and links to the Sync page: once a sale is over, every price of it would
-  mislead. An ended price isn't noticed at another shop, as the loader leaves out when a deal ends,
-  nor in missing DLC: for those, the page says of which days its prices are.
+- **Left out,** with how many for the first of these that applies, is a bundle that has a new app
+  without a price at home; that is sold only whole (`must_purchase_as_set`) while the account has a
+  part of it, or holds a package of which it has a part; whose packages don't add up to Steam's
+  price; or that has a discount, or a package with one, that has ended since its price was fetched.
+  For the last, as every price of a sale that is over would mislead, the page links to the Sync page
+  and says what to tick there: the steps `catalog` and `apps`, and *Fetch fresh answers too*. A plain
+  sync leaves what isn't stale yet, up to a day for the **full entries** and a week for the **light
+  entries**, which price the other apps of more than half of those bundles. An ended price isn't
+  noticed at another shop, as the loader leaves out when a deal ends, but the page says of which
+  days those prices are. Nor is it in missing DLC, whose days the page doesn't give: a sync brings
+  them with the games', but for a sync of chosen apps.
 - **In the reports,** `v_games` and `v_wishlist` gain `missing_dlc_count` and
   `missing_dlc_price_in_cents`, since what a game's DLC costs matters however the game is bought.
   Both are 0 for a game that lacks none. They are blank for an app that isn't a game, for one that

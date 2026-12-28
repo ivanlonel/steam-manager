@@ -314,8 +314,8 @@ The first of milestone 6's projects, in the builder's order (2026-12-27). Its pl
 
 | Part | Stage                                                               | Pull request |
 | ---: | ------------------------------------------------------------------- | ------------ |
-|    1 | The deferred minors, then missing DLC in `v_games` and `v_wishlist` |              |
-|    2 | The *Bundles* page                                                  |              |
+|    1 | The deferred minors, then missing DLC in `v_games` and `v_wishlist` | #147, #148   |
+|    2 | The *Bundles* page                                                  | #150         |
 
 The owner's decisions of 2026-12-27, which the spec's *Bundle advisor* gives in full: of milestone 6's
 projects, the bundle advisor comes first, then the Steam client's data on the computer, library
@@ -354,6 +354,9 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 - `Archive.close()` can't release the connection of a live `answers()` stream, and the archive
   reopens after it: for the stage that first keeps an archive open across requests.
+- A sync could take an entry for stale once a discount in it has ended, so that a plain sync after a
+  sale reads its prices again and the *Bundles* page needs no *Fetch fresh answers too*. The light
+  entries go stale with their listing, so theirs would need a rule of their own.
 
 **Milestone 2**
 
@@ -376,7 +379,34 @@ records the loader's decisions, where every new field went, and how a Kaggle imp
 
 ## Deferred minors
 
-Polish the reviews found and the owner chose not to fix yet, by the stage that found them: none now.
+Polish the reviews found and the owner chose not to fix yet, by the stage that found them.
+
+### Bundle advisor, part 1
+
+- A preview of a cloud copy shows `0` while it reads, and `done` once stopped, as every part without a
+  total does (`web/static/run.js`).
+- `cloud export` and `cloud import` print nothing while they read a large copy.
+- `tracking show` and `lists show` say `(not fetched yet)` of an app that a sync fetched and no source
+  names. The database checked had none.
+- The words that make a DLC an extra misjudge a few: `bonus content` hides a DLC with new quests, while
+  an eBook, "The Art of …" and a music pack count as missing.
+
+### Bundle advisor, part 2
+
+- The *Bundles* page doesn't give the days of the missing DLC's prices, and only the docs say so. They
+  are the games', but for a sync of chosen apps.
+- When the cheapest package of an app isn't one of the bundle's, nothing notices that its discount has
+  ended: *Separately* is then too low, and a bundle that pays off can go unshown. It is never too high.
+- Of two bundles with the same apps cared about at the same price, the one that leaves dearer missing
+  DLC shows too when its id is the lower. No bundle of a whole catalog did.
+- While the database holds few bundles, as before a first sync has read the catalog, a currency without
+  cents can show decimals: several steps fit every bundle, and the smallest is taken.
+- `missing_dlc.py` counts a package that Steam doesn't sell in the home country, which the page leaves
+  out. No such package had a price in a whole catalog.
+- A sort that the page refuses stays in its form, so **Show** is refused again. Only an address written
+  by hand has one.
+- With two or three apps priced by both Steam and IsThereAnyDeal, a tie between their ratios can make
+  the page do without IsThereAnyDeal's prices.
 
 ## The owner's to-dos
 

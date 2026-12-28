@@ -136,9 +136,9 @@ Both columns are 0 for a game that lacks none, and blank where that isn't known:
 In a profile that isn't signed in, no app is known to be yours, so a game that you have shows all of its
 DLC as missing.
 
-What your family shares, or a subscription lends you, isn't yours. Free DLC doesn't count, nor does DLC
-whose name says that there is nothing to play in it, such as a soundtrack, an artbook or a wallpaper.
-The figure can't tell everything:
+What your family shares, or a subscription or a trial lends you, isn't yours. Free DLC doesn't
+count, nor does DLC whose name says that there is nothing to play in it, such as a soundtrack, an
+artbook or a wallpaper. The figure can't tell everything:
 
 - It is mostly a ceiling. The store doesn't tell a costume from an expansion, and a season pass counts
   beside what it delivers.

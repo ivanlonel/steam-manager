@@ -321,6 +321,75 @@ or clears it, takes the app out of a list or adds it to one, at once. Its boxes 
 statuses and the lists there are, and one nobody has yet is created on the way, as in a grid. The
 page shows the change once it reloads.
 
+## Bundles
+
+In a sale the same apps are in many Steam bundles, and what a bundle costs you depends on what you
+already have. **Bundles**, linked from every page, lists the ones that cost less than the apps you
+care about in them would cost separately. It works from what the last sync brought, and asks no
+source for anything.
+
+Choose, then press **Show**. The address keeps your choices, so a bookmark brings them back:
+
+- **Apps you care about**: the wishlist, one of its categories or a custom list. The number is how
+  many of its apps you don't have.
+- **Separately at**: where you would buy them otherwise. Steam always counts; tick other shops too,
+  or **any shop**. They are the shops where [IsThereAnyDeal](itad.md) finds copies that activate on
+  Steam, so there are none before a sync has fetched its prices.
+- **You pay up to** and **Missing DLC up to**, in your currency, and **Name**, a part of the
+  bundle's name or of one of those apps', show fewer bundles.
+
+| Column              | What it holds                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------- |
+| Bundle              | Its name, which opens its store page                                                   |
+| You pay             | What it costs you, without what you already have                                       |
+| Separately          | What the apps you care about in it cost without it, each where it is cheapest          |
+| Saved               | The difference, and its share of what they cost separately                             |
+| Apps you care about | Each one's price in the bundle, its price separately, and what it cost before          |
+| Missing DLC         | What the [DLC you would still lack](reports.md#missing-dlc) costs, with the list of it |
+| Other new apps      | How many apps it brings that you neither have nor asked for, with the list of them     |
+| You have            | How many of its apps you have                                                          |
+| Sale ends           | The day, in UTC, when a discount on what you would pay for ends                        |
+
+The bundles that save you the most come first. Click a heading to sort by its column, and again to
+turn the order round. Missing DLC reads `at least` when the database has no full entry of one of the
+games, as that is what lists its DLC.
+
+**Separately** counts a Steam package once, whatever it brings: an app that you would get with another
+one's package adds nothing. The page gives the days of its prices, but not those of the missing DLC's:
+a sync of [chosen apps](#syncing-chosen-apps) leaves their DLC's as they were.
+
+What an app cost before reads `below its historical low, 26.00`, `24.98 in the last year` or
+`historical low 3.69, in 2019-06`. These are IsThereAnyDeal's prices of a single copy at any shop,
+whichever you tick. An app that the bundle's packages sell only together with others has none. When
+IsThereAnyDeal's prices don't match Steam's, as in another currency, the page says so and does
+without them.
+
+Whether a bundle is worth its price is yours to judge: the page gives no score. What else it brings
+costs you money, and never counts in its favour.
+
+Some bundles don't show:
+
+- Those that another one beats: it brings the same apps you care about for less, or more of them
+  for no more, and leaves no dearer missing DLC. Of two alike, only one shows. Tick **Also those
+  another beats** to see them all.
+- Those the page can't judge. **Left out** counts them for each reason:
+  - A new app in it has no price in your home store.
+  - Steam sells it, or a package in it, only whole, and you have a part of that.
+  - Its packages don't add up to Steam's price. Steam doesn't say which packages a bundle is made
+    of, so the page works them out, and Steam's own price is the check.
+  - One of its discounts has ended since its price was fetched. To read the prices again, tick
+    `catalog`, `apps` and **Fetch fresh answers too** on the [Sync page](#syncing): a sync alone asks
+    only for what is [stale](sync.md#what-is-stale), which takes a day for the account apps' prices
+    and a week for the others'.
+- Those after the first 500, in the order you chose.
+
+What you have is what your library lists, and what the packages of your
+[licenses](reports.md#licenses) hold, but for what your family shares, or a subscription or a trial
+lends you. Until a signed-in sync has read both, the page says which one it lacks, and counts as
+new what only that would tell. It also says how many of the apps you care about no sync has asked your
+home store about, as in a new profile or after you change the home country: their bundles may be
+missing until you sync.
+
 ## Statuses and lists
 
 **Statuses and lists**, linked from every grid and app page, does what the `tracking` and `lists`
