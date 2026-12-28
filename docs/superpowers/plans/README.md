@@ -14,8 +14,8 @@ the owner on 2026-12-26, which set its parts below; it is done, and v0.6.0 is it
 is several projects, each with its own interview. The bundle advisor came first, and its interview with
 the owner on 2026-12-27 set its parts below; it is done, and v0.7.0 is its release. The library
 collections that the Steam client keeps on the computer came next, and their interview with the owner on
-2026-12-28 set the part below; they are done, and wait for a release. The family-sharing library is
-next.
+2026-12-28 set the part below; they are done, and v0.8.0 is their release. The family-sharing library
+comes next, and begins with its own interview.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
