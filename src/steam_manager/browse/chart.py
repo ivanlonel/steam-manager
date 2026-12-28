@@ -46,6 +46,7 @@ __all__ = [
     "chart_ask",
     "nice_step",
     "number_text",
+    "offered",
     "read_chart",
 ]
 
@@ -150,7 +151,7 @@ class Chart:
     """The bars or points not shown."""
 
 
-def _offered(values: Sequence[str]) -> str:
+def offered(values: Sequence[str]) -> str:
     """
     Name the values a field takes, as a sentence does.
 
@@ -173,7 +174,7 @@ def _chosen[E: StrEnum](kind: type[E], text: str, what: str) -> E:
     try:
         return kind(text)
     except ValueError:
-        message = f"{what} takes {_offered([member.value for member in kind])}, not {text!r}"
+        message = f"{what} takes {offered([member.value for member in kind])}, not {text!r}"
         raise QueryError(message) from None
 
 
@@ -193,7 +194,7 @@ def chart_ask(params: Mapping[str, str]) -> ChartAsk | None:
     by = _chosen(Period, params.get("by") or Period.YEAR, "by")
     bins = params.get("bins") or "20"
     if bins not in {str(count) for count in BIN_COUNTS}:
-        message = f"bins takes {_offered([str(count) for count in BIN_COUNTS])}, not {bins!r}"
+        message = f"bins takes {offered([str(count) for count in BIN_COUNTS])}, not {bins!r}"
         raise QueryError(message)
     return ChartAsk(chart, params.get("x", ""), params.get("y", ""), measure, int(bins), by)
 
