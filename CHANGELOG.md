@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-28
+
 ### Added
 
 - Sync: the `collections` step reads your library collections, the groups you put games into in the library of the Steam client, from the file that the client keeps on this computer. It asks Steam nothing and needs no sign-in, so every profile has it. A sync that finds none says so, and what an earlier one read stays.
