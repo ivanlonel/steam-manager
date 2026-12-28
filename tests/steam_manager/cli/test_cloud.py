@@ -502,7 +502,7 @@ def test_cloud_import_of_a_copy_never_exported_says_so(
     assert not fake.asked
     assert capsys.readouterr().err == (
         "error: the cloud copy Games has no database yet: export to it first, with "
-        "steam-manager cloud export Games\n"
+        'steam-manager cloud export "Games"\n'
     )
 
 
