@@ -66,7 +66,7 @@ Any of these makes the project a failure even if everything else works:
 - A `justfile` offers the common recipes, but the application never depends on `just`.
 - MIT license. Public repository `ivanlonel/steam-manager`.
 - Work lands through pull requests: never drafts, each self-contained with CI able to pass,
-  under 150,000 diff characters where that is possible without an arbitrary cut (so the Sourcery
+  under 2,500 changed lines where that is possible without an arbitrary cut (so the Sourcery
   reviewer can assess it), checked locally first, merged by rebase.
 
 ## Approaches considered

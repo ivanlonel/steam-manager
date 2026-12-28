@@ -48,7 +48,7 @@ Runtime is Python 3.15+. Dependencies via **uv** (`pyproject.toml`, `uv.lock`); 
 - Before opening one, run locally what CI runs: `just check`, and the docs build when docs or docstrings changed (the API pages are built from the docstrings, and the build fails on their warnings).
 - Start the name of a feature's branch with `feat`, and a fix's with `fix`: `.github/labeler.yml` labels the pull request by it, and a release's notes are sorted by those labels.
 - After a rebase over a release, read the changelog again: git leaves the branch's entries in the section that was released, with no conflict to show it (seen 2026-12-27). Move them back under *Unreleased*.
-- Keep each pull request self-contained, with CI able to pass, and under 150,000 diff characters when that is possible without an arbitrary cut (Sourcery does not review larger ones). Check with `git diff main...HEAD | wc -c` in Git Bash: PowerShell has no `wc`.
+- Keep each pull request self-contained, with CI able to pass, and under 2,500 changed lines when that is possible without an arbitrary cut (Sourcery does not review larger ones, checked 2026-12-28). Check with `git diff --shortstat main...HEAD`: insertions and deletions both count.
 - Evaluate the reviewer's findings on their merits before merging. Merges are always by rebase.
 
 ## Commands
