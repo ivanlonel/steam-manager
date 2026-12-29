@@ -39,10 +39,10 @@ interface, full audio and subtitles, its wishlist categories, its best offer's d
 developers, franchises and manufacturers, its demos and playtests, what its age rating warns of, its Steam
 awards, and more. A game you own and never played shows 0 minutes, and an app you don't own a blank, so
 `owned AND playtime_forever = 0` finds the unplayed ones. Four presets of it keep one list each:
-*Owned*, the library, family-shared games included; *Ignored*, the apps the account ignores in the
-store, and why; *Followed*, the apps it follows; and *Tracked*, the apps you gave a tracking status
-or put in a custom list, those no sync has fetched yet included. Open one from the web
-interface's **Preset** menu ([Presets](web.md#presets)), or export it with
+*Owned*, the library, which lists a game your family shares only once you have played it; *Ignored*,
+the apps the account ignores in the store, and why; *Followed*, the apps it follows; and *Tracked*,
+the apps you gave a tracking status or put in a custom list, those no sync has fetched yet included.
+Open one from the web interface's **Preset** menu ([Presets](web.md#presets)), or export it with
 `export v_games --preset Owned`.
 
 `v_steam_writes`
