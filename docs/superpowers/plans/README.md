@@ -14,8 +14,9 @@ the owner on 2026-12-26, which set its parts below; it is done, and v0.6.0 is it
 is several projects, each with its own interview. The bundle advisor came first, and its interview with
 the owner on 2026-12-27 set its parts below; it is done, and v0.7.0 is its release. The library
 collections that the Steam client keeps on the computer came next, and their interview with the owner on
-2026-12-28 set the part below; they are done, and v0.8.0 is their release. The family-sharing library
-comes next, and begins with its own interview.
+2026-12-28 set the part below; they are done, and v0.8.0 is their release. Milestone 6 ends there (the
+owner, 2026-12-29): the family-sharing library, the next in their order, is dropped, as they would have
+no use for it, and the change feed, an MCP server and scheduled syncs stay ideas. No stage is planned.
 
 Read this first when resuming. The spec (`../specs/2026-11-14-steam-manager-design.md`) is
 normative; each stage's plan sits next to this file.
@@ -322,11 +323,11 @@ The first of milestone 6's projects, in the builder's order (2026-12-27). Its pl
 
 The owner's decisions of 2026-12-27, which the spec's *Bundle advisor* gives in full: of milestone 6's
 projects, the bundle advisor comes first, then the Steam client's data on the computer, library
-collections among it, then the family-sharing library, while the change feed, the MCP server and
-scheduled syncs have no place yet; the advisor is a page of its own, not a report nor columns of the
-wishlist; it shows a bundle that costs less than the apps the user cares about in it bought
-separately, with facts to judge its price by and no score; and missing DLC leaves out soundtracks,
-artbooks and wallpapers.
+collections among it, then the family-sharing library (dropped on 2026-12-29), while the change feed,
+the MCP server and scheduled syncs have no place yet; the advisor is a page of its own, not a report
+nor columns of the wishlist; it shows a bundle that costs less than the apps the user cares about in
+it bought separately, with facts to judge its price by and no score; and missing DLC leaves out
+soundtracks, artbooks and wallpapers.
 
 ## Library collections
 
