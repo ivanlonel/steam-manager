@@ -1555,8 +1555,8 @@ The owner's decisions:
   that ArchiSteamFarm never makes, while the Steam client keeps them in a file on the computer, among
   the local data that milestone reads.
 - Steam's change feed is dropped. It reaches back about 5,000 changes, says node-steam-user's
-  documentation, which is a few hours' worth: a daily sync would miss most. Milestone 6's change
-  feed is another one, of this application's own **change events** (ADR 0004), and stays.
+  documentation, which is a few hours' worth: a daily sync would miss most. ADR 0004's change feed is
+  another one, of this application's own **change events** ([Later milestones](#later-milestones)).
 
 The ways to ask what a package holds and what app info says (ADR 0008):
 
@@ -2050,10 +2050,11 @@ Each starts with its own interview with the owner before any of its code.
 1. Client protocol: licenses, what their packages hold, and app info
    ([Licenses and app info](#licenses-and-app-info-milestone-5)).
 1. Extras, each a project with an interview of its own, in the owner's order of 2026-12-27: the
-   [bundle advisor](#bundle-advisor-milestone-6), the
-   [library collections](#library-collections-milestone-6) that the Steam client keeps on the computer,
-   and the family-sharing library. The change feed, the MCP server, and scheduled sync and notifications
-   have no place in that order yet.
+   [bundle advisor](#bundle-advisor-milestone-6) and the
+   [library collections](#library-collections-milestone-6) that the Steam client keeps on the computer.
+   The milestone ends there (the owner, 2026-12-29). The family-sharing library, third in that order, is
+   dropped, as they would have no use for it. The change feed, an MCP server, and scheduled sync and
+   notifications stay ideas: none is planned until a use for it comes.
 
 ## Milestone 1 in detail
 
